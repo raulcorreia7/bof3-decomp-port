@@ -108,12 +108,13 @@ class SnapshotWriter
 public:
     explicit SnapshotWriter(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
 
-    [[nodiscard]] SnapshotError AddChunk(ChunkId id, std::span<const std::uint8_t> data,
+    [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                          std::uint32_t chunk_version = 1);
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] SnapshotError AddPod(ChunkId id, const T& value, std::uint32_t chunk_version = 1)
+    [[nodiscard]] SnapshotError AddPod(const ChunkId& id, const T& value,
+                                       std::uint32_t chunk_version = 1)
     {
         return AddChunk(id, PodToBytes(value), chunk_version);
     }
@@ -142,11 +143,12 @@ public:
 
     [[nodiscard]] std::span<const SnapshotChunkView> Chunks() const { return m_chunks; }
 
-    [[nodiscard]] std::optional<SnapshotChunkView> FindChunk(ChunkId id) const;
+    [[nodiscard]] std::optional<SnapshotChunkView> FindChunk(const ChunkId& id) const;
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] bool ReadPod(ChunkId id, T& out, std::uint32_t* out_version = nullptr) const
+    [[nodiscard]] bool ReadPod(const ChunkId& id, T& out,
+                               std::uint32_t* out_version = nullptr) const
     {
         const auto chunk = FindChunk(id);
         if (!chunk.has_value() || chunk->data.size() != sizeof(T))
@@ -172,12 +174,13 @@ public:
     SnapshotArchive() = default;
     explicit SnapshotArchive(std::uint64_t vsync_count, std::uint32_t flags = 0);
 
-    [[nodiscard]] SnapshotError AddChunk(ChunkId id, std::span<const std::uint8_t> data,
+    [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                          std::uint32_t chunk_version = 1);
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] SnapshotError AddPod(ChunkId id, const T& value, std::uint32_t chunk_version = 1)
+    [[nodiscard]] SnapshotError AddPod(const ChunkId& id, const T& value,
+                                       std::uint32_t chunk_version = 1)
     {
         return AddChunk(id, PodToBytes(value), chunk_version);
     }
@@ -186,7 +189,7 @@ public:
 
     [[nodiscard]] std::span<const SnapshotChunk> Chunks() const { return m_chunks; }
 
-    [[nodiscard]] const SnapshotChunk* FindChunk(ChunkId id) const;
+    [[nodiscard]] const SnapshotChunk* FindChunk(const ChunkId& id) const;
 
     [[nodiscard]] SnapshotError Serialize(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] static SnapshotError Parse(std::span<const std::uint8_t> bytes,

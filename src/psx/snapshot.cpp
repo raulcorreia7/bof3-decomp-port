@@ -49,12 +49,12 @@ template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
-bool HasChunkId(std::span<const ChunkId> ids, ChunkId target)
+bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
 {
     return std::ranges::find(ids, target) != ids.end();
 }
 
-bool HasChunkViewId(std::span<const SnapshotChunkView> chunks, ChunkId target)
+bool HasChunkViewId(std::span<const SnapshotChunkView> chunks, const ChunkId& target)
 {
     return std::ranges::any_of(chunks, [target](const SnapshotChunkView& chunk)
                                { return chunk.id == target; });
@@ -258,7 +258,7 @@ SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)
 {
 }
 
-SnapshotError SnapshotWriter::AddChunk(ChunkId id, std::span<const std::uint8_t> data,
+SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                        std::uint32_t chunk_version)
 {
     if (m_chunk_ids.size() >= kMaxSnapshotChunkCount)
@@ -349,7 +349,7 @@ SnapshotError SnapshotReader::Open(std::span<const std::uint8_t> bytes, Snapshot
     return SnapshotError::Ok;
 }
 
-std::optional<SnapshotChunkView> SnapshotReader::FindChunk(ChunkId id) const
+std::optional<SnapshotChunkView> SnapshotReader::FindChunk(const ChunkId& id) const
 {
     for (const SnapshotChunkView& chunk : m_chunks)
     {
@@ -367,7 +367,7 @@ SnapshotArchive::SnapshotArchive(std::uint64_t vsync_count, std::uint32_t flags)
     m_header.flags = flags;
 }
 
-SnapshotError SnapshotArchive::AddChunk(ChunkId id, std::span<const std::uint8_t> data,
+SnapshotError SnapshotArchive::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                         std::uint32_t chunk_version)
 {
     if (m_chunks.size() >= kMaxSnapshotChunkCount)
@@ -391,7 +391,7 @@ SnapshotError SnapshotArchive::AddChunk(ChunkId id, std::span<const std::uint8_t
     return SnapshotError::Ok;
 }
 
-const SnapshotChunk* SnapshotArchive::FindChunk(ChunkId id) const
+const SnapshotChunk* SnapshotArchive::FindChunk(const ChunkId& id) const
 {
     for (const SnapshotChunk& chunk : m_chunks)
     {

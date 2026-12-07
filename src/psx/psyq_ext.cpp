@@ -97,7 +97,11 @@ void ReportStubs()
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C"
 {
+#if !defined(__MINGW32__)
+    // MinGW's CRT already supplies an idempotent __main() for C++ static constructors;
+    // defining a stub here would shadow CRT init and pull this object into Windows tests.
     void __main(void) {}
+#endif
 
     void StCdInterrupt(void)
     {

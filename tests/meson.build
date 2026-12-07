@@ -31,3 +31,23 @@ if not is_windows
         ),
     )
 endif
+
+compat_psyq_inc = include_directories('../src/game/compat/psyq', is_system: true)
+test(
+    'compat_headers_c',
+    executable(
+        'bof3_compat_headers_c_test',
+        'compat/compat_headers_test.c',
+        include_directories: compat_psyq_inc,
+        c_args: ['-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    ),
+)
+test(
+    'compat_headers_cxx',
+    executable(
+        'bof3_compat_headers_cxx_test',
+        'compat/compat_headers_cxx_test.cpp',
+        include_directories: compat_psyq_inc,
+        cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    ),
+)

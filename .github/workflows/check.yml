@@ -20,7 +20,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v7
       - name: Install Meson
         run: uv tool install meson
       - uses: actions/cache@v6
@@ -67,7 +67,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y g++-mingw-w64-i686 ninja-build wine32:i386 wine
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v7
       - name: Install Meson
         run: uv tool install meson
       - name: Configure

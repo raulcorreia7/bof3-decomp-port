@@ -39,9 +39,23 @@ sdl_lib = custom_target(
     ],
     build_by_default: false,
 )
-sdl_libs = is_windows ? [] : [
-    meson.get_compiler('c').find_library('m'),
-    meson.get_compiler('c').find_library('dl'),
+cc = meson.get_compiler('c')
+sdl_libs = is_windows ? [
+    cc.find_library('imm32'),
+    cc.find_library('cfgmgr32'),
+    cc.find_library('setupapi'),
+    cc.find_library('version'),
+    cc.find_library('winmm'),
+    cc.find_library('ole32'),
+    cc.find_library('oleaut32'),
+    cc.find_library('gdi32'),
+    cc.find_library('user32'),
+    cc.find_library('advapi32'),
+    cc.find_library('shell32'),
+    cc.find_library('uuid'),
+] : [
+    cc.find_library('m'),
+    cc.find_library('dl'),
     dependency('threads'),
 ]
 sdl_dep = declare_dependency(

@@ -78,10 +78,10 @@ jobs:
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
-          build/py/Scripts/python -m pip install --no-warn-script-location pyyaml
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Configure
         run: |
-          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am build/py/Scripts/python.exe)'" > native-win32.ini
+          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am build/py/bin/python.exe)'" > native-win32.ini
           meson setup build/win32 -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini
       - name: Build
         run: meson compile -C build/win32

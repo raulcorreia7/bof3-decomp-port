@@ -23,6 +23,7 @@ bof3 = executable(
     'spu_log.cpp',
     'window_state.cpp',
     gen_cpp,
+    overlay_objects,
     include_directories: ['../game/include'],
     objects: [game_objects],
     dependencies: [
@@ -35,7 +36,6 @@ bof3 = executable(
         toml_dep,
         psyz_dep,
     ],
-    link_whole: overlay_archives,
     link_args: link_args,
     link_depends: [resident_ld, overlays_ld],
     cpp_args: port_warnings,

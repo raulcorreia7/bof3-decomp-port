@@ -12,8 +12,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import images as image_headers  # noqa: E402
 import resident_statics  # noqa: E402
-from unit_fixes import Fix  # noqa: E402
-from unit_fixes import read as read_unit_fixes
 from units import emit_images, load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,21 +159,13 @@ def write_entries(
         rows += [[st.address, st.size, st.alias] for st in statics[image]]
         begin, end = header.code
         layout = [header.load, 0, begin, end] if image.startswith("emi/") else [0, 0, 0, 0]
-        out[image] = {"functions": sorted(rows), "layout": layout}
+        out[image] = {"disc_id": header.disc_id, "functions": sorted(rows), "layout": layout}
     write_if_changed(path, json.dumps(out) + "\n")
-
-
-def resolve_fixes(units: list[dict], path: Path) -> dict[str, Fix]:
-    if not path.exists():
-        return {}
-    by_key = {u["key"]: u for u in units}
-    return read_unit_fixes(path, by_key)
 
 
 def cmd_units(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
-    fixes = resolve_fixes(units, args.unit_fixes)
     units = [u for u in units if not u["key"].startswith(SDK_UNITS)]
     folder = args.gen / "images"
     emit_images(decomp, folder)
@@ -188,13 +178,7 @@ def cmd_units(args: argparse.Namespace) -> None:
     for u in units:
         if u["image"] not in args.image and not args.overlays:
             continue
-        opts: list[str] = []
-        fix = fixes.get(u["file"])
-        if fix:
-            opts += fix.args(
-                args.unit_fixes.parent, args.gen / "unit_fixes", [Path(i) for i in u["includes"]]
-            )
-        opts += aliases.get(u["file"], [])
+        opts = list(aliases.get(u["file"], []))
         incs = [f"-I{i}" for i in u["includes"]]
         groups.setdefault((u["image"], tuple(incs + opts)), []).append(u["file"])
     names: dict[str, int] = {}
@@ -213,10 +197,7 @@ def cmd_units(args: argparse.Namespace) -> None:
         if args.overlays
     ]
     write_if_changed(args.gen / "units.txt", "\n".join(lines) + "\n")
-    write_if_changed(
-        args.gen / "probe.json",
-        json.dumps({"decomp": decomp.as_posix(), "shimmed": sorted(fixes)}),
-    )
+    write_if_changed(args.gen / "probe.json", json.dumps({"decomp": decomp.as_posix()}))
     sys.stdout.write("\n".join(lines) + "\n")
 
 
@@ -262,7 +243,6 @@ def main() -> None:
     u = sub.choices["units"]
     u.add_argument("--gen", type=Path, required=True)
     u.add_argument("--overlays", action="store_true")
-    u.add_argument("--unit-fixes", type=Path, required=True)
     t = sub.choices["tables"]
     t.add_argument("--images", type=Path, required=True)
     t.add_argument("--sym-prefix", default="")

@@ -38,13 +38,21 @@ std::vector<std::uint32_t> CodePages(const ProgramImage& image) {
 
 OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images,
                                  SetExecutableFn set_executable)
-    : images_(images), set_executable_(set_executable) {
+    : images_(images.begin(), images.end()), set_executable_(set_executable) {
     for (const ProgramImage& image : images_) {
         for (const ImageFunction& f : image.functions) {
             by_address_.emplace_back(&f, &image);
         }
     }
     std::ranges::sort(by_address_, {}, [](const auto& entry) { return entry.first->address; });
+}
+
+void OverlayRegistry::SetIdentity(std::size_t index, std::uint32_t destination,
+                                  std::uint32_t first_word) {
+    if (index < images_.size()) {
+        images_[index].destination = destination;
+        images_[index].first_word = first_word;
+    }
 }
 
 const ProgramImage* OverlayRegistry::Find(std::uint32_t destination,

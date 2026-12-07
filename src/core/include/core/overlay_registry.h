@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <unordered_map>
@@ -20,6 +21,7 @@ struct ImageFunction {
 
 struct ProgramImage {
     const char* name;
+    const char* disc_id;
     std::span<const ImageFunction> functions;
     std::uint32_t destination;
     std::uint32_t first_word;
@@ -34,6 +36,10 @@ public:
     using SetExecutableFn = bool (*)(std::uint32_t address, std::uint32_t size, bool executable);
 
     OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable);
+
+    [[nodiscard]] std::span<const ProgramImage> All() const { return images_; }
+
+    void SetIdentity(std::size_t index, std::uint32_t destination, std::uint32_t first_word);
     [[nodiscard]] const ProgramImage* Find(std::uint32_t destination,
                                            std::uint32_t first_word) const;
     [[nodiscard]] const ProgramImage* Named(const char* name) const;
@@ -52,7 +58,7 @@ private:
     void Forget(const ProgramImage& image);
     void CountExecutablePages(const ProgramImage& image, int delta);
 
-    std::span<const ProgramImage> images_;
+    std::vector<ProgramImage> images_;
     SetExecutableFn set_executable_;
     std::vector<const ProgramImage*> installed_;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> by_address_;

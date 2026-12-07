@@ -9,7 +9,6 @@ COMMANDS = {
     "dispatch": "program_images.cpp and overlays.ld",
     "layout": "disc_layout.cpp from the decomp's disc.toml",
     "psyz": "PsyZ source list",
-    "shims": "rewrite src/game/unit_fixes.toml",
     "lint": "clang-tidy over the port",
     "compare": "compare two VRAM dumps",
 }

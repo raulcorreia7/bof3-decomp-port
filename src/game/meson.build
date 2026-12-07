@@ -3,8 +3,6 @@ prelude = meson.current_source_dir() / 'bof3_port.h'
 resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
 gen_py = meson.project_source_root() / 'tools/gen.py'
 gen_dir_py = meson.project_source_root() / 'tools/gen'
-fixes_file = meson.project_source_root() / 'src/game/unit_fixes.toml'
-fs.read(fixes_file)
 
 image_args = []
 foreach image : resident_images
@@ -21,8 +19,6 @@ units = run_command(
     '--gen',
     meson.current_build_dir(),
     get_option('overlays') ? ['--overlays'] : [],
-    '--unit-fixes',
-    fixes_file,
     check: true,
 ).stdout().strip().split('\n')
 
@@ -106,14 +102,17 @@ tables = custom_target(
 )
 resident_ld = tables[0]
 
-overlay_archives = []
+cc_cmd = ';'.join(meson.get_compiler('c').cmd_array())
+objcopy_prog = find_program('objcopy')
+ar_prog = find_program('ar')
+overlay_objects = []
 overlay_jsons = []
 foreach image, info : overlay_info
     name = info[0].replace('__', '')
     ov = custom_target(
         name,
         input: overlay_libs.get(image, []),
-        output: [name + '.a', name + '.ld', name + '.json'],
+        output: [name + '.o', name + '.ld', name + '.json'],
         command: [
             py,
             gen_py,
@@ -129,9 +128,11 @@ foreach image, info : overlay_info
             '--sdk',
             tables[2].full_path(),
             '--objcopy',
-            find_program('objcopy'),
+            objcopy_prog,
             '--ar',
-            find_program('ar'),
+            ar_prog,
+            '--cc',
+            cc_cmd,
             '--out',
             '@OUTDIR@' / name,
             '@INPUT@',
@@ -143,7 +144,7 @@ foreach image, info : overlay_info
             gen_dir_py / 'images.py',
         ),
     )
-    overlay_archives += ov[0]
+    overlay_objects += ov[0]
     overlay_jsons += ov
 endforeach
 

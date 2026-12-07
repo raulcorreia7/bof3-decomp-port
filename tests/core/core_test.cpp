@@ -191,16 +191,17 @@ void TestProgramImages() {
                       NoBody(kWindow + kFunctionSize)},
     };
     const std::array images = {
-        ProgramImage{"a", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", functions_b, kWindow, kFirstWordB, kWindow, kWindow + kCodeSize},
+        ProgramImage{"a", "", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+        ProgramImage{"b", "", functions_b, 0, 0, kWindow, kWindow + kCodeSize},
     };
     OverlayRegistry registry(images, os::SetExecutable);
+    registry.SetIdentity(1, kWindow, kFirstWordB);
     CHECK(InstallCallRedirect(registry, nullptr));
 
-    CheckFind(registry, images);
-    CheckFirstImage(registry, images[0]);
-    CheckReplacement(registry, images);
-    CheckForgotten(registry, images);
+    CheckFind(registry, registry.All());
+    CheckFirstImage(registry, registry.All()[0]);
+    CheckReplacement(registry, registry.All());
+    CheckForgotten(registry, registry.All());
     CheckLowRead();
 }
 

@@ -96,6 +96,7 @@ std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit) {
         return nullptr;
     }
     std::unique_ptr<Machine> machine{new Machine()};
+    ResolveDiscImages(machine->overlays_, disc);
     if (!InstallProgramLoader(machine->overlays_) || !AttachDisc(disc)) {
         return nullptr;
     }

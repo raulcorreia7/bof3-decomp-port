@@ -1,0 +1,7 @@
+INFO  disc    disc image PATH (serial SLUS-N)
+INFO  psyz    SDL_GPU with driver NAME
+WARN  psyz    no swapchain, presentation disabled: This surface does not support presenting!
+INFO  psyz    detected N Hz monitor but targeting N, use frame limiter
+INFO  game    ready in N ms
+INFO  game    frames reached after N frames
+WARN  game    N unimplemented SDK functions were called: Exec (logo movie skipped) xN

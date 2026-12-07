@@ -2,6 +2,7 @@
 
 #include "core/address_space.h"
 #include "core/call_hooks.h"
+#include "core/log.h"
 #include "core/overlay_registry.h"
 #include "sdk/cd.h"
 
@@ -67,14 +68,16 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
     g_registry = &registry;
     const ProgramImage* exe = registry.Named(kExecutable);
     if (!exe) {
-        std::fprintf(stderr, "bof3: the image table has no %s\n", kExecutable);
+        Log::Error("game", "the image table has no \"{}\"; this is not the supported disc version",
+                   kExecutable);
         return false;
     }
     const auto handler = std::ranges::find_if(exe->functions, [](const ImageFunction& f) {
         return std::string_view(f.name) == kCopyHandler;
     });
     if (handler == exe->functions.end()) {
-        std::fprintf(stderr, "bof3: the image table has no %s\n", kCopyHandler);
+        Log::Error("game", R"("{}" has no "{}" function; this is not the supported disc version)",
+                   kExecutable, kCopyHandler);
         return false;
     }
 

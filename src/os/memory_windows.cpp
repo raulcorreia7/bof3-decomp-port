@@ -1,5 +1,7 @@
 #include "os/memory.h"
 
+#include "core/log.h"
+
 #include <cstdint>
 #include <cstdio>
 
@@ -14,8 +16,10 @@ bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
         return true;
     }
 
-    std::fprintf(stderr, "bof3: cannot map %s at 0x%08X (error %lu)\n", what, address,
-                 GetLastError());
+    Log::Error("system",
+               "cannot reserve {} bytes for \"{}\" at 0x{:08X} (Windows error {}); close other "
+               "programs and start again",
+               size, what, address, GetLastError());
     if (got) {
         VirtualFree(got, 0, MEM_RELEASE);
     }

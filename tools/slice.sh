@@ -23,11 +23,11 @@ boot() {
     local name=$1; shift
     echo "== $name: boot through the overlays to the title screen"
     timeout 180 "$exe" "$@" --dump-vram 900 "$build/$name.ppm" >"$build/$name.log" 2>&1
-    grep -v '^\[I\]\|ResetGraph\|low-RAM' "$build/$name.log" | tail -n 6
+    grep -v 'DEBUG\|ResetGraph' "$build/$name.log" | tail -n 6
     if grep -q "the game called\|memory fault" "$build/$name.log"; then
         echo "FAIL: a call or access the port cannot serve"; return 1
     fi
-    grep -q "VRAM .* written" "$build/$name.log" || { echo "FAIL: did not reach frame 900"; return 1; }
+    grep -q "VRAM image" "$build/$name.log" || { echo "FAIL: did not reach frame 900"; return 1; }
     [ -n "${ref:-}" ] || { echo "SKIP: no reference (cargo not found)"; return 0; }
     # The port skips the logo movie, so its frame 900 is the interpreter's settled title (frame 1920).
     python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 320,0,704,512 --min 1.0 &&
@@ -50,3 +50,11 @@ if [ -n "${BOF3_TREE:-}" ]; then
 else
     echo "SKIP: extracted folder (set BOF3_TREE)"
 fi
+
+echo "== log: a normal start at Info reads as the golden file and is silent after ready"
+timeout 180 "$exe" --headless --frames 600 --log-file "$build/quiet.log" --out "$build/quiet" --disc "$BOF3_DISC" >/dev/null 2>&1
+sed -E 's/^[0-9:.]{12}  //; s/disc image .*\.cue/disc image PATH/; s/driver [a-z0-9_]+/driver NAME/; s/[0-9]+(\.[0-9]+)?/N/g' "$build/quiet.log" |
+    diff - tests/golden/start.log || { echo "FAIL: the Info lines of a start changed"; exit 1; }
+late=$(awk '/ ready in /{r=1;next} /frames reached/{r=0} r' "$build/quiet.log" | wc -l)
+[ "$late" -eq 0 ] || { echo "FAIL: $late log lines after ready"; exit 1; }
+echo "OK: log"

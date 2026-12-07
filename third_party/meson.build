@@ -64,7 +64,11 @@ psyz_list = run_command(
 fs.read(psyz_root / 'CMakeLists.txt')
 psyz_sources = []
 foreach s : psyz_list.stdout().strip().split('\n')
-    if s not in ['src/psyz/libsnd.c', '../decomp/src/libsnd/ssstop.c']
+    if s not in [
+        'src/psyz/libsnd.c',
+        '../decomp/src/libsnd/ssstop.c',
+        '../decomp/src/libsnd/decres.c',
+    ]
         psyz_sources += psyz_root / s
     endif
 endforeach

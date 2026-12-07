@@ -1,3 +1,5 @@
+#include "core/disc_sentence.h"
+#include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "dev/call_redirect.h"
@@ -13,6 +15,7 @@
 #include "machine.h"
 #include "observe.h"
 #include "program_loader.h"
+#include "sdl_log.h"
 #include "spu_log.h"
 #include "window_state.h"
 #include <psyz/audio.h>
@@ -21,10 +24,12 @@
 #include <psyz/video.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -36,25 +41,7 @@
 
 namespace {
 constexpr std::string_view kSettingsFile = "bof3.toml";
-
-void FirstRun(const std::filesystem::path& settings_dir) {
-    std::fprintf(stderr,
-                 "bof3: no game disc found.\n"
-                 "\n"
-                 "Point bof3 at your copy of Breath of Fire III (USA, %s):\n"
-                 "  - pass the .cue file or the extracted folder: bof3 \"Game.cue\"\n"
-                 "  - drop the .cue file on bof3\n"
-                 "  - put bof3 beside the extracted files (SYSTEM.CNF, BIN/)\n"
-                 "\n"
-                 "To remember it, add these two lines to\n"
-                 "  %s\n"
-                 "  [disc]\n"
-                 "  path = \"/path/to/it\"\n"
-                 "\n"
-                 "Run 'bof3 --help' for all options.\n",
-                 bof3::generated::kDiscIdentity.serial,
-                 (settings_dir / kSettingsFile).string().c_str());
-}
+constexpr std::string_view kLogFile = "bof3.log";
 
 struct Press {
     std::uint16_t mask;
@@ -85,8 +72,8 @@ std::optional<std::vector<Press>> ReadInputScript(const std::filesystem::path& p
             long from = 0;
             long until = 0;
             if (std::sscanf(word.c_str(), "%x@%ld-%ld", &mask, &from, &until) != 3) {
-                std::fprintf(stderr, "bof3: %s: not MASK@FROM-UNTIL: %s\n", path.string().c_str(),
-                             word.c_str());
+                bof3::Log::Error("input", R"("{}" holds "{}" where MASK@FROM-UNTIL was expected)",
+                                 path.string(), word);
                 return std::nullopt;
             }
             presses.push_back({static_cast<std::uint16_t>(mask), from, until});
@@ -114,6 +101,7 @@ void Shutdown(int status, const char* why) {
     bof3::CloseSpuLog();
     bof3::ReportStubs();
     bof3::observe::WriteReport(status, why);
+    bof3::Log::Close();
     std::fflush(nullptr);
 }
 
@@ -129,9 +117,9 @@ void Shutdown(int status, const char* why) {
         std::fprintf(out, "P6\n%d %d\n255\n", width, height);
         std::fwrite(rgb, kBytesPerPixel, pixels, out);
         std::fclose(out);
-        std::printf("bof3: VRAM %dx%d written to %s\n", width, height, path);
+        bof3::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, path);
     } else {
-        std::fprintf(stderr, "bof3: VRAM dump failed\n");
+        bof3::Log::Error("video", "cannot write the VRAM image to \"{}\"", path);
     }
 
     std::free(rgb);
@@ -201,11 +189,12 @@ void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     for (const bof3::ProgramImage& image : bof3::generated::kProgramImages) {
         total += image.functions.size();
     }
-    std::fprintf(stderr, "bof3: %zu of %zu game functions have no native body yet%s\n",
-                 missing.size(), total, list ? ":" : " (--list-missing names them)");
+    bof3::Log::Print(list ? bof3::Log::Level::Info : bof3::Log::Level::Debug, "game",
+                     "{} of {} game functions have no native body yet; --list-missing names them",
+                     missing.size(), total);
     if (list) {
         for (const bof3::ImageFunction* f : missing) {
-            std::fprintf(stderr, "  0x%08X %s\n", f->address, f->name);
+            bof3::Log::Info("game", "no native body for \"{}\" at 0x{:08X}", f->name, f->address);
         }
     }
 }
@@ -217,26 +206,68 @@ std::filesystem::path SettingsIn(const bof3::Options& options, const std::filesy
     return dir.empty() ? dir : dir / kSettingsFile;
 }
 
-std::unique_ptr<bof3::DiscSource> LocateOrBrowse(const App& app,
-                                                 const std::filesystem::path& exe_dir,
-                                                 std::optional<std::filesystem::path>& browsed) {
-    std::error_code ec;
-    const auto candidates =
-        bof3::DiscCandidates(app.options, app.settings, exe_dir, std::filesystem::current_path(ec));
-    if (auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout)) {
-        return disc;
+bool Windowed(const bof3::Options& options) {
+    return !options.headless && options.dump_after <= 0 && options.soak_seed == 0 &&
+           options.input_script.empty() && !options.load_only && !options.list_missing;
+}
+
+void Fatal(const App& app, std::string_view sentence) {
+    bof3::Log::Error("game", "{}", sentence);
+    if (Windowed(app.options)) {
+        bof3::ShowFatal(sentence);
     }
-    const bool interactive = !app.options.load_only && !app.options.list_missing &&
-                             !app.options.headless && app.options.dump_after <= 0;
-    if (!interactive) {
+}
+
+std::string Verify(bof3::DiscSource& disc) {
+    const bof3::DiscIdentity& identity = bof3::generated::kDiscIdentity;
+    const auto wrong = bof3::CheckIdentity(disc, identity);
+    if (!wrong) {
+        return {};
+    }
+    std::optional<std::string> found;
+    if (const auto system = disc.ReadFile("SYSTEM.CNF")) {
+        found = bof3::SerialInSystemCnf(
+            {reinterpret_cast<const char*>(system->data()), system->size()});
+    }
+    return bof3::WrongDiscSentence(found, identity.serial, identity.region, *wrong);
+}
+
+std::unique_ptr<bof3::DiscSource> OpenChosen(const std::filesystem::path& path,
+                                             std::string& problem) {
+    const std::array one = {path};
+    auto disc = bof3::LocateDisc(one, bof3::generated::kDiscLayout);
+    if (!disc) {
+        problem = std::format(
+            R"("{}" holds no Breath of Fire III disc. Drop its .cue file, or the folder with SYSTEM.CNF in it.)",
+            path.string());
         return nullptr;
     }
-    browsed = bof3::BrowseDiscFolder(exe_dir);
-    if (!browsed) {
-        return nullptr;
+    problem = Verify(*disc);
+    return problem.empty() ? std::move(disc) : nullptr;
+}
+
+void ConfigureLogging(const App& app, const std::filesystem::path& settings_dir) {
+    auto level = bof3::Log::Level::Info;
+    for (const std::string& name : {app.settings.log_level, app.options.log_level}) {
+        if (name.empty()) {
+            continue;
+        }
+        if (const auto parsed = bof3::Log::ParseLevel(name)) {
+            level = *parsed;
+        } else {
+            bof3::Log::Warn("settings",
+                            R"("{}" is not a log level (error, warn, info or debug); using "info")",
+                            name);
+        }
     }
-    const std::array picked = {*browsed};
-    return bof3::LocateDisc(picked, bof3::generated::kDiscLayout);
+    bof3::Log::SetLevel(bof3::Log::Shift(level, app.options.verbosity));
+    std::filesystem::path file = app.options.log_file;
+    if (file.empty() && Windowed(app.options) && !settings_dir.empty()) {
+        file = settings_dir / kLogFile;
+    }
+    if (!file.empty()) {
+        bof3::Log::Open(file);
+    }
 }
 
 std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path& settings_dir) {
@@ -244,36 +275,46 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     const std::filesystem::path exe_dir = bof3::ExecutableDir();
     const std::filesystem::path settings_path = SettingsIn(app.options, settings_dir);
     app.settings = bof3::ReadSettings(settings_path);
+    ConfigureLogging(app, settings_dir);
     const std::filesystem::path preferred_dir = exe_dir.empty() ? settings_dir : exe_dir;
     app.settings_file = std::filesystem::exists(settings_path, ec)
                             ? settings_path
                             : SettingsIn(app.options, preferred_dir);
-    std::optional<std::filesystem::path> browsed;
-    auto disc = LocateOrBrowse(app, exe_dir, browsed);
+    std::error_code cwd_error;
+    const auto candidates = bof3::DiscCandidates(app.options, app.settings, exe_dir,
+                                                 std::filesystem::current_path(cwd_error));
+    auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout);
+    std::string problem = disc ? Verify(*disc) : "No Breath of Fire III disc was found.";
+    if (disc && !problem.empty()) {
+        bof3::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
+                         problem);
+        disc.reset();
+    } else if (!disc) {
+        bof3::Log::Error(
+            "disc",
+            R"(no Breath of Fire III disc found; pass its .cue file or extracted folder as "bof3 DISC", put bof3 beside the extracted files, or set path under [disc] in "{}" (supported: serial {}))",
+            (settings_dir / kSettingsFile).string(), bof3::generated::kDiscIdentity.serial);
+    }
+    std::optional<std::filesystem::path> picked;
+    if (!disc && Windowed(app.options)) {
+        bof3::AskForDisc(problem, [&](const std::filesystem::path& path) {
+            std::string why;
+            disc = OpenChosen(path, why);
+            if (disc) {
+                picked = path;
+            }
+            return why;
+        });
+    }
     if (!disc) {
-        if (browsed) {
-            bof3::ShowDiscError("No Breath of Fire III disc (.cue or extracted files) found in:\n" +
-                                browsed->string());
-        }
-        FirstRun(settings_dir);
         return nullptr;
     }
-
-    if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
-        std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(),
-                     wrong->c_str());
-        if (browsed) {
-            bof3::ShowDiscError("The selected folder does not hold Breath of Fire III (USA):\n" +
-                                *wrong);
-        }
-        return nullptr;
+    if (picked && bof3::SaveDiscSetting(app.settings_file, *picked)) {
+        bof3::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
+                        app.settings_file.string());
     }
-    if (browsed) {
-        if (bof3::SaveDiscSetting(app.settings_file, *browsed)) {
-            std::printf("bof3: remembered disc folder in %s\n", app.settings_file.string().c_str());
-        }
-    }
-    std::printf("bof3: %s\n", disc->Describe().c_str());
+    bof3::Log::Info("disc", "{} (serial {})", disc->Describe(),
+                    bof3::generated::kDiscIdentity.serial);
     return disc;
 }
 
@@ -300,9 +341,38 @@ bool PrepareToRun(App& app, const bof3::Machine& machine) {
     return true;
 }
 
+bool LoadInputScript(App& app) {
+    if (app.options.input_script.empty()) {
+        return true;
+    }
+    auto presses = ReadInputScript(app.options.input_script);
+    if (!presses) {
+        bof3::Log::Error("input", R"(cannot read the input script "{}")",
+                         app.options.input_script.string());
+        return false;
+    }
+    app.presses = std::move(*presses);
+    return true;
+}
+
+void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point started) {
+    bof3::Pads pads;
+    bool first_frame = true;
+    while (machine.RunFrame(pads).running) {
+        pads = AfterFrame();
+        if (first_frame) {
+            first_frame = false;
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            bof3::Log::Info("game", "ready in {} ms",
+                            std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+        }
+    }
+}
+
 }
 
 int main(int argc, char** argv) {
+    const auto started = std::chrono::steady_clock::now();
     static App app{};
     app.options = bof3::ParseOptions(argc, argv);
     if (app.options.help || app.options.help_all) {
@@ -311,15 +381,10 @@ int main(int argc, char** argv) {
     }
     app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
     g_app = &app;
-    if (!app.options.input_script.empty()) {
-        auto presses = ReadInputScript(app.options.input_script);
-        if (!presses) {
-            std::fprintf(stderr, "bof3: cannot read the input script %s\n",
-                         app.options.input_script.string().c_str());
-            return 2;
-        }
-        app.presses = std::move(*presses);
+    if (!LoadInputScript(app)) {
+        return 2;
     }
+    bof3::InstallSdlLog();
     bof3::observe::Start(app.options, bof3::generated::kProgramImages);
 
     const auto disc = OpenDisc(app, bof3::SettingsDir());
@@ -328,6 +393,9 @@ int main(int argc, char** argv) {
     }
     const auto machine = bof3::Machine::Boot(*disc, Shutdown);
     if (!machine) {
+        Fatal(app,
+              "The game could not start. Start bof3 again; if it keeps failing, check that the "
+              "disc is intact.");
         return 1;
     }
 
@@ -336,13 +404,13 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!PrepareToRun(app, *machine)) {
+        Fatal(app,
+              "The game could not set up its window or sound. Close other programs that use them "
+              "and start bof3 again.");
         return 1;
     }
 
-    bof3::Pads pads;
-    while (machine->RunFrame(pads).running) {
-        pads = AfterFrame();
-    }
+    RunGame(*machine, started);
     Shutdown(0, "the game returned");
     return 0;
 }

@@ -1,5 +1,6 @@
 #include "observe.h"
 
+#include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "dev/call_redirect.h"
@@ -364,7 +365,7 @@ void WriteReport(int status, const char* reason) {
 }
 
 void Finish(int status, const char* reason) {
-    std::fprintf(stderr, "bof3: %s after %ld frames\n", reason, g_state.frame.load());
+    Log::Info("game", "{} after {} frames", reason, g_state.frame.load());
     ReportStubs();
     WriteReport(status, reason);
     CloseAudioOut();

@@ -153,7 +153,14 @@ void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel) {
 
     if (vel == 0) {
         for (i = 0; i < _SsVmMaxVoice; i++) {
-            if (IsChannelVoice(i, sep, channel) && _svm_voice[i].note == note) {
+            struct SpuVoice* v = &_svm_voice[i];
+            if (v->note != note || v->prog != prog || v->seq_sep_no != sep ||
+                v->vabId != score->vab_id) {
+                continue;
+            }
+            if (v->vag_idx == NOISE_VAG) {
+                vmNoiseOff(i);
+            } else {
                 _svm_cur.voice = i;
                 _SsVmKeyOffNow(0);
             }
@@ -458,6 +465,51 @@ void _SsVmGetSeqVol(short sep, short* voll, short* volr) {
     struct SeqStruct* score = Score(sep & 0xFF, (sep >> 8) & 0xFF);
     *voll = (short)score->voll;
     *volr = (short)score->volr;
+}
+
+static void SetSeqVol(short access, short seq, int left, int right) {
+    _SsVmSetSeqVol(SEQ_SEP(access, seq), (u16)left, (u16)right, 1);
+}
+
+void _SsSndDecrescendo(short access, short seq) {
+    struct SeqStruct* score = Score(access, seq);
+    u16 voll, volr;
+    int rate = score->unk4C;
+
+    score->v_time_r--;
+    if (rate > 0) {
+        if (score->v_time_r % rate == 0) {
+            score->vol_r--;
+            if (score->vol_r <= 0) {
+                score->flags &= ~SEQ_FLAG_DECRESCENDO;
+            } else {
+                _SsVmGetSeqVol(SEQ_SEP(access, seq), (short*)&voll, (short*)&volr);
+                if (voll - score->vol_r <= 0 || volr - score->vol_r <= 0 || voll == 1) {
+                    SetSeqVol(access, seq, 1, 1);
+                } else {
+                    SetSeqVol(access, seq, voll - 1, volr - 1);
+                }
+            }
+        }
+    } else {
+        score->vol_r += rate;
+        if (score->vol_r <= 0) {
+            score->flags &= ~SEQ_FLAG_DECRESCENDO;
+        } else {
+            _SsVmGetSeqVol(SEQ_SEP(access, seq), (short*)&voll, (short*)&volr);
+            if ((unsigned)score->vol_l < (unsigned)((score->v_time_l - score->v_time_r) * -rate)) {
+                SetSeqVol(access, seq, 1, 1);
+            } else if (-rate < voll) {
+                SetSeqVol(access, seq, voll + rate, volr + rate);
+            } else {
+                score->flags &= ~SEQ_FLAG_DECRESCENDO;
+            }
+        }
+    }
+    if (score->v_time_r == 0 || score->vol_r == 0) {
+        score->flags &= ~SEQ_FLAG_DECRESCENDO;
+    }
+    _SsVmGetSeqVol(SEQ_SEP(access, seq), (short*)&score->unk5C, (short*)&score->unk5E);
 }
 
 static void SetDecrescendo(short access, short seq, short vol, long v_time) {

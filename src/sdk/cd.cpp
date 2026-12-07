@@ -1,6 +1,7 @@
 #include "sdk/cd.h"
 
 #include "core/call_hooks.h"
+#include "core/log.h"
 #include "disc/disc_source.h"
 
 #include <psyz/cd.h>
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -70,7 +70,9 @@ bool AttachDisc(DiscSource& source) {
         if (Psyz_CdSetDiskPath(path.c_str()) == 0) {
             return true;
         }
-        std::fprintf(stderr, "bof3: PsyZ cannot read the CUE sheet %s\n", path.c_str());
+        Log::Error("disc",
+                   "cannot read the CUE sheet \"{}\"; check that its .bin files sit beside it",
+                   path);
         return false;
     }
     Psyz_CdSetReadCB(ReadSector);

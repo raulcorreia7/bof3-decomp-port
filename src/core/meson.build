@@ -1,3 +1,13 @@
+log_lib = static_library(
+    'bof3_log',
+    'log.cpp',
+    include_directories: 'include',
+    cpp_args: port_warnings,
+)
+log_dep = declare_dependency(
+    include_directories: 'include',
+    link_with: log_lib,
+)
 core_lib = static_library(
     'bof3_core',
     'address_space.cpp',
@@ -7,10 +17,11 @@ core_lib = static_library(
     'overlay_registry.cpp',
     'psx_exe.cpp',
     include_directories: 'include',
-    dependencies: toml_dep,
+    dependencies: [toml_dep, log_dep],
     cpp_args: port_warnings,
 )
 core_dep = declare_dependency(
+    dependencies: log_dep,
     include_directories: 'include',
     link_with: core_lib,
 )

@@ -7,6 +7,10 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- A log: `bof3.log` in the user folder (the last run is kept), one sentence per event, with
+  `--log-level`, `--log-file`, `-v` and `-q`, and `[log] level` in `bof3.toml`. SDL's and PsyZ's
+  messages join it.
+
 - Music: the port plays the game's own sequences (SEQ and SEP) through the one SPU mixer.
 
 - Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on

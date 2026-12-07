@@ -1,6 +1,7 @@
 #include "core/address_space.h"
 #include "core/call_hooks.h"
 #include "core/keybindings.h"
+#include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
@@ -247,6 +248,11 @@ void CheckCommandLine() {
     CHECK(Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all);
     CHECK(Parse({"bof3", "/tmp"}).disc == "/tmp");
 
+    const Options quiet =
+        Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-file", "/l.log"});
+    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" && quiet.log_file == "/l.log");
+    CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
+
     const Options none = Parse({"bof3", "notes.txt"});
     CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_after == 0 &&
           none.internal_res == 0 && none.soak_seed == 0);
@@ -260,10 +266,11 @@ void CheckSettingsFile() {
     std::ofstream(folder / "good.toml") << "[disc]\npath = \"/games/bof3\"\n"
                                         << "[video]\ninternal_res = 2\n"
                                         << "[window]\nwidth = 960\nheight = 720\n"
+                                        << "[log]\nlevel = \"warn\"\n"
                                         << "[input.keys]\ncross = \"J\"\n";
     const Settings good = ReadSettings(folder / "good.toml");
     CHECK(good.disc == "/games/bof3" && good.internal_res == 2);
-    CHECK(good.window_width == 960 && good.window_height == 720);
+    CHECK(good.window_width == 960 && good.window_height == 720 && good.log_level == "warn");
     CHECK(ReadSettings(folder / "absent.toml").disc.empty());
     CHECK(ReadSettings({}).disc.empty());
 
@@ -286,6 +293,61 @@ void CheckSettingsFile() {
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
     CHECK(kept.keys[static_cast<std::size_t>(PadButton::Cross)] == std::vector<std::string>{"J"});
     fs::remove_all(folder);
+}
+
+std::vector<std::string> ReadLines(const fs::path& file, std::size_t mask) {
+    std::ifstream in(file);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);) {
+        lines.push_back(line.substr(mask));
+    }
+    return lines;
+}
+
+void CheckLog() {
+    constexpr std::size_t kStamp = std::string_view("12:04:07.312  ").size();
+    CHECK(Log::ParseLevel("warn") == Log::Level::Warn && !Log::ParseLevel("loud"));
+    CHECK(Log::Shift(Log::Level::Info, 1) == Log::Level::Debug);
+    CHECK(Log::Shift(Log::Level::Info, -1) == Log::Level::Warn);
+    CHECK(Log::Shift(Log::Level::Error, -5) == Log::Level::Error);
+
+    const fs::path dir = fs::temp_directory_path() / "bof3_log_test";
+    fs::remove_all(dir);
+    const fs::path file = dir / "bof3.log";
+    Log::SetStderr(false);
+    Log::SetLevel(Log::Level::Info);
+    CHECK(Log::Open(file));
+    Log::Info("disc", "disc image \"{}\" (serial {})", "a.cue", "SLUS-00422");
+    Log::Debug("game", "hidden");
+    Log::Warn("audio", "device lost, reopening \"{}\"", "Speakers");
+    Log::Info("game", "ready in {} ms", 812);
+    const std::size_t ready = ReadLines(file, kStamp).size();
+    for (int frame = 0; frame < 600; ++frame) {
+        Log::Debug("game", "frame {}", frame);
+    }
+    CHECK(ReadLines(file, kStamp).size() == ready);
+    for (int i = 0; i < 3; ++i) {
+        Log::Warn("input", "pad lost");
+    }
+    Log::Error("game", "stopped");
+    Log::Close();
+    const std::vector<std::string> want = {
+        "INFO  disc    disc image \"a.cue\" (serial SLUS-00422)",
+        "WARN  audio   device lost, reopening \"Speakers\"",
+        "INFO  game    ready in 812 ms",
+        "WARN  input   pad lost",
+        "WARN  input   last message repeated 2 times",
+        "ERROR game    stopped",
+    };
+    CHECK(ReadLines(file, kStamp) == want);
+
+    CHECK(Log::Open(file));
+    Log::Info("game", "second run");
+    Log::Close();
+    CHECK(ReadLines(file, kStamp) == std::vector<std::string>{"INFO  game    second run"});
+    CHECK(ReadLines(dir / "bof3.previous.log", kStamp) == want);
+    fs::remove_all(dir);
+    Log::SetStderr(true);
 }
 
 void CheckSearchOrder() {
@@ -338,6 +400,7 @@ void TestOptions() {
     CheckSettingsFile();
     CheckSearchOrder();
     CheckKeybindings();
+    CheckLog();
 }
 
 }

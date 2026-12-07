@@ -78,7 +78,8 @@ image, one install path) is the surface such a port would hook; this one adds no
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
 
 1. **Game C.** The unit is compiled as is, with `src/game/bof3_port.h` forced first and the PsyQ 3.7
-   headers from `src/sdk/psyq37` and the decomp's `include/psyq`.
+   headers from the decomp's `include/psyq` (a system include path, the SDK's own files), found
+   through `src/game/compat` first.
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
    `src/sdk/psyz_renames.txt` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
@@ -200,3 +201,20 @@ Measured, not planned. Each needs the decomp's help, so they wait for its typed-
   dispatch (a compiler pass, or a decomp seam routing retail function pointers through one macro).
   It is the only form that reaches every OS and architecture; it comes after the x86 line plays
   start to finish.
+
+## SDK headers
+
+The game compiles against the decomp's `include/psyq` (the PsyQ 3.7 headers as shipped, a system
+include path) and its `include/types.h`. PsyZ's headers build PsyZ and `src/sdk` only. The one port
+header on the game's path is `src/game/compat/inline_c.h`, found before the SDK's file of the same
+name:
+
+- `#include_next <inline_c.h>` keeps every macro the game does not use as the SDK wrote it. The
+  SDK's file has no include guard, so a second include would undo the lines below; this header has
+  one.
+- `gte_ldv0`, `gte_ldv3c`, `gte_rtps`, `gte_rtpt`, `gte_stsxy`, `gte_stsxy2`, `gte_stsxy3` and
+  `gte_stszotz` are MIPS inline assembly in the SDK, which a host cannot run. Each is redefined on
+  PsyZ's GTE data and command registers; the register numbers and commands are the macro's own.
+
+No other SDK header is replaced. `asm.h` needs no stand-in: the game builds with `-DLANGUAGE_C`,
+which hides the register names that collide with C members.

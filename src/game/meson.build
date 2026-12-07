@@ -2,7 +2,7 @@
 # database lists its units; tools/gen_image.py groups them by compile line at configure (it
 # reads the database and the units' objects and compiles nothing) and writes the shim headers.
 # A unit that does not build stops the build: nothing is probed or dropped.
-shim_dir = meson.current_source_dir() / '../sdk/psyq37'
+shim_dir = meson.current_source_dir() / 'compat'
 prelude = meson.current_source_dir() / 'bof3_port.h'
 resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
 gen_image = meson.project_source_root() / 'tools/gen_image.py'
@@ -56,7 +56,8 @@ game_args = [
     '-I' + shim_dir,
     '-I' + decomp_dir / 'src',
     '-I' + decomp_dir / 'include',
-    '-I' + decomp_dir / 'include/psyq',
+    '-isystem',
+    decomp_dir / 'include/psyq',
 ]
 
 dep_files = []

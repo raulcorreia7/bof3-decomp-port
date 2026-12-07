@@ -7,11 +7,12 @@ set -u
 disc=$1
 seed=${2:-1}
 frames=${3:-6000}
+build=${BUILD_DIR:-build/linux-i686}
 out=build/observe/soak
 mkdir -p "$out"
 while :; do
     run="$out/seed-$seed"
-    build/meson/src/app/bof3 --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
+    "$build/src/app/bof3" --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
     status=$?
     if [ "$status" -eq 0 ]; then
         rm -rf "$run"

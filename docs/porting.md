@@ -7,8 +7,8 @@ Two jobs: bringing the port up on a new platform, and finding where the port and
 The port needs a 32-bit x86 process that can map memory at 0x80000000. On another OS with that, the
 work is small and in a fixed order; each step has a check.
 
-1. **Toolchain.** Add `cross/<triple>.ini`. Check:
-   `meson setup build/<name> --cross-file cross/<triple>.ini` configures.
+1. **Toolchain.** Add `cross/<triple>.cmake` (and a preset in `CMakePresets.json`). Check:
+   `cmake -S . -B build/<name> -G Ninja -DCMAKE_TOOLCHAIN_FILE=cross/<triple>.cmake` configures.
 1. **`os`.** Write `src/os/memory_<os>.cpp`: `MapFixed` (memory at a fixed address, read and write)
    and `SetExecutable` (page protection). Check: `make test` maps RAM and installs thunks.
 1. **`dev`.** Write `src/dev/fault_<os>.cpp`: the access-fault and breakpoint hook with the eight
@@ -27,7 +27,7 @@ differs, then fix the cause where it lives.
 
 1. **Reproduce.** `make soak DISC=GAME.cue` runs seeds of random input headless; a failure writes a
    report with the stack ([observe.md](observe.md)).
-   `addr2line -f -i -e build/meson/src/app/bof3 ADDR` names the stack addresses.
+   `addr2line -f -i -e build/linux-i686/src/app/bof3 ADDR` names the stack addresses.
 1. **Narrow to a function.** `make diff DISC=GAME.cue FUNC=Name SEED=1 FRAMES=1200` runs one
    function natively and as retail MIPS from the same RAM and registers, and compares the results.
    Walk down the callees until the results differ.

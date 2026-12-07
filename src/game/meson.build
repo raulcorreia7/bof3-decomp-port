@@ -187,7 +187,14 @@ dispatch = custom_target(
 program_images_cpp = dispatch[0]
 overlays_ld = dispatch[1]
 
-game_objects = []
+usa_interface_lib = static_library(
+    'bof3_usa_interface',
+    'usa_interface.cpp',
+    include_directories: 'include',
+    cpp_args: port_warnings,
+)
+
+game_objects = [usa_interface_lib.extract_all_objects(recursive: false)]
 foreach lib : resident_libs
     game_objects += lib.extract_all_objects(recursive: false)
 endforeach

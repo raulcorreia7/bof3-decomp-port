@@ -42,11 +42,13 @@ public:
 
 std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue);
 
-bool HoldsExtractedDisc(const std::filesystem::path& folder);
+bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe);
 
-std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root);
+std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
+                                              std::string_view boot_exe);
 
-std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates);
+std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
+                                       std::string_view boot_exe);
 
 std::string Sha1Hex(std::span<const std::uint8_t> data);
 

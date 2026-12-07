@@ -5,6 +5,7 @@
 #include "core/overlay_registry.h"
 #include "disc/disc_source.h"
 #include "game/images.h"
+#include "game/interface.h"
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
@@ -43,9 +44,6 @@ extern "C" int VSyncCallbacks(int ch, void (*f)());
 namespace {
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::string_view kLogFile = "bof3.log";
-constexpr std::string_view kSupportedSerial = "SLUS-00422";
-constexpr std::string_view kSupportedRegion = "USA";
-constexpr std::string_view kBootExe = "SLUS_004.22";
 constexpr int kVSyncClockChannel = 7;
 
 std::optional<bof3::InputScript> ReadInputScript(const std::filesystem::path& path) {
@@ -208,36 +206,37 @@ void Fatal(const App& app, std::string_view sentence) {
     }
 }
 
-std::string Verify(bof3::DiscSource& disc) {
+std::string Verify(bof3::DiscSource& disc, const bof3::GameInterface& game) {
     const auto system = disc.ReadFile("SYSTEM.CNF");
     if (!system) {
-        return bof3::WrongDiscSentence(std::nullopt, kSupportedSerial, kSupportedRegion,
+        return bof3::WrongDiscSentence(std::nullopt, game.serial, game.region,
                                        "SYSTEM.CNF is missing");
     }
     const auto found =
         bof3::SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
-    if (found != kSupportedSerial) {
-        return bof3::WrongDiscSentence(found, kSupportedSerial, kSupportedRegion,
-                                       "SYSTEM.CNF does not boot SLUS-00422");
+    if (found != game.serial) {
+        return bof3::WrongDiscSentence(found, game.serial, game.region,
+                                       std::format("SYSTEM.CNF does not boot {}", game.serial));
     }
-    if (!disc.Find(kBootExe)) {
-        return bof3::WrongDiscSentence(found, kSupportedSerial, kSupportedRegion,
-                                       "SLUS_004.22 is missing");
+    if (!disc.Find(game.boot_exe)) {
+        return bof3::WrongDiscSentence(found, game.serial, game.region,
+                                       std::format("{} is missing", game.boot_exe));
     }
     return {};
 }
 
 std::unique_ptr<bof3::DiscSource> OpenChosen(const std::filesystem::path& path,
+                                             const bof3::GameInterface& game,
                                              std::string& problem) {
     const std::array one = {path};
-    auto disc = bof3::LocateDisc(one);
+    auto disc = bof3::LocateDisc(one, game.boot_exe);
     if (!disc) {
         problem = std::format(
             R"("{}" holds no Breath of Fire III disc. Drop its .cue file, or the folder with SYSTEM.CNF in it.)",
             path.string());
         return nullptr;
     }
-    problem = Verify(*disc);
+    problem = Verify(*disc, game);
     return problem.empty() ? std::move(disc) : nullptr;
 }
 
@@ -278,8 +277,9 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     std::error_code cwd_error;
     const auto candidates = bof3::DiscCandidates(app.options, app.settings, exe_dir,
                                                  std::filesystem::current_path(cwd_error));
-    auto disc = bof3::LocateDisc(candidates);
-    std::string problem = disc ? Verify(*disc) : "No Breath of Fire III disc was found.";
+    const bof3::GameInterface& game = *bof3_game_api();
+    auto disc = bof3::LocateDisc(candidates, game.boot_exe);
+    std::string problem = disc ? Verify(*disc, game) : "No Breath of Fire III disc was found.";
     if (disc && !problem.empty()) {
         bof3::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
                          problem);
@@ -288,13 +288,13 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
         bof3::Log::Error(
             "disc",
             R"(no Breath of Fire III disc found; pass its .cue file or extracted folder as "bof3 DISC", put bof3 beside the extracted files, or set path under [disc] in "{}" (supported: serial {}))",
-            (settings_dir / kSettingsFile).string(), kSupportedSerial);
+            (settings_dir / kSettingsFile).string(), game.serial);
     }
     std::optional<std::filesystem::path> picked;
     if (!disc && Windowed(app.options)) {
         bof3::AskForDisc(problem, [&](const std::filesystem::path& path) {
             std::string why;
-            disc = OpenChosen(path, why);
+            disc = OpenChosen(path, game, why);
             if (disc) {
                 picked = path;
             }
@@ -308,7 +308,7 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
         bof3::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
     }
-    bof3::Log::Info("disc", "{} (serial {})", disc->Describe(), kSupportedSerial);
+    bof3::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
 }
 

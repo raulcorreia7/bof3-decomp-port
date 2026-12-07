@@ -112,8 +112,10 @@ std::vector<std::string> CollectSubfiles(
 
 class ExtractedTree final : public DiscSource {
 public:
-    explicit ExtractedTree(std::filesystem::path root)
-        : root_(std::move(root)), index_(IndexFiles(root_)) {
+    ExtractedTree(std::filesystem::path root, std::string_view boot_exe)
+        : root_(std::move(root)),
+          boot_exe_(disc::NormalizePath(boot_exe)),
+          index_(IndexFiles(root_)) {
         std::uint32_t next_lba = 0;
         files_.reserve(index_.size());
         for (const auto& [path, disk_path] : index_) {
@@ -152,7 +154,9 @@ public:
                              .size = FileSize(index_.at(subfiles[i]))});
         }
         BindRoot(bound, index_, "SYSTEM.CNF", slot_lbas[slot_lbas.size() - 2]);
-        BindRoot(bound, index_, "SLUS_004.22", slot_lbas[slot_lbas.size() - 1]);
+        if (!boot_exe_.empty()) {
+            BindRoot(bound, index_, boot_exe_, slot_lbas[slot_lbas.size() - 1]);
+        }
         std::ranges::sort(bound, {}, &TreeFile::lba);
         files_ = std::move(bound);
     }
@@ -217,26 +221,32 @@ private:
     }
 
     std::filesystem::path root_;
+    std::string boot_exe_;
     std::map<std::string, std::filesystem::path> index_;
     std::vector<TreeFile> files_;
 };
 
 }
 
-bool HoldsExtractedDisc(const std::filesystem::path& folder) {
+bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe) {
+    const std::string want_exe = disc::NormalizePath(boot_exe);
+    if (want_exe.empty()) {
+        return false;
+    }
     bool has_cnf = false;
     bool has_exe = false;
     std::error_code ec;
     for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
         const std::string name = disc::NormalizePath(entry.path().filename().string());
         has_cnf = has_cnf || name == "SYSTEM.CNF";
-        has_exe = has_exe || name == "SLUS_004.22";
+        has_exe = has_exe || name == want_exe;
     }
     return has_cnf && has_exe;
 }
 
-std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root) {
-    return std::make_unique<ExtractedTree>(root);
+std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
+                                              std::string_view boot_exe) {
+    return std::make_unique<ExtractedTree>(root, boot_exe);
 }
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw) {

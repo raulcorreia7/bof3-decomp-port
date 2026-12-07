@@ -18,7 +18,7 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 | line                                                | test                                                   | state       |
 | --------------------------------------------------- | ------------------------------------------------------ | ----------- |
 | boot to title                                       | `make slice`: title VRAM against psx-machine, CUE+tree | partial     |
-| new game to the first field map                     | lockstep route `new-game`                              | not started |
+| new game to the first field map                     | lockstep route `new-game`                              | partial     |
 | field, towns, world map                             | lockstep routes per chapter                            | not started |
 | random and boss battles                             | lockstep route `battle`                                | not started |
 | menus, shop, camp                                   | lockstep route `menus`                                 | not started |
@@ -172,14 +172,40 @@ points alone are 367 lines.
   actor slots of a 30-entry array; `-fno-aggressive-loop-optimizations` closes the class, and
   `tools/survey.py hazards` lists the sites where retail indexes past a declared size. Program
   images activate from the EMI copy handler when their copy entry completes.
-- **With random input (`--seed`)** a new game reaches the name entry. Every seed tried (1, 1001,
-  2001, 3001) then hangs entering area 24 (`emi/world00/area024/14`): `Area_RunSetupChainBody` loops
-  on a setup opcode its switch does not handle, so the script cursor is out of step with the data.
-  The per-function differential test is the way to find which function moved it.
+- **Scripted route (`tests/routes/new-game.txt`, `--input`)**: title, New Game, the default name,
+  the Dauna Mine prologue, the first battle (the whelp against Mogu and Gary, frame 4,133), then the
+  whelp under player control in area 24 from frame ~9,000; the script has no movement after that. 12
+  of 428 program images exercised. The name-entry screen matches psx-machine at 0.982 in both
+  display buffers (the same presses, shifted by the skipped logo; the interpreter has no memory
+  card, so it needs one more Cross).
+- **With random input (`--seed`)**: seeds 1001-1004 reach 6,000 frames (12 images, a battle).
 - **Stubs hit:** `Exec` (the logo movie is skipped), `SsSepSetDecrescendo`. Low reads (seed 1001,
   6000 frames, 12 instructions): `EMI_NextEntry` (0x0), `EMI_VABLoadBody`, `Area_DrawGridActors`
   (0x32) and `Battle_TurnNextPick` (0x8 to 0x32), all through null pointers into kernel RAM, as on
   the PS1. Each runs once on the KSEG0 copy with the base register put back after it.
+
+## Sanitizers (ASan + UBSan, 2026-12-07)
+
+A development build of the whole game with `-fsanitize=address,undefined` (`--param asan-globals=0`:
+static data sits at PS1 addresses) over seeds 1001-1004 (6,000 frames each) and the new-game route
+(8,000 frames):
+
+| class                                  | sites | cause                                                                                                                             |
+| -------------------------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------- |
+| UBSan reports                          |     0 |                                                                                                                                   |
+| ASan: read past a stack array, no harm |     2 | `Battle_ProjectRange` passes `s16[3]` as an `SVECTOR` (the pad half-word); `UI_TextDrawGlyphs` tests one byte past a 5-byte label |
+| ASan: anything else                    |     0 |                                                                                                                                   |
+
+Both are retail reads that change no result; the first is a decomp declaration fix.
+
+## Loader checks (2026-12-07)
+
+- Compressed EMI entries (types 1, 2; 65 on the disc) decode to their TOC first word's size at the
+  entry's destination; 4 (PLCHAR PL025, PL247, PL257, PL278 at 0x8003B800) cover battle/15's code
+  window. The port forgets an image a compressed entry overwrites, as it does for copy entries. None
+  load in the first 6,000 frames of seeds 1001-1002.
+- Writes into an active image's code window outside the copy path: 0 (every image's window compared
+  at each VSync, seeds 1001-1004, 6,000 frames).
 
 ## Backlog, in order
 

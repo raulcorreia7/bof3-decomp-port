@@ -29,9 +29,12 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 extern "C" {
 extern std::uint32_t g_SysStartupReturn;
@@ -68,6 +71,45 @@ void FirstRun(const std::filesystem::path& settings_dir) {
                  (settings_dir / kSettingsFile).string().c_str());
 }
 
+struct Press {
+    std::uint16_t mask;
+    long from;
+    long until;
+};
+
+std::optional<std::vector<Press>> ReadInputScript(const std::filesystem::path& path) {
+    std::FILE* file = std::fopen(path.string().c_str(), "r");
+    if (file == nullptr) {
+        return std::nullopt;
+    }
+    std::string text;
+    std::array<char, BUFSIZ> chunk{};
+    for (std::size_t n = 0; (n = std::fread(chunk.data(), 1, chunk.size(), file)) > 0;) {
+        text.append(chunk.data(), n);
+    }
+    std::fclose(file);
+    std::vector<Press> presses;
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        line = line.substr(0, line.find('#'));
+        std::istringstream words(line);
+        std::string word;
+        while (words >> word) {
+            unsigned mask = 0;
+            long from = 0;
+            long until = 0;
+            if (std::sscanf(word.c_str(), "%x@%ld-%ld", &mask, &from, &until) != 3) {
+                std::fprintf(stderr, "bof3: %s: not MASK@FROM-UNTIL: %s\n", path.string().c_str(),
+                             word.c_str());
+                return std::nullopt;
+            }
+            presses.push_back({static_cast<std::uint16_t>(mask), from, until});
+        }
+    }
+    return presses;
+}
+
 struct App {
     bof3::Options options;
     bof3::Settings settings;
@@ -75,6 +117,8 @@ struct App {
     std::uint32_t soak_state = 0;
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
+    std::vector<Press> presses;
+    long frame = 0;
     bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
 
@@ -110,13 +154,21 @@ void Shutdown(int status, const char* why) {
     std::_Exit(out ? 0 : 1);
 }
 
+void SetPad(std::uint16_t buttons) {
+    constexpr char kDigitalPad = 0x41;
+    constexpr int kButtonShift = 8;
+    constexpr unsigned kByteMask = 0xFFU;
+    std::array<char, PSYZ_PAD_BUF_LEN> frame{};
+    frame[1] = kDigitalPad;
+    frame[2] = static_cast<char>(~buttons & kByteMask);
+    frame[3] = static_cast<char>(~(buttons >> kButtonShift) & kByteMask);
+    Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
+}
+
 void SoakInput(App& app) {
     constexpr std::uint16_t kSelect = 0x0001U;
     constexpr std::uint16_t kStart = 0x0008U;
     constexpr std::uint32_t kHoldMask = 0x0FU;
-    constexpr char kDigitalPad = 0x41;
-    constexpr int kButtonShift = 8;
-    constexpr unsigned kByteMask = 0xFFU;
 
     if (app.soak_hold-- <= 0) {
         std::uint32_t& x = app.soak_state;
@@ -129,11 +181,17 @@ void SoakInput(App& app) {
         }
         app.soak_hold = static_cast<int>(x & kHoldMask);
     }
-    std::array<char, PSYZ_PAD_BUF_LEN> frame{};
-    frame[1] = kDigitalPad;
-    frame[2] = static_cast<char>(~(app.soak_buttons >> kButtonShift) & kByteMask);
-    frame[3] = static_cast<char>(~app.soak_buttons & kByteMask);
-    Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
+    SetPad(app.soak_buttons);
+}
+
+void ScriptInput(App& app) {
+    std::uint16_t buttons = 0;
+    for (const Press& press : app.presses) {
+        if (app.frame >= press.from && app.frame < press.until) {
+            buttons |= press.mask;
+        }
+    }
+    SetPad(buttons);
 }
 
 void OnVSync() {
@@ -144,7 +202,10 @@ void OnVSync() {
     bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {
         SoakInput(*g_app);
+    } else if (!g_app->options.input_script.empty()) {
+        ScriptInput(*g_app);
     }
+    ++g_app->frame;
 
     long& frames_left = g_app->options.dump_after;
     if (frames_left <= 0) {
@@ -265,8 +326,8 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
         return false;
     }
     Psyz_SetTitle("Breath of Fire III");
-
-    if (!app.options.headless && app.options.dump_after <= 0 && app.options.soak_seed == 0) {
+    if (!app.options.headless && app.options.dump_after <= 0 && app.options.soak_seed == 0 &&
+        app.options.input_script.empty()) {
         bof3::InstallWindowState(app.settings_file, app.settings.window_width,
                                  app.settings.window_height);
         bof3::InstallInputState(app.settings_file);
@@ -292,6 +353,15 @@ int main(int argc, char** argv) {
     }
     app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
     g_app = &app;
+    if (!app.options.input_script.empty()) {
+        auto presses = ReadInputScript(app.options.input_script);
+        if (!presses) {
+            std::fprintf(stderr, "bof3: cannot read the input script %s\n",
+                         app.options.input_script.string().c_str());
+            return 2;
+        }
+        app.presses = std::move(*presses);
+    }
     bof3::observe::Start(app.options, bof3::generated::kProgramImages);
 
     const auto disc = OpenDisc(app, bof3::SettingsDir());

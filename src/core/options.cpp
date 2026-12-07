@@ -56,13 +56,27 @@ bool ParseSwitch(std::string_view arg, Options& options) {
     return false;
 }
 
+bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
+    const std::pair<std::string_view, std::filesystem::path Options::*> paths[] = {
+        {"--disc", &Options::disc},          {"--config", &Options::config},
+        {"--input", &Options::input_script}, {"--out", &Options::out_dir},
+        {"--report", &Options::report}, {"--audio-out", &Options::audio_out},
+    };
+    for (const auto& [name, path] : paths) {
+        if (arg == name) {
+            options.*path = value;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
                     bool& internal_res_given) {
-    if (arg == "--disc") {
-        options.disc = value;
-    } else if (arg == "--config") {
-        options.config = value;
-    } else if (arg == "--internal-res") {
+    if (ParsePathFlag(arg, value, options)) {
+        return true;
+    }
+    if (arg == "--internal-res") {
         options.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
         internal_res_given = true;
     } else if (arg == "--soak" || arg == "--seed") {
@@ -80,12 +94,6 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
         if (colon != std::string_view::npos) {
             options.diff_nth = static_cast<unsigned>(std::strtoul(value + colon + 1, nullptr, 10));
         }
-    } else if (arg == "--out") {
-        options.out_dir = value;
-    } else if (arg == "--audio-out") {
-        options.audio_out = value;
-    } else if (arg == "--report") {
-        options.report = value;
     } else {
         return false;
     }
@@ -172,6 +180,7 @@ constexpr HelpLine kHelp[] = {
     {"--frames N", "Developer", "Stop after N frames (default: run until closed)"},
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
+    {"--input FILE", "Developer", "Press the buttons FILE schedules (MASK@FROM-UNTIL words)"},
     {"--shot F[,F...]", "Developer", "Save a screenshot at these frames"},
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
     {"--dump-vram N FILE", "Developer", "Write the VRAM after N frames, then exit"},

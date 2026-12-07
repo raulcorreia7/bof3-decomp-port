@@ -17,6 +17,7 @@ struct Options {
     unsigned internal_res = 0;
     bool internal_res_given = false;
     unsigned long soak_seed = 0;
+    std::filesystem::path input_script;
 
     bool headless = false;
     long frames = 0;

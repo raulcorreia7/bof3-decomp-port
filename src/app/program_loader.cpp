@@ -62,8 +62,9 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
         std::fprintf(stderr, "bof3: the image table has no %s\n", kExecutable);
         return false;
     }
-    const auto handler = std::ranges::find_if(
-        exe->functions, [](const ImageFunction& f) { return std::string_view(f.name) == kCopyHandler; });
+    const auto handler = std::ranges::find_if(exe->functions, [](const ImageFunction& f) {
+        return std::string_view(f.name) == kCopyHandler;
+    });
     if (handler == exe->functions.end()) {
         std::fprintf(stderr, "bof3: the image table has no %s\n", kCopyHandler);
         return false;

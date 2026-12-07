@@ -1,7 +1,6 @@
 #include "sdk/cd.h"
 
 #include "core/call_hooks.h"
-#include "core/log.h"
 #include "disc/disc_source.h"
 
 #include "cd_drive.h"

@@ -3,13 +3,6 @@
 #include <cstdint>
 
 namespace bof3 {
-namespace detail {
-struct UInt128 {
-    std::uint64_t hi = 0;
-    std::uint64_t lo = 0;
-};
-
-}
 
 enum class VideoStandard : std::uint8_t {
     Ntsc,
@@ -38,13 +31,7 @@ struct StepPlan {
 };
 
 [[nodiscard]] constexpr TickRate TickRateFor(VideoStandard standard) noexcept {
-    switch (standard) {
-        case VideoStandard::Ntsc:
-            return TickRate{60000, 1001};
-        case VideoStandard::Pal:
-            return TickRate{50, 1};
-    }
-    return TickRate{60000, 1001};
+    return standard == VideoStandard::Pal ? TickRate{50, 1} : TickRate{60000, 1001};
 }
 
 class FrameClock {
@@ -93,11 +80,9 @@ private:
 
     TickRate rate_{};
     SpeedRatio speed_{};
-    std::uint64_t tick_num_ = 0;
-    detail::UInt128 tick_den_{};
-    detail::UInt128 step_per_ns_{};
-    detail::UInt128 period_units_{};
-    detail::UInt128 accum_{};
+    std::int64_t eff_num_ = 60000;
+    std::int64_t period_units_ = 1'001'000'000'000LL;
+    std::int64_t accum_ = 0;
     std::int64_t max_frame_dt_ns_ = kDefaultMaxFrameDtNs;
     std::uint32_t max_catchup_ticks_ = kDefaultMaxCatchupTicks;
     std::uint32_t pending_single_steps_ = 0;
@@ -105,4 +90,4 @@ private:
     bool paused_ = false;
 };
 
-}
+}  // namespace bof3

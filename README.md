@@ -30,10 +30,34 @@ bof3 --disc /path/to/extracted        # a folder with SYSTEM.CNF, SLUS_004.22 an
 bof3                                  # looks beside bof3, then in the current folder
 ```
 
-The disc is searched in that order, then at `disc = "..."` in `bof3.toml` in the user's config
-folder (or beside `bof3` when a `portable.txt` marker is there). On start the port checks the size
-and SHA-1 of `SYSTEM.CNF` and `SLUS_004.22`; a wrong disc or region gets one line saying so. This
-repository holds no game data and never will.
+The disc is searched in that order, then at `[disc] path` in `bof3.toml` (beside `bof3` when it is
+there or with a `portable.txt` marker, otherwise in the user's config folder; `--config PATH` names
+another file). On an interactive first launch with no disc found, `bof3` opens a folder picker and
+remembers the checked folder in `bof3.toml`. On start the port checks the size and SHA-1 of
+`SYSTEM.CNF` and `SLUS_004.22`; a wrong disc or region gets one line saying so. This repository
+holds no game data and never will.
+
+### bof3.toml
+
+One file holds every setting; each is optional and the command line wins over it:
+
+```toml
+[disc]
+path = "/path/to/Breath of Fire III (USA).cue"
+
+[video]
+internal_res = 0        # 0 = auto, 1 = native PS1, 2.. = scale (--internal-res N)
+
+[window]                # written by bof3 when the window is resized
+width = 960
+height = 720
+
+[input.keys]            # SDL key names; a list binds several keys; reloaded while the game runs
+cross = ["X", "Space"]
+start = "Return"
+```
+
+The buttons are `up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 start select`.
 
 ## Build
 
@@ -58,7 +82,7 @@ The port reproduces the PS1 memory map, so it runs as a 32-bit x86 process with 
 - **Windows x86**: a 32-bit process, linked large-address-aware so 0x80000000 is user space.
   `src/os/memory_windows.cpp` maps it with `VirtualAlloc` and makes installed code executable with
   `VirtualProtect`; the development diagnostics hook traps through a vectored exception handler. CI
-  builds the port core with MinGW-w64; the game build on Windows is not tried yet.
+  cross-builds the whole game with MinGW-w64 i686 and runs the RAM mapping test under wine.
 - **macOS**: no 32-bit processes since 10.15, so this form cannot run there. Another route (wasm, or
   ILP32 work in the decomp) is in the architecture's "Later".
 

@@ -256,8 +256,11 @@ target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 add_executable(
     bof3
     src/app/diff_capture.cpp
+    src/app/disc_prompt.cpp
+    src/app/input_state.cpp
     src/app/main.cpp
     src/app/observe.cpp
+    src/app/window_state.cpp
     "${BOF3_GEN}/program_images.cpp"
     "${BOF3_GEN}/disc_layout.cpp"
     $<TARGET_OBJECTS:bof3_sdk>

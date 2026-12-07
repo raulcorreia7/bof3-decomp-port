@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <string>
 
 extern "C" {
 using CdlCB = void (*)(unsigned char, unsigned char*);

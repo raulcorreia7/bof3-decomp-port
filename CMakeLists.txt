@@ -45,6 +45,7 @@ add_library(
     STATIC
     src/core/address_space.cpp
     src/core/call_hooks.cpp
+    src/core/keybindings.cpp
     src/core/options.cpp
     src/core/overlay_registry.cpp
     src/core/psx_exe.cpp

@@ -3,9 +3,12 @@
 
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -60,6 +63,8 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
                     bool& internal_res_given) {
     if (arg == "--disc") {
         options.disc = value;
+    } else if (arg == "--config") {
+        options.config = value;
     } else if (arg == "--internal-res") {
         options.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
         internal_res_given = true;
@@ -102,6 +107,50 @@ void ApplyDefaults(Options& options, bool internal_res_given) {
     }
 }
 
+// A positive integer setting, else 0.
+unsigned PositiveSetting(toml::node_view<const toml::node> node) {
+    const std::int64_t raw = node.value_or<std::int64_t>(0);
+    return raw > 0 ? static_cast<unsigned>(raw) : 0U;
+}
+
+// The table `[name]` in `table`, created (or replacing a non-table value) when missing.
+toml::table& SubTable(toml::table& table, std::string_view name) {
+    if (!table[name].is_table()) {
+        table.insert_or_assign(name, toml::table{});
+    }
+    return *table[name].as_table();
+}
+
+// Rewrites `file` with `mutate` applied, keeping every other table and key in it.
+template <typename Fn>
+bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate) {
+    if (file.empty()) {
+        return false;
+    }
+    toml::table table;
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) {
+        toml::parse_result parsed = toml::parse_file(file.string());
+        if (!parsed) {
+            std::fprintf(stderr, "bof3: %s is malformed; not rewriting it\n",
+                         file.string().c_str());
+            return false;
+        }
+        table = std::move(parsed).table();
+    }
+    if (file.has_parent_path()) {
+        std::filesystem::create_directories(file.parent_path(), ec);
+    }
+    std::forward<Fn>(mutate)(table);
+    std::ofstream out(file);
+    if (!out) {
+        std::fprintf(stderr, "bof3: cannot write %s\n", file.string().c_str());
+        return false;
+    }
+    out << table << '\n';
+    return static_cast<bool>(out);
+}
+
 }  // namespace
 
 Options ParseOptions(int argc, char** argv) {
@@ -122,6 +171,7 @@ Options ParseOptions(int argc, char** argv) {
     }
 
     ApplyDefaults(options, internal_res_given);
+    options.internal_res_given = internal_res_given;
     return options;
 }
 
@@ -137,7 +187,35 @@ Settings ReadSettings(const std::filesystem::path& file) {
         std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), reason.c_str());
         return {};
     }
-    return Settings{.disc = parsed["disc"].value_or(std::string{})};
+    const toml::table& table = parsed.table();
+    return Settings{
+        .disc = table["disc"]["path"].value_or(std::string{}),
+        .internal_res = PositiveSetting(table["video"]["internal_res"]),
+        .window_width = PositiveSetting(table["window"]["width"]),
+        .window_height = PositiveSetting(table["window"]["height"]),
+    };
+}
+
+bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc) {
+    return !disc.empty() && UpdateSettingsFile(file, [&](toml::table& table) {
+        SubTable(table, "disc").insert_or_assign("path", disc.generic_string());
+    });
+}
+
+bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned height) {
+    return width != 0 && height != 0 && UpdateSettingsFile(file, [&](toml::table& table) {
+               toml::table& window = SubTable(table, "window");
+               window.insert_or_assign("width", static_cast<std::int64_t>(width));
+               window.insert_or_assign("height", static_cast<std::int64_t>(height));
+           });
+}
+
+unsigned EffectiveInternalRes(const Options& options, const Settings& settings) {
+    if (options.internal_res_given) {
+        return options.internal_res;
+    }
+    // Comparisons against the reference run at the PS1's own resolution.
+    return options.dump_after > 0 || options.headless ? 1U : settings.internal_res;
 }
 
 std::vector<std::filesystem::path> DiscCandidates(const Options& options, const Settings& settings,

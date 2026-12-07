@@ -10,11 +10,13 @@ namespace bof3 {
 
 struct Options {
     std::filesystem::path disc;  // `--disc PATH` or a positional .cue (a dropped file)
+    std::filesystem::path config;  // `--config PATH`: another settings file than bof3.toml
     bool load_only = false;  // stop after loading the executable (a smoke test)
     bool list_missing = false;  // print every game function with no native body
     long dump_after = 0;  // write VRAM to dump_path after this many frames, then exit
     std::string dump_path;
     unsigned internal_res = 0;  // `--internal-res N`; 0 is PsyZ's AUTO, a VRAM dump pins 1
+    bool internal_res_given = false;  // `--internal-res` was on the command line
     unsigned long soak_seed = 0;  // `--seed SEED` (or --soak): random pad input; 0 is off
 
     // Observing a run without a display (docs/observe.md).
@@ -33,11 +35,23 @@ struct Options {
 Options ParseOptions(int argc, char** argv);
 
 struct Settings {
-    std::filesystem::path disc;  // `disc = "PATH"`
+    std::filesystem::path disc;  // [disc] path = "PATH"
+    unsigned internal_res = 0;  // [video] internal_res = N (0 is PsyZ's AUTO)
+    unsigned window_width = 0;  // [window] width = W (0: a 4:3 size that fits the monitor)
+    unsigned window_height = 0;  // [window] height = H
 };
 
 // The settings in `file`; a missing file gives the defaults, a malformed one is reported.
 Settings ReadSettings(const std::filesystem::path& file);
+
+// Saves `disc` as [disc] path in `file`, keeping everything else in it.
+bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc);
+
+// Saves the window size as [window] width and height in `file`, keeping everything else in it.
+bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned height);
+
+// The internal resolution: the command line's, 1x for reference runs, else the settings'.
+unsigned EffectiveInternalRes(const Options& options, const Settings& settings);
 
 // The disc candidates in search order: the argument, the executable's folder, the current
 // folder, the configured path.

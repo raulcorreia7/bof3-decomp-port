@@ -1,6 +1,5 @@
-#include "sdk/audio.h"
-
 #include "core/log.h"
+#include "sdk/audio.h"
 
 #include <SDL3/SDL.h>
 #include <psyz/spu.h>
@@ -39,8 +38,8 @@ void UpdateDynamicRateControl() {
         SDL_SetAudioStreamFrequencyRatio(g_stream, 1.0F);
         return;
     }
-    const float error = static_cast<float>(queued - kTargetQueuedBytes) /
-                        static_cast<float>(kTargetQueuedBytes);
+    const float error =
+        static_cast<float>(queued - kTargetQueuedBytes) / static_cast<float>(kTargetQueuedBytes);
     const float clamped = std::clamp(error, -1.0F, 1.0F);
     SDL_SetAudioStreamFrequencyRatio(g_stream, 1.0F + (clamped * kMaxRateSkew));
 }
@@ -80,8 +79,8 @@ int Psyz_AudioInit(void) {
         .channels = kChannels,
         .freq = static_cast<int>(kSampleRate),
     };
-    g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr,
-                                         nullptr);
+    g_stream =
+        SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (!g_stream) {
         bof3::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
         return -1;

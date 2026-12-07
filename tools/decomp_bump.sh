@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 decomp=${1:?decomp checkout}
-log=${2:-$HOME/.cache/bof3-swarm/port-1206/DECOMP-FIXES.md}
+log=${2:-build/decomp-fixes.md}
 : "${BOF3_DISC:?set BOF3_DISC to the .cue}"
 build=${BUILD_DIR:-build/meson}
 mkdir -p build/observe
@@ -35,7 +35,7 @@ for seed in 1001 1002; do
 done
 echo "decomp-bump: green: ${sha:0:10} builds, passes the check and the soak"
 git add decomp.rev
-git -c user.name='Raúl Correia' -c user.email=19838093+raulcorreia7@users.noreply.github.com commit -qm "build: follow decomp ${sha:0:10}" || exit 1
+git commit -qm "build: follow decomp ${sha:0:10}" || exit 1
 git push -q origin HEAD || exit 1
 gh pr create --base main --title "build: follow decomp ${sha:0:10}" --body "## What
 

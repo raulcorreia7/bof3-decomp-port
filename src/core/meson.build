@@ -18,6 +18,7 @@ core_lib = static_library(
     'options.cpp',
     'overlay_registry.cpp',
     'psx_exe.cpp',
+    'snapshot.cpp',
     include_directories: 'include',
     dependencies: [toml_dep, log_dep],
     cpp_args: port_warnings,

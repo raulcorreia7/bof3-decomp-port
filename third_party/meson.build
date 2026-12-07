@@ -93,7 +93,6 @@ psyz_sources += meson.project_source_root() / 'src/sdk/snd/libsnd.c'
 psyz_sources += psyz_root / 'src/psyz/libgte_sw_sqrt.c'
 platform_sources = [
     'sdl3_log.c',
-    'sdl3_audio.c',
     'sdl3_os.c',
     'sdl3_gpu.c',
     'sdl3_software.c',

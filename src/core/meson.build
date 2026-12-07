@@ -12,6 +12,7 @@ core_lib = static_library(
     'bof3_core',
     'address_space.cpp',
     'call_hooks.cpp',
+    'disc_sentence.cpp',
     'keybindings.cpp',
     'options.cpp',
     'overlay_registry.cpp',

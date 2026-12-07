@@ -1,3 +1,4 @@
+#include "core/disc_sentence.h"
 #include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -40,15 +42,6 @@
 namespace {
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::string_view kLogFile = "bof3.log";
-
-void FirstRun(const std::filesystem::path& settings_dir) {
-    bof3::Log::Error("disc",
-                     "no Breath of Fire III disc found; pass its .cue file or extracted folder as "
-                     "\"bof3 DISC\", put bof3 beside the extracted files, or set path under [disc] "
-                     "in \"{}\" (supported: serial {})",
-                     (settings_dir / kSettingsFile).string(),
-                     bof3::generated::kDiscIdentity.serial);
-}
 
 struct Press {
     std::uint16_t mask;
@@ -213,26 +206,44 @@ std::filesystem::path SettingsIn(const bof3::Options& options, const std::filesy
     return dir.empty() ? dir : dir / kSettingsFile;
 }
 
-std::unique_ptr<bof3::DiscSource> LocateOrBrowse(const App& app,
-                                                 const std::filesystem::path& exe_dir,
-                                                 std::optional<std::filesystem::path>& browsed) {
-    std::error_code ec;
-    const auto candidates =
-        bof3::DiscCandidates(app.options, app.settings, exe_dir, std::filesystem::current_path(ec));
-    if (auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout)) {
-        return disc;
+bool Windowed(const bof3::Options& options) {
+    return !options.headless && options.dump_after <= 0 && options.soak_seed == 0 &&
+           options.input_script.empty() && !options.load_only && !options.list_missing;
+}
+
+void Fatal(const App& app, std::string_view sentence) {
+    bof3::Log::Error("game", "{}", sentence);
+    if (Windowed(app.options)) {
+        bof3::ShowFatal(sentence);
     }
-    const bool interactive = !app.options.load_only && !app.options.list_missing &&
-                             !app.options.headless && app.options.dump_after <= 0;
-    if (!interactive) {
+}
+
+std::string Verify(bof3::DiscSource& disc) {
+    const bof3::DiscIdentity& identity = bof3::generated::kDiscIdentity;
+    const auto wrong = bof3::CheckIdentity(disc, identity);
+    if (!wrong) {
+        return {};
+    }
+    std::optional<std::string> found;
+    if (const auto system = disc.ReadFile("SYSTEM.CNF")) {
+        found = bof3::SerialInSystemCnf(
+            {reinterpret_cast<const char*>(system->data()), system->size()});
+    }
+    return bof3::WrongDiscSentence(found, identity.serial, identity.region, *wrong);
+}
+
+std::unique_ptr<bof3::DiscSource> OpenChosen(const std::filesystem::path& path,
+                                             std::string& problem) {
+    const std::array one = {path};
+    auto disc = bof3::LocateDisc(one, bof3::generated::kDiscLayout);
+    if (!disc) {
+        problem = std::format(
+            R"("{}" holds no Breath of Fire III disc. Drop its .cue file, or the folder with SYSTEM.CNF in it.)",
+            path.string());
         return nullptr;
     }
-    browsed = bof3::BrowseDiscFolder(exe_dir);
-    if (!browsed) {
-        return nullptr;
-    }
-    const std::array picked = {*browsed};
-    return bof3::LocateDisc(picked, bof3::generated::kDiscLayout);
+    problem = Verify(*disc);
+    return problem.empty() ? std::move(disc) : nullptr;
 }
 
 void ConfigureLogging(const App& app, const std::filesystem::path& settings_dir) {
@@ -251,10 +262,7 @@ void ConfigureLogging(const App& app, const std::filesystem::path& settings_dir)
     }
     bof3::Log::SetLevel(bof3::Log::Shift(level, app.options.verbosity));
     std::filesystem::path file = app.options.log_file;
-    const bool windowed = !app.options.headless && app.options.dump_after <= 0 &&
-                          app.options.soak_seed == 0 && app.options.input_script.empty() &&
-                          !app.options.load_only && !app.options.list_missing;
-    if (file.empty() && windowed && !settings_dir.empty()) {
+    if (file.empty() && Windowed(app.options) && !settings_dir.empty()) {
         file = settings_dir / kLogFile;
     }
     if (!file.empty()) {
@@ -272,30 +280,38 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     app.settings_file = std::filesystem::exists(settings_path, ec)
                             ? settings_path
                             : SettingsIn(app.options, preferred_dir);
-    std::optional<std::filesystem::path> browsed;
-    auto disc = LocateOrBrowse(app, exe_dir, browsed);
+    std::error_code cwd_error;
+    const auto candidates = bof3::DiscCandidates(app.options, app.settings, exe_dir,
+                                                 std::filesystem::current_path(cwd_error));
+    auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout);
+    std::string problem = disc ? Verify(*disc) : "No Breath of Fire III disc was found.";
+    if (disc && !problem.empty()) {
+        bof3::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
+                         problem);
+        disc.reset();
+    } else if (!disc) {
+        bof3::Log::Error(
+            "disc",
+            R"(no Breath of Fire III disc found; pass its .cue file or extracted folder as "bof3 DISC", put bof3 beside the extracted files, or set path under [disc] in "{}" (supported: serial {}))",
+            (settings_dir / kSettingsFile).string(), bof3::generated::kDiscIdentity.serial);
+    }
+    std::optional<std::filesystem::path> picked;
+    if (!disc && Windowed(app.options)) {
+        bof3::AskForDisc(problem, [&](const std::filesystem::path& path) {
+            std::string why;
+            disc = OpenChosen(path, why);
+            if (disc) {
+                picked = path;
+            }
+            return why;
+        });
+    }
     if (!disc) {
-        if (browsed) {
-            bof3::ShowDiscError("No Breath of Fire III disc (.cue or extracted files) found in:\n" +
-                                browsed->string());
-        }
-        FirstRun(settings_dir);
         return nullptr;
     }
-
-    if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
-        bof3::Log::Error("disc", "\"{}\" is not the supported disc: {}", disc->Describe(), *wrong);
-        if (browsed) {
-            bof3::ShowDiscError("The selected folder does not hold Breath of Fire III (USA):\n" +
-                                *wrong);
-        }
-        return nullptr;
-    }
-    if (browsed) {
-        if (bof3::SaveDiscSetting(app.settings_file, *browsed)) {
-            bof3::Log::Info("settings", "remembered the disc folder in \"{}\"",
-                            app.settings_file.string());
-        }
+    if (picked && bof3::SaveDiscSetting(app.settings_file, *picked)) {
+        bof3::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
+                        app.settings_file.string());
     }
     bof3::Log::Info("disc", "{} (serial {})", disc->Describe(),
                     bof3::generated::kDiscIdentity.serial);
@@ -377,6 +393,9 @@ int main(int argc, char** argv) {
     }
     const auto machine = bof3::Machine::Boot(*disc, Shutdown);
     if (!machine) {
+        Fatal(app,
+              "The game could not start. Start bof3 again; if it keeps failing, check that the "
+              "disc is intact.");
         return 1;
     }
 
@@ -385,6 +404,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!PrepareToRun(app, *machine)) {
+        Fatal(app,
+              "The game could not set up its window or sound. Close other programs that use them "
+              "and start bof3 again.");
         return 1;
     }
 

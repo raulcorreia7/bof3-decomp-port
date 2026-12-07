@@ -7,6 +7,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- First run without a terminal: when no disc is found, a window asks you to drop the disc image or
+  folder on it, or press Enter to browse (F for a folder). A wrong disc gets a plain sentence that
+  names the serial found and the one supported, and the choice is remembered in `bof3.toml`. A fatal
+  error shows a message box with what to do and where the log is.
+
 - A log: `bof3.log` in the user folder (the last run is kept), one sentence per event, with
   `--log-level`, `--log-file`, `-v` and `-q`, and `[log] level` in `bof3.toml`. SDL's and PsyZ's
   messages join it.

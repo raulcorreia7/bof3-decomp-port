@@ -21,6 +21,8 @@ void SetStderr(bool on);
 
 bool Open(const std::filesystem::path& file);
 
+std::filesystem::path Path();
+
 void Flush();
 
 void Close();

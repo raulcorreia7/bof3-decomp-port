@@ -13,32 +13,32 @@ constexpr std::string_view kPsyzMarkers = "DIWE";
 
 Log::Level LevelOf(SDL_LogPriority priority) {
     switch (priority) {
-    case SDL_LOG_PRIORITY_CRITICAL:
-    case SDL_LOG_PRIORITY_ERROR:
-        return Log::Level::Error;
-    case SDL_LOG_PRIORITY_WARN:
-        return Log::Level::Warn;
-    case SDL_LOG_PRIORITY_INFO:
-        return Log::Level::Info;
-    default:
-        return Log::Level::Debug;
+        case SDL_LOG_PRIORITY_CRITICAL:
+        case SDL_LOG_PRIORITY_ERROR:
+            return Log::Level::Error;
+        case SDL_LOG_PRIORITY_WARN:
+            return Log::Level::Warn;
+        case SDL_LOG_PRIORITY_INFO:
+            return Log::Level::Info;
+        default:
+            return Log::Level::Debug;
     }
 }
 
 std::string_view CategoryOf(int category) {
     switch (category) {
-    case SDL_LOG_CATEGORY_AUDIO:
-        return "audio";
-    case SDL_LOG_CATEGORY_VIDEO:
-    case SDL_LOG_CATEGORY_RENDER:
-    case SDL_LOG_CATEGORY_GPU:
-        return "video";
-    case SDL_LOG_CATEGORY_INPUT:
-        return "input";
-    case SDL_LOG_CATEGORY_APPLICATION:
-        return "psyz";
-    default:
-        return "sdl";
+        case SDL_LOG_CATEGORY_AUDIO:
+            return "audio";
+        case SDL_LOG_CATEGORY_VIDEO:
+        case SDL_LOG_CATEGORY_RENDER:
+        case SDL_LOG_CATEGORY_GPU:
+            return "video";
+        case SDL_LOG_CATEGORY_INPUT:
+            return "input";
+        case SDL_LOG_CATEGORY_APPLICATION:
+            return "psyz";
+        default:
+            return "sdl";
     }
 }
 
@@ -59,7 +59,8 @@ Log::Level PsyzLevel(std::string_view& message, Log::Level fallback) {
     return kLevels[marker];
 }
 
-void Forward([[maybe_unused]] void* user, int category, SDL_LogPriority priority, const char* message) {
+void Forward([[maybe_unused]] void* user, int category, SDL_LogPriority priority,
+             const char* message) {
     std::string_view text = message;
     Log::Level level = LevelOf(priority);
     if (category == SDL_LOG_CATEGORY_APPLICATION) {

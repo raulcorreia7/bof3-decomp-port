@@ -32,6 +32,7 @@ struct Sink {
     std::mutex lock;
     std::atomic<Level> level = Level::Info;
     std::FILE* file = nullptr;
+    std::filesystem::path path;
     bool to_stderr = true;
     Level last_level = Level::Info;
     std::string last_category;
@@ -55,8 +56,8 @@ bool ColorWanted() {
 
 std::string Stamp() {
     const auto now = std::chrono::system_clock::now();
-    const auto since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now.time_since_epoch());
+    const auto since_epoch =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch());
     const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
     const std::tm* local = std::localtime(&seconds);
     return std::format("{:02}:{:02}:{:02}.{:03}", local->tm_hour, local->tm_min, local->tm_sec,
@@ -145,7 +146,14 @@ bool Open(const std::filesystem::path& file) {
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
     sink.file = opened;
+    sink.path = file;
     return true;
+}
+
+std::filesystem::path Path() {
+    Sink& sink = Instance();
+    const std::scoped_lock guard(sink.lock);
+    return sink.file != nullptr ? sink.path : std::filesystem::path{};
 }
 
 void Flush() {
@@ -170,7 +178,8 @@ void Write(Level level, std::string_view category, std::string_view message) {
         return;
     }
     const std::scoped_lock guard(sink.lock);
-    if (sink.last_level == level && sink.last_category == category && sink.last_message == message) {
+    if (sink.last_level == level && sink.last_category == category &&
+        sink.last_message == message) {
         ++sink.repeats;
         return;
     }

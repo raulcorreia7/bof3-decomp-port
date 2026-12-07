@@ -1,5 +1,6 @@
 #include "core/address_space.h"
 #include "core/call_hooks.h"
+#include "core/disc_sentence.h"
 #include "core/keybindings.h"
 #include "core/log.h"
 #include "core/options.h"
@@ -16,6 +17,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <span>
 #include <string>
 #include <sys/types.h>
@@ -350,6 +352,20 @@ void CheckLog() {
     Log::SetStderr(true);
 }
 
+void CheckDiscSentence() {
+    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
+    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
+    CHECK(!SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
+    const std::optional<std::string> other = "SLES-02834";
+    const std::string wrong = WrongDiscSentence(other, "SLUS-00422", "USA", "x");
+    CHECK(wrong.find("SLES-02834") != std::string::npos &&
+          wrong.find("SLUS-00422") != std::string::npos);
+    CHECK(WrongDiscSentence(std::nullopt, "SLUS-00422", "USA", "x")
+              .starts_with("This is not a PlayStation disc"));
+    CHECK(WrongDiscSentence("SLUS-00422", "SLUS-00422", "USA", "BIN/A.EMI is missing")
+              .find("BIN/A.EMI is missing") != std::string::npos);
+}
+
 void CheckSearchOrder() {
     Options options;
     options.disc = "/arg";
@@ -401,6 +417,7 @@ void TestOptions() {
     CheckSearchOrder();
     CheckKeybindings();
     CheckLog();
+    CheckDiscSentence();
 }
 
 }

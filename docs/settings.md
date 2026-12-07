@@ -55,6 +55,15 @@ A key or a gamepad drives pad 0. Keys not listed in `[input.keys]` keep their de
 The options for runs without a window (`--headless`, `--seed`, `--frames`, `--shot` and the rest)
 are in [observe.md](observe.md).
 
+## First run
+
+With no disc beside `bof3`, in `[disc] path` or on the command line, a window says "Drop your Breath
+of Fire III disc here, or press Enter to browse". Drop a `.cue` image or the folder of extracted
+files, press Enter to pick an image, or F to pick a folder. A disc that is not the supported release
+(serial `SLUS-00422`) gets a sentence naming the serial found; the window stays open for another
+try. The accepted choice is written to `[disc] path`. Esc or closing the window quits. Runs without
+a window never open it and log the problem instead.
+
 ## The log
 
 `bof3` prints one line per event to the terminal and to `bof3.log` in the user folder; the last run

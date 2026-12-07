@@ -45,6 +45,7 @@ toml_dep = declare_dependency(
     ),
 )
 
+subdir('src/utils')
 subdir('src/core')
 subdir('src/os')
 subdir('src/disc')

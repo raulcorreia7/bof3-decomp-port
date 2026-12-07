@@ -45,3 +45,13 @@ if not is_windows
         ),
     )
 endif
+
+test(
+    'utils',
+    executable(
+        'bof3_utils_test',
+        'utils/utils_test.cpp',
+        dependencies: [utils_dep],
+        cpp_args: port_warnings,
+    ),
+)

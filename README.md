@@ -63,15 +63,16 @@ The buttons are `up down left right cross circle square triangle l1 r1 l2 r2 l3 
 
 ```sh
 make setup     # PsyZ, SDL3, toml++ and minicoro at their pinned commits
-make build     # build/i686/bof3 (with BOF3_DECOMP_DIR=<built decomp>); the port core alone otherwise
-make check     # format check, build, tests; the slice too when BOF3_DISC is set
+make build     # build/meson/src/app/bof3 (with BOF3_DECOMP_DIR=<built decomp>); the port core alone otherwise
+make check     # format check, build, lint, tests; the slice too when BOF3_DISC is set
+make release   # build/release: optimised, stripped, symbols in bof3.debug (make debug: build/debug)
 make doctor    # what is missing
 BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice   # run the game from source and check it
 ```
 
 Linux needs a 32-bit toolchain (`gcc -m32` and the X11 or Wayland, Vulkan and ALSA or PipeWire
-development libraries), CMake 3.21 or newer, Ninja, Python 3.11 or newer and `uv` (for the pinned
-formatters).
+development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only; ccache is used when
+installed), Ninja, Python 3.11 or newer and `uv` (for the pinned formatters).
 
 ## Operating systems
 
@@ -90,7 +91,8 @@ The port reproduces the PS1 memory map, so it runs as a 32-bit x86 process with 
 
 The game is the decomp's C, compiled as is. It calls PsyQ by name; each name resolves to PsyZ or to
 the port's `sdk` layer, nothing in between. Around it, layers with one-way dependencies, each a
-CMake target that sees only the headers of what it links (`docs/architecture.md` has the diagram):
+Meson dependency that sees only the headers of what it links (`docs/architecture.md` has the
+diagram):
 
 - `src/os`: PS1 memory at fixed addresses and page protection, one small file per OS. Nothing else
   is OS-specific.
@@ -102,7 +104,7 @@ CMake target that sees only the headers of what it links (`docs/architecture.md`
   packet and ordering-table layouts), `kernel` (threads as minicoro coroutines), `missing` (counted
   stubs), the PsyQ 3.7 header kit and the PsyZ rename list.
 - `src/game`: the header forced into every game unit and the generated image tables' interface.
-  Per-unit shims live in `cmake/unit_fixes.toml`.
+  Per-unit shims live in `src/game/unit_fixes.toml`.
 - `src/dev`: diagnostics behind the fault and trap hook: an unserved call named with its caller, a
   call into a window loaded since the last refresh, reads through low pointers.
 - `src/app`: start-up (settings folder, disc search, the address space), then the game's own

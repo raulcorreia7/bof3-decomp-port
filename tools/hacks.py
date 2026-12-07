@@ -5,7 +5,7 @@ Counts what the build and the last slice run can measure (unit shims, renames, r
 points, stubs, low reads, dropped units) and writes one Markdown table between the `hacks` markers
 in docs/status.md.
 
-    tools/hacks.py --build build/i686 [--log build/i686/cue.log] [--write docs/status.md]
+    tools/hacks.py --build build/meson [--log build/meson/cue.log] [--write docs/status.md]
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ BEGIN = "<!-- hacks:begin (tools/hacks.py writes this table) -->"
 END = "<!-- hacks:end -->"
 STUB = re.compile(r'bof3::Stub\("([^"]+)"\)')
 LOW_READ = re.compile(r"low-RAM access 0x([0-9A-F]+) at host 0x([0-9A-F]+)")
-SDK_OBJECTS = "CMakeFiles/bof3_sdk.dir/src/sdk"
+SDK_OBJECTS = "src/sdk/libbof3_sdk.a.p"
 
 # Why each unit-shim kind exists and what removes it.
 UNIT_SHIMS = {
@@ -75,14 +75,14 @@ class Row:
 
 
 def unit_shim_rows() -> list[Row]:
-    fixes = read(ROOT / "cmake" / "unit_fixes.toml", Path("/")).values()
+    fixes = read(ROOT / "src" / "game" / "unit_fixes.toml").values()
     rows = []
     for kind in KINDS:
         n = sum(len(getattr(f, kind)) for f in fixes)
         if n:
             why, zero = UNIT_SHIMS[kind]
             rows.append(Row(f"unit shim: `{kind}`", str(n), why, zero))
-    hand = sorted(p.name for p in (ROOT / "cmake" / "unit_fixes").glob("*.h"))
+    hand = sorted(p.name for p in (ROOT / "src" / "game" / "unit_fixes").glob("*.h"))
     if hand:
         rows.append(
             Row(
@@ -178,7 +178,11 @@ def dropped_rows(build: Path) -> list[Row]:
     }
     unfixed = [
         line
-        for line in (build / "gen" / "unfixed.tsv").read_text().splitlines()
+        for line in (
+            (build / "src" / "game" / "unfixed.tsv").read_text().splitlines()
+            if (build / "src" / "game" / "unfixed.tsv").exists()
+            else []
+        )
         if line.split("\t")[0] not in patched
     ]
     return [
@@ -195,7 +199,9 @@ def dropped_rows(build: Path) -> list[Row]:
 def generated_rows(build: Path) -> list[Row]:
     """Port patches to game units and the resident statics' aliases."""
     patches = sorted((ROOT / "patches").glob("*.patch"))
-    statics = sum(h.read_text().count(".globl") for h in (build / "gen" / "statics").glob("*.h"))
+    statics = sum(
+        h.read_text().count(".globl") for h in (build / "src" / "game" / "statics").glob("*.h")
+    )
     return [
         Row(
             "port patch to a game unit (`patches/`)",
@@ -218,7 +224,7 @@ FIXED_ROWS = [
         "4",
         "`-fno-aggressive-loop-optimizations`: retail loops index past a declared size "
         "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; "
-        "`-fno-tree-dse -fno-dse` on the 49 units of `cmake/inside_object_units.txt` only: stores "
+        "`-fno-tree-dse -fno-dse` on the 49 units of `src/game/inside_object_units.txt` only: stores "
         "through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in "
         "`g_Game`) are deleted otherwise",
         "the decomp declares the retail sizes and one object per retail object",

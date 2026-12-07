@@ -5,7 +5,7 @@ ok() { printf '  ok       %s\n' "$1"; }
 missing() { printf '  MISSING  %s: %s\n' "$1" "$2"; status=1; }
 status=0
 echo "Host tools:"
-for tool in cmake ninja python3 git objcopy uvx; do
+for tool in meson ninja python3 git objcopy uvx; do
     if command -v "$tool" >/dev/null; then ok "$tool"; else missing "$tool" "install it with your package manager"; fi
 done
 if echo 'int main(void){return 0;}' | cc -m32 -x c - -o /dev/null 2>/dev/null; then ok "32-bit C compiler (cc -m32)"

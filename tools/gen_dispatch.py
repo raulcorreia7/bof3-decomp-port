@@ -23,19 +23,13 @@ def main() -> None:
     ap.add_argument("--resident", type=Path, required=True)
     ap.add_argument("--table-out", type=Path, required=True)
     ap.add_argument("--ld-out", type=Path, required=True)
-    ap.add_argument(
-        "--entries-file",
-        type=Path,
-        help="file listing prefix_image.py .json outputs, one per line (avoids command-line limits)",
-    )
+    ap.add_argument("--dir", type=Path, help="folder holding the prefix_image.py .json outputs")
     ap.add_argument("overlays", nargs="*", type=Path, help="prefix_image.py .json outputs")
     args = ap.parse_args()
 
     overlays = list(args.overlays)
-    if args.entries_file:
-        overlays += [
-            Path(line) for line in args.entries_file.read_text().splitlines() if line.strip()
-        ]
+    if args.dir:
+        overlays += sorted(args.dir.glob("ov_*.json"))
 
     # image -> [(address, size, name, has_body)]; a resident function's body is decided
     # at link time (gen_image PROVIDEs its PS1 address when no unit defines it).

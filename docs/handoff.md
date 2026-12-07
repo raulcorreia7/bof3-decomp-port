@@ -13,7 +13,7 @@ State on 2026-12-07 on `main` after the PR #1 integration, built against decomp 
 | frames in lockstep                                        | 0                                                                |
 | units built through a shim / port patches / dropped units | 15 / 0 / 0                                                       |
 | shims by kind                                             | declare 11, hide 9, includes 9, hide_in 1, 1 hand-written header |
-| units built with `-fno-tree-dse -fno-dse`                 | 49 (`cmake/inside_object_units.txt`; was the whole game)         |
+| units built with `-fno-tree-dse -fno-dse`                 | 49 (`src/game/inside_object_units.txt`; was the whole game)      |
 | stubs hit on the route                                    | `Exec` (logo skipped), `SsSepSetDecrescendo`                     |
 | hazard sites (`tools/survey.py hazards`)                  | array bounds 327, return-type 86, cast-function-type 157         |
 
@@ -27,13 +27,13 @@ cd /home/rcorreia/projects/bof3/decomp && make build JOBS=16      # refresh buil
 cd /home/rcorreia/projects/bof3-decomp-port
 make doctor                                                       # flags stale decomp ELFs
 cmake --preset linux-x86 -DBOF3_DECOMP_DIR=/home/rcorreia/projects/bof3/decomp
-ninja -j16 -C build/i686
-python3 tools/shim_units.py --build build/i686                     # when units drop
+ninja -j16 -C build/meson
+python3 tools/shim_units.py --build build/meson                     # when units drop
 
 export BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire III (USA).cue"
 export BOF3_TREE=/home/rcorreia/projects/bof3/decomp/build/disc
 make check                                                        # format, build, lint, test, shims, slice
-build/i686/bof3 --disc "$BOF3_DISC" --headless --out build/observe/run --seed 1001 \
+build/meson/bof3 --disc "$BOF3_DISC" --headless --out build/observe/run --seed 1001 \
     --frames 6000 --shot 1500,3000                                # report.json, log, PNGs
 make soak DISC="$BOF3_DISC"                                       # failures: build/observe/soak/failures.tsv
 make diff DISC="$BOF3_DISC" FUNC=Area_RunSetupIfNot SEED=1001 FRAMES=1200
@@ -45,7 +45,7 @@ fault) and the report schema.
 ## Divergence workflow: the area-24 case
 
 1. Soak: every seed stopped with exit 2. The report's `stack`, put through
-   `addr2line -f -i -e build/i686/bof3`, showed `Area_RunSetupChainBody` looping under
+   `addr2line -f -i -e build/meson/bof3`, showed `Area_RunSetupChainBody` looping under
    `Game_EnterArea(24)`.
 1. `make diff FUNC=Area_RunSetupStream SEED=1001`: retail MIPS returned and native code did not, so
    the fault lies below that call.
@@ -59,9 +59,9 @@ fault) and the report schema.
 ## Mechanisms a newcomer would not guess
 
 - **Patched copies:** `patches/*.patch` are applied at configure time to copies under
-  `build/i686/gen/patched`. A patched header shadows the decomp's for every unit (the patched tree
+  `build/meson/gen/patched`. A patched header shadows the decomp's for every unit (the patched tree
   leads each unit's include path). A patch that no longer applies stops the configure.
-- **Shim generator:** `tools/shim_units.py` writes `cmake/unit_fixes.toml` from compiler errors.
+- **Shim generator:** `tools/shim_units.py` writes `src/game/unit_fixes.toml` from compiler errors.
   `gen_image.py` probes each unit and applies an entry only when the unit fails without it.
 - **Static aliases:** a static function that a retail table points at gets a global
   `bof3_static_<ADDR>` alias, through a generated forced include (`tools/resident_statics.py`).
@@ -135,10 +135,10 @@ record/replay, the frame clock (VSync(-1), 30/60 logic ticks), GTE RTPS/RTPT bit
 
 - **Build today:** CMake (`CMakeLists.txt` for the port layers and tests, `cmake/game.cmake` for the
   game, `cmake/i686-*.cmake` toolchains, presets `linux-x86` and `windows-x86`). Configure runs
-  `tools/gen_image.py` (unit probe, per-unit shims from `cmake/unit_fixes.toml`, the DSE unit list
-  `cmake/inside_object_units.txt`, resident link script, statics aliases); each overlay is an object
-  library namespaced by `tools/prefix_image.py`. A configure takes about 5 s; a full game build at
-  `-j6` a few minutes.
+  `tools/gen_image.py` (unit probe, per-unit shims from `src/game/unit_fixes.toml`, the DSE unit
+  list `src/game/inside_object_units.txt`, resident link script, statics aliases); each overlay is
+  an object library namespaced by `tools/prefix_image.py`. A configure takes about 5 s; a full game
+  build at `-j6` a few minutes.
 - **Platform code:** `src/os` (fixed-address memory, POSIX and Windows), `src/core` (address space,
   EXE loader, image registry, options and `bof3.toml`, key bindings), `src/disc` (CUE and folder
   back ends, SHA-1 identity), `src/sdk` (PsyZ glue, GPU bridge, CD, kernel, missing SDK entries),
@@ -188,9 +188,9 @@ Owner order of 2026-12-07 (coordinator messages):
    libraries, parallel `meson test`.
 1. Decomp path independence (with the Meson pass): the decomp renames its tree family by family
    (map: `/home/rcorreia/.cache/bof3-swarm/paths-1207/MAP.tsv`). Key every per-unit list
-   (`cmake/inside_object_units.txt`, `cmake/unit_fixes.toml`, `party_cursor_view.h`) by image id and
-   function name or derive it from the decomp's build output, never by decomp file path. Until then,
-   keep the decomp pinned and bump across the rename deliberately with the map.
+   (`src/game/inside_object_units.txt`, `src/game/unit_fixes.toml`, `party_cursor_view.h`) by image
+   id and function name or derive it from the decomp's build output, never by decomp file path.
+   Until then, keep the decomp pinned and bump across the rename deliberately with the map.
 1. Game-code policy (owner): fix game code in the decomp as a byte-keeping cleanup (request in
    `DECOMP-FIXES.md`); a port patch only when the decomp cannot take it, marked "until decomp fix X"
    in the hack table and deleted when it lands. Bump the decomp pin each milestone and prune what it
@@ -250,3 +250,40 @@ the static executables.
 - `/home/rcorreia/.cache/bof3-swarm/port-study-1207/REPORT.md`
 - Lane outputs: `/home/rcorreia/.cache/bof3-swarm/port-1206/` (`DECOMP-FIXES.md`, `BOUNDS.tsv`,
   hazard lists)
+
+## Platform lane report 2026-12-07 (Meson migration done, branch `platform/meson`)
+
+Meson replaces CMake for the port layers and the game; SDL3 is built by its own CMake configure and
+build (`third_party/meson.build`, one `custom_target` wrapped in a `declare_dependency`: Meson's
+cmake module returned 24 of 324 SDL protocol objects, so it is not used). The SDL step is not
+always-stale: it reruns when SDL's top `CMakeLists.txt` or `SDL_version.h` change. `make check`
+(format, build, lint, tests, title slice from the .cue) is green; soak seeds 1001-1003 pass at 6000
+frames.
+
+Timings, same machine under load 20-38 from other lanes (noisy), `-j6`, CMake baseline -> Meson:
+clean 48.5 s -> 46 s (29 s with a warm ccache); no-op 58 ms -> 19 ms; one port `.cpp` 1.2 s -> 1.26
+s; one game unit 0.6 s -> 0.63 s; `include/common.h` 14.4 s -> 16.4 s (load, not a regression: the
+unit count is the same). Link of the 45 MB binary: GNU ld 0.59 s, lld 0.48 s, mold fails on the
+generated address script (`PROVIDE` token), so the default linker stays. ccache is picked up by
+`cross/i686-linux-ccache.ini` (the Makefile adds it when ccache exists; a cross file with an
+explicit compiler disables Meson's own detection). Build definitions: CMake 538 lines -> Meson about
+400 lines in 10 files plus 2 toolchain files for SDL.
+
+Verbs: `make debug` (build/debug), `make release` (build/release, `-O3`, stripped, symbols in
+`bof3.debug`, libstdc++ and libgcc linked in; LTO not tried), no fixed `-j` (Ninja default, `JOBS=n`
+overrides; `make lint` uses all cores). The binary is `build/*/src/app/bof3`. `tools/shim_units.py`
+now builds with `ninja -k 0`, reads the failing units from the compile database and keys entries by
+`image:function`; it is untested against a real failing unit (no failing unit exists).
+
+`make decomp-bump` (`tools/decomp_bump.sh`, pin in `decomp.rev`): follows the decomp's public main,
+runs the build, `make check`, soak seeds 1001 and 1002, drops unneeded shims
+(`tools/shim_units.py --unused`, `--drop`), commits and opens an auto-merge PR; on red it appends to
+DECOMP-FIXES.md and exits 1. Tested only on the already-current path; the green and red paths are
+untested until the first real bump.
+
+CI is Meson on `linux`, MSYS2 on `windows`, and `windows-cross` (MinGW under wine) as an extra.
+
+Not started (owner asks received, in order): module merge and naming review, comment stripping,
+tools folded into one entry point, architecture-neutral build, settings registry and command line,
+overlay with save states, stats, audio, rendering options, drop-in test, release and debug build
+types, power and 60 fps measurements.

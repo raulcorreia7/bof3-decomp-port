@@ -5,8 +5,8 @@ from 2026-12-07.
 
 ## Layers
 
-Each layer is a CMake target that sees only the headers of what it links, so a dependency against
-the arrows does not compile.
+Each layer is a Meson dependency (`declare_dependency`) that sees only the headers of what it links,
+so a dependency against the arrows does not compile.
 
 ```text
             app            start-up: settings folder, disc search, address space, SYS_Main
@@ -42,7 +42,7 @@ minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
 This repository is the faithful port. A later modding port (scripting, modern code changes) would
 keep everything that is not the game: `os`, `core` (memory model, program images and the function
 table, options), `disc`, `dev`, `sdk` and `app`. None of them names a decomp file; they read the
-decomp only through the generated tables. It would replace `src/game`, `cmake/unit_fixes.toml`,
+decomp only through the generated tables. It would replace `src/game`, `src/game/unit_fixes.toml`,
 `patches/` and the generators' inputs. The function table (name, PS1 address, native body, per
 image, one install path) is the surface such a port would hook; this one adds no hook API.
 
@@ -123,15 +123,15 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
 
 All generated files are written under `build/*/gen` at build time and never committed.
 
-| input                                   | kind        | becomes                                                                     |
-| --------------------------------------- | ----------- | --------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | `units.cmake`, the per-unit compile flags                                   |
-| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies), `overlays.ld`, `resident.ld` |
-| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                         |
-| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                     |
-| `cmake/unit_fixes.toml`                 | declarative | `gen/unit_fixes/*.h`, forced into failing units                             |
-| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                  |
-| the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                            |
+| input                                   | kind        | becomes                                                                      |
+| --------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                           |
+| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies) , `overlays.ld`, `resident.ld` |
+| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
+| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |
+| `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                              |
+| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
+| the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
 ## Settings and saves (owner decision, 2026-12-07)
 
@@ -156,7 +156,7 @@ Formatting and lint are tools, not taste: `make format` writes, `make format CHE
 - clang-tidy (`.clang-tidy`): bugprone, performance, modernize, readability, include-cleaner;
   functions of 50 lines or fewer, cognitive complexity 15 or lower. Zero findings.
 - Warnings are errors: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`.
-- gersemi for CMake; ruff format and ruff check for Python; mdformat for Markdown.
+- `meson format` for Meson files; ruff format and ruff check for Python; mdformat for Markdown.
 - One responsibility per file and per function; a file in `src/` stays under 300 lines.
 - Every file starts with a comment that says what it is, in one or two lines.
 - Every public function has a one-line contract comment in its header.

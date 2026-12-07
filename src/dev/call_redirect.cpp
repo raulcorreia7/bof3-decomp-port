@@ -29,8 +29,8 @@ constexpr std::size_t kMessageSize = 256;
 struct Redirect {
     OverlayRegistry* registry = nullptr;
     void (*on_exit)(int status, const char* what) = nullptr;
-    std::array<std::uint32_t, kMaxLoggedLowReads> logged_low_reads{};
-    std::size_t logged_low_read_count = 0;
+    std::array<LowRead, kMaxLoggedLowReads> low_reads{};
+    std::size_t low_read_count = 0;
 };
 
 Redirect g_redirect;
@@ -67,14 +67,18 @@ std::uint32_t Caller(const dev::FaultRegisters& regs) {
 }
 
 void LogLowRead(std::uint32_t address, std::uint32_t pc) {
-    const auto logged =
-        std::span(g_redirect.logged_low_reads).first(g_redirect.logged_low_read_count);
-    if (std::ranges::find(logged, pc) != logged.end() ||
-        g_redirect.logged_low_read_count == kMaxLoggedLowReads) {
+    const auto logged = std::span(g_redirect.low_reads).first(g_redirect.low_read_count);
+    const auto site = std::ranges::find(logged, pc, &LowRead::host_pc);
+    if (site != logged.end()) {
+        ++site->hits;
+        return;
+    }
+    if (g_redirect.low_read_count == kMaxLoggedLowReads) {
         return;
     }
 
-    g_redirect.logged_low_reads[g_redirect.logged_low_read_count++] = pc;
+    g_redirect.low_reads[g_redirect.low_read_count++] = {
+        .host_pc = pc, .address = address, .hits = 1};
     std::fprintf(stderr, "bof3: low-RAM access 0x%08X at host 0x%08X, served from KSEG0\n", address,
                  pc);
 }
@@ -189,8 +193,8 @@ bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)(int status, 
     return dev::InstallFaultHandler(OnFault);
 }
 
-std::size_t LowReadSites() {
-    return g_redirect.logged_low_read_count;
+std::span<const LowRead> LowReads() {
+    return std::span(g_redirect.low_reads).first(g_redirect.low_read_count);
 }
 
 }

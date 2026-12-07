@@ -14,6 +14,7 @@ bof3 = executable(
     'diff_capture.cpp',
     'disc_prompt.cpp',
     'input_state.cpp',
+    'machine.cpp',
     'main.cpp',
     'observe.cpp',
     'program_loader.cpp',

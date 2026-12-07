@@ -141,6 +141,33 @@ toml::array StubsHit() {
     return stubs;
 }
 
+const char* NativeFunctionAt(std::uint32_t host_pc) {
+    const char* name = "?";
+    std::uint32_t best = 0;
+    for (const ProgramImage& image : g_state.images) {
+        for (const ImageFunction& function : image.functions) {
+            const auto native =
+                static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(function.native));
+            if (function.HasBody() && native <= host_pc && native > best) {
+                best = native;
+                name = function.name;
+            }
+        }
+    }
+    return name;
+}
+
+toml::array LowReadsHit() {
+    toml::array sites;
+    for (const LowRead& site : LowReads()) {
+        sites.push_back(toml::table{{"function", NativeFunctionAt(site.host_pc)},
+                                    {"host_pc", std::format("0x{:08X}", site.host_pc)},
+                                    {"address", std::format("0x{:08X}", site.address)},
+                                    {"hits", static_cast<std::int64_t>(site.hits)}});
+    }
+    return sites;
+}
+
 toml::array Strings(const std::vector<std::string>& lines) {
     toml::array array;
     for (const std::string& line : lines) {
@@ -320,7 +347,8 @@ void WriteReport(int status, const char* reason) {
         {"seed", static_cast<std::int64_t>(options.soak_seed)},
         {"images", LoadedImages()},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
-                               {"low_read_sites", static_cast<std::int64_t>(LowReadSites())}}},
+                               {"low_read_sites", static_cast<std::int64_t>(LowReads().size())}}},
+        {"low_reads", LowReadsHit()},
         {"stubs", StubsHit()},
         {"frame_cpu_ms", toml::table{{"p50", Percentile(g_state.frame_cpu_ms, kP50)},
                                      {"p99", Percentile(g_state.frame_cpu_ms, kP99)}}},

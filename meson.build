@@ -54,7 +54,7 @@ decomp_dir = get_option('decomp_dir')
 if decomp_dir == ''
     decomp_dir = meson.project_source_root() / '../bof3/decomp'
 endif
-built = fs.exists(decomp_dir / 'build/meson/compile_commands.json')
+built = fs.exists(decomp_dir / 'build/meson/exe+slus_004_22.elf')
 if get_option('game').enabled() and not built
     error(
         'No built decomp at ' + decomp_dir + ': set -Ddecomp_dir (the decomp needs `make build`)',

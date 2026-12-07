@@ -1,11 +1,8 @@
-#include "core/address_space.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
-#include "core/psx_exe.h"
 #include "dev/call_redirect.h"
 #include "disc/disc_source.h"
 #include "game/images.h"
-#include "os/memory.h"
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
@@ -13,6 +10,7 @@
 #include "diff_capture.h"
 #include "disc_prompt.h"
 #include "input_state.h"
+#include "machine.h"
 #include "observe.h"
 #include "program_loader.h"
 #include "window_state.h"
@@ -21,7 +19,6 @@
 #include <psyz/system.h>
 #include <psyz/video.h>
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -36,21 +33,8 @@
 #include <utility>
 #include <vector>
 
-extern "C" {
-extern std::uint32_t g_SysStartupReturn;
-extern std::uint32_t D_80190C60;
-void SYS_Main(void);
-}
-
 namespace {
-constexpr std::string_view kExePath = "SLUS_004.22";
 constexpr std::string_view kSettingsFile = "bof3.toml";
-
-bool MapAddressSpace() {
-    constexpr std::uint32_t kPage = 0x1000U;
-    return bof3::os::MapFixed(bof3::kRamBase, bof3::kRamSize, "main RAM") &&
-           bof3::os::MapFixed(bof3::kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
-}
 
 void FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
@@ -119,7 +103,6 @@ struct App {
     int soak_hold = 0;
     std::vector<Press> presses;
     long frame = 0;
-    bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
 
 App* g_app;
@@ -154,18 +137,7 @@ void Shutdown(int status, const char* why) {
     std::_Exit(out ? 0 : 1);
 }
 
-void SetPad(std::uint16_t buttons) {
-    constexpr char kDigitalPad = 0x41;
-    constexpr int kButtonShift = 8;
-    constexpr unsigned kByteMask = 0xFFU;
-    std::array<char, PSYZ_PAD_BUF_LEN> frame{};
-    frame[1] = kDigitalPad;
-    frame[2] = static_cast<char>(~buttons & kByteMask);
-    frame[3] = static_cast<char>(~(buttons >> kButtonShift) & kByteMask);
-    Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
-}
-
-void SoakInput(App& app) {
+bof3::Pads SoakInput(App& app) {
     constexpr std::uint16_t kSelect = 0x0001U;
     constexpr std::uint16_t kStart = 0x0008U;
     constexpr std::uint32_t kHoldMask = 0x0FU;
@@ -181,40 +153,39 @@ void SoakInput(App& app) {
         }
         app.soak_hold = static_cast<int>(x & kHoldMask);
     }
-    SetPad(app.soak_buttons);
+    return {.port1 = app.soak_buttons};
 }
 
-void ScriptInput(App& app) {
+bof3::Pads ScriptInput(const App& app) {
     std::uint16_t buttons = 0;
     for (const Press& press : app.presses) {
         if (app.frame >= press.from && app.frame < press.until) {
             buttons |= press.mask;
         }
     }
-    SetPad(buttons);
+    return {.port1 = buttons};
 }
 
-void OnVSync() {
+bof3::Pads AfterFrame() {
     bof3::PollWindowState();
-    bof3::PollInputState();
-    bof3::DeliverCdSectors();
+    bof3::Pads pads{.port1 = bof3::PollInputState()};
     bof3::PumpAudioOut();
     bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {
-        SoakInput(*g_app);
+        pads = SoakInput(*g_app);
     } else if (!g_app->options.input_script.empty()) {
-        ScriptInput(*g_app);
+        pads = ScriptInput(*g_app);
     }
     ++g_app->frame;
 
     long& frames_left = g_app->options.dump_after;
-    if (frames_left <= 0) {
-        return;
+    if (frames_left > 0) {
+        --frames_left;
+        if (frames_left == 0) {
+            DumpVram();
+        }
     }
-    --frames_left;
-    if (frames_left == 0) {
-        DumpVram();
-    }
+    return pads;
 }
 
 void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
@@ -303,26 +274,8 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     return disc;
 }
 
-bool LoadExecutable(bof3::DiscSource& disc) {
-    const auto file = disc.ReadFile(kExePath);
-    bof3::PsxExe exe{};
-    if (!file || !MapAddressSpace() || !bof3::LoadPsxExe(*file, exe)) {
-        return false;
-    }
-    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n",
-                std::string(kExePath).c_str(), exe.t_addr, exe.t_size, exe.pc0);
-    return true;
-}
-
-bool PrepareToRun(App& app, bof3::DiscSource& disc) {
-    if (!bof3::InstallProgramLoader(app.overlays) || !bof3::AttachDisc(disc)) {
-        return false;
-    }
-    if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
-        std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
-        return false;
-    }
-    if (!bof3::ArmDiffCapture(app.options, bof3::generated::kProgramImages, app.overlays)) {
+bool PrepareToRun(App& app, const bof3::Machine& machine) {
+    if (!bof3::ArmDiffCapture(app.options, bof3::Machine::Functions(), machine.Images())) {
         return false;
     }
     Psyz_SetTitle("Breath of Fire III");
@@ -337,7 +290,6 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     if (!app.options.audio_out.empty() && !bof3::OpenAudioOut(app.options.audio_out)) {
         return false;
     }
-    Psyz_SetVSyncCb(OnVSync);
     Psyz_VideoSetInternalResolution(bof3::EffectiveInternalRes(app.options, app.settings));
     return true;
 }
@@ -368,21 +320,23 @@ int main(int argc, char** argv) {
     if (!disc) {
         return 2;
     }
-    if (!LoadExecutable(*disc)) {
+    const auto machine = bof3::Machine::Boot(*disc, Shutdown);
+    if (!machine) {
         return 1;
     }
 
-    ReportMissingBodies(app.overlays, app.options.list_missing);
+    ReportMissingBodies(machine->Images(), app.options.list_missing);
     if (app.options.load_only || app.options.list_missing) {
         return 0;
     }
-    if (!PrepareToRun(app, *disc)) {
+    if (!PrepareToRun(app, *machine)) {
         return 1;
     }
 
-    std::fill(&g_SysStartupReturn, &D_80190C60, 0U);
-    bof3::SeedKernelRam();
-    SYS_Main();
+    bof3::Pads pads;
+    while (machine->RunFrame(pads).running) {
+        pads = AfterFrame();
+    }
     Shutdown(0, "the game returned");
     return 0;
 }

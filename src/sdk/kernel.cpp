@@ -1,3 +1,5 @@
+#include "sdk/kernel.h"
+
 #include <cstdint>
 #include <cstdio>
 
@@ -21,29 +23,26 @@ namespace {
 constexpr std::uint32_t kThreadIdBase = 0xFF000000u;
 constexpr int kMaxThreads = 8;
 constexpr std::size_t kStackSize = 512 * 1024;
+constexpr std::size_t kMainStackSize = 8 * 1024 * 1024;
 
+void (*g_main)();
 long (*g_entry[kMaxThreads])();
 mco_coro* g_coro[kMaxThreads];
 bool g_open[kMaxThreads];
 int g_current;
 int g_next;
+bool g_at_vsync;
 
 void SwitchTo(int index) {
     if (index == g_current) {
         return;
     }
-    if (g_current != 0) {
-        g_next = index;
-        mco_yield(mco_running());
-        return;
-    }
-    while (index != 0) {
-        g_current = index;
-        g_next = 0;
-        mco_resume(g_coro[index]);
-        g_current = 0;
-        index = g_next;
-    }
+    g_next = index;
+    mco_yield(mco_running());
+}
+
+void MainThread([[maybe_unused]] mco_coro* co) {
+    g_main();
 }
 
 void ThreadMain(mco_coro* co) {
@@ -61,6 +60,35 @@ bool CreateThread(int index) {
     mco_desc desc = mco_desc_init(ThreadMain, kStackSize);
     desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
     return mco_create(&g_coro[index], &desc) == MCO_SUCCESS;
+}
+
+}
+
+namespace bof3 {
+bool StartGame(void (*entry)()) {
+    g_main = entry;
+    mco_desc desc = mco_desc_init(MainThread, kMainStackSize);
+    return mco_create(&g_coro[0], &desc) == MCO_SUCCESS;
+}
+
+bool ResumeGame() {
+    for (;;) {
+        g_at_vsync = false;
+        g_next = g_current;
+        mco_resume(g_coro[g_current]);
+        if (mco_status(g_coro[0]) == MCO_DEAD) {
+            return false;
+        }
+        if (g_at_vsync) {
+            return true;
+        }
+        g_current = g_next;
+    }
+}
+
+void YieldAtVSync() {
+    g_at_vsync = true;
+    mco_yield(mco_running());
 }
 
 }

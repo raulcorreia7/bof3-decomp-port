@@ -6,7 +6,6 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
-#include <psyz/input.h>
 
 #include <array>
 #include <cctype>
@@ -202,9 +201,9 @@ void InstallInputState(std::filesystem::path file) {
     g_input.watch_countdown = kWatchIntervalFrames;
 }
 
-void PollInputState() {
+std::uint16_t PollInputState() {
     if (!g_input.active) {
-        return;
+        return 0;
     }
     MaybeReloadFile();
     auto pressed = static_cast<std::uint16_t>(ReadKeyboardBits() | ReadGamepadBits());
@@ -218,15 +217,8 @@ void PollInputState() {
     if ((pressed & kLeftRight) == kLeftRight) {
         pressed = static_cast<std::uint16_t>(pressed & ~kLeftRight);
     }
-    char frame[PSYZ_PAD_BUF_LEN] = {};
-    frame[0] = 0x00;
-    frame[1] = static_cast<char>(PSYZ_CTRL_DIGITAL_PAD);
-    frame[2] = static_cast<char>((~(pressed >> 8)) & 0xFFU);
-    frame[3] = static_cast<char>((~pressed) & 0xFFU);
-    Psyz_PadsSet(0, frame, PSYZ_PAD_BUF_LEN);
-    std::array<char, PSYZ_PAD_BUF_LEN> disconnected;
-    disconnected.fill(static_cast<char>(0xFF));
-    Psyz_PadsSet(1, disconnected.data(), PSYZ_PAD_BUF_LEN);
+    constexpr int kByte = 8;
+    return static_cast<std::uint16_t>((pressed >> kByte) | (pressed << kByte));
 }
 
 }

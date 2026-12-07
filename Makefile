@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: update-decomp help setup build debug release run test check slice format lint missing shims hacks survey soak diff decomp-bump doctor clean
+.PHONY: update-decomp help setup build debug release run test check slice format lint missing shims soak diff decomp-bump doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -77,12 +77,6 @@ missing: build ## List the game functions with no native body yet (needs DISC or
 
 shims: build ## Rewrite src/game/unit_fixes.toml from the compiler's errors; CHECK=1 fails if stale.
 	python3 tools/gen.py shims --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
-
-hacks: build ## Rewrite the hack table in docs/status.md from the build and the last slice log.
-	python3 tools/gen.py hacks --build $(BUILD_DIR) --log $(BUILD_DIR)/cue.log --write docs/status.md
-
-survey: build ## Write build/survey/DECOMP-FIXES.md: what only the decomp can change.
-	python3 tools/gen.py survey fixes --build $(BUILD_DIR) --out build/survey/DECOMP-FIXES.md
 
 soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
 	tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)

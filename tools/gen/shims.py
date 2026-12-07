@@ -12,7 +12,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import INCLUDE, KINDS, Fix, cast_view, included_files, read  # noqa: E402
-from unit_keys import unit_key  # noqa: E402
 from units import load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,7 +203,7 @@ def unused(build: Path, decomp: Path) -> list[str]:
         for c in json.loads((build / "compile_commands.json").read_text())
     }
     rows = read(TOML)
-    keys = {file: unit_key(unit) for file, unit in by_file.items()}
+    keys = {file: unit["key"] for file, unit in by_file.items()}
     gone = sorted(set(rows) - set(keys.values()))
     for file in by_file:
         key = keys[file]
@@ -255,7 +254,7 @@ def main() -> None:
     unfixed = []
     for entry_ in failing:
         file = (Path(entry_["directory"]) / entry_["file"]).resolve().as_posix()
-        key = unit_key(by_file[file])
+        key = by_file[file]["key"]
         cmd = base_command(entry_)
         includes = [a[2:] for a in cmd if a.startswith("-I")]
         fix, why = derive(

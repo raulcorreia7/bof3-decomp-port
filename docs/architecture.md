@@ -68,6 +68,36 @@ minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
 - **SDK members in the decomp.** A resident unit whose every definition is an SDK function is left
   to PsyZ, so libsnd and libspu state has one owner.
 
+## Machine
+
+`bof3::Machine` (`src/app/machine.h`) is the console the game expects, and the only way game time
+advances. The game runs on its own coroutine; PsyZ's `VSync` yields it, so one `RunFrame` is one
+`VSync` of the game. Its callers are the shell's loop (pads in, picture and sound out), dev tools
+(scripted pads, frame counts, memory reads, image lists) and tests (same input, same state).
+
+```cpp
+struct Pads { std::uint16_t port1; };              // PS1 bit order, 1 = held
+struct Frame { long number; bool running; };        // VSyncs so far; false once SYS_Main returned
+
+class Machine {
+    static std::unique_ptr<Machine> Boot(DiscSource& disc, ExitFn on_exit);
+    Frame RunFrame(const Pads& pads);                 // the only input; port 2 is empty
+    static bool Read(std::uint32_t address, std::span<std::uint8_t> out);  // RAM, scratchpad
+    static bool Write(std::uint32_t address, std::span<const std::uint8_t> in);
+    static std::span<const ProgramImage> Functions();  // image, name, PS1 address, native body
+    const OverlayRegistry& Images() const;            // which images are active
+};
+```
+
+To come, in this order: `Frame` gains the picture (the display area at 1x) and the frame's audio
+samples once the shell's presenter and mixer read them from it;
+`std::vector<std::uint8_t> Snapshot() const` and `bool Restore(std::span<const std::uint8_t>)` (PS1
+RAM and scratchpad, PsyZ's data, the game's stack; refused for another build or disc).
+
+Nothing inside the machine reads a device: the pads come only through `RunFrame` (PsyZ polls its own
+devices only when no pad was set since the last `VSync`, which `RunFrame` always does). While the
+overlay is open the shell does not call `RunFrame`, so game time stops.
+
 ## The life of a call
 
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
@@ -76,7 +106,7 @@ A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
    headers from the decomp's `include/psyq` (a system include path, the SDK's own files), found
    through `src/game/compat` first.
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
-   `src/sdk/psyz_renames.txt` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
+   `src/sdk/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
 1. **PsyZ.** libgpu queues the transfer for its GPU model; libetc's `VSync` presents and runs the
    port's VSync hook (the CD sectors due).
@@ -112,8 +142,8 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
    function, a call to one with no native body, or a call into a window with no active image stops
    with its name.
 
-1. `tools/strip_test.sh` proves the code bytes are never needed: an extracted disc with every
-   program image's code zeroed renders the same VRAM as the real one.
+1. The code bytes are never needed: an extracted disc with every program image's code zeroed renders
+   the same VRAM as the real one (a one-off proof, tool removed).
 
 ## Generated and declarative inputs
 
@@ -121,12 +151,12 @@ All generated files are written under `build/*/gen` at build time and never comm
 
 | input                                   | kind        | becomes                                                                      |
 | --------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                           |
+| decomp `tools/emit_units.py`            | run         | the unit list: image and source of each C file (`gen_image.py units`)        |
 | decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies) , `overlays.ld`, `resident.ld` |
 | decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |
 | `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                              |
-| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
+| `src/sdk/psyz_renames.h`                | declarative | `-include` of PsyZ's own build, so it defines the renamed names              |
 | the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
 ## Settings and saves

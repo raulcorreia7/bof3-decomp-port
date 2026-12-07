@@ -11,11 +11,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from unit_fixes import INCLUDE, Fix, cast_view, included_files, read  # noqa: E402
+from unit_fixes import INCLUDE, KINDS, Fix, cast_view, included_files, read  # noqa: E402
 from unit_keys import unit_key  # noqa: E402
 from units import load_units  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parent.parent
 TOML = ROOT / "src" / "game" / "unit_fixes.toml"
 ERROR = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
 NAMED = re.compile(
@@ -24,14 +24,17 @@ NAMED = re.compile(
 IDENT = re.compile(r"[A-Za-z_]\w*")
 HEADER = """\
 # Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
-# tools/gen.py from the compiler's errors (tools/gen.py has the kinds); the build
+# tools/gen.py shims from the compiler's errors (tools/gen/unit_fixes.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
 """
 
 
-def errors(cmd: list[str], unit: str) -> list[tuple[str, int, str, list[tuple[str, str]]]]:
+def errors(
+    cmd: list[str], unit: str, cwd: str | None = None
+) -> list[tuple[str, int, str, list[tuple[str, str]]]]:
     cmd = [a for a in cmd if a != "-w"]
-    out = subprocess.run(cmd + ["-fsyntax-only", unit], capture_output=True, text=True).stderr
+    run = cmd + ["-fdiagnostics-color=never", "-fsyntax-only", unit]
+    out = subprocess.run(run, capture_output=True, text=True, cwd=cwd).stderr
     found: list[list] = []
     for m in map(ERROR.match, out.splitlines()):
         if m and m["kind"] == "error":
@@ -131,14 +134,16 @@ def learn(
     return True
 
 
-def derive(unit: dict, base: list[str], gen_dir: Path, fix: Fix | None) -> tuple[Fix | None, str]:
+def derive(
+    unit: dict, base: list[str], gen_dir: Path, fix: Fix | None, cwd: str | None = None
+) -> tuple[Fix | None, str]:
     path = Path(unit["file"])
     fix = fix or Fix(path)
     search = [Path(i) for i in unit["includes"]]
     cmd = base + [f"-I{i}" for i in unit["includes"]]
     files = included_files(path, search)
     for _ in range(6):
-        found = errors(cmd + fix.args(TOML.parent, gen_dir, search), str(path))
+        found = errors(cmd + fix.args(TOML.parent, gen_dir, search), str(path), cwd)
         if not found:
             return fix, ""
         new = False
@@ -178,12 +183,61 @@ def base_command(entry: dict) -> list[str]:
     return keep
 
 
+def without(cmd: list[str], extra: list[str]) -> list[str]:
+    pairs = {extra[i + 1] for i, a in enumerate(extra) if a == "-include"}
+    out = []
+    it = iter(cmd)
+    for a in it:
+        if a == "-include":
+            path = next(it)
+            if path not in pairs:
+                out += [a, path]
+        elif a not in extra:
+            out.append(a)
+    return out
+
+
+def unused(build: Path, decomp: Path) -> list[str]:
+    by_file = {u["file"]: u for u in load_units(decomp)}
+    commands = {
+        (Path(c["directory"]) / c["file"]).resolve().as_posix(): c
+        for c in json.loads((build / "compile_commands.json").read_text())
+    }
+    rows = read(TOML)
+    gone = []
+    for file, unit in by_file.items():
+        key = unit_key(unit)
+        if key not in rows or file not in commands:
+            continue
+        fix = Fix(Path(file), **{k: getattr(rows[key], k) for k in KINDS})
+        cmd = base_command(commands[file])
+        search = [Path(a[2:]) for a in cmd if a.startswith("-I")]
+        extra = fix.args(TOML.parent, build / "src/game" / "unit_fixes", search)
+        if not errors(without(cmd, extra), file, commands[file]["directory"]):
+            gone.append(key)
+    return gone
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--check", action="store_true", help="fail when a unit does not build")
+    ap.add_argument("--unused", action="store_true", help="list the entries no unit needs")
+    ap.add_argument("--drop", type=Path, help="remove the entries named in this file")
     args = ap.parse_args()
     build = args.build.resolve()
+    if args.drop:
+        gone = set(args.drop.read_text().split())
+        fixes = {k: v for k, v in read(TOML).items() if k not in gone}
+        body = [entry(k, fx) for k, fx in sorted(fixes.items())]
+        TOML.write_text(HEADER + "\n" + "\n\n".join(body) + "\n")
+        print(f"shim_units: dropped {len(gone)} entries, {len(fixes)} left")
+        return
+    if args.unused:
+        decomp = Path(json.loads((build / "src/game/probe.json").read_text())["decomp"])
+        gone = unused(build, decomp)
+        print("\n".join(gone) if gone else "shim_units: every entry is needed")
+        return
     failing = failed_units(build)
     if args.check:
         if failing:
@@ -208,6 +262,7 @@ def main() -> None:
             cmd,
             build / "src/game" / "unit_fixes",
             fixes.get(key),
+            entry_["directory"],
         )
         if fix:
             fixes[key] = fix

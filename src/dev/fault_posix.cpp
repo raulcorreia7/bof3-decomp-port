@@ -1,7 +1,7 @@
 #include "dev/fault.h"
 
 #include <array>
-#include <csignal>
+#include <csignal>  // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
 #include <ucontext.h>  // IWYU pragma: keep

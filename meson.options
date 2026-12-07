@@ -1,7 +1,7 @@
 option(
     'decomp_dir',
     type: 'string',
-    description: 'The bof3-decomp checkout, configured and built (its build/meson holds the units and image ELFs); default ../bof3/decomp',
+    description: 'The bof3-decomp checkout holding tools/emit_images.py; default ../bof3/decomp',
 )
 option(
     'overlays',

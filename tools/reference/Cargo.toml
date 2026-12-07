@@ -6,6 +6,6 @@ publish = false
 description = "Runs the disc in the workspace's PS1 interpreter and dumps VRAM: the port's reference picture."
 
 [dependencies]
-psx-machine = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b" }
+psx-machine = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "a540b6d8cc5b6567771cd4c8cae91a5b76198199" }
 
 [workspace]

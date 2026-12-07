@@ -30,29 +30,33 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Install the 32-bit toolchain
+      - name: Install the 32-bit and 64-bit toolchains
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
             libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libxtst-dev:i386 libasound2-dev:i386
       - uses: astral-sh/setup-uv@v7
-      - name: Install Meson
-        run: uv tool install meson
       - uses: actions/cache@v6
         with:
           path: .ccache
-          key: ccache-linux-${{ hashFiles('decomp.rev', '**/meson.build', '.gitmodules') }}
+          key: ccache-linux-${{ hashFiles('decomp.rev', '**/CMakeLists.txt', 'CMakePresets.json', '.gitmodules') }}
           restore-keys: ccache-linux-
-      - name: make check (full game build, no disc)
-        run: make check BOF3_DECOMP_DIR="$PWD/decomp" SETUP_ARGS="-Dgame=enabled"
+      - name: Configure, build and test (linux-native64, BOF3_GAME=OFF)
+        run: |
+          cmake --preset linux-native64
+          cmake --build --preset linux-native64
+          ctest --preset linux-native64 --output-on-failure
+      - name: make check (linux-i686, BOF3_GAME=ON, no disc)
+        run: make check BOF3_DECOMP_DIR="$PWD/decomp" CMAKE_ARGS="-DBOF3_GAME=ON"
 
   windows:
     runs-on: windows-latest
     env:
       PYTHONPATH: ${{ github.workspace }}/tools/windows
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
       run:
         shell: msys2 {0}
@@ -64,13 +68,8 @@ jobs:
         with:
           msystem: MINGW32
           install: >-
-            git mingw-w64-i686-gcc mingw-w64-i686-meson
-            mingw-w64-i686-ninja mingw-w64-i686-cmake mingw-w64-i686-python
-      - uses: actions/cache@v6
-        with:
-          path: .ccache
-          key: ccache-windows-${{ hashFiles('decomp.rev', '**/meson.build', '.gitmodules') }}
-          restore-keys: ccache-windows-
+            git mingw-w64-i686-gcc mingw-w64-i686-ninja
+            mingw-w64-i686-cmake mingw-w64-i686-python
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -87,11 +86,18 @@ jobs:
         run: |
           python3 -m venv build/py
           build/py/bin/python -m pip install --no-warn-script-location pyyaml
-      - name: Configure
+      - name: Configure, build and test (BOF3_GAME=OFF)
         run: |
-          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am build/py/bin/python.exe)'" > native-win32.ini
-          meson setup build/win32 -Dgame=enabled -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini
-      - name: Build
-        run: meson compile -C build/win32
-      - name: Test (maps PS1 RAM at 0x80000000 and the scratchpad)
-        run: meson test -C build/win32 --print-errorlogs
+          cmake --preset windows-mingw32 \
+            -DBOF3_GAME=OFF \
+            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
+          cmake --build --preset windows-mingw32
+          ctest --preset windows-mingw32 --output-on-failure
+      - name: Reconfigure, build and test (BOF3_GAME=ON)
+        run: |
+          cmake --preset windows-mingw32 \
+            -DBOF3_GAME=ON \
+            -DBOF3_DECOMP_DIR="$(cygpath -am "$PWD/decomp")" \
+            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
+          cmake --build --preset windows-mingw32
+          ctest --preset windows-mingw32 --output-on-failure

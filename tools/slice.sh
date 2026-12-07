@@ -4,7 +4,7 @@
 # disc folder. Exit status 0 when every step that is expected to work does.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-build=${BUILD_DIR:-build/meson}
+build=${BUILD_DIR:-build/linux-i686}
 exe=$(realpath "$build/src/app/bof3")
 : "${BOF3_DISC:?set BOF3_DISC to your Breath of Fire III (USA) .cue}"
 export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}

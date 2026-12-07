@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 decomp=${1:?decomp checkout}
 log=${2:-build/decomp-fixes.md}
 : "${BOF3_DISC:?set BOF3_DISC to the .cue}"
-build=${BUILD_DIR:-build/meson}
+build=${BUILD_DIR:-build/linux-i686}
 mkdir -p build/observe
 sha=$(git -C "$decomp" rev-parse HEAD)
 git -C "$decomp" fetch -q origin main || exit 1

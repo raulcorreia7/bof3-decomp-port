@@ -47,11 +47,11 @@ VAB audio header, MDEC table, and kernel execution record uses explicit fixed-wi
 
 ## Wave 2 Cutover
 
-This header pack lands standalone with zero changes to `src/game/meson.build` or
+This header pack lands standalone with zero changes to `src/game/CMakeLists.txt` or
 `src/game/bof3_port.h`. The Wave 2 cutover then only needs to:
 
-1. Point `src/game/meson.build` at `-isystem src/game/compat/psyq` instead of `decomp/include/psyq`
-   (and remove the legacy `src/game/compat/inline_c.h` shim).
+1. Point `src/game/CMakeLists.txt` at `bof3_psyq_compat` (`-isystem src/game/compat/psyq`) instead
+   of `decomp/include/psyq` (and remove the legacy `src/game/compat/inline_c.h` shim).
 1. Remove the `#ifdef _WIN32 #define _WCHAR_T #endif` workaround from `src/game/bof3_port.h`.
 1. Retire any remaining references to unlicensed `third_party/psyz/include/` headers as `src/sdk`
    migrates to the fixed-width surface.

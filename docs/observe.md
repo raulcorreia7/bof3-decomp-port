@@ -47,4 +47,4 @@ memory fault.
 | `log_tail`     | the last 20 lines of the log                                                                     |
 | `artifacts`    | `log`, `vram`, `shots`: paths                                                                    |
 
-`addr2line -f -i -e build/meson/src/app/bof3 ADDR…` names the `stack` addresses.
+`addr2line -f -i -e build/linux-i686/src/app/bof3 ADDR…` names the `stack` addresses.

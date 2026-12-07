@@ -9,8 +9,8 @@ How the port runs the decomp's C on a PC, and the rules its own code follows.
 
 ## Layers
 
-Each layer is a Meson dependency (`declare_dependency`) that sees only the headers of what it links,
-so a dependency against the arrows does not compile.
+Each layer is a CMake target that sees only the public headers of what it links, so a dependency
+against the arrows does not compile.
 
 ```text
             app            start-up: settings folder, disc search, address space, SYS_Main
@@ -187,7 +187,7 @@ Formatting and lint are tools, not taste: `make format` writes, `make format CHE
 - clang-tidy (`.clang-tidy`): bugprone, performance, modernize, readability, include-cleaner;
   functions of 50 lines or fewer, cognitive complexity 15 or lower. Zero findings.
 - Warnings are errors: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`.
-- `meson format` for Meson files; ruff format and ruff check for Python; mdformat for Markdown.
+- ruff format and ruff check for Python; mdformat for Markdown.
 - One responsibility per file and per function.
 - Steps inside a function are separated by blank lines; return early.
 - Named constants for every number with a meaning; the PS1 source is cited (psx-spx, PsyQ 3.7).

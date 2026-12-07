@@ -67,7 +67,8 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 
 ### 5. Quality of life
 
-Optional and off by default, except the presentation basics: the IN and OPT rows of `docs/qol.md`.
+Optional and off by default, except the presentation basics: the IN and OPT rows of
+`docs/dev/qol.md`.
 
 ## The three numbers
 
@@ -227,8 +228,8 @@ points alone are 367 lines.
 
 ## Quality of life
 
-`docs/qol.md` is the reviewed catalogue (IN, OPT, ASK, LATER, NO) and its build order, which starts
-after the game runs. Every IN and OPT row becomes a line here when its build step starts.
+`docs/dev/qol.md` is the reviewed catalogue (IN, OPT, ASK, LATER, NO) and its build order, which
+starts after the game runs. Every IN and OPT row becomes a line here when its build step starts.
 
 ## PsyZ notes (upstreamable, not filed)
 

@@ -1,0 +1,241 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef BOF3_COMPAT_PSYQ_LIBSPU_H
+#define BOF3_COMPAT_PSYQ_LIBSPU_H
+
+#include "_abi.h"
+
+#include <stdint.h>
+
+#define SPU_OFF 0
+#define SPU_ON 1
+#define SPU_ON_ENV_OFF 2
+#define SPU_RESET 3
+
+#define SPU_TRANSFER_BY_DMA 0
+#define SPU_TRANSFER_BY_IO 1
+
+#define SPU_KEYCH(x) (1u << (x))
+#define SPU_0CH SPU_KEYCH(0)
+#define SPU_1CH SPU_KEYCH(1)
+#define SPU_2CH SPU_KEYCH(2)
+#define SPU_3CH SPU_KEYCH(3)
+#define SPU_4CH SPU_KEYCH(4)
+#define SPU_5CH SPU_KEYCH(5)
+#define SPU_6CH SPU_KEYCH(6)
+#define SPU_7CH SPU_KEYCH(7)
+#define SPU_8CH SPU_KEYCH(8)
+#define SPU_9CH SPU_KEYCH(9)
+#define SPU_10CH SPU_KEYCH(10)
+#define SPU_11CH SPU_KEYCH(11)
+#define SPU_12CH SPU_KEYCH(12)
+#define SPU_13CH SPU_KEYCH(13)
+#define SPU_14CH SPU_KEYCH(14)
+#define SPU_15CH SPU_KEYCH(15)
+#define SPU_16CH SPU_KEYCH(16)
+#define SPU_17CH SPU_KEYCH(17)
+#define SPU_18CH SPU_KEYCH(18)
+#define SPU_19CH SPU_KEYCH(19)
+#define SPU_20CH SPU_KEYCH(20)
+#define SPU_21CH SPU_KEYCH(21)
+#define SPU_22CH SPU_KEYCH(22)
+#define SPU_23CH SPU_KEYCH(23)
+#define SPU_ALLCH 0x00ffffffu
+
+#define SPU_VOICE_VOLL (1u << 0)
+#define SPU_VOICE_VOLR (1u << 1)
+#define SPU_VOICE_VOLMODEL (1u << 2)
+#define SPU_VOICE_VOLMODER (1u << 3)
+#define SPU_VOICE_PITCH (1u << 4)
+#define SPU_VOICE_NOTE (1u << 5)
+#define SPU_VOICE_SAMPLE_NOTE (1u << 6)
+#define SPU_VOICE_WDSA (1u << 7)
+#define SPU_VOICE_ADSR_AMODE (1u << 8)
+#define SPU_VOICE_ADSR_SMODE (1u << 9)
+#define SPU_VOICE_ADSR_RMODE (1u << 10)
+#define SPU_VOICE_ADSR_AR (1u << 11)
+#define SPU_VOICE_ADSR_DR (1u << 12)
+#define SPU_VOICE_ADSR_SR (1u << 13)
+#define SPU_VOICE_ADSR_RR (1u << 14)
+#define SPU_VOICE_ADSR_SL (1u << 15)
+#define SPU_VOICE_LSAX (1u << 16)
+#define SPU_VOICE_ADSR_ADSR1 (1u << 17)
+#define SPU_VOICE_ADSR_ADSR2 (1u << 18)
+
+#define SPU_COMMON_MVOLL (1u << 0)
+#define SPU_COMMON_MVOLR (1u << 1)
+#define SPU_COMMON_MVOLMODEL (1u << 2)
+#define SPU_COMMON_MVOLMODER (1u << 3)
+#define SPU_COMMON_RVOLL (1u << 4)
+#define SPU_COMMON_RVOLR (1u << 5)
+#define SPU_COMMON_CDVOLL (1u << 6)
+#define SPU_COMMON_CDVOLR (1u << 7)
+#define SPU_COMMON_CDREV (1u << 8)
+#define SPU_COMMON_CDMIX (1u << 9)
+#define SPU_COMMON_EXTVOLL (1u << 10)
+#define SPU_COMMON_EXTVOLR (1u << 11)
+#define SPU_COMMON_EXTREV (1u << 12)
+#define SPU_COMMON_EXTMIX (1u << 13)
+
+#define SPU_REV_MODE (1u << 0)
+#define SPU_REV_DEPTHL (1u << 1)
+#define SPU_REV_DEPTHR (1u << 2)
+#define SPU_REV_DELAYTIME (1u << 3)
+#define SPU_REV_FEEDBACK (1u << 4)
+
+typedef struct {
+    int16_t left;
+    int16_t right;
+} SpuVolume;
+
+typedef struct {
+    uint32_t voice;
+    uint32_t mask;
+    SpuVolume volume;
+    SpuVolume volmode;
+    SpuVolume volumex;
+    uint16_t pitch;
+    uint16_t note;
+    uint16_t sample_note;
+    int16_t envx;
+    uint32_t addr;
+    uint32_t loop_addr;
+    int32_t a_mode;
+    int32_t s_mode;
+    int32_t r_mode;
+    uint16_t ar;
+    uint16_t dr;
+    uint16_t sr;
+    uint16_t rr;
+    uint16_t sl;
+    uint16_t adsr1;
+    uint16_t adsr2;
+} SpuVoiceAttr;
+
+typedef struct {
+    uint32_t mask;
+    int32_t mode;
+    SpuVolume depth;
+    int32_t delay;
+    int32_t feedback;
+} SpuReverbAttr;
+
+typedef struct {
+    SpuVolume volume;
+    int32_t reverb;
+    int32_t mix;
+} SpuExtAttr;
+
+typedef struct {
+    uint32_t mask;
+    SpuVolume mvol;
+    SpuVolume mvolmode;
+    SpuVolume mvolx;
+    SpuExtAttr cd;
+    SpuExtAttr ext;
+} SpuCommonAttr;
+
+typedef struct {
+    uint32_t mask;
+    uint32_t queueing;
+} SpuEnv;
+
+typedef struct {
+    int8_t status;
+    int8_t pad1;
+    int8_t pad2;
+    int8_t pad3;
+    int32_t last_size;
+    uint32_t buf_addr;
+    uint32_t data_addr;
+} SpuStVoiceAttr;
+
+typedef struct {
+    int32_t size;
+    int32_t low_priority;
+    SpuStVoiceAttr voice[24];
+} SpuStEnv;
+
+typedef void (*SpuIRQCallbackProc)(void);
+typedef void (*SpuTransferCallbackProc)(void);
+
+BOF3_PSYQ_ASSERT_SIZE(SpuVolume, SpuVolume, 4);
+BOF3_PSYQ_ASSERT_SIZE(SpuVoiceAttr, SpuVoiceAttr, 64);
+BOF3_PSYQ_ASSERT_SIZE(SpuReverbAttr, SpuReverbAttr, 20);
+BOF3_PSYQ_ASSERT_SIZE(SpuExtAttr, SpuExtAttr, 12);
+BOF3_PSYQ_ASSERT_SIZE(SpuCommonAttr, SpuCommonAttr, 40);
+BOF3_PSYQ_ASSERT_SIZE(SpuEnv, SpuEnv, 8);
+BOF3_PSYQ_ASSERT_SIZE(SpuStVoiceAttr, SpuStVoiceAttr, 16);
+BOF3_PSYQ_ASSERT_SIZE(SpuStEnv, SpuStEnv, 392);
+
+BOF3_PSYQ_EXTERN_C_BEGIN
+
+void SpuInit(void);
+void SpuInitHot(void);
+void SpuStart(void);
+void SpuQuit(void);
+int32_t SpuSetMute(int32_t on_off);
+int32_t SpuGetMute(void);
+
+int32_t SpuSetTransferMode(int32_t mode);
+int32_t SpuGetTransferMode(void);
+uint32_t SpuSetTransferStartAddr(uint32_t addr);
+uint32_t SpuGetTransferStartAddr(void);
+uint32_t SpuWrite(uint8_t* addr, uint32_t size);
+uint32_t SpuWrite0(uint32_t size);
+uint32_t SpuRead(uint8_t* addr, uint32_t size);
+int32_t SpuIsTransferCompleted(int32_t flag);
+SpuTransferCallbackProc SpuSetTransferCallback(SpuTransferCallbackProc func);
+
+int32_t SpuSetIRQ(int32_t on_off);
+int32_t SpuGetIRQ(void);
+uint32_t SpuSetIRQAddr(uint32_t addr);
+uint32_t SpuGetIRQAddr(void);
+SpuIRQCallbackProc SpuSetIRQCallback(SpuIRQCallbackProc func);
+
+void SpuSetVoiceAttr(SpuVoiceAttr* arg);
+void SpuGetVoiceAttr(SpuVoiceAttr* arg);
+void SpuSetKey(int32_t on_off, uint32_t voice_bit);
+void SpuSetKeyOnWithAttr(SpuVoiceAttr* attr);
+int32_t SpuGetKeyStatus(uint32_t voice_bit);
+void SpuGetAllKeysStatus(char* status);
+uint32_t SpuFlush(uint32_t ev);
+
+void SpuSetCommonAttr(SpuCommonAttr* attr);
+void SpuGetCommonAttr(SpuCommonAttr* attr);
+void SpuSetCommonMasterVolume(int16_t mvol_left, int16_t mvol_right);
+void SpuSetCommonCDVolume(int16_t cd_left, int16_t cd_right);
+void SpuSetCommonCDMix(int32_t cd_mix);
+void SpuSetCommonCDReverb(int32_t cd_reverb);
+
+void SpuSetVoiceVolume(int vNum, int16_t volL, int16_t volR);
+void SpuGetVoiceVolume(int vNum, int16_t* volL, int16_t* volR);
+void SpuSetVoicePitch(int vNum, uint16_t pitch);
+void SpuGetVoicePitch(int vNum, uint16_t* pitch);
+void SpuSetVoiceStartAddr(int vNum, uint32_t startAddr);
+void SpuGetVoiceStartAddr(int vNum, uint32_t* startAddr);
+void SpuSetVoiceADSR(int vNum, uint16_t ar, uint16_t dr, uint16_t sr, uint16_t rr, uint16_t sl);
+void SpuSetVoiceADSRAttr(int vNum, uint16_t ar, uint16_t dr, uint16_t sr, uint16_t rr, uint16_t sl,
+                         int32_t a_mode, int32_t s_mode, int32_t r_mode);
+
+int32_t SpuSetReverb(int32_t on_off);
+int32_t SpuGetReverb(void);
+int32_t SpuSetReverbModeParam(SpuReverbAttr* attr);
+void SpuGetReverbModeParam(SpuReverbAttr* attr);
+int32_t SpuSetReverbDepth(SpuReverbAttr* attr);
+int32_t SpuReserveReverbWorkArea(int32_t on_off);
+int32_t SpuClearReverbWorkArea(int32_t mode);
+uint32_t SpuSetReverbVoice(int32_t on_off, uint32_t voice_bit);
+uint32_t SpuGetReverbVoice(void);
+uint32_t SpuSetNoiseVoice(int32_t on_off, uint32_t voice_bit);
+uint32_t SpuGetNoiseVoice(void);
+int32_t SpuSetNoiseClock(int32_t n_clock);
+uint32_t SpuSetPitchLFOVoice(int32_t on_off, uint32_t voice_bit);
+
+int32_t SpuInitMalloc(int32_t num, char* top);
+int32_t SpuMalloc(int32_t size);
+int32_t SpuMallocWithStartAddr(uint32_t addr, int32_t size);
+void SpuFree(uint32_t addr);
+
+BOF3_PSYQ_EXTERN_C_END
+
+#endif

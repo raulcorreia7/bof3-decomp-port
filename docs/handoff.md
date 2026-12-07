@@ -126,6 +126,16 @@ Next, the loader (`port-emi-loader.md`), as worked out:
    program entry (code ranges from the table, entries from `config/disc.toml` and the EMI TOCs),
    runs `--dump-vram` on both and compares; a CI job runs it where a disc is available.
 
+Unverified: the COFF path of `tools/static_data.py` and the Windows single-step path (CI builds no
+game; a MinGW game build under wine is the check).
+
+Divergence suspects from the PsyZ overlap check (`briefs/port-psyz-overlap.md`), port-side fixes
+only: our `DrawOTag` feeds PsyZ word by word and PsyZ drops words once its 0x4000-word queue is full
+(measure the peak per frame, split or flush first); PsyZ's `ClearImage` runs at once while our
+queued words wait; our `SetDefDrawEnv` sets dfe 0 (PsyQ: h \<= 256 on NTSC); `MulMatrix2` and
+`ApplyMatrixSV` lack IR saturation and FLAG (go through PsyZ's MVMVA); GTE OFX/OFY fractions are
+dropped.
+
 Then the route (`--input` scripts, `make diff` per divergence). Research items from the coordinator
 for the route: a UBSan/ASan build of the game over the soak first, the pointer-width audit, exact
 record/replay, the frame clock (VSync(-1), 30/60 logic ticks), GTE RTPS/RTPT bit-exact.

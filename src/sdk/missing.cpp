@@ -73,11 +73,6 @@ void ReportStubs() {
 extern "C" {
 void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
-long Exec([[maybe_unused]] void* exec, [[maybe_unused]] long argc, [[maybe_unused]] char** argv) {
-    bof3::Stub("Exec (logo movie skipped)");
-    return 1;
-}
-
 void SetInitPadFlag(void) {}
 
 Matrix* MulMatrix2(Matrix* m0, Matrix* m1) {

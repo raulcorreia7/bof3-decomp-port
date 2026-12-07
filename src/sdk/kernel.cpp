@@ -1,5 +1,6 @@
 #include "sdk/kernel.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 
@@ -32,6 +33,7 @@ bool g_open[kMaxThreads];
 int g_current;
 int g_next;
 bool g_at_vsync;
+bof3::ProgramRunner g_program_runner;
 
 void SwitchTo(int index) {
     if (index == g_current) {
@@ -65,6 +67,10 @@ bool CreateThread(int index) {
 }
 
 namespace bof3 {
+void SetProgramRunner(ProgramRunner runner) {
+    g_program_runner = runner;
+}
+
 bool StartGame(void (*entry)()) {
     g_main = entry;
     mco_desc desc = mco_desc_init(MainThread, kMainStackSize);
@@ -135,6 +141,19 @@ int ChangeTh(unsigned long thread) {
     }
     SwitchTo(static_cast<int>(index));
     return 1;
+}
+
+long Exec(void* exec, [[maybe_unused]] long argc, [[maybe_unused]] char** argv) {
+    constexpr std::uintptr_t kHeaderToExec = offsetof(bof3::ExecHeader, pc0);
+    const auto* header = reinterpret_cast<const bof3::ExecHeader*>(
+        reinterpret_cast<std::uintptr_t>(exec) - kHeaderToExec);
+    if (!g_program_runner) {
+        return 0;
+    }
+    PS1_ExitCriticalSection();
+    const long status = g_program_runner(*header);
+    PS1_EnterCriticalSection();
+    return status;
 }
 
 unsigned long GetSp(void) {

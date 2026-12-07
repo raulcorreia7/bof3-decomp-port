@@ -37,3 +37,4 @@
 #define SetTile16 psyz_SetTile16
 #define CdSearchFile psyz_CdSearchFile
 #define CdGetSector psyz_CdGetSector
+#define StGetNext psyz_StGetNext

@@ -64,7 +64,9 @@ psyz_list = run_command(
 fs.read(psyz_root / 'CMakeLists.txt')
 psyz_sources = []
 foreach s : psyz_list.stdout().strip().split('\n')
-    psyz_sources += psyz_root / s
+    if s != 'src/psyz/libcd.c'
+        psyz_sources += psyz_root / s
+    endif
 endforeach
 psyz_sources += psyz_root / 'src/psyz/libgte_sw_sqrt.c'
 platform_sources = [

@@ -56,6 +56,16 @@ const ProgramImage* OverlayRegistry::Find(std::uint32_t destination,
     return found == images_.end() ? nullptr : &*found;
 }
 
+const ProgramImage* OverlayRegistry::FindProgram(std::uint32_t first_word,
+                                                 std::uint32_t entry) const {
+    const auto found = std::ranges::find_if(images_, [&](const ProgramImage& image) {
+        return image.first_word == first_word &&
+               std::ranges::any_of(image.functions,
+                                   [&](const ImageFunction& f) { return f.address == entry; });
+    });
+    return found == images_.end() ? nullptr : &*found;
+}
+
 const ProgramImage* OverlayRegistry::Named(const char* name) const {
     const auto found = std::ranges::find_if(
         images_, [&](const ProgramImage& image) { return std::string_view(image.name) == name; });

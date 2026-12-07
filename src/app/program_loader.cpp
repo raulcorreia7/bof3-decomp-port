@@ -4,6 +4,7 @@
 #include "core/call_hooks.h"
 #include "core/overlay_registry.h"
 #include "sdk/cd.h"
+#include "sdk/kernel.h"
 
 #include "observe.h"
 
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string_view>
 
 extern "C" {
@@ -62,6 +64,30 @@ extern "C" void Port_EmiLoadCompressed() {
     EMI_LoadCompressed();
 }
 
+namespace {
+long RunProgram(const bof3::ExecHeader& header) {
+    const bof3::ProgramImage* image = g_registry->FindProgram(header.key[0], header.pc0);
+    if (!image) {
+        std::fprintf(stderr, "bof3: Exec of 0x%08X: no program image has that id and entry\n",
+                     header.pc0);
+        return 0;
+    }
+    const auto entry = std::ranges::find_if(
+        image->functions, [&](const bof3::ImageFunction& f) { return f.address == header.pc0; });
+    g_registry->ForgetOverlapping(image->code_begin, image->code_end);
+    g_registry->Activate(*image);
+    bof3::observe::OnImagesChanged(*g_registry);
+
+    std::memset(bof3::HostPointer(header.b_addr), 0, header.b_size);
+    reinterpret_cast<void (*)()>(const_cast<void*>(entry->native))();
+
+    g_registry->ForgetOverlapping(image->code_begin, image->code_end);
+    bof3::observe::OnImagesChanged(*g_registry);
+    return 1;
+}
+
+}
+
 namespace bof3 {
 bool InstallProgramLoader(OverlayRegistry& registry) {
     g_registry = &registry;
@@ -89,6 +115,7 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
         g_EmiEntryTypes[type] =
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Port_EmiLoadCompressed));
     }
+    SetProgramRunner(RunProgram);
     observe::OnImagesChanged(registry);
     return true;
 }

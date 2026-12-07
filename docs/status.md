@@ -245,3 +245,17 @@ Both are retail reads that change no result; the first is a decomp declaration f
 - `BOF3_PORT` selects the plain path (HAND_ASM models, no `INCLUDE_ASM`); MATCHING helpers stay
   under `#if defined(MATCHING)`.
 - Names may change freely: the port generates every name it uses.
+
+## Port module and test ablation (2026-12-07)
+
+| measure                                                          | before     | after                                                                                                |
+| ---------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------- |
+| code comments in `src/`, `tests/`, `tools/`                      | 514+ lines | 0 (tool directives only: `NOLINT`, `IWYU pragma`)                                                    |
+| top-level files in `tools/`                                      | 27         | 5 (`gen.py`, 4 shell scripts); Python in `tools/gen/`                                                |
+| test files / executables                                         | 9 / 2      | 3 / 3 (`tests/` mirrors `src/`: `core`, `disc`, `os`)                                                |
+| test lines                                                       | 724        | 570                                                                                                  |
+| `meson test` runtime                                             | 0.01 s     | 0.01 s                                                                                               |
+| mutants caught (70 flipped conditions, `src/{core,disc,dev,os}`) | 46         | 46 (19 survive: `difftest`, `x86_operand`, `call_redirect`, covered by the slice, not by unit tests) |
+
+`static_handlers_test` caught no mutant that `program_images_test` missed (it dispatches through the
+same thunks) and was deleted.

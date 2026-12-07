@@ -1,4 +1,3 @@
-// The command line and bof3.toml, parsed into Options and Settings.
 #include "core/options.h"
 
 #include <charconv>
@@ -18,12 +17,9 @@
 #include <toml++/toml.hpp>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::string_view kUntilImage = "image:";
 
-// "10,20,30" as frame numbers.
 std::vector<long> ParseFrames(std::string_view list) {
     std::vector<long> frames;
     while (!list.empty()) {
@@ -35,13 +31,12 @@ std::vector<long> ParseFrames(std::string_view list) {
         frames.push_back(frame);
         list.remove_prefix(static_cast<std::size_t>(end - list.data()));
         if (!list.empty()) {
-            list.remove_prefix(1);  // the comma
+            list.remove_prefix(1);
         }
     }
     return frames;
 }
 
-// One flag with no value: true when `arg` was it.
 bool ParseSwitch(std::string_view arg, Options& options) {
     const std::pair<std::string_view, bool Options::*> switches[] = {
         {"--help", &Options::help},
@@ -76,7 +71,6 @@ bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
     return false;
 }
 
-// One flag that takes a value (`--disc PATH`): true when `arg` was it and its value was read.
 bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
                     bool& internal_res_given) {
     if (ParsePathFlag(arg, value, options)) {
@@ -106,9 +100,7 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
     return true;
 }
 
-// What one option implies for the others.
 void ApplyDefaults(Options& options, bool internal_res_given) {
-    // Comparisons against the reference run at the PS1's own resolution.
     if ((options.dump_after > 0 || options.headless) && !internal_res_given) {
         options.internal_res = 1;
     }
@@ -120,13 +112,11 @@ void ApplyDefaults(Options& options, bool internal_res_given) {
     }
 }
 
-// A positive integer setting, else 0.
 unsigned PositiveSetting(toml::node_view<const toml::node> node) {
     const std::int64_t raw = node.value_or<std::int64_t>(0);
     return raw > 0 ? static_cast<unsigned>(raw) : 0U;
 }
 
-// The table `[name]` in `table`, created (or replacing a non-table value) when missing.
 toml::table& SubTable(toml::table& table, std::string_view name) {
     if (!table[name].is_table()) {
         table.insert_or_assign(name, toml::table{});
@@ -134,7 +124,6 @@ toml::table& SubTable(toml::table& table, std::string_view name) {
     return *table[name].as_table();
 }
 
-// Rewrites `file` with `mutate` applied, keeping every other table and key in it.
 template <typename Fn>
 bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate) {
     if (file.empty()) {
@@ -202,7 +191,7 @@ constexpr HelpLine kHelp[] = {
     {"--load-only", "Developer", "Stop after loading the executable"},
 };
 
-}  // namespace
+}
 
 std::string HelpText(bool all) {
     std::string text =
@@ -283,7 +272,7 @@ unsigned EffectiveInternalRes(const Options& options, const Settings& settings) 
     if (options.internal_res_given) {
         return options.internal_res;
     }
-    // Comparisons against the reference run at the PS1's own resolution.
+
     return options.dump_after > 0 || options.headless ? 1U : settings.internal_res;
 }
 
@@ -293,4 +282,4 @@ std::vector<std::filesystem::path> DiscCandidates(const Options& options, const 
     return {options.disc, exe_dir, current_dir, settings.disc};
 }
 
-}  // namespace bof3
+}

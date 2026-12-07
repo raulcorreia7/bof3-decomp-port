@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Compare two 1024x512 VRAM dumps (PPM, 8-bit channels) over a rectangle.
-
-Pixels are compared at the PS1's own 5-bit channel depth (the two sides widen 5-bit channels
-to 8 differently). Prints the share of equal pixels; exits 1 when it is below --min.
-
-    tools/compare_vram.py port.ppm reference.ppm --rect 0,0,320,240 --min 0.98
-"""
 
 from __future__ import annotations
 
@@ -22,7 +15,7 @@ def load(path: str) -> bytes:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("a")
     ap.add_argument("b")
     ap.add_argument("--rect", default="0,0,1024,512", help="x,y,w,h")

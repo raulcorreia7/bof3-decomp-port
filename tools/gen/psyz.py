@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""PsyZ build inputs read from PsyZ's own CMake file, so the port lists no PsyZ source twice.
-
-tools/psyz.py sources third_party/psyz/psyz/CMakeLists.txt   # one common source per line
-tools/psyz.py renames src/sdk/psyz_renames.txt out.txt [PREFIX]  # objcopy --redefine-syms file
-tools/psyz.py rename-lib objcopy ar syms.txt libpsyz.a out.a   # a thin archive, renamed whole
-"""
 
 from __future__ import annotations
 
@@ -16,7 +10,6 @@ from pathlib import Path
 
 
 def sources(cmake: Path) -> list[str]:
-    """The sources every host build of PsyZ compiles: the `set(PSYZ_SOURCES ...)` block."""
     block = re.search(r"set\(PSYZ_SOURCES\s*(.*?)\n\)", cmake.read_text(), re.S)
     if not block:
         sys.exit(f"psyz: no PSYZ_SOURCES block in {cmake}")
@@ -31,7 +24,6 @@ def renames(src: Path, out: Path, prefix: str) -> None:
 
 
 def rename_lib(objcopy: str, ar: str, syms: Path, lib: Path, out: Path) -> None:
-    """Meson's archives are thin (objcopy cannot copy them): rename each member, make a full one."""
     members = subprocess.run([ar, "t", str(lib)], capture_output=True, text=True, check=True)
     with tempfile.TemporaryDirectory() as tmp:
         renamed = []

@@ -1,11 +1,3 @@
-"""Port-owned patches to game units: patches/*.patch, applied to build-directory copies.
-
-Each patch is one problem: a header (why, the decomp site, how it can be dropped), then a unified
-diff with a/ and b/ paths relative to the decomp. The patched copies live under gen/patched; the
-decomp checkout is never written. A patch that no longer applies stops the build. A patched
-header shadows the original for every unit: their include paths start at the patched tree.
-"""
-
 from __future__ import annotations
 
 import re
@@ -18,7 +10,6 @@ TARGET = re.compile(r"^\+\+\+ b/(\S+)", re.M)
 
 
 def apply(decomp: Path, patch_dir: Path, out_dir: Path) -> dict[str, str]:
-    """Applies every patch; returns original unit path -> its patched copy."""
     patched: dict[str, str] = {}
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -53,8 +44,6 @@ def apply(decomp: Path, patch_dir: Path, out_dir: Path) -> dict[str, str]:
 
 
 def redirect(units: list[dict], patched: dict[str, str], out_dir: Path) -> None:
-    """Points each patched unit at its copy, its own folder first for quoted includes. When a
-    header is patched, every unit's include path starts at the patched tree."""
     shadows = [str(out_dir / "src"), str(out_dir / "include")]
     headers = any(not original.endswith(".c") for original in patched)
     for u in units:

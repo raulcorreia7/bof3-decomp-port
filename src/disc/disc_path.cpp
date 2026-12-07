@@ -1,4 +1,3 @@
-// Disc path normalisation and the byte reads the disc formats share.
 #include "disc_path.h"
 
 #include <cctype>
@@ -8,7 +7,6 @@
 #include <string_view>
 
 namespace bof3::disc {
-
 std::string NormalizePath(std::string_view path) {
     if (const std::size_t version = path.find(';'); version != std::string_view::npos) {
         path = path.substr(0, version);
@@ -33,4 +31,4 @@ std::uint32_t ReadLe32(const std::uint8_t* bytes) {
     return value;
 }
 
-}  // namespace bof3::disc
+}

@@ -30,9 +30,9 @@ boot() {
     grep -q "VRAM .* written" "$build/$name.log" || { echo "FAIL: did not reach frame 900"; return 1; }
     [ -n "${ref:-}" ] || { echo "SKIP: no reference (cargo not found)"; return 0; }
     # The port skips the logo movie, so its frame 900 is the interpreter's settled title (frame 1920).
-    python3 tools/compare_vram.py "$build/$name.ppm" "$ref" --rect 320,0,704,512 --min 1.0 &&
-        python3 tools/compare_vram.py "$build/$name.ppm" "$ref" --rect 0,0,320,240 --min 0.98 &&
-        python3 tools/compare_vram.py "$build/$name.ppm" "$ref" --rect 0,240,320,240 --min 0.98 ||
+    python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 320,0,704,512 --min 1.0 &&
+        python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 0,0,320,240 --min 0.98 &&
+        python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 0,240,320,240 --min 0.98 ||
         { echo "FAIL: the title differs from the interpreter's"; return 1; }
     echo "OK: $name: the title screen matches the interpreter's at 5-bit precision"
 }

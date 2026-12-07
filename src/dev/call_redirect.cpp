@@ -1,5 +1,3 @@
-// The fault and trap diagnostics: an unserved call named with its caller, low-pointer reads
-// served.
 #include "dev/call_redirect.h"
 
 #include "core/address_space.h"
@@ -22,15 +20,12 @@
 #endif
 
 namespace bof3 {
-
 namespace {
-
 constexpr int kUnservedExitStatus = 3;
 constexpr int kFaultExitStatus = 4;
 constexpr std::size_t kMaxLoggedLowReads = 64;
 constexpr std::size_t kMessageSize = 256;
 
-// The diagnostics' state: one per process, as the fault handler is.
 struct Redirect {
     OverlayRegistry* registry = nullptr;
     void (*on_exit)(int status, const char* what) = nullptr;
@@ -40,7 +35,6 @@ struct Redirect {
 
 Redirect g_redirect;
 
-// The low access being stepped on this thread: its base register and that register's value.
 struct LowAccess {
     int reg = dev::kNoBaseRegister;
     std::uint32_t low = 0;
@@ -67,13 +61,11 @@ using Message = std::array<char, kMessageSize>;
     End(kUnservedExitStatus, line.data());
 }
 
-// The return address a call left on the stack.
 std::uint32_t Caller(const dev::FaultRegisters& regs) {
     const std::uint32_t esp = *regs.gpr[dev::kEsp];
     return *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(esp));
 }
 
-// One line per instruction that read through a low pointer, the first time it does.
 void LogLowRead(std::uint32_t address, std::uint32_t pc) {
     const auto logged =
         std::span(g_redirect.logged_low_reads).first(g_redirect.logged_low_read_count);
@@ -87,11 +79,6 @@ void LogLowRead(std::uint32_t address, std::uint32_t pc) {
                  pc);
 }
 
-// The PS1 mirrors its RAM at 0x00000000 (KUSEG) and 0x80000000 (KSEG0); the host cannot
-// map the low copy (retail reads through null pointers that point at kernel RAM on the
-// console). The access runs once against the KSEG0 copy: the base register moves there for
-// one instruction (the trap flag stops after it) and then gets its value back, unless the
-// instruction wrote that register itself.
 bool BeginLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
     if (address >= kRamSize || g_low_access.reg != dev::kNoBaseRegister) {
         return false;
@@ -147,7 +134,7 @@ bool OnTrap(dev::FaultRegisters& regs, std::uint32_t address) {
     const ProgramImage* image = nullptr;
     const ImageFunction* function = g_redirect.registry->InstalledFunctionCovering(address, &image);
     if (!function) {
-        return false;  // not one of ours
+        return false;
     }
 
     Message what{};
@@ -194,7 +181,7 @@ bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t addre
     End(kFaultExitStatus, what.data());
 }
 
-}  // namespace
+}
 
 bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)(int status, const char* what)) {
     g_redirect.registry = &registry;
@@ -206,4 +193,4 @@ std::size_t LowReadSites() {
     return g_redirect.logged_low_read_count;
 }
 
-}  // namespace bof3
+}

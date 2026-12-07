@@ -1,12 +1,3 @@
-// The game's CD access on the user's disc source.
-//
-// Sectors: PsyZ's CD layer asks the port for every data sector (Psyz_CdSetReadCB), which
-// the disc source serves from the image or the extracted tree. CdSearchFile answers from
-// the same source. Interrupts: on the console the drive raises DataReady for every sector
-// of a CdlReadN and libcd calls the ready callback from the interrupt; the game streams
-// its archives from that callback (CD_OnReady). PsyZ serves data reads by polling and
-// raises no per-sector interrupt, so the port delivers them once per frame at the drive's
-// rate.
 #include "sdk/cd.h"
 
 #include "core/call_hooks.h"
@@ -31,10 +22,9 @@ int psyz_CdGetSector(void* madr, int size);
 }
 
 namespace {
-
 constexpr int kCdlDataReady = 1;
-constexpr double kSectorsPerSecond = 150.0;  // double speed (CdlModeSpeed), 2048-byte sectors
-constexpr int kMaxSectorsPerCall = 16;  // after a stall, catch up gradually
+constexpr double kSectorsPerSecond = 150.0;
+constexpr int kMaxSectorsPerCall = 16;
 constexpr std::uint32_t kSectorWords = 0x200U;
 
 bof3::DiscSource* g_source;
@@ -42,7 +32,6 @@ bof3::DiscSource* g_source;
 std::uint32_t g_code_begin;
 std::uint32_t g_code_end;
 
-// PsyZ's read hook for an extracted tree; a negative return is a disk error to libcd.
 int ReadSector(PsyzCdRead* read) {
     if (!g_source || read->size > bof3::kRawSectorSize) {
         return -1;
@@ -55,7 +44,6 @@ int ReadSector(PsyzCdRead* read) {
     return static_cast<int>(read->size);
 }
 
-// PsyQ libcd records (retail layout).
 struct CdlLoc {
     std::uint8_t minute, second, sector, track;
 };
@@ -72,14 +60,12 @@ std::uint8_t Bcd(std::uint32_t v) {
     return static_cast<std::uint8_t>((v / 10) << 4 | (v % 10));
 }
 
-}  // namespace
+}
 
 namespace bof3 {
-
 bool AttachDisc(DiscSource& source) {
     g_source = &source;
     if (const auto cue = source.Cue(); !cue.empty()) {
-        // PsyZ splits the CUE folder on '/', so normalize separators on Windows.
         const std::string path = cue.generic_string();
         if (Psyz_CdSetDiskPath(path.c_str()) == 0) {
             return true;
@@ -123,10 +109,9 @@ void DeliverCdSectors() {
     }
 }
 
-}  // namespace bof3
+}
 
 extern "C" {
-
 int CdGetSector(void* madr, int size) {
     const auto begin = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(madr));
     const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * 4U);
@@ -146,7 +131,6 @@ int CdGetSector(void* madr, int size) {
     return ok;
 }
 
-// libcd CdSearchFile: the file's position (BCD minute/second/sector) and size.
 CdlFile* CdSearchFile(CdlFile* fp, char* name) {
     auto file = g_source ? g_source->Find(name) : std::nullopt;
     if (!file) {
@@ -159,5 +143,4 @@ CdlFile* CdSearchFile(CdlFile* fp, char* name) {
     fp->name[sizeof(fp->name) - 1] = 0;
     return fp;
 }
-
-}  // extern "C"
+}

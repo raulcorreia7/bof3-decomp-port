@@ -12,6 +12,7 @@ AlignConsecutiveDeclarations: None
 AlignTrailingComments: false
 DerivePointerAlignment: false
 PointerAlignment: Left
+FixNamespaceComments: false
 SeparateDefinitionBlocks: Always
 InsertBraces: true
 MaxEmptyLinesToKeep: 1

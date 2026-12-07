@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""The hack budget: every mechanism the port needs beyond compiling the game and linking PsyZ.
-
-Counts what the build and the last slice run can measure (unit shims, renames, retail-layout entry
-points, stubs, low reads, dropped units) and writes one Markdown table between the `hacks` markers
-in docs/status.md.
-
-    tools/hacks.py --build build/meson [--log build/meson/cue.log] [--write docs/status.md]
-"""
 
 from __future__ import annotations
 
@@ -20,15 +12,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import KINDS, read  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 PATCHED = re.compile(r"^\+\+\+ b/(\S+)", re.M)
-BEGIN = "<!-- hacks:begin (tools/hacks.py writes this table) -->"
+BEGIN = "<!-- hacks:begin (tools/gen.py writes this table) -->"
 END = "<!-- hacks:end -->"
 STUB = re.compile(r'bof3::Stub\("([^"]+)"\)')
 LOW_READ = re.compile(r"low-RAM access 0x([0-9A-F]+) at host 0x([0-9A-F]+)")
 SDK_OBJECTS = "src/sdk/libbof3_sdk.a.p"
 
-# Why each unit-shim kind exists and what removes it.
 UNIT_SHIMS = {
     "declare": (
         "a call before the unit's `static` definition (an implicit `int f()` in C89)",
@@ -57,7 +48,6 @@ UNIT_SHIMS = {
     "defines": ("a macro the unit needs on its command line", "the decomp defines it"),
 }
 
-# What each stub should do, from the PsyQ library documentation.
 STUB_DUTIES = {
     "Exec (logo movie skipped)": "run LOGO.EXE (the logo movie) as a native module, then return",
     "SsSepSetDecrescendo": "fade one SEP sequence's volume down over a number of ticks",
@@ -197,7 +187,6 @@ def dropped_rows(build: Path) -> list[Row]:
 
 
 def generated_rows(build: Path) -> list[Row]:
-    """Port patches to game units and the resident statics' aliases."""
     patches = sorted((ROOT / "patches").glob("*.patch"))
     statics = sum(
         h.read_text().count(".globl") for h in (build / "src" / "game" / "statics").glob("*.h")
@@ -223,7 +212,7 @@ FIXED_ROWS = [
         "compiler switches that keep the PS1 meaning",
         "4",
         "`-fno-aggressive-loop-optimizations`: retail loops index past a declared size "
-        "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; "
+        "(`tools/gen.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; "
         "`-fno-tree-dse -fno-dse` on the 49 units of `src/game/inside_object_units.txt` only: stores "
         "through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in "
         "`g_Game`) are deleted otherwise",
@@ -257,7 +246,7 @@ FIXED_ROWS = [
         "overlay statics globalised (objcopy prefix)",
         "1 mechanism",
         "a retail table may point at a `static` function; static data sits at its PS1 address "
-        "(tools/static_data.py); overlays share names",
+        "(tools/gen.py); overlays share names",
         "stays: it is how one binary holds 412 overlays",
     ),
     Row(
@@ -283,7 +272,7 @@ def table(rows: list[Row]) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--log", type=Path, help="a slice log, for the low reads on the route")
     ap.add_argument("--write", type=Path, help="replace the table in this Markdown file")

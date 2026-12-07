@@ -1,12 +1,9 @@
-// Both disc back ends on synthetic discs: an extracted tree (in two spellings) and a CUE/BIN
-// image with a minimal ISO 9660 directory, then the identity check.
 #include "disc/disc_source.h"
-
-#include "check.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -15,10 +12,19 @@
 #include <unistd.h>
 #include <vector>
 
+#define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
+
 namespace bof3::test {
+inline int g_failures = 0;
+
+inline void Check(bool ok, const char* what, const char* file, int line) {
+    if (!ok) {
+        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
+        ++g_failures;
+    }
+}
 
 namespace {
-
 namespace fs = std::filesystem;
 
 constexpr std::uint32_t kCnfLba = 20;
@@ -56,7 +62,6 @@ std::vector<std::uint8_t> Bytes(const std::string& text) {
     return {text.begin(), text.end()};
 }
 
-// Writes the three files as an extractor would, `upper` or lower case with ";1" versions.
 void WriteTree(const fs::path& root, bool upper) {
     const std::vector<std::uint8_t> stream(2 * kXaSectorSize, kStreamFill);
     WriteFile(root / (upper ? "SYSTEM.CNF" : "system.cnf;1"), Bytes(kCnf));
@@ -87,17 +92,16 @@ void CheckTree(bool upper) {
     CHECK(exe && exe->lba == kExeLba && exe->size == ExeBytes().size());
     CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
     const auto stream = disc->Find("BIN/A.STR");
-    CHECK(stream && stream->size == 2 * kSectorSize);  // as the drive reports a Form 2 file
+    CHECK(stream && stream->size == 2 * kSectorSize);
 
     std::array<std::uint8_t, kRawSectorSize> raw{};
     CHECK(disc->ReadSector(kStreamLba + 1, raw.data()));
     CHECK(raw[15] == 2 && raw[16] == kStreamFill && raw[16 + kXaSectorSize - 1] == kStreamFill);
-    CHECK(raw[12] == 0x00 && raw[13] == 0x02 && raw[14] == 0x31);  // BCD 00:02:31 = LBA 31 + 150
+    CHECK(raw[12] == 0x00 && raw[13] == 0x02 && raw[14] == 0x31);
     CHECK(!disc->ReadSector(kStreamLba - 5, raw.data()));
     fs::remove_all(root);
 }
 
-// An ISO 9660 directory record for `name` at `lba` with `size` bytes.
 std::vector<std::uint8_t> Record(const std::string& name, std::uint32_t lba, std::uint32_t size) {
     constexpr std::size_t kNameOffset = 33;
     std::vector<std::uint8_t> record(kNameOffset + name.size() + (name.size() % 2 == 0 ? 1 : 0));
@@ -109,7 +113,6 @@ std::vector<std::uint8_t> Record(const std::string& name, std::uint32_t lba, std
     return record;
 }
 
-// A track of raw sectors: the volume descriptor, a root directory and SYSTEM.CNF.
 std::vector<std::uint8_t> IsoTrack() {
     const std::uint32_t sectors = kCnfLba + 1;
     std::vector<std::uint8_t> track(static_cast<std::size_t>(sectors) * kRawSectorSize);
@@ -165,7 +168,7 @@ void CheckIdentityOfTree() {
     fs::remove_all(root);
 }
 
-}  // namespace
+}
 
 void TestDiscSources() {
     CheckTree(true);
@@ -174,4 +177,13 @@ void TestDiscSources() {
     CheckIdentityOfTree();
 }
 
-}  // namespace bof3::test
+}
+
+int main() {
+    bof3::test::TestDiscSources();
+    if (bof3::test::g_failures != 0) {
+        return 1;
+    }
+    std::printf("disc tests: all passed\n");
+    return 0;
+}

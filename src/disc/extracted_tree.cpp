@@ -1,5 +1,3 @@
-// The extracted disc: files as a disc extractor wrote them, served as the raw sectors the
-// drive would return. Names match whatever the extractor did with case and ";1" versions.
 #include "disc/disc_source.h"
 
 #include "disc_path.h"
@@ -24,16 +22,13 @@
 #include <vector>
 
 namespace bof3 {
-
 namespace {
-
-constexpr std::uint32_t kLeadIn = 150;  // two seconds of pregap before LBA 0
+constexpr std::uint32_t kLeadIn = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
 constexpr std::uint8_t kMode2 = 2;
 constexpr std::uint8_t kSubmodeData = 0x08;
 
-// Raw sector layout.
 constexpr std::size_t kHeaderOffset = 12;
 constexpr std::size_t kSubheaderOffset = 16;
 constexpr std::size_t kDataOffset = 24;
@@ -45,13 +40,11 @@ std::uint8_t Bcd(std::uint32_t value) {
     return static_cast<std::uint8_t>(((value / 10) << 4) | (value % 10));
 }
 
-// An XA stream keeps its 2336-byte sectors (subheader and data) in the extracted file.
 bool IsXa(const LayoutFile& file) {
     const std::string_view path = file.path;
     return path.ends_with(".STR") && file.size % kXaSectorSize == 0;
 }
 
-// Every file under `root`, by normalised disc path.
 std::map<std::string, std::filesystem::path> IndexFiles(const std::filesystem::path& root) {
     std::map<std::string, std::filesystem::path> index;
     std::error_code ec;
@@ -125,7 +118,7 @@ private:
     std::vector<LayoutFile> files_;
 };
 
-}  // namespace
+}
 
 bool HoldsExtractedDisc(const std::filesystem::path& folder) {
     bool has_cnf = false;
@@ -159,11 +152,10 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
         return;
     }
 
-    // Form 1 data: the subheader twice, then 2048 bytes.
     const std::array<std::uint8_t, 8> subheader = {0, 0, kSubmodeData, 0, 0, 0, kSubmodeData, 0};
     std::memcpy(raw + kSubheaderOffset, subheader.data(), subheader.size());
     std::memcpy(raw + kDataOffset, payload.data(),
                 std::min<std::size_t>(payload.size(), kSectorSize));
 }
 
-}  // namespace bof3
+}

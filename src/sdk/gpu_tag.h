@@ -1,11 +1,8 @@
-// The retail packet tag: a word count in the top byte, the next packet's low 24 address bits
-// below it; the GP0 command code is the packet's byte 7. PsyQ 3.7 libgpu.h layouts.
 #pragma once
 
 #include <cstdint>
 
 namespace bof3::sdk::gpu {
-
 using u32 = std::uint32_t;
 
 inline constexpr u32 kTermAddr = 0x00FFFFFFU;
@@ -40,10 +37,9 @@ inline void SetPrim(void* p, u32 len, std::uint8_t code) {
     SetCode(p, code);
 }
 
-// Poly-lines end with a terminator word after the last vertex.
 inline void SetLine(void* p, u32 len, std::uint8_t code) {
     SetPrim(p, len, code);
     Words(p)[len] = kLineTerminator;
 }
 
-}  // namespace bof3::sdk::gpu
+}

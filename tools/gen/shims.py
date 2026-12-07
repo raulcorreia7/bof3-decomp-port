@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Derive src/game/unit_fixes.toml from the compiler's errors on the units that fail to build.
-
-Builds with `ninja -k 0`, takes the compile command of each unit that fails from the compile
-database, turns each error it knows into a shim (see tools/unit_fixes.py), and repeats
-until the unit builds or an error is left that no shim covers. Writes every entry that makes its
-unit build and prints the units that still fail, with their first error.
-
-    tools/shim_units.py --build build/meson [--check]
-"""
 
 from __future__ import annotations
 
@@ -33,7 +24,7 @@ NAMED = re.compile(
 IDENT = re.compile(r"[A-Za-z_]\w*")
 HEADER = """\
 # Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
-# tools/shim_units.py from the compiler's errors (tools/unit_fixes.py has the kinds); the build
+# tools/gen.py shims from the compiler's errors (tools/gen/unit_fixes.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
 """
 
@@ -41,8 +32,7 @@ HEADER = """\
 def errors(
     cmd: list[str], unit: str, cwd: str | None = None
 ) -> list[tuple[str, int, str, list[tuple[str, str]]]]:
-    """(file, line, message, its notes as (file, message)) for each error."""
-    cmd = [a for a in cmd if a != "-w"]  # the notes say whether an earlier declaration was implicit
+    cmd = [a for a in cmd if a != "-w"]
     run = cmd + ["-fdiagnostics-color=never", "-fsyntax-only", unit]
     out = subprocess.run(run, capture_output=True, text=True, cwd=cwd).stderr
     found: list[list] = []
@@ -55,7 +45,6 @@ def errors(
 
 
 def definition(path: str, line: int, name: str) -> str | None:
-    """The prototype of the function definition that starts at path:line."""
     text = " ".join(Path(path).read_text(errors="replace").splitlines()[line - 1 : line + 8])
     m = re.search(r"((?:static\s+)?[\w\s\*]*?\b" + name + r"\s*\([^)]*\))\s*[{;]", text)
     if not m:
@@ -64,7 +53,6 @@ def definition(path: str, line: int, name: str) -> str | None:
 
 
 def assigned_view(path: str, line: int, files: list[Path]) -> str | None:
-    """The cast view macro on the left of the assignment at path:line."""
     text = Path(path).read_text(errors="replace").splitlines()[line - 1]
     lhs = re.split(r"(?<![=!<>])=(?!=)", text, maxsplit=1)[0]
     for name in IDENT.findall(lhs):
@@ -74,7 +62,6 @@ def assigned_view(path: str, line: int, files: list[Path]) -> str | None:
 
 
 def header_includes(header: str, search: list[Path]) -> list[str]:
-    """The quoted includes of `header` that resolve through the unit's include folders."""
     names = []
     for line in Path(header).read_text(errors="replace").splitlines():
         m = INCLUDE.match(line)
@@ -84,7 +71,6 @@ def header_includes(header: str, search: list[Path]) -> list[str]:
 
 
 def include_name(header: str, search: list[Path]) -> str | None:
-    """How the unit's include folders name `header`."""
     path = Path(header).resolve()
     for base in search:
         if path.is_relative_to(base.resolve()):
@@ -101,7 +87,6 @@ def learn(
     files: list[Path],
     search: list[Path],
 ) -> bool:
-    """Adds the shim that answers one error; whether it added one."""
     if msg.startswith("lvalue required"):
         name = assigned_view(file, line, files)
         if name and name not in fix.lvalue:
@@ -120,7 +105,6 @@ def learn(
         if not decl or decl in fix.declare or decl in fix.declare_first:
             return False
         if "implicit" in previous[1] and Path(previous[0]).suffix == ".h":
-            # Called in a header's inline body: declared before that header, after its includes.
             fix.declare_first.append(decl)
             fix.includes += [
                 i for i in header_includes(previous[0], search) if i not in fix.includes
@@ -128,11 +112,9 @@ def learn(
             return True
         fix.declare.append(decl)
         if "implicit" not in previous[1] and previous[0] and Path(previous[0]).suffix == ".h":
-            # A header's prototype ahead of the unit's static one: the static one is read first.
             fix.hide.append(name)
         return True
     if Path(file).suffix == ".h" and previous[0].endswith(".h") and previous[0] != file:
-        # Two headers disagree: the earlier one's declaration is hidden.
         header = include_name(previous[0], search)
         entry = f"{header} {name}"
         if not header or entry in fix.hide_in:
@@ -144,7 +126,6 @@ def learn(
     fix.hide.append(name)
     if "()’" in msg and previous[0]:
         # An old-style declaration against a header's prototype: that header is read first, so
-        # its prototype stays and only the unit's own headers' declaration is hidden.
         header = Path(previous[0]).resolve()
         for base in search:
             if header.is_relative_to(base.resolve()):
@@ -183,7 +164,6 @@ def entry(rel: str, fix: Fix) -> str:
 
 
 def failed_units(build: Path) -> list[dict]:
-    """The compile-database entries of the units ninja failed to build."""
     out = subprocess.run(["ninja", "-C", str(build), "-k", "0"], capture_output=True, text=True)
     failed = {m[1] for m in re.finditer(r"^FAILED: (?:\[[^\]]*\] )?(\S+)", out.stdout, re.M)}
     commands = json.loads((build / "compile_commands.json").read_text())
@@ -191,7 +171,6 @@ def failed_units(build: Path) -> list[dict]:
 
 
 def base_command(entry: dict) -> list[str]:
-    """The entry's compile command without its output, dependency and source arguments."""
     cmd = shlex.split(entry["command"])
     skip = {"-o", "-MQ", "-MF"}
     keep = []
@@ -205,7 +184,6 @@ def base_command(entry: dict) -> list[str]:
 
 
 def without(cmd: list[str], extra: list[str]) -> list[str]:
-    """`cmd` minus the arguments `extra` added: each `-include X` pair and each `-D`."""
     pairs = {extra[i + 1] for i, a in enumerate(extra) if a == "-include"}
     out = []
     it = iter(cmd)
@@ -220,7 +198,6 @@ def without(cmd: list[str], extra: list[str]) -> list[str]:
 
 
 def unused(build: Path, decomp: Path) -> list[str]:
-    """The toml entries whose unit compiles without them."""
     by_file = {u["file"]: u for u in load_units(decomp)}
     commands = {
         (Path(c["directory"]) / c["file"]).resolve().as_posix(): c
@@ -242,7 +219,7 @@ def unused(build: Path, decomp: Path) -> list[str]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--check", action="store_true", help="fail when a unit does not build")
     ap.add_argument("--unused", action="store_true", help="list the entries no unit needs")

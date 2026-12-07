@@ -17,7 +17,6 @@ project(
     ],
 )
 
-# The port reproduces the PS1 address space, so the host is 32-bit (cross/i686-linux.ini).
 if meson.get_compiler('c').sizeof('void*') != 4
     error(
         'bof3-port builds for a 32-bit host: use --cross-file cross/i686-linux.ini or cross/i686-mingw.ini',
@@ -27,7 +26,7 @@ endif
 fs = import('fs')
 py = find_program('python3')
 is_windows = host_machine.system() == 'windows'
-sym_prefix = is_windows ? '_' : ''  # i386 PE/COFF spells every C symbol with a leading underscore
+sym_prefix = is_windows ? '_' : ''
 
 port_warnings = [
     '-Wall',
@@ -45,8 +44,6 @@ toml_dep = declare_dependency(
     ),
 )
 
-# Layers (docs/architecture.md): each declares what it offers; a layer sees only the
-# dependencies it lists, so it cannot include or link what it may not use.
 subdir('src/os')
 subdir('src/core')
 subdir('src/disc')

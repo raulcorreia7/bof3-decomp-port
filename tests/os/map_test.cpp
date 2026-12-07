@@ -1,5 +1,3 @@
-// The address space on this OS: PS1 RAM and the scratchpad mapped at their console addresses,
-// written and read back, and a thunk page made executable. Runs on every CI platform.
 #include "core/address_space.h"
 #include "os/memory.h"
 

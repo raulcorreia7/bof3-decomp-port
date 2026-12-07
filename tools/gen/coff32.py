@@ -1,5 +1,3 @@
-"""Minimal little-endian i386 PE/COFF object reader: symbols of MinGW32 native objects."""
-
 from __future__ import annotations
 
 import struct

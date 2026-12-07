@@ -1,5 +1,3 @@
-// What every disc source shares: whole-file reads, finding the disc among the candidates,
-// and checking it is the release the port is built for.
 #include "disc/disc_source.h"
 
 #include "sha1.h"
@@ -18,12 +16,9 @@
 #include <vector>
 
 namespace bof3 {
-
 namespace {
+constexpr std::uint32_t kDataOffset = 24;
 
-constexpr std::uint32_t kDataOffset = 24;  // sync, header and subheader before the user data
-
-// The one .cue sheet in `folder`, if there is exactly one.
 std::optional<std::filesystem::path> SingleCueIn(const std::filesystem::path& folder) {
     std::optional<std::filesystem::path> cue;
     std::error_code ec;
@@ -56,7 +51,7 @@ std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate
     return cue ? OpenCueImage(*cue) : nullptr;
 }
 
-}  // namespace
+}
 
 std::optional<std::vector<std::uint8_t>> DiscSource::ReadFile(std::string_view path) {
     const auto file = Find(path);
@@ -112,4 +107,4 @@ std::optional<std::string> CheckIdentity(DiscSource& disc, const DiscIdentity& i
     return std::nullopt;
 }
 
-}  // namespace bof3
+}

@@ -1,6 +1,3 @@
-// The app: the port's entry. It finds and checks the user's disc, maps the PS1 address
-// space, loads the executable, clears its BSS as PsyQ's startup does, then runs the game's
-// SYS_Main natively.
 #include "core/address_space.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
@@ -39,26 +36,21 @@
 #include <vector>
 
 extern "C" {
-// The executable's BSS as PsyQ's startup (stup2, static in the decomp) clears it: from the
-// first BSS word up to the end marker.
 extern std::uint32_t g_SysStartupReturn;
 extern std::uint32_t D_80190C60;
-void SYS_Main(void);  // the game's main loop; never returns
+void SYS_Main(void);
 }
 
 namespace {
-
 constexpr std::string_view kExePath = "SLUS_004.22";
 constexpr std::string_view kSettingsFile = "bof3.toml";
 
-// Maps RAM and the scratchpad. False when an address range is taken; the reason is logged.
 bool MapAddressSpace() {
-    constexpr std::uint32_t kPage = 0x1000U;  // the 1 KB scratchpad's page is mapped whole
+    constexpr std::uint32_t kPage = 0x1000U;
     return bof3::os::MapFixed(bof3::kRamBase, bof3::kRamSize, "main RAM") &&
            bof3::os::MapFixed(bof3::kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
 }
 
-// The first-run message when no candidate holds the disc.
 void FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
                  "bof3: no game disc found.\n"
@@ -121,9 +113,9 @@ struct App {
     bof3::Options options;
     bof3::Settings settings;
     std::filesystem::path settings_file;
-    std::uint32_t soak_state = 0;  // xorshift32 state for --soak
-    std::uint16_t soak_buttons = 0;  // the buttons held, PS1 pad bit order
-    int soak_hold = 0;  // frames left before the next press
+    std::uint32_t soak_state = 0;
+    std::uint16_t soak_buttons = 0;
+    int soak_hold = 0;
     std::vector<Press> presses;
     long frame = 0;
     bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
@@ -131,7 +123,6 @@ struct App {
 
 App* g_app;
 
-// Runs on every way out of the game: a normal end, --dump-vram, an unserved call, a fault.
 void Shutdown(int status, const char* why) {
     bof3::FlushWindowState();
     bof3::ReportStubs();
@@ -139,7 +130,6 @@ void Shutdown(int status, const char* why) {
     std::fflush(nullptr);
 }
 
-// Writes VRAM as a binary PPM to --dump-path and ends the process (--dump-vram).
 [[noreturn]] void DumpVram() {
     constexpr std::size_t kBytesPerPixel = 3;
     int width = 0;
@@ -173,8 +163,6 @@ void SetPad(std::uint16_t buttons) {
     Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
 }
 
-// `--soak`: port 0 is a digital pad holding a random set of buttons for a random 1 to 16 frames,
-// in place of the host's input. Select+Start held together (the soft reset) is left out.
 void SoakInput(App& app) {
     constexpr std::uint16_t kSelect = 0x0001U;
     constexpr std::uint16_t kStart = 0x0008U;
@@ -204,7 +192,6 @@ void ScriptInput(App& app) {
     SetPad(buttons);
 }
 
-// Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due.
 void OnVSync() {
     bof3::PollWindowState();
     bof3::PollInputState();
@@ -227,7 +214,6 @@ void OnVSync() {
     }
 }
 
-// How many game functions still lack a native body, and with `list` their names.
 void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     const auto missing = overlays.MissingBodies();
     if (missing.empty()) {
@@ -247,7 +233,6 @@ void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     }
 }
 
-// The settings file path: `--config PATH` when given, else `bof3.toml` under `dir`.
 std::filesystem::path SettingsIn(const bof3::Options& options, const std::filesystem::path& dir) {
     if (!options.config.empty()) {
         return options.config;
@@ -255,7 +240,6 @@ std::filesystem::path SettingsIn(const bof3::Options& options, const std::filesy
     return dir.empty() ? dir : dir / kSettingsFile;
 }
 
-// Finds the disc in standard locations, or prompts interactively on first launch.
 std::unique_ptr<bof3::DiscSource> LocateOrBrowse(const App& app,
                                                  const std::filesystem::path& exe_dir,
                                                  std::optional<std::filesystem::path>& browsed) {
@@ -278,7 +262,6 @@ std::unique_ptr<bof3::DiscSource> LocateOrBrowse(const App& app,
     return bof3::LocateDisc(picked, bof3::generated::kDiscLayout);
 }
 
-// The user's disc, found and checked against the release; null after explaining why not.
 std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path& settings_dir) {
     std::error_code ec;
     const std::filesystem::path exe_dir = bof3::ExecutableDir();
@@ -317,7 +300,6 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     return disc;
 }
 
-// Maps the address space and loads the executable from the disc.
 bool LoadExecutable(bof3::DiscSource& disc) {
     const auto file = disc.ReadFile(kExePath);
     bof3::PsxExe exe{};
@@ -329,7 +311,6 @@ bool LoadExecutable(bof3::DiscSource& disc) {
     return true;
 }
 
-// Installs the executable's thunks, audio, CD layer, diagnostics and VSync hook.
 bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     if (!bof3::InstallProgramLoader(app.overlays) || !bof3::AttachDisc(disc)) {
         return false;
@@ -342,14 +323,12 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
         return false;
     }
     Psyz_SetTitle("Breath of Fire III");
-    // Reference and observed runs keep PsyZ's window, no sound device and their own pad input.
     if (!app.options.headless && app.options.dump_after <= 0 && app.options.soak_seed == 0 &&
         app.options.input_script.empty()) {
         bof3::InstallWindowState(app.settings_file, app.settings.window_width,
                                  app.settings.window_height);
         bof3::InstallInputState(app.settings_file);
-        // PsyZ opens the audio device only when the game first sets an XA or CD-DA mode; the
-        // PS1's SPU plays from power-on, so sound effects before that need it open now.
+
         Psyz_AudioInit();
     }
     Psyz_SetVSyncCb(OnVSync);
@@ -357,7 +336,7 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     return true;
 }
 
-}  // namespace
+}
 
 int main(int argc, char** argv) {
     static App app{};

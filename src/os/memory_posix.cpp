@@ -1,4 +1,3 @@
-// POSIX: PS1 memory with mmap at fixed addresses, page protection with mprotect.
 #include "os/memory.h"
 
 #include <cerrno>
@@ -8,12 +7,10 @@
 #include <sys/mman.h>
 
 namespace bof3::os {
-
 namespace {
-
 constexpr std::uint32_t kPage = 0x1000U;
 
-}  // namespace
+}
 
 bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
     void* want = reinterpret_cast<void*>(static_cast<std::uintptr_t>(address));
@@ -39,4 +36,4 @@ bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable) {
                     prot) == 0;
 }
 
-}  // namespace bof3::os
+}

@@ -1,10 +1,3 @@
-"""Identify a game unit by what it defines, never by where the decomp keeps it.
-
-A unit's key is `<image id>:<its first global function>` (a static-only unit: its first
-function), read from the unit's object file in the decomp's build. The decomp renames its
-folders; the image ids and function names stay.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -31,7 +24,6 @@ def unit_key(unit: dict) -> str:
 
 
 def key_units(units: list[dict], wanted_images: set[str]) -> dict[str, dict]:
-    """key -> unit, for the units of the images that have a keyed entry."""
     out: dict[str, dict] = {}
     for u in units:
         if u["image"] in wanted_images:

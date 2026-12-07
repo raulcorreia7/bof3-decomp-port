@@ -8,7 +8,7 @@ export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
 
 out="$build/strip"
 mkdir -p "$out"
-python3 tools/strip_code.py --gen "$build/src/game" --tree "$BOF3_TREE" --out "$out/tree" || exit 1
+python3 tools/gen.py strip --gen "$build/src/game" --tree "$BOF3_TREE" --out "$out/tree" || exit 1
 
 for side in real stripped; do
     disc=$BOF3_TREE
@@ -19,6 +19,6 @@ for side in real stripped; do
         { echo "FAIL: $side did not reach frame $frame"; tail -n 3 "$out/$side.log"; exit 1; }
 done
 
-python3 tools/compare_vram.py "$out/real.ppm" "$out/stripped.ppm" --min 1.0 ||
+python3 tools/gen.py compare "$out/real.ppm" "$out/stripped.ppm" --min 1.0 ||
     { echo "FAIL: the stripped disc renders differently"; exit 1; }
 echo "OK: frame $frame matches with every program image's code bytes zeroed"

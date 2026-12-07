@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Translation units of the decomp, per program image, from its Meson build.
-
-Reads `<decomp>/build/meson/compile_commands.json` (written by `meson setup` in the
-decomp) and keeps the matching build's game C units: the `src+...` objects. Each unit
-keeps its image id (from `ASM_DIR`) and its own `-I` folders; the matching-only flags
-(`-DMATCHING`, `-G0`, `-msoft-float`, `ASM_DIR`) and the PsyQ 3.7 header folder are dropped.
-
-    tools/units.py --decomp ../bof3/decomp [--image exe/slus_004_22] > units.json
-"""
 
 from __future__ import annotations
 
@@ -19,11 +10,10 @@ from pathlib import Path
 
 
 def image_of(asm_dir: str) -> str:
-    """`build/asm/emi/etc/game/00` or `asm/exe/slus_004_22/hand` -> the image id."""
     parts = asm_dir.strip('"').split("/")
     if parts[0] == "build":
         parts = parts[1:]
-    parts = parts[1:]  # "asm"
+    parts = parts[1:]
     if parts and parts[-1] == "hand":
         parts = parts[:-1]
     return "/".join(parts)
@@ -45,11 +35,11 @@ def load_units(decomp: Path) -> list[dict]:
                 image = image_of(arg.split("=", 1)[1])
             elif arg.startswith("-I") and not arg.startswith("-I/"):
                 inc = arg[2:]
-                if inc not in (".", "include/psyq"):  # the port serves PsyZ's SDK headers
+                if inc not in (".", "include/psyq"):
                     includes.append((decomp / inc).resolve().as_posix())
         src = (Path(entry["directory"]) / entry["file"]).resolve()
         if not src.exists():
-            continue  # a stale entry for a unit the decomp moved
+            continue
         units.append(
             {
                 "image": image,
@@ -63,7 +53,7 @@ def load_units(decomp: Path) -> list[dict]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("--decomp", type=Path, required=True)
     ap.add_argument("--image", action="append", help="keep only these image ids")
     args = ap.parse_args()

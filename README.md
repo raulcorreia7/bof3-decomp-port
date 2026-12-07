@@ -2,6 +2,11 @@
 
 Breath of Fire III (PlayStation, USA) as a native PC program.
 
+Vanilla++ with QOL: out of the box it plays exactly like the original (game logic, timing, look,
+sound) on a modern machine with no friction. The "++" is modern comfort around the game, never a
+change to the game itself unless the player turns on an Assist. A feature a fan of the original
+would not feel at home with is off by default or out.
+
 Built from the [Breath of Fire III decompilation](https://github.com/raulcorreia7/bof3-decomp): the
 game's code, matched byte for byte, compiled natively. It is not playable end to end yet: it boots
 to the title, and under random input it runs to the first field map. What works and what does not:

@@ -1,14 +1,11 @@
-# The game from the decomp, unmodified, as the 1997 compiler saw it. The decomp's own compile
-# database lists its units; tools/gen_image.py groups them by compile line at configure (it
-# reads the database and the units' objects and compiles nothing) and writes the shim headers.
-# A unit that does not build stops the build: nothing is probed or dropped.
 shim_dir = meson.current_source_dir() / 'compat'
 prelude = meson.current_source_dir() / 'bof3_port.h'
 resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
-gen_image = meson.project_source_root() / 'tools/gen_image.py'
+gen_py = meson.project_source_root() / 'tools/gen.py'
+gen_dir_py = meson.project_source_root() / 'tools/gen'
 fixes_file = meson.project_source_root() / 'src/game/unit_fixes.toml'
 no_dse_file = meson.project_source_root() / 'src/game/inside_object_units.txt'
-fs.read(decomp_dir / 'build/meson/compile_commands.json')  # re-run configure when the decomp's units change
+fs.read(decomp_dir / 'build/meson/compile_commands.json')
 fs.read(fixes_file)
 fs.read(no_dse_file)
 
@@ -18,7 +15,8 @@ foreach image : resident_images
 endforeach
 units = run_command(
     py,
-    gen_image,
+    gen_py,
+    'image',
     'units',
     '--decomp',
     decomp_dir,
@@ -33,10 +31,6 @@ units = run_command(
     check: true,
 ).stdout().strip().split('\n')
 
-# PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM, and
-# an index past an array's declared size reads the memory after it (retail loops do). -w: the
-# 1997 sources trip hundreds of modern warnings. -fkeep-static-functions: handler tables in
-# retail data reach static functions the C never calls by name.
 game_args = [
     '-w',
     '-funsigned-char',
@@ -85,13 +79,13 @@ foreach line : units
     endif
 endforeach
 
-# The resident address script, the dispatch entries and the SDK names, from the decomp's ELFs.
 tables = custom_target(
     'tables',
     output: ['resident.ld', 'resident.json', 'sdk_names.txt'],
     command: [
         py,
-        gen_image,
+        gen_py,
+        'image',
         'tables',
         '--decomp',
         decomp_dir,
@@ -105,12 +99,10 @@ tables = custom_target(
         '--sdk-out',
         '@OUTPUT2@',
     ],
-    depend_files: dep_files + [files(gen_image)],
+    depend_files: dep_files + [files(gen_dir_py / 'image.py')],
 )
 resident_ld = tables[0]
 
-# Each overlay image: its units, then its own namespace and addresses (tools/prefix_image.py) as
-# a static archive with a linker-script fragment and its dispatch entries.
 overlay_archives = []
 overlay_jsons = []
 foreach image, info : overlay_info
@@ -121,7 +113,8 @@ foreach image, info : overlay_info
         output: [name + '.a', name + '.ld', name + '.json'],
         command: [
             py,
-            meson.project_source_root() / 'tools/prefix_image.py',
+            gen_py,
+            'prefix',
             '--elf',
             info[1],
             '--prefix',
@@ -153,7 +146,8 @@ dispatch = custom_target(
     output: ['program_images.cpp', 'overlays.ld'],
     command: [
         py,
-        meson.project_source_root() / 'tools/gen_dispatch.py',
+        gen_py,
+        'dispatch',
         '--resident',
         tables[1].full_path(),
         '--table-out',
@@ -173,7 +167,8 @@ disc_layout_cpp = custom_target(
     output: 'disc_layout.cpp',
     command: [
         py,
-        meson.project_source_root() / 'tools/gen_disc_layout.py',
+        gen_py,
+        'layout',
         '@INPUT@',
         '@OUTPUT@',
     ],

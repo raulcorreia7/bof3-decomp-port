@@ -1,5 +1,5 @@
 # Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
-# tools/shim_units.py from the compiler's errors (tools/unit_fixes.py has the kinds); the build
+# tools/gen.py from the compiler's errors (tools/gen.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
 
 ["emi/battle/battle/15:Battle_APPanelOpen"]

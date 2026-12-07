@@ -1,5 +1,3 @@
-// The PS-X EXE loader: header fields, the text block copied to its PS1 address, the BSS
-// cleared.
 #include "core/psx_exe.h"
 
 #include "core/address_space.h"
@@ -12,13 +10,10 @@
 #include <string_view>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::string_view kMagic = "PS-X EXE";
 constexpr std::size_t kHeaderSize = 0x800;
 
-// Header field offsets.
 constexpr std::size_t kPc0 = 0x10;
 constexpr std::size_t kGp0 = 0x14;
 constexpr std::size_t kTextAddress = 0x18;
@@ -44,7 +39,7 @@ bool TextFits(std::span<const std::uint8_t> file, const PsxExe& exe) {
            InRam(exe.t_addr + exe.t_size - 1);
 }
 
-}  // namespace
+}
 
 bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
     if (!HasMagic(file)) {
@@ -72,4 +67,4 @@ bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
     return true;
 }
 
-}  // namespace bof3
+}

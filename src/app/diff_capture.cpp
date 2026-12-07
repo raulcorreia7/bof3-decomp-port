@@ -1,5 +1,3 @@
-// Snapshots for the differential test: RAM with the retail code under the hooks put back, the
-// scratchpad, the PS1 arguments and the native result.
 #include "diff_capture.h"
 
 #include "core/address_space.h"
@@ -22,9 +20,7 @@
 #include <vector>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::uint32_t kVersion = 1;
 constexpr std::string_view kMagic = "BOF3DIFF";
 
@@ -41,7 +37,6 @@ void Put(std::ofstream& out, std::uint32_t word) {
     out.write(reinterpret_cast<const char*>(&word), sizeof(word));
 }
 
-// Header, RAM (2 MB, retail code under every installed hook), scratchpad (1 KB).
 void WriteSnapshot(const char* name, std::uint32_t result) {
     std::vector<std::uint8_t> ram(HostPointer(kRamBase), HostPointer(kRamBase) + kRamSize);
     for (const ProgramImage* image : g_capture.registry->Installed()) {
@@ -79,7 +74,7 @@ void OnReturn(std::uint32_t result) {
     observe::Finish(observe::kReached, "diff captured");
 }
 
-}  // namespace
+}
 
 bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images,
                     const OverlayRegistry& registry) {
@@ -104,4 +99,4 @@ bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images
     return false;
 }
 
-}  // namespace bof3
+}

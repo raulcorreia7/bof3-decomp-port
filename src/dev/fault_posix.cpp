@@ -1,16 +1,13 @@
-// POSIX x86: SIGSEGV and SIGTRAP, the registers read and written through the ucontext.
 #include "dev/fault.h"
 
 #include <array>
-#include <csignal>
+#include <csignal>  // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
 #include <ucontext.h>  // IWYU pragma: keep
 
 namespace bof3::dev {
-
 namespace {
-
 constexpr std::size_t kAltStackSize = 64 * 1024;
 
 FaultHandler g_handler;
@@ -29,7 +26,6 @@ FaultRegisters Registers(ucontext_t& context) {
     };
 }
 
-// Hands a fault the port declines to the handler that was there before, or to the default.
 void ChainToPrevious(int sig, siginfo_t* info, void* context) {
     const struct sigaction& previous = sig == SIGTRAP ? g_previous_trap : g_previous_segv;
     if ((previous.sa_flags & SA_SIGINFO) != 0 && previous.sa_sigaction != nullptr) {
@@ -43,7 +39,7 @@ void ChainToPrevious(int sig, siginfo_t* info, void* context) {
         previous.sa_handler(sig);
         return;
     }
-    std::signal(sig, SIG_DFL);  // re-raised on return: the default crash
+    std::signal(sig, SIG_DFL);
 }
 
 void OnSignal(int sig, siginfo_t* info, void* context) {
@@ -51,7 +47,6 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
     const bool step = sig == SIGTRAP && info->si_code == TRAP_TRACE;
     const bool trap = sig == SIGTRAP && !step;
 
-    // After int3 the pc is past the opcode; after a step it is the next instruction.
     FaultKind kind = FaultKind::kAccess;
     auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(info->si_addr));
     if (step) {
@@ -67,7 +62,7 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
     ChainToPrevious(sig, info, context);
 }
 
-}  // namespace
+}
 
 bool InstallFaultHandler(FaultHandler handler) {
     static std::array<char, kAltStackSize> alt_stack;
@@ -85,4 +80,4 @@ bool InstallFaultHandler(FaultHandler handler) {
            sigaction(SIGTRAP, &action, &g_previous_trap) == 0;
 }
 
-}  // namespace bof3::dev
+}

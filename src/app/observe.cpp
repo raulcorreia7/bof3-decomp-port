@@ -1,4 +1,3 @@
-// The observe surface: what a script reads after a headless run (docs/observe.md).
 #include "observe.h"
 
 #include "core/options.h"
@@ -32,7 +31,7 @@
 #include <vector>
 
 #if defined(__linux__)
-#include <csignal>  // IWYU pragma: keep (sigaction, SIGPROF)
+#include <csignal>  // IWYU pragma: keep
 #include <pthread.h>
 #include <sys/uio.h>
 #include <ucontext.h>  // IWYU pragma: keep
@@ -42,12 +41,10 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-extern "C" void* GetDispEnv(void* env);  // libgpu; DISPENV has the PsyQ layout in PsyZ
+extern "C" void* GetDispEnv(void* env);
 
 namespace bof3::observe {
-
 namespace {
-
 constexpr int kHangSeconds = 20;
 constexpr std::size_t kLogTailLines = 20;
 constexpr int kVramWidth = 1024;
@@ -56,7 +53,7 @@ constexpr double kMsPerSecond = 1000.0;
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
-struct DispEnv {  // PsyQ DISPENV
+struct DispEnv {
     std::int16_t x, y, w, h;
     std::int16_t screen[4];
     std::uint8_t isinter, isrgb24, pad0, pad1;
@@ -84,7 +81,6 @@ struct State {
 
 State g_state;
 
-// VRAM as RGB at the PS1's resolution, cropped to `x, y, w, h` (in 1x pixels), as a PNG.
 bool WritePng(const std::filesystem::path& path, int x, int y, int w, int h) {
     int width = 0;
     int height = 0;
@@ -163,9 +159,9 @@ double Percentile(std::vector<double> samples, double p) {
 
 #if defined(__linux__)
 constexpr std::size_t kMaxStack = 32;
-constexpr std::size_t kScanWords = 2048;  // 8 KB of stack above the interrupted frame
+constexpr std::size_t kScanWords = 2048;
 std::array<std::uintptr_t, kMaxStack> g_hang_stack{};
-std::atomic<int> g_hang_depth{-1};  // -1 until sampled
+std::atomic<int> g_hang_depth{-1};
 pthread_t g_game_thread;
 
 extern "C" const char __executable_start;  // NOLINT: the linker's names for the text bounds
@@ -173,17 +169,13 @@ extern "C" const char etext;  // NOLINT
 
 std::atomic<std::uintptr_t> g_hang_esp{0};
 
-// SIGPROF on the game thread while it hangs: its pc and stack pointer.
-void SampleStack(int /*signal*/, siginfo_t* /*info*/, void* context) {
+void SampleStack([[maybe_unused]] int signal, [[maybe_unused]] siginfo_t* info, void* context) {
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
     g_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_EIP]);
     g_hang_esp = static_cast<std::uintptr_t>(regs[REG_ESP]);
     g_hang_depth = 1;
 }
 
-// The words above the sampled stack pointer that point into the executable's code (return
-// addresses, and some noise), read through process_vm_readv so an unmapped page ends the scan
-// instead of faulting. No unwinder: libgcc's faults at minicoro's dummy return address.
 void ScanHangStack() {
     std::array<std::uintptr_t, kScanWords> words{};
     iovec local{.iov_base = words.data(), .iov_len = sizeof(words)};
@@ -201,14 +193,13 @@ void ScanHangStack() {
     g_hang_depth = static_cast<int>(depth);
 }
 
-// The game thread's stack, sampled from the watchdog thread.
 void SampleGameThread() {
     struct sigaction action{};
     action.sa_sigaction = SampleStack;
     action.sa_flags = SA_SIGINFO;
     sigaction(SIGPROF, &action, nullptr);
     pthread_kill(g_game_thread, SIGPROF);
-    for (int i = 0; i < 100 && g_hang_depth.load() < 0; ++i) {  // up to a second
+    for (int i = 0; i < 100 && g_hang_depth.load() < 0; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (g_hang_depth.load() > 0) {
@@ -234,7 +225,7 @@ void Watchdog() {
     }
 }
 
-}  // namespace
+}
 
 void Start(const Options& options, std::span<const ProgramImage> images) {
     g_state.options = &options;
@@ -351,4 +342,4 @@ void Finish(int status, const char* reason) {
     std::_Exit(status);
 }
 
-}  // namespace bof3::observe
+}

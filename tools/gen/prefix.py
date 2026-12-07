@@ -1,27 +1,4 @@
 #!/usr/bin/env python3
-"""Give one overlay image's native objects their own namespace and PS1 addresses.
-
-Overlays reuse names and addresses: hundreds of images load into the same windows, and the
-same name can mean different addresses in different images. Each image's objects are
-rewritten so that every name the image's ELF defines (or sees at an address of its own)
-becomes `<prefix><name>`. Static functions and data are made global under that name: the
-dispatch table reaches handler tables' targets, and static data gets its PS1 address like
-global data (tools/static_data.py). Names the image shares with the resident executable
-stay as they are.
-
-Outputs:
-- `<out>.a`: the renamed objects;
-- `<out>.ld`: `<prefix><name> = 0x...;` for the image's data, global or static (overriding
-  the native definition, so data lives in the bytes the game's loader copies into the window,
-  and every load of the image starts from the disc's values) and for
-  each function or datum the objects reference but the image has no native body for;
-- `<out>.json`: dispatch entries `[address, size, symbol, has_body]` for the image's
-  functions, and its load layout `[destination, first word, code begin, code end]`: the
-  loader names an image by where it lands and the word it writes there first.
-
-    tools/prefix_image.py --elf image.elf --prefix ov_etc_game_01__ --resident gen/resident.ld \
-        --out gen/ov/etc_game_01 a.o b.o   (objects or archives of them)
-"""
 
 from __future__ import annotations
 
@@ -58,8 +35,6 @@ def resident_names(path: Path, sym_prefix: str = "") -> dict[str, int]:
 
 
 def image_symbols(elf: Elf32) -> tuple[dict, dict]:
-    """(names defined in the image's sections -> (address, size, is_func),
-    absolute globals -> address)."""
     seen: dict[str, set] = {}
     defined: dict[str, tuple[int, int, bool]] = {}
     absolute: dict[str, int] = {}
@@ -74,7 +49,7 @@ def image_symbols(elf: Elf32) -> tuple[dict, dict]:
             if s.bind != STB_LOCAL:
                 absolute[s.name] = s.value
             continue
-        if s.shndx == SHN_ABS:  # a function of this image the decomp's script pins by address
+        if s.shndx == SHN_ABS:
             seen.setdefault(s.name, set()).add(s.value)
             defined[s.name] = (s.value, s.size, True)
             continue
@@ -85,12 +60,11 @@ def image_symbols(elf: Elf32) -> tuple[dict, dict]:
         defined[s.name] = (s.value, s.size, is_func)
     for name, values in seen.items():
         if len(values) > 1:
-            del defined[name]  # ambiguous inside the image: leave it to the compiler
+            del defined[name]
     return defined, absolute
 
 
 def in_own_code(elf: Elf32, s) -> bool:
-    """A sized function symbol whose address lies in one of the image's code sections."""
     return (
         s.type == STT_FUNC
         and s.size > 0
@@ -102,7 +76,6 @@ def in_own_code(elf: Elf32, s) -> bool:
 
 
 def function_sizes(elf: Elf32, defined: dict) -> dict[str, int]:
-    """name -> size of each defined function's retail bytes."""
     starts = sorted({v[0] for v in defined.values() if v[2]})
     out = {}
     for name, (addr, size, is_func) in defined.items():
@@ -137,7 +110,6 @@ def object_symbols(path: Path, sym_prefix: str = "") -> list:
 
 
 def classify(objects, own, defined, absolute, sdk, image_sdk, sym_prefix=""):
-    """(renamed, native functions, native data, static names, referenced) over the objects."""
     renamed: set[str] = set()
     native_funcs: set[str] = set()
     native_data: set[str] = set()
@@ -145,7 +117,6 @@ def classify(objects, own, defined, absolute, sdk, image_sdk, sym_prefix=""):
     referenced: set[str] = set()
     for obj in objects:
         for s in object_symbols(obj, sym_prefix):
-            # A name the objects define is the image's own whenever its ELF knows it.
             if not (
                 own(s.name)
                 or (
@@ -159,8 +130,6 @@ def classify(objects, own, defined, absolute, sdk, image_sdk, sym_prefix=""):
                 referenced.add(s.name)
                 renamed.add(s.name)
             elif s.bind == STB_LOCAL:
-                # Static data moves to its PS1 address like global data, once
-                # static_data.repoint has its references name it.
                 if s.type == STT_FUNC:
                     native_funcs.add(s.name)
                 elif s.name in defined and not defined[s.name][2]:
@@ -177,7 +146,7 @@ def classify(objects, own, defined, absolute, sdk, image_sdk, sym_prefix=""):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("--elf", type=Path, required=True)
     ap.add_argument("--prefix", required=True)
     ap.add_argument(
@@ -202,17 +171,16 @@ def main() -> None:
 
 
 def unpack(inputs: list[Path], into: Path, ar: str) -> list[Path]:
-    """The object files of the inputs: an archive is extracted, an object is taken as it is."""
     objects = []
     for i, path in enumerate(inputs):
         if path.suffix != ".a":
             objects.append(path)
             continue
-        if path.read_bytes()[:8] == b"!<thin>\n":  # Meson's archives name their objects
+        if path.read_bytes()[:8] == b"!<thin>\n":
             names = subprocess.run(
                 [ar, "t", str(path)], capture_output=True, text=True, check=True
             ).stdout.split()
-            objects += [Path(n).resolve() for n in names]  # relative to the build root
+            objects += [Path(n).resolve() for n in names]
             continue
         folder = into / str(i)
         folder.mkdir()
@@ -229,8 +197,6 @@ def run(args: argparse.Namespace) -> None:
 
     sdk = set(args.sdk.read_text().split()) if args.sdk else set()
 
-    # An SDK function the image's own C defines (the logo carries libpress) is the image's
-    # private copy; PsyZ serves every other SDK name.
     image_sdk = {
         s.name
         for obj in args.objects
@@ -273,7 +239,7 @@ def run(args: argparse.Namespace) -> None:
         else:
             subprocess.run([args.ar, "rcs", str(lib)], check=True)
 
-    lines = [f"/* Generated by tools/prefix_image.py for {args.elf.name}; never edit. */"]
+    lines = [f"/* Generated by tools/gen.py for {args.elf.name}; never edit. */"]
     for name in sorted(renamed):
         if name in native_funcs:
             continue
@@ -282,8 +248,6 @@ def run(args: argparse.Namespace) -> None:
             lines.append(f"{p}{args.prefix}{name} = 0x{addr:08X};")
     args.out.with_suffix(".ld").write_text("\n".join(lines) + "\n")
 
-    # Every function of the image; one whose unit did not build has no native body, so a
-    # call to it is reported by name and the count is known before the game runs.
     entries = []
     for name in sorted(sizes):
         entries.append([defined[name][0], sizes[name], args.prefix + name, name in native_funcs])

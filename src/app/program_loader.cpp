@@ -24,7 +24,6 @@ void EMI_LoadCompressed(void);
 }
 
 namespace {
-
 constexpr const char* kExecutable = "exe/slus_004_22";
 constexpr const char* kCopyHandler = "EMI_LoadToRam";
 constexpr std::size_t kCopyEntryType = 0;
@@ -33,7 +32,7 @@ constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
 bof3::OverlayRegistry* g_registry;
 const bof3::ProgramImage* g_entry_image;
 
-}  // namespace
+}
 
 extern "C" void Port_EmiLoadToRam() {
     if (g_EmiStep == 0) {
@@ -64,7 +63,6 @@ extern "C" void Port_EmiLoadCompressed() {
 }
 
 namespace bof3 {
-
 bool InstallProgramLoader(OverlayRegistry& registry) {
     g_registry = &registry;
     const ProgramImage* exe = registry.Named(kExecutable);
@@ -95,4 +93,4 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
     return true;
 }
 
-}  // namespace bof3
+}

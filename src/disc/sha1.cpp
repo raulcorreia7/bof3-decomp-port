@@ -1,4 +1,3 @@
-// SHA-1 as FIPS 180-4 specifies it: 512-bit blocks, 80 rounds, big-endian words.
 #include "sha1.h"
 
 #include <array>
@@ -9,9 +8,7 @@
 #include <vector>
 
 namespace bof3::disc {
-
 namespace {
-
 constexpr std::size_t kBlockSize = 64;
 constexpr std::size_t kLengthSize = 8;
 constexpr std::size_t kRounds = 80;
@@ -29,7 +26,6 @@ std::uint32_t ReadBe32(const std::uint8_t* bytes) {
            (static_cast<std::uint32_t>(bytes[2]) << 8) | bytes[3];
 }
 
-// The round function and constant for round `t`.
 std::uint32_t Mix(std::size_t t, std::uint32_t b, std::uint32_t c, std::uint32_t d) {
     const std::size_t quarter = t / 20;
     if (quarter == 0) {
@@ -67,7 +63,6 @@ void Compress(State& state, const std::uint8_t* block) {
     state[4] += e;
 }
 
-// The message's last block or two: the tail, 0x80, zeros, then the bit length.
 std::vector<std::uint8_t> FinalBlocks(std::span<const std::uint8_t> tail, std::uint64_t length) {
     std::vector<std::uint8_t> blocks(tail.begin(), tail.end());
     blocks.push_back(kPadByte);
@@ -81,7 +76,7 @@ std::vector<std::uint8_t> FinalBlocks(std::span<const std::uint8_t> tail, std::u
     return blocks;
 }
 
-}  // namespace
+}
 
 std::array<std::uint8_t, kSha1Size> Sha1(std::span<const std::uint8_t> data) {
     State state = kInitial;
@@ -101,4 +96,4 @@ std::array<std::uint8_t, kSha1Size> Sha1(std::span<const std::uint8_t> data) {
     return digest;
 }
 
-}  // namespace bof3::disc
+}

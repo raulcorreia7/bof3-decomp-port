@@ -1,4 +1,3 @@
-// The CUE/BIN disc image: the first track's raw sectors, files found through ISO 9660.
 #include "disc/disc_source.h"
 
 #include "disc_path.h"
@@ -15,14 +14,11 @@
 #include <utility>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::uint32_t kVolumeDescriptorLba = 16;
-constexpr std::uint32_t kDataOffset = 24;  // sync, header and subheader before the user data
+constexpr std::uint32_t kDataOffset = 24;
 constexpr std::uint32_t kRootRecordOffset = 156;
 
-// ISO 9660 directory record fields.
 constexpr std::uint32_t kRecordLba = 2;
 constexpr std::uint32_t kRecordSize = 10;
 constexpr std::uint32_t kRecordNameLength = 32;
@@ -77,7 +73,6 @@ public:
     [[nodiscard]] std::string Describe() const override { return "disc image " + cue_.string(); }
 
 private:
-    // The entry `name` of the directory whose extent is `directory`.
     std::optional<DiscFile> FindInDirectory(const DiscFile& directory, std::string_view name) {
         RawSector raw{};
         for (std::uint32_t offset = 0; offset < directory.size; offset += kSectorSize) {
@@ -100,7 +95,6 @@ private:
     File track_;
 };
 
-// The first FILE "..." line's track, beside the sheet.
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue) {
     std::ifstream in(cue);
     std::string line;
@@ -121,7 +115,7 @@ std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path&
     return std::nullopt;
 }
 
-}  // namespace
+}
 
 std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue) {
     const auto bin = FirstTrackFile(cue);
@@ -132,4 +126,4 @@ std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue) {
     return std::make_unique<CueImage>(cue, std::move(track));
 }
 
-}  // namespace bof3
+}

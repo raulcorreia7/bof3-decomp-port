@@ -1,5 +1,3 @@
-// SDK calls the game makes that PsyZ does not build: implemented here from their documented
-// behaviour, or stubs (bof3::Stub) until the critical path needs them.
 #include "sdk/stubs.h"
 
 #include <cstdint>
@@ -7,7 +5,6 @@
 #include <span>
 
 extern "C" {
-// PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void SsUtSetReverbDepth(short left, short right);
@@ -21,17 +18,15 @@ void Psyz_GteStsv(void* out);
 }
 
 namespace {
+constexpr short kVoiceCount = 24;
 
-constexpr short kVoiceCount = 24;  // SPU voices
-
-}  // namespace
+}
 
 namespace {
-
 bof3::StubHit g_stubs[32];
 unsigned g_stub_count;
 
-struct Matrix {  // PsyQ MATRIX: 3.12 fixed-point rotation, then translation
+struct Matrix {
     std::int16_t m[3][3];
     std::int32_t t[3];
 };
@@ -42,10 +37,9 @@ struct SVector {
     std::int16_t vx, vy, vz, pad;
 };
 
-}  // namespace
+}
 
 namespace bof3 {
-
 void Stub(const char* name) {
     for (unsigned i = 0; i < g_stub_count; ++i) {
         if (g_stubs[i].name == name) {
@@ -74,21 +68,16 @@ void ReportStubs() {
     std::fprintf(stderr, "\n");
 }
 
-}  // namespace bof3
+}
 
 extern "C" {
-
-// PsyQ's __main runs C++ static constructors; the game has none.
 void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
-// SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec; until the logo
-// builds, the port skips it and returns as Exec does when the program ends.
-long Exec(void* /*exec*/, long /*argc*/, char** /*argv*/) {
+long Exec([[maybe_unused]] void* exec, [[maybe_unused]] long argc, [[maybe_unused]] char** argv) {
     bof3::Stub("Exec (logo movie skipped)");
     return 1;
 }
 
-// Marks the controller library initialised (libapi); PsyZ's pads need no flag.
 void SetInitPadFlag(void) {}
 
 Matrix* MulMatrix2(Matrix* m0, Matrix* m1) {
@@ -113,7 +102,6 @@ SVector* ApplyMatrixSV(Matrix* m, SVector* v0, SVector* v1) {
     return v1;
 }
 
-// SEP variants of the sequence calls: libsnd forwards them to the per-sequence internals.
 void SsSepPause(short access, short seq) {
     _SsSndPause(access, seq);
 }
@@ -122,20 +110,20 @@ void SsSepReplay(short access, short seq) {
     _SsSndReplay(access, seq);
 }
 
-void SsSepSetDecrescendo(short /*unused*/, short /*unused*/, short /*unused*/, long /*unused*/) {
+void SsSepSetDecrescendo([[maybe_unused]] short a, [[maybe_unused]] short b,
+                         [[maybe_unused]] short c, [[maybe_unused]] long d) {
     bof3::Stub("SsSepSetDecrescendo");
 }
 
-// PsyQ's SsSetRVol sets the reverb depth, as SsUtSetReverbDepth does.
 void SsSetRVol(short left, short right) {
     SsUtSetReverbDepth(left, right);
 }
 
-void SeAutoVol(short /*unused*/, short /*unused*/, short /*unused*/, short /*unused*/) {
+void SeAutoVol([[maybe_unused]] short a, [[maybe_unused]] short b, [[maybe_unused]] short c,
+               [[maybe_unused]] short d) {
     bof3::Stub("SeAutoVol");
 }
 
-// PsyQ libsnd ut_autov.c (PsyZ's decomp holds it, unbuilt): the volume sweep _SsVmFlush runs.
 short SsUtAutoVol(short voice, short start_vol, short end_vol, short delta_time) {
     _autovol = SetAutoVol;
     if (voice < 0 || voice >= kVoiceCount) {
@@ -145,9 +133,7 @@ short SsUtAutoVol(short voice, short start_vol, short end_vol, short delta_time)
     return 0;
 }
 
-// PsyQ libsnd vs_auto.c: the mode _SsVmFlush reads to key voices off when their sweep ends.
 void SsSetAutoKeyOffMode(short mode) {
     _svm_auto_kof_mode = static_cast<char>(mode);
 }
-
-}  // extern "C"
+}

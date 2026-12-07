@@ -62,7 +62,7 @@ jobs:
           msystem: MINGW32
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
-            mingw-w64-i686-cmake mingw-w64-i686-python
+            mingw-w64-i686-cmake python-yaml
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -75,13 +75,9 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Install the Python packages
-        run: |
-          python3 -m venv build/py
-          build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Configure
         run: |
-          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am build/py/bin/python.exe)'" > native-win32.ini
+          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am /usr/bin/python3.exe)'" > native-win32.ini
           meson setup build/win32 -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini
       - name: Build
         run: meson compile -C build/win32

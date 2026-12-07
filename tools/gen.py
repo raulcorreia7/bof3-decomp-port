@@ -1,8 +1,13 @@
+import os
+import re
 import runpy
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent / "gen"
+DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 COMMANDS = {
     "image": "the unit probe and the resident tables",
     "prefix": "namespace an overlay image",
@@ -14,7 +19,20 @@ COMMANDS = {
 }
 
 
+def posix_path(argument: str) -> str:
+    """Return a Windows path argument as a POSIX one for an MSYS Python."""
+    if os.name != "posix" or not DRIVE_PATH.match(argument):
+        return argument
+    cygpath = shutil.which("cygpath")
+    if cygpath is None:
+        return argument
+    return subprocess.run(
+        [cygpath, "-u", argument], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
 def main() -> int:
+    sys.argv = [sys.argv[0], *map(posix_path, sys.argv[1:])]
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         sys.stderr.write("usage: gen.py <command> [args]\n")
         for name, what in COMMANDS.items():

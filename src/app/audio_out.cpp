@@ -1,4 +1,4 @@
-#include "audio_sink.h"
+#include "audio_out.h"
 
 #include <psyz/spu.h>
 
@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 
 namespace bof3 {
 namespace {
@@ -16,6 +17,7 @@ constexpr std::uint16_t kChannels = 2;
 constexpr std::uint16_t kBitsPerSample = 16;
 constexpr std::uint32_t kHeaderSize = 44;
 constexpr int kChunkFrames = 1024;
+constexpr std::uint64_t kHeaderRefreshVsyncs = 60;
 
 std::FILE* g_file = nullptr;
 std::uint64_t g_vsyncs = 0;
@@ -32,9 +34,13 @@ void Put16(std::uint8_t* at, std::uint16_t value) {
     at[1] = static_cast<std::uint8_t>(value >> 8);
 }
 
+std::uint32_t DataBytes() {
+    return static_cast<std::uint32_t>(g_frames_written * kChannels * sizeof(short));
+}
+
 void WriteHeader(std::uint32_t data_bytes) {
-    std::array<std::uint8_t, kHeaderSize> h = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
-                                               'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0};
+    std::array<std::uint8_t, kHeaderSize> h = {'R', 'I', 'F', 'F', 0,   0,  0, 0, 'W', 'A', 'V',
+                                               'E', 'f', 'm', 't', ' ', 16, 0, 0, 0,   1,   0};
     constexpr std::uint16_t kBlockAlign = kChannels * kBitsPerSample / 8;
     Put32(&h[4], kHeaderSize - 8 + data_bytes);
     Put16(&h[22], kChannels);
@@ -47,12 +53,12 @@ void WriteHeader(std::uint32_t data_bytes) {
     h[38] = 't';
     h[39] = 'a';
     Put32(&h[40], data_bytes);
-    std::rewind(g_file);
+    std::fseek(g_file, 0, SEEK_SET);
     std::fwrite(h.data(), 1, h.size(), g_file);
 }
 }
 
-bool OpenAudioSink(const std::filesystem::path& wav) {
+bool OpenAudioOut(const std::filesystem::path& wav) {
     g_file = std::fopen(wav.string().c_str(), "wb");
     if (!g_file) {
         std::fprintf(stderr, "bof3: cannot write %s\n", wav.string().c_str());
@@ -63,7 +69,7 @@ bool OpenAudioSink(const std::filesystem::path& wav) {
     return true;
 }
 
-void PumpAudioSink() {
+void PumpAudioOut() {
     if (!g_file) {
         return;
     }
@@ -79,13 +85,17 @@ void PumpAudioSink() {
                     g_file);
         g_frames_written += static_cast<std::uint64_t>(frames);
     }
+    if (g_vsyncs % kHeaderRefreshVsyncs == 0) {
+        WriteHeader(DataBytes());
+        std::fseek(g_file, 0, SEEK_END);
+    }
 }
 
-void CloseAudioSink() {
+void CloseAudioOut() {
     if (!g_file) {
         return;
     }
-    WriteHeader(static_cast<std::uint32_t>(g_frames_written * kChannels * sizeof(short)));
+    WriteHeader(DataBytes());
     std::fclose(g_file);
     g_file = nullptr;
 }

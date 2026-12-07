@@ -65,6 +65,11 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 | controllers detected and re-detected on the fly, plus keyboard                                                             | hot-plug test with SDL's virtual joystick                                             | not started |
 | saves: memory-card image (.mcr) and friendly text (`bof3 save export --format toml\|json`), re-import with checksums fixed | round trip on a card image from the route's save point                                | not started |
 
+Audio, 2026-12-07: `--audio-out` pulls the one mixer (`Psyz_SpuPullSamples`; effects, and XA through
+libcd) once per VSync. Seed 1001, 1200 frames: 20.02 s of audio, silent until 5 s, then sound
+effects (peak 20,727 of 32,767) to 10 s. No music yet: PsyZ's sequencer entry points (`_SsSeqPlay`,
+`_SsNoteOn`) are not implemented.
+
 ### 5. Quality of life
 
 Optional and off by default, except the presentation basics: the IN and OPT rows of

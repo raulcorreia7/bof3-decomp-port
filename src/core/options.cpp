@@ -60,7 +60,7 @@ bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
     const std::pair<std::string_view, std::filesystem::path Options::*> paths[] = {
         {"--disc", &Options::disc},          {"--config", &Options::config},
         {"--input", &Options::input_script}, {"--out", &Options::out_dir},
-        {"--report", &Options::report}, {"--audio-out", &Options::audio_out},
+        {"--report", &Options::report},      {"--audio-out", &Options::audio_out},
     };
     for (const auto& [name, path] : paths) {
         if (arg == name) {

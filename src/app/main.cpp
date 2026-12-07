@@ -9,7 +9,7 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
-#include "audio_sink.h"
+#include "audio_out.h"
 #include "diff_capture.h"
 #include "disc_prompt.h"
 #include "input_state.h"
@@ -126,7 +126,7 @@ App* g_app;
 
 void Shutdown(int status, const char* why) {
     bof3::FlushWindowState();
-    bof3::CloseAudioSink();
+    bof3::CloseAudioOut();
     bof3::ReportStubs();
     bof3::observe::WriteReport(status, why);
     std::fflush(nullptr);
@@ -198,7 +198,7 @@ void OnVSync() {
     bof3::PollWindowState();
     bof3::PollInputState();
     bof3::DeliverCdSectors();
-    bof3::PumpAudioSink();
+    bof3::PumpAudioOut();
     bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {
         SoakInput(*g_app);
@@ -334,7 +334,7 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
 
         Psyz_AudioInit();
     }
-    if (!app.options.audio_out.empty() && !bof3::OpenAudioSink(app.options.audio_out)) {
+    if (!app.options.audio_out.empty() && !bof3::OpenAudioOut(app.options.audio_out)) {
         return false;
     }
     Psyz_SetVSyncCb(OnVSync);

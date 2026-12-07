@@ -1,12 +1,11 @@
 #include "observe.h"
 
-#include "audio_sink.h"
-
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "dev/call_redirect.h"
 #include "sdk/stubs.h"
 
+#include "audio_out.h"
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
 #include <psyz/video.h>
@@ -340,7 +339,7 @@ void Finish(int status, const char* reason) {
     std::fprintf(stderr, "bof3: %s after %ld frames\n", reason, g_state.frame.load());
     ReportStubs();
     WriteReport(status, reason);
-    CloseAudioSink();
+    CloseAudioOut();
     std::fflush(nullptr);
     std::_Exit(status);
 }

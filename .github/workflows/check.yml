@@ -30,11 +30,13 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Install the 32-bit toolchain
+      - name: Install the 32-bit and 64-bit toolchains
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
             libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libxtst-dev:i386 libasound2-dev:i386
       - uses: astral-sh/setup-uv@v7

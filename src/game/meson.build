@@ -36,6 +36,7 @@ game_args = [
     '-fkeep-static-functions',
     '-fdata-sections',
     '-DBOF3_PORT',
+    '-DHAND_ASM_MODEL=1',
     '-DLANGUAGE_C',
     '-D_LANGUAGE_C',
     '-include',

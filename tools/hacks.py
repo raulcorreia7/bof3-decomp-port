@@ -164,8 +164,9 @@ def low_read_rows(build: Path, log: Path | None) -> list[Row]:
             Row(
                 "fault handler: low read",
                 "1",
-                f"{where} reads 0x{address}; the host cannot map page 0",
-                "a port-side shim of that read, or the decomp's fix",
+                f"{where} reads 0x{address} (kernel RAM on the PS1); the host cannot map the "
+                "first 64 KB, so the access runs once on the KSEG0 copy",
+                "stays while retail reads kernel RAM through a null pointer",
             )
         )
     return rows or [Row("fault handler: low reads", "0", "none on the route", "")]
@@ -255,7 +256,8 @@ FIXED_ROWS = [
     Row(
         "overlay statics globalised (objcopy prefix)",
         "1 mechanism",
-        "a retail table may point at a `static`; overlays share names",
+        "a retail table may point at a `static` function; static data sits at its PS1 address "
+        "(tools/static_data.py); overlays share names",
         "stays: it is how one binary holds 412 overlays",
     ),
     Row(

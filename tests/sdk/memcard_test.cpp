@@ -1,0 +1,247 @@
+#include "sdk/memcard.h"
+
+#include <psyz/system.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <kernel.h>
+#include <romio.h>
+#include <span>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+extern "C" {
+void _bu_init(void);  // NOLINT(bugprone-reserved-identifier)
+long _card_info(long chan);  // NOLINT(bugprone-reserved-identifier)
+long _card_load(long chan);  // NOLINT(bugprone-reserved-identifier)
+unsigned long _card_chan(void);  // NOLINT(bugprone-reserved-identifier)
+long _card_read(long chan, long block,  // NOLINT(bugprone-reserved-identifier)
+                unsigned char* buf);
+long _card_write(long chan, long block,  // NOLINT(bugprone-reserved-identifier)
+                 unsigned char* buf);
+long _card_sector_write(long chan, long block,  // NOLINT(bugprone-reserved-identifier)
+                        unsigned char* buf);
+struct DIRENTRY* my_firstfile(const char* dir_path, struct DIRENTRY* first_entry);
+struct DIRENTRY* my_nextfile(struct DIRENTRY* out_entry);
+long my_erase(const char* path);
+long my_format(const char* fs);
+}
+
+#define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
+
+namespace bof3::test {
+namespace {
+
+int g_failures = 0;
+std::vector<std::pair<unsigned int, unsigned int>> g_events;
+
+void Check(bool ok, const char* what, const char* file, int line) {
+    if (ok) {
+        return;
+    }
+    std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
+    ++g_failures;
+}
+
+std::uint16_t ReadU16(const std::uint8_t* ptr) {
+    return static_cast<std::uint16_t>(ptr[0]) |
+           static_cast<std::uint16_t>(static_cast<std::uint16_t>(ptr[1]) << 8U);
+}
+
+std::uint32_t ReadU32(const std::uint8_t* ptr) {
+    return static_cast<std::uint32_t>(ptr[0]) | (static_cast<std::uint32_t>(ptr[1]) << 8U) |
+           (static_cast<std::uint32_t>(ptr[2]) << 16U) |
+           (static_cast<std::uint32_t>(ptr[3]) << 24U);
+}
+
+bool HasValidChecksum(std::span<const std::uint8_t> card, std::size_t frame) {
+    const auto slice = card.subspan(frame * kMemCardFrameSize, kMemCardFrameSize);
+    const std::span<const std::uint8_t, kMemCardFrameSize> fixed(slice.data(), kMemCardFrameSize);
+    return slice[kMemCardFrameSize - 1] == MemCardFrameChecksum(fixed);
+}
+
+void TestFreshFormatAndChecksums() {
+    ConfigureMemCards({});
+    _bu_init();
+    const auto card0 = MemCardData(0);
+    CHECK(card0.size() == kMemCardSize);
+    CHECK(card0[0] == 'M' && card0[1] == 'C');
+    CHECK(HasValidChecksum(card0, 0));
+    CHECK(HasValidChecksum(card0, 63));
+    CHECK(card0[63 * kMemCardFrameSize] == 'M' && card0[(63 * kMemCardFrameSize) + 1] == 'C');
+    for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot) {
+        const std::uint8_t* entry = card0.data() + ((slot + 1) * kMemCardFrameSize);
+        CHECK(ReadU32(entry) == 0xA0U);
+        CHECK(ReadU16(entry + 8) == 0xFFFFU);
+        CHECK(HasValidChecksum(card0, slot + 1));
+    }
+    for (std::size_t frame = 16; frame < 36; ++frame) {
+        const std::uint8_t* entry = card0.data() + (frame * kMemCardFrameSize);
+        CHECK(ReadU32(entry) == 0xFFFFFFFFU);
+        CHECK(HasValidChecksum(card0, frame));
+    }
+}
+
+void TestMultiBlockReadWriteAndDirectory() {
+    ConfigureMemCards({});
+    const int fd = psyz_open("bu00:BASLUS-00422BOF3", (3 << 16) | FCREAT);
+    CHECK(fd >= 0);
+
+    std::array<char, 9000> payload{};
+    for (std::size_t i = 0; i < payload.size(); ++i) {
+        payload[i] = static_cast<char>((i * 31U + 7U) & 0xFFU);
+    }
+    CHECK(psyz_lseek(fd, 8000, SEEK_SET) == 8000U);
+    CHECK(psyz_write(fd, payload.data(), static_cast<int>(payload.size())) ==
+          static_cast<int>(payload.size()));
+    CHECK(psyz_close(fd) == 0);
+
+    const auto card = MemCardData(0);
+    CHECK(ReadU32(card.data() + kMemCardFrameSize) == 0x51U);
+    CHECK(ReadU32(card.data() + kMemCardFrameSize + 4) == 3U * kMemCardBlockSize);
+    CHECK(ReadU16(card.data() + kMemCardFrameSize + 8) == 1U);
+    CHECK(ReadU32(card.data() + (2 * kMemCardFrameSize)) == 0x52U);
+    CHECK(ReadU16(card.data() + (2 * kMemCardFrameSize) + 8) == 2U);
+    CHECK(ReadU32(card.data() + (3 * kMemCardFrameSize)) == 0x53U);
+    CHECK(ReadU16(card.data() + (3 * kMemCardFrameSize) + 8) == 0xFFFFU);
+    CHECK(HasValidChecksum(card, 1) && HasValidChecksum(card, 2) && HasValidChecksum(card, 3));
+
+    const int rfd = psyz_open("bu00:BASLUS-00422BOF3", FREAD);
+    CHECK(rfd >= 0);
+    std::array<char, 9000> verify{};
+    CHECK(psyz_lseek(rfd, 8000, SEEK_SET) == 8000U);
+    CHECK(psyz_read(rfd, verify.data(), static_cast<long>(verify.size())) ==
+          static_cast<long>(verify.size()));
+    CHECK(psyz_close(rfd) == 0);
+    CHECK(verify == payload);
+}
+
+void TestListingCapacityAndFragmentedErase() {
+    ConfigureMemCards({});
+    const int fd1 = psyz_open("bu00:BASLUS-00422A", (2 << 16) | FCREAT);
+    const int fd2 = psyz_open("bu00:OTHER-SAVE", (1 << 16) | FCREAT);
+    CHECK(fd1 >= 0 && fd2 >= 0);
+    CHECK(psyz_close(fd1) == 0 && psyz_close(fd2) == 0);
+
+    // Duplicate FCREAT without FTRUNC fails; requesting more than 12 remaining blocks fails.
+    CHECK(psyz_open("bu00:BASLUS-00422A", (1 << 16) | FCREAT) == -1);
+    CHECK(psyz_open("bu00:TOO-BIG", (13 << 16) | FCREAT) == -1);
+
+    struct DIRENTRY dir {};
+
+    char pattern_all[] = "bu00:*";
+    CHECK(my_firstfile(pattern_all, &dir) == &dir);
+    CHECK(std::string_view(dir.name) == "BASLUS-00422A");
+    CHECK(std::cmp_equal(dir.size, 2U * kMemCardBlockSize));
+    CHECK(my_nextfile(&dir) == &dir);
+    CHECK(std::string_view(dir.name) == "OTHER-SAVE");
+    CHECK(my_nextfile(&dir) == nullptr);
+
+    char pattern_prefix[] = "bu00:BASLUS*";
+    CHECK(my_firstfile(pattern_prefix, &dir) == &dir);
+    CHECK(std::string_view(dir.name) == "BASLUS-00422A");
+    CHECK(my_nextfile(&dir) == nullptr);
+
+    // Erase the first 2-block file and allocate a 3-block file spanning slots 0, 1, 3.
+    char erase_path[] = "bu00:BASLUS-00422A";
+    CHECK(my_erase(erase_path) == 1);
+    const int fd3 = psyz_open("bu00:FRAG-FILE", (3 << 16) | FCREAT);
+    CHECK(fd3 >= 0);
+    CHECK(psyz_close(fd3) == 0);
+    const auto card = MemCardData(0);
+    CHECK(ReadU16(card.data() + kMemCardFrameSize + 8) == 1U);
+    CHECK(ReadU16(card.data() + (2 * kMemCardFrameSize) + 8) == 3U);
+    CHECK(ReadU16(card.data() + (4 * kMemCardFrameSize) + 8) == 0xFFFFU);
+}
+
+void TestDiskPersistenceRoundTrip() {
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "bof3-memcard-roundtrip-test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    ConfigureMemCards(dir);
+
+    const int fd0 = psyz_open("bu00:BASLUS-00422S0", (2 << 16) | FCREAT);
+    const int fd1 = psyz_open("bu10:BASLUS-00422S1", (1 << 16) | FCREAT);
+    CHECK(fd0 >= 0 && fd1 >= 0);
+    char msg0[] = "BOF3-SLOT0-DATA";
+    char msg1[] = "BOF3-SLOT1-DATA";
+    CHECK(psyz_write(fd0, msg0, static_cast<int>(sizeof(msg0))) == static_cast<int>(sizeof(msg0)));
+    CHECK(psyz_write(fd1, msg1, static_cast<int>(sizeof(msg1))) == static_cast<int>(sizeof(msg1)));
+    CHECK(psyz_close(fd0) == 0 && psyz_close(fd1) == 0);
+
+    CHECK(std::filesystem::file_size(dir / "card1.mcr", ec) == kMemCardSize);
+    CHECK(std::filesystem::file_size(dir / "card2.mcr", ec) == kMemCardSize);
+    CHECK(!std::filesystem::exists(dir / "card1.mcr.tmp", ec));
+
+    // Reload from disk and verify exact contents survived.
+    ResetMemCards();
+    const int r0 = psyz_open("bu00:BASLUS-00422S0", FREAD);
+    const int r1 = psyz_open("bu10:BASLUS-00422S1", FREAD);
+    CHECK(r0 >= 0 && r1 >= 0);
+    std::array<char, sizeof(msg0)> out0{};
+    std::array<char, sizeof(msg1)> out1{};
+    CHECK(psyz_read(r0, out0.data(), static_cast<long>(out0.size())) ==
+          static_cast<long>(out0.size()));
+    CHECK(psyz_read(r1, out1.data(), static_cast<long>(out1.size())) ==
+          static_cast<long>(out1.size()));
+    CHECK(psyz_close(r0) == 0 && psyz_close(r1) == 0);
+    CHECK(std::string_view(out0.data()) == msg0);
+    CHECK(std::string_view(out1.data()) == msg1);
+
+    ConfigureMemCards({});
+    std::filesystem::remove_all(dir, ec);
+}
+
+void TestCardEventsAndRawSectors() {
+    ConfigureMemCards({});
+    g_events.clear();
+    CHECK(_card_info(0x00) == 1);
+    CHECK(_card_chan() == 0x00UL);
+    CHECK(g_events.size() == 2);
+    CHECK(g_events[0] ==
+          std::pair(static_cast<unsigned int>(SwCARD), static_cast<unsigned int>(EvSpIOE)));
+    CHECK(g_events[1] ==
+          std::pair(static_cast<unsigned int>(HwCARD), static_cast<unsigned int>(EvSpIOE)));
+
+    g_events.clear();
+    CHECK(_card_load(0x01) == 1);  // Multitap slot 1 times out.
+    CHECK(g_events.size() == 2);
+    CHECK(g_events[0].second == static_cast<unsigned int>(EvSpTIMOUT));
+
+    // _card_clear calls _card_write(chan, 0x3F, nullptr).
+    CHECK(_card_write(0x00, 0x3F, nullptr) == 1);
+
+    std::array<unsigned char, kMemCardFrameSize> sector{};
+    sector[0] = 0x42;
+    sector[1] = 0x99;
+    CHECK(_card_sector_write(0x00, 64, sector.data()) == 1);
+    std::array<unsigned char, kMemCardFrameSize> readback{};
+    CHECK(_card_read(0x00, 64, readback.data()) == 1);
+    CHECK(readback == sector);
+
+    CHECK(ResolveSaveDir("/tmp/cfg", true).empty());
+    CHECK(ResolveSaveDir("/tmp/cfg", false) == std::filesystem::path("/tmp/cfg/saves"));
+}
+
+}  // namespace
+}  // namespace bof3::test
+
+extern "C" void Psyz_KernelRaise(unsigned int desc, unsigned int spec) {
+    bof3::test::g_events.emplace_back(desc, spec);
+}
+
+int main() {
+    bof3::test::TestFreshFormatAndChecksums();
+    bof3::test::TestMultiBlockReadWriteAndDirectory();
+    bof3::test::TestListingCapacityAndFragmentedErase();
+    bof3::test::TestDiskPersistenceRoundTrip();
+    bof3::test::TestCardEventsAndRawSectors();
+    return bof3::test::g_failures == 0 ? 0 : 1;
+}

@@ -8,15 +8,19 @@
 namespace bof3::dev {
 
 // The x86 registers a fault handler may read and change, in ModRM order
-// (eax, ecx, edx, ebx, esp, ebp, esi, edi), and the faulting instruction.
+// (eax, ecx, edx, ebx, esp, ebp, esi, edi), the faulting instruction and the flags.
 struct FaultRegisters {
     std::uint32_t* gpr[8];
     std::uint32_t* pc;
+    std::uint32_t* flags;
 };
+
+inline constexpr std::uint32_t kTrapFlag = 1U << 8;  // EFLAGS.TF: trap after one instruction
 
 enum class FaultKind {
     kAccess,  // a read, write or execute the mapping does not allow; `address` is the target
     kTrap,  // a trap opcode ran; `address` is the opcode's own address
+    kStep,  // one instruction ran under kTrapFlag; `address` is the next instruction
 };
 
 // Returns true when it changed the registers so the program can resume.

@@ -1,4 +1,5 @@
-// The registry on two images sharing one window: install, replace, the trap, a wrong image.
+// The registry on two images sharing one window: install, replace, the trap, a wrong image;
+// a read through a low pointer.
 #include "core/address_space.h"
 #include "core/call_hooks.h"
 #include "core/overlay_registry.h"
@@ -70,6 +71,25 @@ void CheckWrongImage(OverlayRegistry& registry, std::span<const ProgramImage> im
     CHECK(ExitStatusOfCall(kWindow) == kUnservedExitStatus);
 }
 
+// Reads through `p` and reports the pointer as the code holds it afterwards.
+[[gnu::noinline]] std::uint32_t ReadThrough(const volatile std::uint32_t* p,
+                                            std::uintptr_t& after) {
+    const std::uint32_t value = *p;
+    after = reinterpret_cast<std::uintptr_t>(p);
+    return value;
+}
+
+// A read through a low pointer returns the KSEG0 word and leaves the pointer as it was.
+void CheckLowRead() {
+    constexpr std::uint32_t kLow = 0x30U;
+    constexpr std::uint32_t kWord = 0x12345678U;
+    std::memcpy(HostPointer(kRamBase + kLow), &kWord, sizeof(kWord));
+    volatile std::uintptr_t low = kLow;
+    std::uintptr_t after = 0;
+    CHECK(ReadThrough(reinterpret_cast<const volatile std::uint32_t*>(low), after) == kWord);
+    CHECK(after == kLow);
+}
+
 }  // namespace
 
 void TestProgramImages() {
@@ -95,6 +115,7 @@ void TestProgramImages() {
     CheckFirstImage(registry, images[0]);
     CheckReplacement(registry, images);
     CheckWrongImage(registry, images);
+    CheckLowRead();
 }
 
 }  // namespace bof3::test

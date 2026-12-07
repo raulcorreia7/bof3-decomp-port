@@ -1,5 +1,5 @@
 // The fault and trap diagnostics: an unserved call named with its caller, a call into a
-// window loaded since the last refresh installed and resumed, low-pointer reads rebased.
+// window loaded since the last refresh installed and resumed, low-pointer reads served.
 #include "dev/call_redirect.h"
 
 #include "core/address_space.h"
@@ -41,6 +41,15 @@ struct Redirect {
 
 Redirect g_redirect;
 
+// The low access being stepped on this thread: its base register and that register's value.
+struct LowAccess {
+    int reg = dev::kNoBaseRegister;
+    std::uint32_t low = 0;
+    std::uint32_t flags = 0;
+};
+
+thread_local LowAccess g_low_access;
+
 using Message = std::array<char, kMessageSize>;
 
 [[noreturn]] void End(int status, const char* what) {
@@ -75,16 +84,17 @@ void LogLowRead(std::uint32_t address, std::uint32_t pc) {
     }
 
     g_redirect.logged_low_reads[g_redirect.logged_low_read_count++] = pc;
-    std::fprintf(stderr, "bof3: low-RAM access 0x%08X at host 0x%08X, rebased to KSEG0\n", address,
+    std::fprintf(stderr, "bof3: low-RAM access 0x%08X at host 0x%08X, served from KSEG0\n", address,
                  pc);
 }
 
 // The PS1 mirrors its RAM at 0x00000000 (KUSEG) and 0x80000000 (KSEG0); the host cannot
 // map the low copy (retail reads through null pointers that point at kernel RAM on the
-// console). Moving the base register to the KSEG0 copy and retrying gives the console's
-// result.
-bool RebaseLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
-    if (address >= kRamSize) {
+// console). The access runs once against the KSEG0 copy: the base register moves there for
+// one instruction (the trap flag stops after it) and then gets its value back, unless the
+// instruction wrote that register itself.
+bool BeginLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
+    if (address >= kRamSize || g_low_access.reg != dev::kNoBaseRegister) {
         return false;
     }
 
@@ -93,8 +103,24 @@ bool RebaseLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
         return false;
     }
 
+    g_low_access = {.reg = reg, .low = *regs.gpr[reg], .flags = *regs.flags};
     *regs.gpr[reg] |= kRamBase;
+    *regs.flags |= dev::kTrapFlag;
     LogLowRead(address, *regs.pc);
+    return true;
+}
+
+bool EndLowAccess(dev::FaultRegisters& regs) {
+    if (g_low_access.reg == dev::kNoBaseRegister) {
+        return false;
+    }
+
+    std::uint32_t& base = *regs.gpr[g_low_access.reg];
+    if (base == (g_low_access.low | kRamBase)) {
+        base = g_low_access.low;
+    }
+    *regs.flags = (*regs.flags & ~dev::kTrapFlag) | (g_low_access.flags & dev::kTrapFlag);
+    g_low_access.reg = dev::kNoBaseRegister;
     return true;
 }
 
@@ -146,6 +172,9 @@ bool OnTrap(dev::FaultRegisters& regs, std::uint32_t address) {
 }
 
 bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t address) {
+    if (kind == dev::FaultKind::kStep) {
+        return EndLowAccess(regs);
+    }
     if (kind == dev::FaultKind::kTrap) {
         return dev::OnDiffTrap(regs, address) || OnTrap(regs, address);
     }
@@ -154,7 +183,7 @@ bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t addre
     if (InRam(pc)) {
         return OnCallIntoRam(regs, pc);
     }
-    if (RebaseLowAccess(regs, address)) {
+    if (BeginLowAccess(regs, address)) {
         return true;
     }
 

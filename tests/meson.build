@@ -9,6 +9,20 @@ if is_32bit
     test('map', map_test)
 endif
 
+test(
+    'interface',
+    executable(
+        'bof3_interface_test',
+        'game/interface_test.cpp',
+        'game/interface_c_check.c',
+        '../src/game/usa_interface.cpp',
+        include_directories: ['../src/game/include'],
+        c_args: port_warnings,
+        cpp_args: port_warnings,
+        override_options: ['c_std=c11'],
+    ),
+)
+
 if not is_windows
     test(
         'disc',
@@ -28,6 +42,15 @@ if not is_windows
             dependencies: core_test_deps,
             cpp_args: port_warnings,
             link_args: is_32bit ? no_pie : [],
+        ),
+    )
+    test(
+        'memcard',
+        executable(
+            'bof3_memcard_test',
+            'sdk/memcard_test.cpp',
+            dependencies: [sdk_dep, psyz_headers],
+            cpp_args: port_warnings,
         ),
     )
 endif

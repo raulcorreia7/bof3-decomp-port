@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -49,7 +50,6 @@ int DecDCTvlc(std::uint32_t* bitstream, std::uint32_t* runlevel);
 }
 
 namespace {
-constexpr const char* kLogoMovie = "LOGO/CAPCOM30.STR";
 constexpr std::size_t kUserOffset = 24;
 constexpr std::size_t kSubmodeOffset = 18;
 constexpr std::size_t kFileOffset = 16;
@@ -71,6 +71,7 @@ constexpr int kMdecRgb24 = 1;
 constexpr int kClearWidth = 960;
 constexpr int kClearHeight = 480;
 constexpr int kVideoModeNtsc = 0;
+constexpr int kVideoModePal = 1;
 constexpr unsigned kPadStart = 1U << 11;
 constexpr std::uint32_t kLastFrame = 0xDC;
 constexpr int kVSyncsPerFrame = 2;
@@ -105,9 +106,8 @@ bool AppendVideoSector(const std::uint8_t* raw, Frame& frame) {
 
 class Stream {
 public:
-    Stream(bof3::DiscSource& disc, bof3::DiscFile file) : disc_(disc), next_(file.lba) {
-        end_ = file.lba + 1155;
-    }
+    Stream(bof3::DiscSource& disc, bof3::DiscFile file, std::uint32_t sectors)
+        : disc_(disc), next_(file.lba), end_(file.lba + sectors) {}
 
     bool Next(Frame& frame) {
         std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
@@ -137,11 +137,11 @@ private:
     std::uint32_t end_;
 };
 
-void InitMovieDisplay(std::array<DispEnv, 2>& env) {
+void InitMovieDisplay(std::array<DispEnv, 2>& env, bool is_pal) {
     PadInit(0);
     ResetGraph(0);
     SetDispMask(0);
-    SetVideoMode(kVideoModeNtsc);
+    SetVideoMode(is_pal ? kVideoModePal : kVideoModeNtsc);
     SetDefDispEnv(env.data(), 0, 0, kScreenWidth, kScreenHeight);
     SetDefDispEnv(&env[1], 0, kScreenHeight, kScreenWidth, kScreenHeight);
     env[0].isrgb24 = 1;
@@ -172,21 +172,22 @@ void DecodeFrame(std::uint32_t* runlevel, int y) {
 }
 
 namespace bof3 {
-bool PlayLogoMovie(DiscSource& disc) {
-    const auto file = disc.Find(kLogoMovie);
+bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec) {
+    const auto file = disc.Find(spec.path);
     if (!file) {
-        std::fprintf(stderr, "bof3: %s is not on the disc\n", kLogoMovie);
+        const std::string path(spec.path);
+        std::fprintf(stderr, "bof3: %s is not on the disc\n", path.c_str());
         return false;
     }
     std::array<DispEnv, 2> env{};
-    InitMovieDisplay(env);
+    InitMovieDisplay(env, spec.is_pal);
 
     for (int v = 0; v < kStartVSyncs; ++v) {
         VSync(0);
     }
     cd::XaReset();
     cd::XaSetVolume({kFullVolume, 0, kFullVolume, 0});
-    Stream stream(disc, *file);
+    Stream stream(disc, *file, spec.sectors);
     std::array<std::vector<std::uint32_t>, 2> runlevel;
     runlevel[0].resize(kRunLevelBytes / sizeof(std::uint32_t));
     runlevel[1].resize(kRunLevelBytes / sizeof(std::uint32_t));

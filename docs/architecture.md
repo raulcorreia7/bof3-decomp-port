@@ -68,6 +68,36 @@ minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
 - **SDK members in the decomp.** A resident unit whose every definition is an SDK function is left
   to PsyZ, so libsnd and libspu state has one owner.
 
+## Machine
+
+`bof3::Machine` (`src/app/machine.h`) is the console the game expects, and the only way game time
+advances. The game runs on its own coroutine; PsyZ's `VSync` yields it, so one `RunFrame` is one
+`VSync` of the game. Its callers are the shell's loop (pads in, picture and sound out), dev tools
+(scripted pads, frame counts, memory reads, image lists) and tests (same input, same state).
+
+```cpp
+struct Pads { std::uint16_t port1; };              // PS1 bit order, 1 = held
+struct Frame { long number; bool running; };        // VSyncs so far; false once SYS_Main returned
+
+class Machine {
+    static std::unique_ptr<Machine> Boot(DiscSource& disc, ExitFn on_exit);
+    Frame RunFrame(const Pads& pads);                 // the only input; port 2 is empty
+    static bool Read(std::uint32_t address, std::span<std::uint8_t> out);  // RAM, scratchpad
+    static bool Write(std::uint32_t address, std::span<const std::uint8_t> in);
+    static std::span<const ProgramImage> Functions();  // image, name, PS1 address, native body
+    const OverlayRegistry& Images() const;            // which images are active
+};
+```
+
+To come, in this order: `Frame` gains the picture (the display area at 1x) and the frame's audio
+samples once the shell's presenter and mixer read them from it;
+`std::vector<std::uint8_t> Snapshot() const` and `bool Restore(std::span<const std::uint8_t>)` (PS1
+RAM and scratchpad, PsyZ's data, the game's stack; refused for another build or disc).
+
+Nothing inside the machine reads a device: the pads come only through `RunFrame` (PsyZ polls its own
+devices only when no pad was set since the last `VSync`, which `RunFrame` always does). While the
+overlay is open the shell does not call `RunFrame`, so game time stops.
+
 ## The life of a call
 
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:

@@ -18,6 +18,7 @@ struct Options {
     unsigned internal_res = 0;  // `--internal-res N`; 0 is PsyZ's AUTO, a VRAM dump pins 1
     bool internal_res_given = false;  // `--internal-res` was on the command line
     unsigned long soak_seed = 0;  // `--seed SEED` (or --soak): random pad input; 0 is off
+    std::filesystem::path input_script;
 
     // Observing a run without a display (docs/observe.md).
     bool headless = false;  // `--headless`: no window, no sound device, 1x

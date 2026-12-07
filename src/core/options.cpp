@@ -58,14 +58,28 @@ bool ParseSwitch(std::string_view arg, Options& options) {
     return false;
 }
 
+bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
+    const std::pair<std::string_view, std::filesystem::path Options::*> paths[] = {
+        {"--disc", &Options::disc},          {"--config", &Options::config},
+        {"--input", &Options::input_script}, {"--out", &Options::out_dir},
+        {"--report", &Options::report},
+    };
+    for (const auto& [name, path] : paths) {
+        if (arg == name) {
+            options.*path = value;
+            return true;
+        }
+    }
+    return false;
+}
+
 // One flag that takes a value (`--disc PATH`): true when `arg` was it and its value was read.
 bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
                     bool& internal_res_given) {
-    if (arg == "--disc") {
-        options.disc = value;
-    } else if (arg == "--config") {
-        options.config = value;
-    } else if (arg == "--internal-res") {
+    if (ParsePathFlag(arg, value, options)) {
+        return true;
+    }
+    if (arg == "--internal-res") {
         options.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
         internal_res_given = true;
     } else if (arg == "--soak" || arg == "--seed") {
@@ -83,10 +97,6 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
         if (colon != std::string_view::npos) {
             options.diff_nth = static_cast<unsigned>(std::strtoul(value + colon + 1, nullptr, 10));
         }
-    } else if (arg == "--out") {
-        options.out_dir = value;
-    } else if (arg == "--report") {
-        options.report = value;
     } else {
         return false;
     }

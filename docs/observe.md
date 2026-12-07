@@ -14,9 +14,16 @@ make soak DISC=GAME.cue            # seeds one after another; failures in build/
 | `--frames N`         | end after N frames (exit 0), or the timeout for `--until` (exit 2)    |
 | `--until image:NAME` | end when that program image installs (`emi/etc/start/08`), exit 0     |
 | `--seed S`           | port 0 is a digital pad holding random buttons, from seed S           |
+| `--input FILE`       | port 0 holds the buttons FILE schedules (below)                       |
 | `--shot F,F…`        | `DIR/shot-F.png`: the display area at 1x after frame F                |
 | `--vram-dump`        | `DIR/vram.png`: the whole VRAM when the run ends                      |
 | `--report FILE`      | the JSON report; `DIR/report.json` when `--out` is given              |
+
+An input script is a list of `MASK@FROM-UNTIL` words, `#` starting a comment: the hex pad mask (PS1
+bit order: Select 0001, Start 0008, Up 0010, Right 0020, Down 0040, Left 0080, L2 0100, R2 0200, L1
+0400, R1 0800, Triangle 1000, Circle 2000, Cross 4000, Square 8000) is held from frame FROM up to,
+not including, UNTIL. The masks of overlapping words combine. The same words drive the reference
+interpreter (`tools/reference`), whose frames count from power-on.
 
 Exit status: 0 reached, 2 timeout or hang (no frame for 20 s), 3 a call with no native body, 4 a
 memory fault.

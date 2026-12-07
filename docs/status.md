@@ -68,17 +68,17 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 ### 5. Quality of life
 
 Optional and off by default, except the presentation basics: the IN and OPT rows of
-`docs/dev/qol.md`.
+[qol.md](qol.md).
 
 ## The three numbers
 
-| number                                                              | before |                                    now |
-| ------------------------------------------------------------------- | -----: | -------------------------------------: |
-| game functions with no native body (12,352 total; 112 logo SDK out) |  2,890 |                                      0 |
-| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                                      0 |
-| hacks (the table below)                                             |      — | 15 shimmed units, 0 patches, 0 dropped |
+| number                                                              |                                    now |
+| ------------------------------------------------------------------- | -------------------------------------: |
+| game functions with no native body (12,352 total; 112 logo SDK out) |                                      0 |
+| frames in lockstep on the route (boot, title, new game, field map)  |                                      0 |
+| hacks (the table below)                                             | 15 shimmed units, 0 patches, 0 dropped |
 
-Pointer-clean counters (the design study of 2026-12-07; they fall as the decomp types its data):
+Pointer-clean counters (they fall as the decomp types its data):
 
 | counter                                         |    now |
 | ----------------------------------------------- | -----: |
@@ -94,8 +94,8 @@ their aliases.
 
 Every mechanism the port needs beyond compiling the game and linking PsyZ. A new one lands only with
 a row here and a way to zero. `make hacks` regenerates the table from the build and the last slice
-log; `make shims CHECK=1` (in `make check`) fails when `src/game/unit_fixes.toml` holds an entry the
-current decomp no longer needs.
+log; `make shims CHECK=1` fails when `src/game/unit_fixes.toml` holds an entry the current decomp no
+longer needs.
 
 <!-- hacks:begin (tools/hacks.py writes this table) -->
 
@@ -126,7 +126,7 @@ current decomp no longer needs.
 
 <!-- hacks:end -->
 
-## Owner criteria
+## Targets
 
 ### Simple
 
@@ -135,7 +135,7 @@ current decomp no longer needs.
 | lines per layer                     | about 600 or less | os 94, core 547, disc 571, dev 437, sdk 820, game 31, app 233 |
 | mechanisms with two implementations | 0                 | 0 (threads: minicoro only)                                    |
 | files over 300 lines                | 0 in `src/`       | 0 in `src/`; `tools/gen_image.py` 327                         |
-| clang-tidy findings                 | 0                 | 0 (191 before the quality pass)                               |
+| clang-tidy findings                 | 0                 | 0                                                             |
 
 `sdk` is over: it is one file per PsyQ library the port serves, and the GPU's 36 retail-layout entry
 points alone are 367 lines.
@@ -163,29 +163,6 @@ points alone are 367 lines.
 | an extracted tree in any case, with or without `;1`                                                                     | pass (`make test`)           |
 | never writes into the disc folder; read-only locations work                                                             | pass (nothing writes there)  |
 
-### Easy to work on
-
-- one command per job: `make setup`, `build`, `run DISC=…`, `check`, `test`, `lint`, `format`,
-  `missing`, `shims`, `survey`;
-- formatting and lint by tool, checked in CI;
-- layers as Meson dependencies: a layer sees only the headers of what it links.
-
-## Measurements
-
-`tools/survey.py` reproduces each line (`hazards`, `psyz-headers`, `dialect`), at decomp `a3f3144`.
-
-| scan                                                                | result                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| reads past a declared array size (`-Warray-bounds`)                 | 327 sites in 86 files; `BOUNDS.tsv` lists file, line, array, declared size, largest index                                                                                                                                                                                                                                           |
-| value-returning functions that fall off their end (`-Wreturn-type`) | 86 sites in 72 files: the area-24 class, v0 on the PS1 against eax here                                                                                                                                                                                                                                                             |
-| casts between function types (`-Wcast-function-type`)               | 157 sites in 71 files: the same class when a `void` function is called for its value                                                                                                                                                                                                                                                |
-| shifts by the width or more                                         | 0                                                                                                                                                                                                                                                                                                                                   |
-| uninitialised reads (definite / maybe)                              | 6 / 3                                                                                                                                                                                                                                                                                                                               |
-| PsyZ's SDK headers in place of PsyQ 3.7's                           | 1,503 of 1,615 units fail, almost all through 3 record asserts in shared headers: `GfxFrame` (size, `ot` offset) and `PanelQuadPrim`; also 14 libsnd internals PsyZ lacks (`_SsNoteOn`…), `XF_HDR`, `srand`'s prototype, a `"psyq/libgte.h"` include by path (2 files) and PsyZ's `STATIC_ASSERT` macro colliding with the decomp's |
-| `-std=gnu17`                                                        | 673 of 1,615 units fail: implicit declarations (174 sites), incompatible pointer types (476), int/pointer conversions (85)                                                                                                                                                                                                          |
-| `-std=gnu17 -fpermissive`                                           | 0 fail                                                                                                                                                                                                                                                                                                                              |
-| `-std=gnu23 -fpermissive`                                           | 64 fail: 88 calls through unprototyped `()` declarations, which C23 reads as `(void)`                                                                                                                                                                                                                                               |
-
 ## How far the game runs from source
 
 - **Reached: the title screen**, from the disc image and from the extracted folder. Its VRAM matches
@@ -193,8 +170,8 @@ points alone are 367 lines.
 - **Then: the attract scene runs past frame 3000** with no input (`Dauna Mine`, the intro text). Its
   crash in `Area_FindOverlappingActor` was GCC removing the exit test of a loop that indexes 34
   actor slots of a 30-entry array; `-fno-aggressive-loop-optimizations` closes the class, and
-  `tools/survey.py bounds` lists the 480 sites in 106 files where retail indexes past a declared
-  size. Program images activate from the EMI copy handler when their copy entry completes.
+  `tools/survey.py hazards` lists the sites where retail indexes past a declared size. Program
+  images activate from the EMI copy handler when their copy entry completes.
 - **With random input (`--seed`)** a new game reaches the name entry. Every seed tried (1, 1001,
   2001, 3001) then hangs entering area 24 (`emi/world00/area024/14`): `Area_RunSetupChainBody` loops
   on a setup opcode its switch does not handle, so the script cursor is out of step with the data.
@@ -202,30 +179,7 @@ points alone are 367 lines.
 - **Stubs hit:** `Exec` (the logo movie is skipped), `SsSepSetDecrescendo`. Low reads (seed 1001,
   6000 frames, 12 instructions): `EMI_NextEntry` (0x0), `EMI_VABLoadBody`, `Area_DrawGridActors`
   (0x32) and `Battle_TurnNextPick` (0x8 to 0x32), all through null pointers into kernel RAM, as on
-  the PS1. Each runs once on the KSEG0 copy with the base register put back after it; before
-  2026-12-07 the register stayed rebased, which hid 6 of these sites and changed the game's next
-  null test.
-
-## Silent-bug fixes (adversarial review of 2026-12-07)
-
-| finding                                     | before                                    | now                                                                                       |
-| ------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| overlay static data at host addresses       | 357 statics in host `.data` (308 mutable) | 6 (compiler switch tables, const); data reloads with its image                            |
-| resident static data at host addresses      | 6                                         | 6, none referenced from code (only from tables at PS1 addresses)                          |
-| low read rewrites a live register           | base register left at KSEG0               | one instruction on KSEG0 under the trap flag, register restored                           |
-| libsnd state written where PsyZ never reads | 6 SDK members built as game C, 5 renames  | 0: PsyZ serves them; the port serves `SsUtAutoVol`, `SsSetAutoKeyOffMode` on PsyZ's state |
-
-## PsyZ overlap suspects (checked 2026-12-07)
-
-| suspect                                             | finding                                                                                                 | now                                                                                       |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `DrawOTag` overflows PsyZ's 0x4000-word GP0 queue   | peak 5,345 words in one `DrawOTag` (seed 1001, 4000 frames, battle); `Psyz_GpuWriteGP0` drops when full | `DrawOTag` calls `Psyz_GpuExeque` before passing 0x2000 words; never reached so far       |
-| PsyZ's `ClearImage` overtakes queued words          | not a divergence: `psyz_clr` goes through `GPU_Enqueue` into the same queue, in order                   | no change                                                                                 |
-| `SetDefDrawEnv` dfe                                 | the bridge set 0; PsyQ sets `h <= 256` on NTSC (the game: 240, so 1)                                    | `h <= 256`                                                                                |
-| `MulMatrix2`, `ApplyMatrixSV` without IR saturation | plain C products                                                                                        | PsyZ's GTE (`SetRotMatrix`, `rtv0`, `stsv`): IR saturation, FLAG, the rotation matrix set |
-| GTE OFX/OFY fractions dropped                       | inside PsyZ                                                                                             | deferred: a PsyZ change                                                                   |
-
-Seed 1001 reaches 6000 frames with the same 12 images and the slice passes after these changes.
+  the PS1. Each runs once on the KSEG0 copy with the base register put back after it.
 
 ## Backlog, in order
 
@@ -237,20 +191,15 @@ Seed 1001 reaches 6000 frames with the same 12 images and the slice passes after
 1. Input and quality of life; presentation; sound.
 1. VRAM transition audit, in parallel once lockstep captures exist.
 
-## Quality of life
-
-`docs/dev/qol.md` is the reviewed catalogue (IN, OPT, ASK, LATER, NO) and its build order, which
-starts after the game runs. Every IN and OPT row becomes a line here when its build step starts.
-
 ## PsyZ notes (upstreamable, not filed)
 
-- PsyQ packet layouts on a 32-bit host (needs the owner's go; third-party patches stay at 0 until
-  then): PsyZ widens `P_TAG` and `OT_TYPE` to two words under `__psyz` so a tag can hold a 64-bit
-  pointer. A 32-bit build that keeps PsyQ's one-word tag (24-bit address, 8-bit length) works when
-  every ordering table and packet lives in mapped PS1 RAM, as this port's do (RAM sits at
-  0x80000000, so `nextPrim` restores the high byte). It would let a game call PsyZ's GPU entry
-  points with retail-layout packets, which would remove this port's 36 struct-width bridge entries
-  and its 42 renames. Proposed upstream as a build option, `PSYZ_PSYQ_TAGS`, off by default.
+- PsyQ packet layouts on a 32-bit host (third-party patches stay at 0 until then): PsyZ widens
+  `P_TAG` and `OT_TYPE` to two words under `__psyz` so a tag can hold a 64-bit pointer. A 32-bit
+  build that keeps PsyQ's one-word tag (24-bit address, 8-bit length) works when every ordering
+  table and packet lives in mapped PS1 RAM, as this port's do (RAM sits at 0x80000000, so `nextPrim`
+  restores the high byte). It would let a game call PsyZ's GPU entry points with retail-layout
+  packets, which would remove this port's 36 struct-width bridge entries and its 42 renames.
+  Proposed upstream as a build option, `PSYZ_PSYQ_TAGS`, off by default.
 - libcd raises no per-sector DataReady interrupt for `CdlReadN`; the port delivers them from its
   VSync hook at the drive's rate.
 - XA and CD-DA read the CUE's track file directly; only data sectors go through `Psyz_CdSetReadCB`,

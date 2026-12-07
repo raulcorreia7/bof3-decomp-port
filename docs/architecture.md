@@ -1,7 +1,6 @@
 # Architecture
 
-How the port runs the decomp's C on a PC, and the rules its own code follows. The measurements are
-from 2026-12-07.
+How the port runs the decomp's C on a PC, and the rules its own code follows.
 
 ## Layers
 
@@ -36,15 +35,6 @@ pointers), and it needs to mark installed code pages executable. That is `MapFix
 `SetExecutable`: `memory_posix.cpp` (mmap, mprotect) and `memory_windows.cpp` (VirtualAlloc,
 VirtualProtect), about 30 lines each. Nothing else in a release build is OS-specific: threads are
 minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
-
-## What a later modern port reuses
-
-This repository is the faithful port. A later modding port (scripting, modern code changes) would
-keep everything that is not the game: `os`, `core` (memory model, program images and the function
-table, options), `disc`, `dev`, `sdk` and `app`. None of them names a decomp file; they read the
-decomp only through the generated tables. It would replace `src/game`, `src/game/unit_fixes.toml`,
-`patches/` and the generators' inputs. The function table (name, PS1 address, native body, per
-image, one install path) is the surface such a port would hook; this one adds no hook API.
 
 ## Decisions
 
@@ -133,7 +123,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 | `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
 | the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
-## Settings and saves (owner decision, 2026-12-07)
+## Settings and saves
 
 - **One configuration file, `bof3.toml`.** Everything is a table in it: `[video]`, `[audio]`,
   `[input.keys]` and `[input.pad]` (hot-reloaded while the game runs), `[disc]`, `[window]` (the

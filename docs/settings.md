@@ -52,6 +52,5 @@ are in [observe.md](observe.md).
 ## Saves and the overlay
 
 Not in the port yet. The plan is memory cards as `.mcr` files that emulators read, and an in-game
-overlay for these settings
-([architecture](architecture.md#settings-and-saves-owner-decision-2026-12-07), [status](status.md)).
-This page lists only what the code reads today.
+overlay for these settings ([architecture](architecture.md#settings-and-saves),
+[status](status.md)). This page lists only what the code reads today.

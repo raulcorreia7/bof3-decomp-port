@@ -1,9 +1,11 @@
 # bof3-decomp-port
 
-Breath of Fire III (PlayStation, USA) as a native PC program, built from the
-[matching decompilation](https://github.com/raulcorreia7/bof3-decomp). It is not playable end to end
-yet: it boots to the title, and under random input it runs to the first field map. What works and
-what does not: [docs/status.md](docs/status.md).
+Breath of Fire III (PlayStation, USA) as a native PC program.
+
+Built from the [Breath of Fire III decompilation](https://github.com/raulcorreia7/bof3-decomp): the
+game's code, matched byte for byte, compiled natively. It is not playable end to end yet: it boots
+to the title, and under random input it runs to the first field map. What works and what does not:
+[docs/status.md](docs/status.md).
 
 ## What you need
 
@@ -59,7 +61,7 @@ On a first launch with no disc found, `bof3` opens a folder picker and remembers
   a new platform, finding where it parts from the PS1.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md): how to change it, what changed.
 - [docs/status.md](docs/status.md): the checklist. [docs/observe.md](docs/observe.md): headless runs
-  and reports. [docs/dev/qol.md](docs/dev/qol.md): the quality-of-life catalogue.
+  and reports. [docs/qol.md](docs/qol.md): the quality-of-life catalogue.
 
 This is a fan project, not affiliated with or endorsed by Capcom or Sony. *Breath of Fire* belongs
 to Capcom. PsyZ's terms apply to what it contributes (MPL-2.0 library sources, MIT tools, no licence

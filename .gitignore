@@ -2,3 +2,5 @@ build/
 __pycache__/
 *.ppm
 tools/reference/Cargo.lock
+/bu00/
+/bu10/

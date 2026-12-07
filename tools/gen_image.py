@@ -261,13 +261,6 @@ def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def fnv1a(data: bytes) -> int:
-    h = 0x811C9DC5
-    for b in data:
-        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-    return h
-
-
 def is_break_label(code: bytes) -> bool:
     """A label on a MIPS `break` (a divide trap inside a function), not a call target."""
     return len(code) >= 4 and (int.from_bytes(code[:4], "little") & 0xFC00003F) == 0x0000000D
@@ -281,13 +274,15 @@ def write_entries(
     sdk: list[tuple[int, int]],
     statics: dict[str, list[resident_statics.Static]],
 ) -> None:
-    """The resident images' functions: {image: [[address, size, fnv1a of the bytes, name], ...]}.
+    """The resident images' functions and load layout:
+    {image: {"functions": [[address, size, name], ...], "layout": [destination, first word,
+    code begin, code end]}}. The executable is not an EMI entry: its layout is zeros.
 
     Only typed functions are call targets: an untyped label in a code section is a data table
     or splat bookkeeping, PROVIDEd for the link but never called. Pieces of SDK library
     members are left out like the SDK's named functions.
     """
-    out: dict[str, list] = {}
+    out: dict[str, dict] = {}
     for image in images:
         elf = Elf32(decomp / "build" / "meson" / (image.replace("/", "+") + ".elf"))
         rows = []
@@ -298,9 +293,10 @@ def write_entries(
             blob = elf.section_bytes(sec)[s.value - sec.addr : s.value - sec.addr + s.size]
             if is_break_label(blob):
                 continue
-            rows.append([s.value, s.size, fnv1a(blob), s.name])
-        rows += [[st.address, st.size, fnv1a(st.code), st.alias] for st in statics[image]]
-        out[image] = sorted(rows)
+            rows.append([s.value, s.size, s.name])
+        rows += [[st.address, st.size, st.alias] for st in statics[image]]
+        layout = list(elf.load_layout()) if image.startswith("emi/") else [0, 0, 0, 0]
+        out[image] = {"functions": sorted(rows), "layout": layout}
     write_if_changed(path, json.dumps(out) + "\n")
 
 

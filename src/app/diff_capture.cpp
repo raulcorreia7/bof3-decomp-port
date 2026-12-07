@@ -45,6 +45,11 @@ void Put(std::ofstream& out, std::uint32_t word) {
 void WriteSnapshot(const char* name, std::uint32_t result) {
     std::vector<std::uint8_t> ram(HostPointer(kRamBase), HostPointer(kRamBase) + kRamSize);
     for (const ProgramImage* image : g_capture.registry->Installed()) {
+        if (image->HasCodeRange()) {
+            CopyRetailCode(image->code_begin, image->code_end - image->code_begin,
+                           ram.data() + (image->code_begin - kRamBase));
+            continue;
+        }
         for (const ImageFunction& f : image->functions) {
             CopyRetailCode(f.address, f.size, ram.data() + (f.address - kRamBase));
         }

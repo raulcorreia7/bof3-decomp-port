@@ -40,7 +40,7 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 | every game function has a native body       | `bof3 --list-missing` prints nothing               | partial: logo SDK only |
 | the bridge list is empty in a release build | release build refuses `--bridge`; bridge log empty | not started            |
 | zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 12 low reads  |
-| no original EMI code executed               | thunk-only pages; trap and fallback counters are 0 | pass to the title      |
+| no original EMI code executed               | code bytes never in RAM: `tools/strip_test.sh`     | pass to the title      |
 
 ### 3. Faithful
 
@@ -115,7 +115,6 @@ current decomp no longer needs.
 | port patch to a game unit (`patches/`)            |           0 | none                                                                                                                                                                                                                                                                                                                                                                                   | each header names the decomp change that drops it                            |
 | resident static aliased (`bof3_static_<ADDR>`)    |         111 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                                                                                                                                                                                                   | stays: the alias is how the image table names a file-local function          |
 | compiler switches that keep the PS1 meaning       |           4 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; `-fno-tree-dse -fno-dse` on the 49 units of `cmake/inside_object_units.txt` only: stores through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in `g_Game`) are deleted otherwise | the decomp declares the retail sizes and one object per retail object        |
-| fault handler: call before install                | 1 mechanism | a call reaching an image the EMI hook has not installed; never hit to frame 3000                                                                                                                                                                                                                                                                                                       | deleted once the lockstep routes show it is never hit                        |
 | thunk traps (`int3` after each entry thunk)       | 1 mechanism | stops a jump into the middle of a function or a call with no native body, by name                                                                                                                                                                                                                                                                                                      | stays as a diagnostic; never hit on a passing route                          |
 | fixed-address memory (RAM, scratchpad)            |  2 mappings | retail data holds absolute PS1 pointers                                                                                                                                                                                                                                                                                                                                                | inherent to the 32-bit host form; `docs/architecture.md` has the later forms |
 | prelude macro (`KERNEL_RAM` to KSEG0)             |           1 | the kernel block's physical address is in the host's unmappable first 64 KB                                                                                                                                                                                                                                                                                                            | the decomp's `KERNEL_RAM` uses KSEG0                                         |
@@ -146,8 +145,8 @@ points alone are 367 lines.
 
 - frame CPU time (mean, 99th percentile);
 - time from start-up to the title;
-- overlay install time (per Refresh that installs);
-- faults on the hot path (0 once the EMI seam lands);
+- overlay activation time (per copy entry that brings an image);
+- faults on the hot path (low reads only; overlays activate from the copy handler);
 - release flags (`-O2`, no debug diagnostics).
 
 ### Just works
@@ -194,7 +193,7 @@ points alone are 367 lines.
   crash in `Area_FindOverlappingActor` was GCC removing the exit test of a loop that indexes 34
   actor slots of a 30-entry array; `-fno-aggressive-loop-optimizations` closes the class, and
   `tools/survey.py bounds` lists the 480 sites in 106 files where retail indexes past a declared
-  size. Program images install from the EMI hook; no call reached an image before its install.
+  size. Program images activate from the EMI copy handler when their copy entry completes.
 - **With random input (`--seed`)** a new game reaches the name entry. Every seed tried (1, 1001,
   2001, 3001) then hangs entering area 24 (`emi/world00/area024/14`): `Area_RunSetupChainBody` loops
   on a setup opcode its switch does not handle, so the script cursor is out of step with the data.

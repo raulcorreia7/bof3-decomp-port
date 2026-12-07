@@ -83,7 +83,7 @@ A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
    `src/sdk/psyz_renames.txt` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
 1. **PsyZ.** libgpu queues the transfer for its GPU model; libetc's `VSync` presents and runs the
-   port's VSync hook (CD sectors due, then `OverlayRegistry::Refresh`).
+   port's VSync hook (the CD sectors due).
 1. **SDL3.** PsyZ's `sdl3_gpu` back end draws with Vulkan, Direct3D 12 or Metal; `sdl3_gl` is the
    fallback.
 
@@ -92,44 +92,46 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
 
 ## The life of an overlay
 
-1. The game reads an EMI archive with `CdRead`; the `sdk` CD layer serves the sectors from the
-   `disc` layer, delivered at the drive's rate from the VSync hook.
+1. The game reads an EMI archive; the `sdk` CD layer serves the sectors from the `disc` layer,
+   delivered at the drive's rate from the VSync hook, and the game's ready callback (`CD_OnReady`)
+   runs each entry's step through `g_EmiEntryTypes`.
 
-1. The game's own loader (EMI steps, LZ77) writes the overlay's code and data into a shared window.
-   Nothing original ever runs: those pages are not executable.
+1. All 426 overlays and GAME.EMI #0 arrive as uncompressed copy entries (type 0, 605 on the disc).
+   The port puts its own handler in that table slot and at `EMI_LoadToRam`'s PS1 entry
+   (`src/app/program_loader.cpp`). On an entry's first sector it forgets every active image whose
+   code range the entry overlaps, then names the image by (destination, first word) from the
+   generated table: the TOC row's `first_word` equals the payload's first word on all 2,623 copy
+   entries, and no two images share a key.
 
-1. At the next VSync, `Refresh` finds an image whose every function is in RAM with its retail size
-   and FNV-1a hash, writes a 5-byte thunk at each function's entry and `int3` over the rest, and
-   makes the pages executable.
+1. While the entry copies, `CdGetSector` (sdk) writes the bytes of the image's code range to the
+   retail-code shadow the difftest reads instead of RAM. Code is one contiguous range per image (the
+   span of its functions; no data label inside any of them), so the data around it lands as usual.
+
+1. When the last sector is in, the registry activates the image: `int3` over its code range, a
+   5-byte `jmp rel32` at each function entry, its pages executable. The executable is activated at
+   start from its function list. Static data needs no reset: every datum of an overlay sits at its
+   PS1 address, so each load starts from the disc's values.
 
 1. Calls through the overlay's tables and headers reach native code. A jump into the middle of a
-   function or a call to one with no native body stops on `int3` with its name.
+   function, a call to one with no native body, or a call into a window with no active image stops
+   with its name.
 
-1. When the game loads another overlay over it, the thunks are gone; `Refresh` forgets the image and
-   the page counts drop.
-
-1. A call that arrives before step 3 faults; the `dev` handler refreshes and resumes. The EMI seam,
-   one line in the decomp after `*read_progress = 3;` in `EMI_UpdateStream`:
-
-   ```c
-   PORT_EMI_ARCHIVE_LOADED();  /* include/match/match.h: Port_EmiArchiveLoaded() under BOF3_PORT */
-   ```
-
-   lets the port refresh the moment a load finishes, and the fallback goes.
+1. `tools/strip_test.sh` proves the code bytes are never needed: an extracted disc with every
+   program image's code zeroed renders the same VRAM as the real one.
 
 ## Generated and declarative inputs
 
 All generated files are written under `build/*/gen` at build time and never committed.
 
-| input                                   | kind        | becomes                                                                    |
-| --------------------------------------- | ----------- | -------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | `units.cmake`, the per-unit compile flags                                  |
-| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (sizes, hashes, bodies), `overlays.ld`, `resident.ld` |
-| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                        |
-| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                    |
-| `cmake/unit_fixes.toml`                 | declarative | `gen/unit_fixes/*.h`, forced into failing units                            |
-| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                 |
-| the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                           |
+| input                                   | kind        | becomes                                                                     |
+| --------------------------------------- | ----------- | --------------------------------------------------------------------------- |
+| decomp `compile_commands.json`          | read        | `units.cmake`, the per-unit compile flags                                   |
+| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies), `overlays.ld`, `resident.ld` |
+| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                         |
+| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                     |
+| `cmake/unit_fixes.toml`                 | declarative | `gen/unit_fixes/*.h`, forced into failing units                             |
+| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                  |
+| the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                            |
 
 ## Settings and saves (owner decision, 2026-12-07)
 

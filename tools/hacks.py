@@ -224,12 +224,6 @@ FIXED_ROWS = [
         "the decomp declares the retail sizes and one object per retail object",
     ),
     Row(
-        "fault handler: call before install",
-        "1 mechanism",
-        "a call reaching an image the EMI hook has not installed; never hit to frame 3000",
-        "deleted once the lockstep routes show it is never hit",
-    ),
-    Row(
         "thunk traps (`int3` after each entry thunk)",
         "1 mechanism",
         "stops a jump into the middle of a function or a call with no native body, by name",

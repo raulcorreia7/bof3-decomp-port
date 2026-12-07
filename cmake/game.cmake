@@ -263,6 +263,7 @@ add_executable(
     src/app/input_state.cpp
     src/app/main.cpp
     src/app/observe.cpp
+    src/app/program_loader.cpp
     src/app/window_state.cpp
     "${BOF3_GEN}/program_images.cpp"
     "${BOF3_GEN}/disc_layout.cpp"

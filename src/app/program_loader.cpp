@@ -1,0 +1,83 @@
+#include "program_loader.h"
+
+#include "core/address_space.h"
+#include "core/call_hooks.h"
+#include "core/overlay_registry.h"
+#include "sdk/cd.h"
+
+#include "observe.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string_view>
+
+extern "C" {
+extern volatile std::uint32_t g_EmiBytesLeft;
+extern volatile std::uint32_t g_EmiLoadArg;
+extern volatile std::uint32_t g_EmiFirstWord;
+extern std::uint32_t g_EmiStep;
+extern std::uint32_t g_EmiEntryTypes[];
+void EMI_LoadToRam(void);
+}
+
+namespace {
+
+constexpr const char* kExecutable = "exe/slus_004_22";
+constexpr const char* kCopyHandler = "EMI_LoadToRam";
+constexpr std::size_t kCopyEntryType = 0;
+
+bof3::OverlayRegistry* g_registry;
+const bof3::ProgramImage* g_entry_image;
+
+}  // namespace
+
+extern "C" void Port_EmiLoadToRam() {
+    if (g_EmiStep == 0) {
+        const std::uint32_t destination = g_EmiLoadArg;
+        g_registry->ForgetOverlapping(destination, destination + g_EmiBytesLeft);
+        g_entry_image = g_registry->Find(destination, g_EmiFirstWord);
+    }
+
+    if (g_entry_image) {
+        bof3::RouteCodeBytes(g_entry_image->code_begin, g_entry_image->code_end);
+    }
+    EMI_LoadToRam();
+    bof3::RouteCodeBytes(0, 0);
+
+    if (g_entry_image && g_EmiBytesLeft == 0) {
+        g_registry->Activate(*g_entry_image);
+        g_entry_image = nullptr;
+        bof3::observe::OnImagesChanged(*g_registry);
+    }
+}
+
+namespace bof3 {
+
+bool InstallProgramLoader(OverlayRegistry& registry) {
+    g_registry = &registry;
+    const ProgramImage* exe = registry.Named(kExecutable);
+    if (!exe) {
+        std::fprintf(stderr, "bof3: the image table has no %s\n", kExecutable);
+        return false;
+    }
+    const auto handler = std::ranges::find_if(
+        exe->functions, [](const ImageFunction& f) { return std::string_view(f.name) == kCopyHandler; });
+    if (handler == exe->functions.end()) {
+        std::fprintf(stderr, "bof3: the image table has no %s\n", kCopyHandler);
+        return false;
+    }
+
+    for (const ImageFunction& f : exe->functions) {
+        SaveRetailCode(f.address, HostPointer(f.address), f.size);
+    }
+    registry.Activate(*exe);
+    const auto copy_handler = reinterpret_cast<std::uintptr_t>(&Port_EmiLoadToRam);
+    WriteHook(handler->address, handler->size, reinterpret_cast<const void*>(copy_handler));
+    g_EmiEntryTypes[kCopyEntryType] = static_cast<std::uint32_t>(copy_handler);
+    observe::OnImagesChanged(registry);
+    return true;
+}
+
+}  // namespace bof3

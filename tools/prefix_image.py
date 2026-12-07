@@ -15,9 +15,9 @@ Outputs:
   the native definition, so data lives in the bytes the game's loader copies into the window,
   and every load of the image starts from the disc's values) and for
   each function or datum the objects reference but the image has no native body for;
-- `<out>.json`: dispatch entries `[address, size, hash, symbol]` for the image's native
-  functions; the hash (FNV-1a over the retail function bytes) tells images apart when
-  several share a window.
+- `<out>.json`: dispatch entries `[address, size, symbol, has_body]` for the image's
+  functions, and its load layout `[destination, first word, code begin, code end]`: the
+  loader names an image by where it lands and the word it writes there first.
 
     tools/prefix_image.py --elf image.elf --prefix ov_etc_game_01__ --resident gen/resident.ld \
         --out gen/ov/etc_game_01 a.o b.o
@@ -45,13 +45,6 @@ COMPILER_LOCAL = re.compile(r"^(LM\d+|gcc2_compiled\.|__gnu_compiled_c|L\d+)$")
 LD_LINE = re.compile(r"^(?:PROVIDE\()?([A-Za-z_]\w*) = (0x[0-9A-Fa-f]+)\)?;")
 STT_SECTION, STT_FILE = 3, 4
 STB_LOCAL = 0
-
-
-def fnv1a(data: bytes) -> int:
-    h = 0x811C9DC5
-    for b in data:
-        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-    return h
 
 
 def resident_names(path: Path, sym_prefix: str = "") -> dict[str, int]:
@@ -108,8 +101,8 @@ def in_own_code(elf: Elf32, s) -> bool:
     )
 
 
-def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:
-    """name -> (size, hash) of each defined function's retail bytes."""
+def function_sizes(elf: Elf32, defined: dict) -> dict[str, int]:
+    """name -> size of each defined function's retail bytes."""
     starts = sorted({v[0] for v in defined.values() if v[2]})
     out = {}
     for name, (addr, size, is_func) in defined.items():
@@ -122,8 +115,7 @@ def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:
                     size = (
                         min(later[0] if later else sec.addr + sec.size, sec.addr + sec.size) - addr
                     )
-                blob = elf.section_bytes(sec)[addr - sec.addr : addr - sec.addr + size]
-                out[name] = (size, fnv1a(blob))
+                out[name] = size
                 break
     return out
 
@@ -208,7 +200,7 @@ def main() -> None:
     elf = Elf32(args.elf)
     defined, absolute = image_symbols(elf)
     resident = resident_names(args.resident, args.sym_prefix)
-    hashes = function_hashes(elf, defined)
+    sizes = function_sizes(elf, defined)
 
     sdk = set(args.sdk.read_text().split()) if args.sdk else set()
 
@@ -268,12 +260,11 @@ def main() -> None:
     # Every function of the image; one whose unit did not build has no native body, so a
     # call to it is reported by name and the count is known before the game runs.
     entries = []
-    for name in sorted(hashes):
-        size, h = hashes[name]
-        entries.append([defined[name][0], size, h, args.prefix + name, name in native_funcs])
+    for name in sorted(sizes):
+        entries.append([defined[name][0], sizes[name], args.prefix + name, name in native_funcs])
     image = args.elf.name.removesuffix(".elf").replace("+", "/")
     args.out.with_suffix(".json").write_text(
-        json.dumps({"image": image, "functions": entries}) + "\n"
+        json.dumps({"image": image, "functions": entries, "layout": list(elf.load_layout())}) + "\n"
     )
 
 

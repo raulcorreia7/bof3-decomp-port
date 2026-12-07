@@ -28,10 +28,6 @@ bool HasThunk(const void* native, std::uint32_t size) {
     return native != nullptr && size >= kThunkSize;
 }
 
-}  // namespace
-
-namespace {
-
 // The retail bytes each hook replaced, at their RAM offsets: the MIPS code a reference
 // interpreter runs (dev/difftest).
 std::array<std::uint8_t, kRamSize>& RetailShadow() {
@@ -43,23 +39,18 @@ std::array<std::uint8_t, kRamSize>& RetailShadow() {
 
 void WriteHook(std::uint32_t address, std::uint32_t size, const void* native) {
     std::uint8_t* code = HostPointer(address);
-    std::memcpy(RetailShadow().data() + (address - kRamBase), code, size);
     std::memset(code, kTrapOpcode, size);
     if (HasThunk(native, size)) {
         std::memcpy(code, MakeThunk(address, native).data(), kThunkSize);
     }
 }
 
-void CopyRetailCode(std::uint32_t address, std::uint32_t size, std::uint8_t* out) {
-    std::memcpy(out, RetailShadow().data() + (address - kRamBase), size);
+void SaveRetailCode(std::uint32_t address, const std::uint8_t* bytes, std::uint32_t size) {
+    std::memcpy(RetailShadow().data() + (address - kRamBase), bytes, size);
 }
 
-bool HookIntact(std::uint32_t address, std::uint32_t size, const void* native) {
-    const std::uint8_t* code = HostPointer(address);
-    if (HasThunk(native, size)) {
-        return std::memcmp(code, MakeThunk(address, native).data(), kThunkSize) == 0;
-    }
-    return size == 0 || code[0] == kTrapOpcode;
+void CopyRetailCode(std::uint32_t address, std::uint32_t size, std::uint8_t* out) {
+    std::memcpy(out, RetailShadow().data() + (address - kRamBase), size);
 }
 
 }  // namespace bof3

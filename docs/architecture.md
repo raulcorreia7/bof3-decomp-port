@@ -124,6 +124,19 @@ All generated files are written under `build/*/gen` at build time and never comm
 | `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                 |
 | the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                           |
 
+## Settings and saves (owner decision, 2026-12-07)
+
+- **One configuration file, `bof3.toml`.** Everything is a table in it: `[video]`, `[audio]`,
+  `[input.keys]` and `[input.pad]` (hot-reloaded while the game runs), `[disc]`, `[window]` (the
+  remembered size), `[saves]`. No second config file and no JSON parser. The port writes the file
+  only for what the user changed through the UI (window size, a picked disc folder), keeping
+  comments and unknown keys where toml++ allows; `bof3 --write-config` writes a commented template
+  of the defaults.
+- **Saves.** The canonical save is the binary memory-card image (`.mcr`, byte-compatible with
+  emulators). `bof3 save export` writes an editable TOML form (field names from the decomp's
+  `SaveData` record) and imports it back; `--format json` is output only, for scripts. A user
+  touches `bof3.toml`, the card images, and exported saves when asked for.
+
 ## Code style
 
 Formatting and lint are tools, not taste: `make format` writes, `make format CHECK=1` and

@@ -199,7 +199,7 @@ def generated_rows(build: Path) -> list[Row]:
         Row(
             "port patch to a game unit (`patches/`)",
             str(len(patches)),
-            ", ".join(f"`{p.name}`" for p in patches) + ": what no forced include can express",
+            ", ".join(f"`{p.name}`" for p in patches) or "none",
             "each header names the decomp change that drops it",
         ),
         Row(

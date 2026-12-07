@@ -1,19 +1,21 @@
 # Handoff
 
-State on 2026-12-07 at port `0725196`, built against decomp `a3f3144`. `docs/status.md` holds the
-full numbers and the hack table; this page is how to pick the work up.
+State on 2026-12-07 on `main` after the PR #1 integration, built against decomp `182b2c9`.
+`docs/status.md` holds the full numbers and the hack table; this page is how to pick the work up.
 
 ## State in numbers
 
-| number                                                    | value                                                                                        |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| game functions with no native body                        | 0 of 12,352 (112 SDK copies in the skipped logo aside)                                       |
-| furthest point reached                                    | first field map (Dauna Mine, area 24), random input                                          |
-| frames in lockstep                                        | 0                                                                                            |
-| units built through a shim / port patches / dropped units | 60 / 2 / 0                                                                                   |
-| shims by kind                                             | declare 85, includes 11, hide 9, lvalue 9, hide_in 1, declare_first 1, 1 hand-written header |
-| stubs hit on the route                                    | `Exec` (logo skipped), `SsSetRVol`, `SsSepSetDecrescendo`                                    |
-| hazard sites (`tools/survey.py hazards`)                  | array bounds 327, return-type 86, cast-function-type 157                                     |
+| number                                                    | value                                                            |
+| --------------------------------------------------------- | ---------------------------------------------------------------- |
+| game functions with no native body                        | 0 of 12,352 (112 SDK copies in the skipped logo aside)           |
+| soak (random input, 6000 frames)                          | seeds 1001-1004 pass (12-07, after the battle/15 entry fix)      |
+| furthest point reached                                    | first field map (Dauna Mine, area 24), random input              |
+| frames in lockstep                                        | 0                                                                |
+| units built through a shim / port patches / dropped units | 15 / 0 / 0                                                       |
+| shims by kind                                             | declare 11, hide 9, includes 9, hide_in 1, 1 hand-written header |
+| units built with `-fno-tree-dse -fno-dse`                 | 49 (`cmake/inside_object_units.txt`; was the whole game)         |
+| stubs hit on the route                                    | `Exec` (logo skipped), `SsSepSetDecrescendo`                     |
+| hazard sites (`tools/survey.py hazards`)                  | array bounds 327, return-type 86, cast-function-type 157         |
 
 ## Build, run, soak, diff
 
@@ -82,18 +84,126 @@ fault) and the report schema.
 - zsh `noclobber`: redirect with `>|`.
 - SDL ignores SIGTERM in a busy game; `timeout -s KILL` is what stops a hung run.
 
+## Two lanes (owner, 2026-12-07)
+
+After PR #1, the port work splits. **Correctness lane:** the three silent bugs; the EMI loader
+without code blobs (`/home/rcorreia/.cache/bof3-swarm/briefs/port-emi-loader.md`: activate each
+overlay by destination and first word through a wrapper at `EMI_LoadToRam`, never copy code bytes,
+install the executable from its function list, delete hashing, the Refresh scan, the late fallback
+and the prelude hook; a "strip test" disc with code bytes zeroed must render the same; reset overlay
+statics on activation); then the route under lockstep to the credits. Game-code changes are a
+reviewable diff against the pinned decomp, each marked BACKPORT (written to `DECOMP-FIXES.md`) or
+PORT-ONLY with one line of why; both counts go in `status.md`. **Platform lane:** everything in the
+next section.
+
+## Platform lane handoff
+
+- **Build today:** CMake (`CMakeLists.txt` for the port layers and tests, `cmake/game.cmake` for the
+  game, `cmake/i686-*.cmake` toolchains, presets `linux-x86` and `windows-x86`). Configure runs
+  `tools/gen_image.py` (unit probe, per-unit shims from `cmake/unit_fixes.toml`, the DSE unit list
+  `cmake/inside_object_units.txt`, resident link script, statics aliases); each overlay is an object
+  library namespaced by `tools/prefix_image.py`. A configure takes about 5 s; a full game build at
+  `-j6` a few minutes.
+- **Platform code:** `src/os` (fixed-address memory, POSIX and Windows), `src/core` (address space,
+  EXE loader, image registry, options and `bof3.toml`, key bindings), `src/disc` (CUE and folder
+  back ends, SHA-1 identity), `src/sdk` (PsyZ glue, GPU bridge, CD, kernel, missing SDK entries),
+  `src/app` (main, observe, diff capture, disc picker, window state, input state), `src/dev` (call
+  redirect, difftest, fault handlers). Tests in `tests/`.
+- **Decisions already taken:** one settings file `bof3.toml` with tables `[disc]`, `[video]`,
+  `[window]`, `[input.keys]` (more to come: `[audio]`, `[input.pad]`, `[saves]`); a saved value
+  keeps every other table; no JSON. Headless, soak and VRAM-dump runs never open the audio device,
+  never read key bindings and never resize the window. Audio opens at start (`Psyz_AudioInit`).
+  Windows is MinGW-w64 i686, static, CI cross-builds it and runs the map test under wine. Owner asks
+  on top: Meson with fast builds, module merge and review, architecture-neutral build
+  (machine-specific code only in memory, thunk encoding and fault decoder; CI compile-only on x86-64
+  and aarch64), settings overlay and input UI, audio quality, rendering options and filters, drop-in
+  test, bench, CI matrix; and engine statistics and debug commands: a stats overlay (hotkey,
+  off/compact/full, above the game image: presented FPS and the game's VSync-wait logic rate, frame
+  time p50/p99/worst, CPU time split game / SDK+render / audio / present, GPU time if SDL3 gives it,
+  audio fill and underruns, internal resolution, loaded images, game state by name, play time from
+  the save record, session time, host RSS; under 0.2 ms per frame on, zero off) and a console
+  (`stats`, `fps cap`, `frame step`, `pause`, `speed <x>`, `screenshot`, `vram dump`,
+  `log <cat> <level>`, `report`, `set <key> <value>`; state-changing cheats only in dev builds),
+  with `--report`, `make progress` and the bench reading the same counters. Their details are the
+  numbered items below.
+
 ## Next steps, in order
 
-1. A scripted `--input` route `new-game` (`routes/new-game/{input.txt,expect.toml}`), and lockstep
-   boot → title → attract against psx-machine.
-1. Triage the return-type and cast-function-type lists against the route
-   (`/home/rcorreia/.cache/bof3-swarm/port-1206/RETURN-TYPE.txt`, `CAST-FUNCTION-TYPE.txt`).
-1. Install from the `EMIModuleId` word at each window base instead of hash and scan.
-1. Prune shims as the decomp's prototype PRs land; make an unused entry an error.
-1. The rest of the observe surface: `tools/compare`, `make progress`, `routes/`, no-render-progress
-   detector, named `--until` events.
-1. Then: logging (SDL log, ring buffer, crash file), the Disc and Saves interfaces, the drop-in
-   test, the bench.
+Owner order of 2026-12-07 (coordinator messages):
+
+1. **Meson, file merge and module review, in one pass.** Move the build from CMake to Meson (one
+   `meson.build` per layer, `declare_dependency` per layer so a layer sees only what it may use;
+   generators as `custom_target` with explicit outputs, the unit probe a build step that fails
+   loudly; `meson.options`; `cross/` files for i686 Linux and MinGW i686; `meson test` suites;
+   `make` verbs unchanged). Research first from Meson's manual: SDL3 from WrapDB or system with
+   static fallback; PsyZ through `cmake.subproject()` or a short hand-written `meson.build` (measure
+   which is less fragile; the local PsyZ patch must apply to a build-directory copy). Prove
+   equivalence (`make check`, slice, soak, Windows cross-build and wine map test), record
+   clean/incremental build time and build-definition lines before → after in `status.md`, then
+   delete CMake. In the same pass: one `.cpp` + one public header per real module, `tools/` as one
+   generator entry point with subcommands, tests one file per layer; the 300-line rule becomes "one
+   module, one file, readable top to bottom"; the final module list (name, owns, may depend on) in
+   `architecture.md`, enforced by the build; delete code nothing needs and report lines per module
+   before → after. If Meson is clearly worse here, stop and report the evidence. Build speed is a
+   target, measured before → after in `status.md`: clean build, no-op rebuild (under 1 s), one-file
+   rebuilds for a port `.cpp`, one game unit and a decomp header many units include. Measure each
+   trick and keep only what helps: ccache with stable generated sources, unity/PCH for port code,
+   `debugoptimized` for dev and LTO only in release, mold or lld for the final link, generators that
+   write only on change, no configure-time work that scales with the decomp, per-overlay object
+   libraries, parallel `meson test`.
+1. Decomp path independence (with the Meson pass): the decomp renames its tree family by family
+   (map: `/home/rcorreia/.cache/bof3-swarm/paths-1207/MAP.tsv`). Key every per-unit list
+   (`cmake/inside_object_units.txt`, `cmake/unit_fixes.toml`, `party_cursor_view.h`) by image id and
+   function name or derive it from the decomp's build output, never by decomp file path. Until then,
+   keep the decomp pinned and bump across the rename deliberately with the map.
+1. Game-code policy (owner): fix game code in the decomp as a byte-keeping cleanup (request in
+   `DECOMP-FIXES.md`); a port patch only when the decomp cannot take it, marked "until decomp fix X"
+   in the hack table and deleted when it lands. Bump the decomp pin each milestone and prune what it
+   made unnecessary (decomp #3598 signatures, #3600 SaveData members are landing).
+1. Task 2(a): the review's three silent bugs (static data at host addresses, the low-read handler
+   rewriting a live register and installed in release, SDK units writing libsnd state PsyZ never
+   reads).
+1. Task 2(b): the approved PsyZ one-word-tag patch (`patches/psyz/0001-psyq-tags.patch`, 32-bit,
+   applied to a build copy) with the ABI record test; delete the 36-entry bridge and its renames;
+   `docs/psyz-notes.md`.
+1. Rendering, each an option in `bof3.toml`, off by default, live from the settings overlay, 1x
+   faithful stays the reference: internal resolution 2x–8x (VRAM-reading effects correct or 1x for
+   that frame); perspective-correct texturing, sub-pixel vertices, seams, dithering toggle with
+   24-bit output; a pixel-art-respecting texture filter (3D, optional for 2D/UI); widescreen as
+   specified; one post-process stage on the final image (default `none`: presets sharp-bilinear,
+   scanlines, subtle CRT, LCD grid, light sharpen; check first whether a small well-licensed library
+   such as librashader runs an existing preset format through SDL3's GPU API, else a handful of
+   short shaders on PsyZ's present path; never on during comparisons). PsyZ first, then the port's
+   adapter; list what needs a PsyZ change. Per item: a before/after screenshot pair in
+   `build/observe` and the `--bench` frame-time cost.
+1. Acceptance bar for rendering and QOL (owner): native and clean, no new hack-table rows (ask the
+   coordinator first). Audio: PsyZ first, then measured against psx-machine's SPU output; optional
+   higher-quality resampling, accurate ADSR/reverb, full-quality XA/CD audio, a clean SDL3 mixer;
+   record each adopted library's licence (permissive preferred, ask before GPL). Rendering: handle
+   CLUT textures, texture pages, framebuffer-as-texture and 4/8/15-bit formats at higher
+   resolutions; study DuckStation, Beetle PSX HW and PGXP from their primary docs for approaches,
+   not code. Input: keyboard and controllers with hot-plug and an in-game settings overlay that
+   views and changes bindings and every setting live, writing `bof3.toml` (documented). QOL: the IN
+   and OPT rows of `briefs/port-qol.md`.
+1. Task 2(c): the time-boxed free-layout prototype with a go / not-yet recommendation.
+1. Task 2(d): the review items that still matter under that recommendation; replace
+   `PORT_EMI_ARCHIVE_LOADED()` with a wrapper around the loader function.
+1. Task 3: the scripted `--input` new-game route under lockstep.
+
+Still open from PR #1 (`refs/pull/1/head`, branch `pr-1`): logo through `Exec` and `stream.cpp`; the
+SEQ/VAB player. PsyZ leaves `_SsSeqPlay`, `_SsNoteOn`, program change and the controller handlers
+`NOT_IMPLEMENTED` (its PsyQ sequencer units are still `INCLUDE_ASM`), so music needs them; sound
+effects run through PsyZ's C voice manager and only needed the audio device opened at start (done).
+They land after a reference comparison (logo VRAM frames, the SPU write stream) and without the
+extra 24 PsyZ renames: serve the missing names from one port file once the tag patch has removed the
+rename mechanism, or patch PsyZ's stubs out in the same local patch with the owner's go.
+
+## Windows
+
+`cmake --preset windows-x86` with `i686-w64-mingw32` on Linux builds the whole game. Locally, a
+container with the cross compilers, cmake, ninja, python3 and `patch` works; mount the decomp at its
+own path (compile_commands holds absolute paths). Docker here needs `--network host`. `wine` runs
+the static executables.
 
 ## Open decisions
 

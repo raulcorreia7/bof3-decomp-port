@@ -1,0 +1,8 @@
+# Deliberately unmatched rules: bof3_lower MUST fail loudly with exit != 0.
+
+[[null_guard]]
+function = "Rule_NullDeref"
+expr = "nonexistent_var_name"
+kind = "deref"
+action = "low_read"
+reason = "Should fail loudly with 0 AST matches."

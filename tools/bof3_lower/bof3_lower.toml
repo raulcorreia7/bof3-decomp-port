@@ -1,0 +1,68 @@
+# Declarative lowering manifest for Breath of Fire III (SLUS-00422).
+#
+# Every rule below must match at least one AST node when its target file or
+# symbol is lowered; 0-match rules fail the build loudly to prevent silent rot.
+
+# ---------------------------------------------------------------------------
+# Retail null-pointer / low-RAM reads (PS1 physical 0x00000000..0x0000FFFF).
+# Replacing host SIGSEGV fault handlers (fault_posix/fault_windows) with
+# explicit low-RAM translation via bof3_low_ptr() / bof3_host_ptr(0).
+# ---------------------------------------------------------------------------
+
+[[null_guard]]
+file = "engine/emi/loader/emi.c"
+function = "EMI_NextEntry"
+expr = "g_EmiHeaderEntryCount"
+kind = "deref"
+action = "low_read"
+reason = "Retail reads *g_EmiHeaderEntryCount (0x00000000) before EMI_ReadToc initializes the pointer."
+
+[[null_guard]]
+file = "engine/emi/loader/emi.c"
+function = "EMI_VABLoadBody"
+expr = "vab_header"
+kind = "call_arg"
+action = "low_read"
+reason = "Retail passes g_EmiBanks[entry_index].vab_header into SsVabOpenHeadSticky when the bank slot has not been populated (low-RAM read)."
+
+[[null_guard]]
+file = "engine/area/map/area_scene_draw.c"
+function = "Area_DrawGridActors"
+expr = "a2"
+kind = "deref"
+action = "low_read"
+reason = "Retail grid-actor sort reads *(u16*)(a2 + 0x32) and adjacent sort keys when an actor slot pointer is NULL (0x32 low-RAM read)."
+
+[[null_guard]]
+file = "engine/area/map/area_scene_draw.c"
+function = "Area_DrawGridActors"
+expr = "a3"
+kind = "deref"
+action = "low_read"
+reason = "Retail grid-actor sort reads *(u16*)(a3 + 0x32) and adjacent sort keys when an actor slot pointer is NULL (0x32 low-RAM read)."
+
+[[null_guard]]
+file = "overlays/battle/battle/03/battle_turns.c"
+function = "Battle_TurnNextPick"
+expr = "actor"
+kind = "member"
+action = "low_read"
+reason = "Retail reads actor->facing/screen_x/screen_y/depth (offsets 0x08..0x32) when g_BattleActiveActor or g_BattleSelectedActor is NULL."
+
+# ---------------------------------------------------------------------------
+# Retail AddressSanitizer benign stack/table over-reads.
+# Annotated with BOF3_NO_ASAN so ASan/UBSan builds stay green with zero
+# modifications to decomp/main.
+# ---------------------------------------------------------------------------
+
+[[asan_guard]]
+file = "overlays/battle/battle/15/battle_range.c"
+function = "Battle_ProjectRange"
+kind = "no_sanitize_address"
+reason = "Retail passes an SVECTOR/s16[3] whose 2-byte pad halfword is read by RotTransPers."
+
+[[asan_guard]]
+file = "engine/ui/text/ui_text_draw.c"
+function = "UI_TextDrawGlyphs"
+kind = "no_sanitize_address"
+reason = "Retail loop condition tests *str != STRING_END one byte past a fixed 5-byte label."

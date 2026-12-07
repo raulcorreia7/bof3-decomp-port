@@ -1,0 +1,3 @@
+# Symbol map for test_overlay.c
+ov_test_ov__g_OvCounter = 0x80140100
+ov_test_ov__s_OvTable   = 0x80140200

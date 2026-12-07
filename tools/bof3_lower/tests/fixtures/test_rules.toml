@@ -1,0 +1,44 @@
+[[type_override]]
+record = "HostHandle"
+action = "host_only"
+reason = "Host-only handle keeps native pointer width."
+
+[[type_override]]
+record = "MixedRecord"
+field = "host_cookie"
+action = "keep_pointer"
+reason = "Single host pointer field inside a RAM-adjacent struct."
+
+[[null_guard]]
+function = "Rule_NullDeref"
+expr = "ptr"
+kind = "deref"
+action = "low_read"
+reason = "Retail null deref reads PS1 low RAM 0x0."
+
+[[null_guard]]
+function = "Rule_NullOffsetDeref"
+expr = "a2"
+kind = "deref"
+action = "low_read"
+reason = "Retail null+0x32 deref reads PS1 low RAM 0x32."
+
+[[null_guard]]
+function = "Rule_NullMember"
+expr = "actor"
+kind = "member"
+action = "low_read"
+reason = "Retail null actor->facing reads PS1 low RAM."
+
+[[null_guard]]
+function = "Rule_ZeroFallback"
+expr = "p"
+kind = "deref"
+action = "zero_read"
+fallback = "42u"
+reason = "Explicit zero/fallback guard."
+
+[[asan_guard]]
+function = "Rule_AsanOverread"
+kind = "no_sanitize_address"
+reason = "Exempt benign over-read from ASan."

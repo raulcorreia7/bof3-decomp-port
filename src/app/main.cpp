@@ -163,8 +163,8 @@ void SetPad(std::uint16_t buttons) {
     constexpr unsigned kByteMask = 0xFFU;
     std::array<char, PSYZ_PAD_BUF_LEN> frame{};
     frame[1] = kDigitalPad;
-    frame[2] = static_cast<char>(~(buttons >> kButtonShift) & kByteMask);
-    frame[3] = static_cast<char>(~buttons & kByteMask);
+    frame[2] = static_cast<char>(~buttons & kByteMask);
+    frame[3] = static_cast<char>(~(buttons >> kButtonShift) & kByteMask);
     Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
 }
 

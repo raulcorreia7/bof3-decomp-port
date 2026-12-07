@@ -131,7 +131,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                    |
 | `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                            |
 | `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                 |
-| the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                           |
+| the failing units (`make shims`)         | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                |
 
 ## Settings and saves (owner decision, 2026-12-07)
 

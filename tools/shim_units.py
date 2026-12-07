@@ -214,6 +214,7 @@ def main() -> None:
     decomp = Path(json.loads((build / "src/game/probe.json").read_text())["decomp"])
     by_file = {u["file"]: u for u in load_units(decomp)}
     if not failing:
+        (build / "src/game/unfixed.tsv").write_text("")
         print("shim_units: every unit builds")
         return
     fixes = read(TOML)
@@ -235,6 +236,7 @@ def main() -> None:
             unfixed.append((key, why))
     body = [entry(k, fx) for k, fx in sorted(fixes.items())]
     TOML.write_text(HEADER + "\n" + "\n\n".join(body) + "\n")
+    (build / "src/game/unfixed.tsv").write_text("".join(f"{k}\t{w}\n" for k, w in unfixed))
     for key, why in unfixed:
         print(f"shim_units: {key}: {why}")
     print(

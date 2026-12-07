@@ -121,7 +121,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 
 | input                                   | kind        | becomes                                                                      |
 | --------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                           |
+| decomp `tools/emit_units.py`            | run         | the unit list: image and source of each C file (`gen_image.py units`)        |
 | decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies) , `overlays.ld`, `resident.ld` |
 | decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |

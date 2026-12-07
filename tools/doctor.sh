@@ -15,7 +15,7 @@ else printf '  optional cargo: the slice compares against the interpreter only w
 echo "Sources:"
 if [ -f third_party/psyz/psyz/CMakeLists.txt ] && [ -f third_party/tomlplusplus/include/toml++/toml.hpp ] && [ -f third_party/minicoro/minicoro.h ]; then ok "submodules"
 else missing "submodules" "run make setup"; fi
-if [ -f "$decomp/build/meson/compile_commands.json" ]; then
+if [ -f "$decomp/build/meson/exe+slus_004_22.elf" ]; then
     ok "decomp at $decomp"
     elf="$decomp/build/meson/exe+slus_004_22.elf"
     newest=$(git -C "$decomp" log -1 --format=%ct 2>/dev/null || echo 0)

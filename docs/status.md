@@ -242,7 +242,7 @@ Both are retail reads that change no result; the first is a decomp declaration f
 
 ## What the decomp must keep stable for the port
 
-- `build/meson/compile_commands.json` lists every unit with its include folders.
+- `tools/emit_units.py` prints every image's C sources from the committed layouts, with no disc.
 - `build/meson/<image>.elf` exists for every image, with typed function symbols (sizes) and the
   retail bytes.
 - `config/sdk/library-units.jsonl` marks SDK code ranges; `config/disc.toml` lists the disc files

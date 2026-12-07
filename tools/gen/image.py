@@ -14,16 +14,15 @@ import resident_statics  # noqa: E402
 from elf32 import SHN_ABS, STT_FUNC, STT_OBJECT, Elf32  # noqa: E402
 from unit_fixes import Fix  # noqa: E402
 from unit_fixes import read as read_unit_fixes
-from unit_keys import key_units  # noqa: E402
 from units import load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-STB_LOCAL = 0
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SPLAT_BOOKKEEPING = re.compile(
     r"_(VRAM|VRAM_END|ROM_START|ROM_END|TEXT_START|TEXT_END|DATA_START|DATA_END|"
     r"RODATA_START|RODATA_END|BSS_START|BSS_END|DATA_SIZE|BSS_SIZE|TEXT_SIZE|RODATA_SIZE)$"
 )
+SDK_UNITS = "src/engine/sdk/"
 SDK_SOURCE = re.compile(r"\bLIB(API|C|C2|CARD|CD|ETC|GPU|GTE|GS|MATH|PRESS|SND|SPU)\b")
 ADDRESS_NAME = re.compile(r"\b(?:D|func)_([0-9A-F]{8})\b")
 
@@ -128,14 +127,6 @@ def write_ld(
     write_if_changed(path, "\n".join(lines) + "\n")
 
 
-def is_sdk_unit(unit: dict, sdk: set[str]) -> bool:
-    obj = Path(unit["object"])
-    if not obj.is_file():
-        return False
-    defined = [s for s in Elf32(obj).symbols if s.bind != STB_LOCAL and s.shndx not in (0, SHN_ABS)]
-    return bool(defined) and all(s.type == STT_FUNC and s.name in sdk for s in defined)
-
-
 def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
     out = []
     for line in (decomp / "config" / "sdk" / "library-units.jsonl").read_text().splitlines():
@@ -179,7 +170,7 @@ def write_entries(
 def resolve_fixes(units: list[dict], path: Path) -> dict[str, Fix]:
     if not path.exists():
         return {}
-    by_key = key_units(units, {k.split(":")[0] for k in tomllib.loads(path.read_text())})
+    by_key = {u["key"]: u for u in units}
     return read_unit_fixes(path, by_key)
 
 
@@ -187,8 +178,7 @@ def cmd_units(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
     fixes = resolve_fixes(units, args.unit_fixes)
-    sdk = sdk_names(decomp)
-    units = [u for u in units if not (u["image"] in args.image and is_sdk_unit(u, sdk))]
+    units = [u for u in units if not u["key"].startswith(SDK_UNITS)]
     ranges = sdk_ranges(decomp, args.image)
     statics = [
         st

@@ -19,24 +19,61 @@ height = 720            # unset: a 4:3 size that fits the monitor
 [log]
 level = "info"          # error, warn, info or debug (--log-level, -v, -q)
 
-[input.keys]            # SDL key names; a list binds several keys; reloaded while the game runs
-cross = ["X", "Space"]
+[input]                 # Comfort settings; reloaded while the game runs
+left_deadzone = 0.25    # 0.0..0.95; left stick dead zone
+left_diagonal = 0.35    # 0.0..0.95; off-axis threshold for diagonals
+right_deadzone = 0.35   # 0.0..0.95; right stick dead zone for L1/R1 camera turn
+trigger_threshold = 0.25 # 0.05..0.95; analog trigger threshold for L2/R2
+
+[input.keys]            # SDL key names or chords ("Ctrl+R"); a list binds several keys
+cross = ["Z", "Space"]
+
+[input.pad]             # SDL gamepad names or chords ("guide+start"); a list binds several
+cross = "south"
 ```
 
 ## Controls
 
-A key or a gamepad drives pad 0. Keys not listed in `[input.keys]` keep their default.
+A keyboard or any SDL gamepad drives pad 0. Gamepads can be connected, removed and reconnected at
+any time without restarting. Everything is rebindable under `[input.keys]` and `[input.pad]`; keys
+not listed keep their default.
 
-| button | key   | gamepad        | button   | key       | gamepad           |
-| ------ | ----- | -------------- | -------- | --------- | ----------------- |
-| up     | Up    | d-pad up       | cross    | X         | south             |
-| down   | Down  | d-pad down     | circle   | D         | east              |
-| left   | Left  | d-pad left     | square   | Z         | west              |
-| right  | Right | d-pad right    | triangle | S         | north             |
-| l1     | Q     | left shoulder  | start    | Return    | start             |
-| r1     | R     | right shoulder | select   | Backspace | back              |
-| l2     | W     | left trigger   | l3       | 1         | left stick press  |
-| r2     | E     | right trigger  | r3       | 2         | right stick press |
+The left stick maps to the game's 8 directions (using `left_deadzone` and `left_diagonal`), the
+right stick turns the camera (`l1`/`r1`, using `right_deadzone`), and the triggers act as `l2`/`r2`
+(using `trigger_threshold`). All stick and trigger settings are Comfort settings and do not change
+how the game runs. The original game uses a digital pad only (`PadInit(0)`) and never drives
+vibration, so there is no vibration setting.
+
+Chords use `+` (for example `guide+start` or `left_stick+right_stick`). Holding the `Guide` modifier
+hides other chord buttons from the game, `left_stick+right_stick` opens the menu on pads without a
+Guide button without passing L3/R3 to the game, and holding `right_stick` (`radial`) hides
+right-stick camera turns from the game.
+
+<!-- BEGIN GENERATED:controls -->
+
+| action   | keyboard  | gamepad                           |
+| -------- | --------- | --------------------------------- |
+| up       | Up        | dpad_up, left_stick_up            |
+| down     | Down      | dpad_down, left_stick_down        |
+| left     | Left      | dpad_left, left_stick_left        |
+| right    | Right     | dpad_right, left_stick_right      |
+| cross    | Z         | south                             |
+| circle   | X         | east                              |
+| square   | A         | west                              |
+| triangle | S         | north                             |
+| l1       | Q         | left_shoulder, right_stick_left   |
+| r1       | W         | right_shoulder, right_stick_right |
+| l2       | 1         | left_trigger                      |
+| r2       | 2         | right_trigger                     |
+| l3       | 3         | left_stick                        |
+| r3       | 4         | right_stick                       |
+| start    | Return    | start                             |
+| select   | Backspace | back                              |
+| menu     | Escape    | guide, left_stick+right_stick     |
+| help     | F1        | guide+start                       |
+| radial   | (none)    | right_stick                       |
+
+<!-- END GENERATED:controls -->
 
 ## Command line
 

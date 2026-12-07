@@ -7,6 +7,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Input router with SDL gamepad hot-plug, rebindable keyboard (`[input.keys]`) and gamepad
+  (`[input.pad]`) mappings from one registry, left-stick 8-way directions with `left_deadzone` and
+  `left_diagonal` settings, right-stick L1/R1 camera turn, analog triggers as L2/R2, and chord
+  modifiers (`Guide` and `L3+R3`) that hide chord buttons from the game.
+
 - First run without a terminal: when no disc is found, a window asks you to drop the disc image or
   folder on it, or press Enter to browse (F for a folder). A wrong disc gets a plain sentence that
   names the serial found and the one supported, and the choice is remembered in `bof3.toml`. A fatal

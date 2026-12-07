@@ -10,6 +10,7 @@
 #include "os/memory.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -17,9 +18,11 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <sys/types.h>
 #include <sys/wait.h>  // IWYU pragma: keep
 #include <unistd.h>
@@ -385,28 +388,150 @@ void CheckSearchOrder() {
 void CheckKeybindings() {
     const Keybindings defaults = DefaultKeybindings();
     CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Cross)] ==
-          std::vector<std::string>{"X"});
+          std::vector<std::string>{"Z"});
     CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Start)] ==
           std::vector<std::string>{"Return"});
+    CHECK(defaults.pad[static_cast<std::size_t>(PadButton::Cross)] ==
+          std::vector<std::string>{"south"});
+    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Menu)] ==
+          (std::vector<std::string>{"guide", "left_stick+right_stick"}));
 
     Keybindings custom;
     std::string error;
-    CHECK(ParseKeybindings("[input.keys]\ncross = [\"Space\", \"J\"]\nstart = \"Enter\"\nl3 = []\n",
-                           custom, error));
+    CHECK(
+        ParseKeybindings("[input]\nleft_deadzone = 0.4\nleft_diagonal = 0.5\n"
+                         "right_deadzone = 0.45\ntrigger_threshold = 0.6\n"
+                         "[input.keys]\ncross = [\"Space\", \"J\"]\nstart = \"Enter\"\nl3 = []\n"
+                         "[input.pad]\ncross = \"east\"\nhelp = \"guide+north\"\n",
+                         custom, error));
     CHECK(custom.keys[static_cast<std::size_t>(PadButton::Cross)] ==
           (std::vector<std::string>{"Space", "J"}));
     CHECK(custom.keys[static_cast<std::size_t>(PadButton::Start)] ==
           std::vector<std::string>{"Enter"});
     CHECK(custom.keys[static_cast<std::size_t>(PadButton::L3)].empty());
-    CHECK(custom.keys[static_cast<std::size_t>(PadButton::Up)] == std::vector<std::string>{"Up"});
+    CHECK(custom.pad[static_cast<std::size_t>(PadButton::Cross)] ==
+          std::vector<std::string>{"east"});
+    CHECK(std::abs(custom.sticks.left_deadzone - 0.4F) < 0.001F &&
+          std::abs(custom.sticks.left_diagonal - 0.5F) < 0.001F);
+    CHECK(std::abs(custom.sticks.right_deadzone - 0.45F) < 0.001F &&
+          std::abs(custom.sticks.trigger_threshold - 0.6F) < 0.001F);
 
     CHECK(ParseKeybindings("[disc]\npath = \"/d\"\n", custom, error));
-    CHECK(custom.keys == defaults.keys);
+    CHECK(custom.keys == defaults.keys && custom.pad == defaults.pad &&
+          custom.sticks == defaults.sticks);
     CHECK(!ParseKeybindings("[input.keys]\nturbo = \"T\"\n", custom, error));
     CHECK(!ParseKeybindings("[input.keys]\ncross = 4\n", custom, error));
+    CHECK(!ParseKeybindings("[input.pad]\ncross = \"bogus\"\n", custom, error));
+    CHECK(!ParseKeybindings("[input]\nleft_deadzone = 2.0\n", custom, error));
     CHECK(!ParseKeybindings("[input.keys\n", custom, error));
     CHECK(LoadKeybindingsFile("/nonexistent/bof3.toml", custom, error));
     CHECK(custom.keys == defaults.keys);
+}
+
+std::uint16_t Ps1Bit(PadButton button) {
+    const auto raw = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(button));
+    return static_cast<std::uint16_t>((raw >> 8U) | (raw << 8U));
+}
+
+void CheckStickAndTriggerRouting() {
+    InputRouter router;
+    PadDeviceState pad;
+    pad.left_x = 0.20F;
+    CHECK(router.Update(0, pad).game_pad == 0);
+
+    pad.left_x = 0.90F;
+    pad.left_y = 0.10F;
+    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::Right));
+
+    pad.left_x = 0.70F;
+    pad.left_y = -0.70F;
+    CHECK(router.Update(0, pad).game_pad == (Ps1Bit(PadButton::Right) | Ps1Bit(PadButton::Up)));
+
+    pad = PadDeviceState{};
+    pad.right_x = -0.80F;
+    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::L1));
+    pad.right_x = 0.80F;
+    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::R1));
+
+    pad = PadDeviceState{};
+    pad.left_trigger = 0.50F;
+    pad.right_trigger = 0.10F;
+    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::L2));
+}
+
+void CheckChordsAndLayers() {
+    InputRouter router;
+    PadDeviceState pad;
+    pad.buttons[static_cast<std::size_t>(PadToken::Guide)] = true;
+    pad.buttons[static_cast<std::size_t>(PadToken::Start)] = true;
+    const RouterOutput help = router.Update(0, pad);
+    CHECK((help.shell_triggers & (1U << static_cast<std::size_t>(InputAction::Help))) != 0U);
+    CHECK((help.game_pad & Ps1Bit(PadButton::Start)) == 0U);
+
+    CHECK(router.Update(0, PadDeviceState{}).game_pad == 0U);
+    pad = PadDeviceState{};
+    pad.buttons[static_cast<std::size_t>(PadToken::LeftStick)] = true;
+    pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
+    const RouterOutput menu = router.Update(0, pad);
+    CHECK((menu.shell_triggers & (1U << static_cast<std::size_t>(InputAction::Menu))) != 0U);
+    CHECK(menu.game_pad == 0U);
+
+    pad = PadDeviceState{};
+    pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
+    pad.right_x = 0.90F;
+    const RouterOutput radial = router.Update(0, pad);
+    CHECK(radial.radial_held && (radial.game_pad & Ps1Bit(PadButton::R1)) == 0U);
+
+    router.SetLayer(InputLayer::Overlay);
+    pad = PadDeviceState{};
+    pad.buttons[static_cast<std::size_t>(PadToken::South)] = true;
+    const RouterOutput overlay = router.Update(0, pad);
+    CHECK(overlay.game_pad == 0U &&
+          (overlay.overlay_actions & (1U << static_cast<std::size_t>(PadButton::Cross))) != 0U);
+
+    router.SetLayer(InputLayer::Game);
+    CHECK(router.Update(0, pad).game_pad == 0U);
+    CHECK(router.Update(0, PadDeviceState{}).game_pad == 0U);
+    CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::Cross));
+}
+
+void CheckRouteClockAndNeutrality() {
+    InputScript vsync_script;
+    std::string error;
+    CHECK(ParseInputScript("# comment\n0008@100-104 4000@200-204\n", vsync_script, error));
+    CHECK(vsync_script.clock == RouteClock::VSync);
+    CHECK(SampleInputScript(vsync_script, 50, 100) == 0x0008U);
+    CHECK(SampleInputScript(vsync_script, 100, 200) == 0x4000U);
+
+    InputScript frame_script;
+    CHECK(ParseInputScript("# clock: frames\n0008@100-104\n", frame_script, error));
+    CHECK(frame_script.clock == RouteClock::Frames);
+    CHECK(SampleInputScript(frame_script, 100, 200) == 0x0008U);
+    CHECK(SampleInputScript(frame_script, 50, 100) == 0U);
+    CHECK(!ParseInputScript("not_a_press\n", frame_script, error));
+
+    for (const InputSettingSpec& spec : InputSettingsRegistry()) {
+        CHECK(spec.kind == SettingClass::Comfort);
+    }
+}
+
+void CheckControlsDocMatchesRegistry() {
+    const fs::path doc =
+        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
+    std::ifstream in(doc);
+    CHECK(static_cast<bool>(in));
+    const std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:controls -->\n\n";
+    constexpr std::string_view kEnd = "\n<!-- END GENERATED:controls -->";
+    const auto start = content.find(kBegin);
+    const auto stop = content.find(kEnd);
+    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
+    if (start != std::string::npos && stop != std::string::npos && stop > start) {
+        const std::string_view actual =
+            std::string_view(content).substr(start + kBegin.size(), stop - (start + kBegin.size()));
+        const std::string expected = FormatControlsMarkdown();
+        CHECK(actual == expected);
+    }
 }
 
 }
@@ -416,6 +541,10 @@ void TestOptions() {
     CheckSettingsFile();
     CheckSearchOrder();
     CheckKeybindings();
+    CheckStickAndTriggerRouting();
+    CheckChordsAndLayers();
+    CheckRouteClockAndNeutrality();
+    CheckControlsDocMatchesRegistry();
     CheckLog();
     CheckDiscSentence();
 }

@@ -99,8 +99,8 @@ Pointer-clean counters (they fall as the decomp types its data):
 | arena uses (pointers into game-managed buffers) |   ~470 |
 | pointer/integer cast sites in the game's C      |  1,837 |
 
-`bof3 --list-missing` lists only the 112 SDK copies inside the logo program, which the port skips
-(`Exec` stub). Every unit builds with no port patch; the resident statics reach native code through
+`bof3 --list-missing` lists only the 112 SDK copies inside the logo program, which the port never runs
+(the native movie player replaces the program). Every unit builds with no port patch; the resident statics reach native code through
 their aliases.
 
 ## Hacks
@@ -119,7 +119,8 @@ a row here and a way to zero. The table is edited by hand; `make shims CHECK=1` 
 | PsyZ names renamed in its archive                 |          37 | PsyZ's GPU records are wider than PsyQ 3.7's; its versions move to `psyz_*`                                                                                                                                                                                                                             | PsyZ serves PsyQ 3.7 layouts (upstream, with the owner's go)                 |
 | SDK entry on retail layouts (struct-width bridge) |          36 | packets, ordering tables and DRAWENV in the game's 32-bit layout                                                                                                                                                                                                                                        | as above; then these files go                                                |
 | SDK entry PsyZ lacks, served by the port          |          16 | `ApplyMatrixSV`, `CdSearchFile`, `ChangeTh`, `CloseTh`, `EnterCriticalSection`, `ExitCriticalSection`, `GetSp`, `MulMatrix2`, `OpenTh`, `SetInitPadFlag`, `SetSp`, `SsSepPause`, `SsSepReplay`, `SsSetAutoKeyOffMode`, `SsUtAutoVol`, `__main`                                                          | upstream each to PsyZ                                                        |
-| stub: `Exec (logo movie skipped)`                 |           1 | should run LOGO.EXE (the logo movie) as a native module, then return; logs once when hit                                                                                                                                                                                                                | implement it                                                                 |
+| leaf adapter: logo movie player (`src/sdk/movie.cpp`) | 1 | `Exec` of LOGO.EXE plays LOGO/CAPCOM30.STR natively: demux, `DecDCTvlc`, PsyZ's MDEC, XA to the mixer, Start stops it, 32 + 442 VSyncs as on the PS1. Deletes running a second program, the stream ring, the poll-yield and the critical-section handling. Proof: 227 frames within 0.67/channel of the interpreter's (the MDEC rounds differently), the XA samples bit-identical to `psx-formats`, the title frame unchanged |
+| stub: `StCdInterrupt` | 1 | the logo image's native `Logo_DecodeSlice` still links it; the movie player never reaches it |
 | stub: `SsSepSetDecrescendo`                       |           1 | should fade one SEP sequence's volume down over a number of ticks; logs once when hit                                                                                                                                                                                                                   | implement it                                                                 |
 | stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                                                                                                                                       | implement it                                                                 |
 | fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:337) reads 0x00000000 (kernel RAM on the PS1); the host cannot map the first 64 KB, so the access runs once on the KSEG0 copy                                                                                                                                                    | stays while retail reads kernel RAM through a null pointer                   |
@@ -183,10 +184,10 @@ points alone are 367 lines.
   the Dauna Mine prologue, the first battle (the whelp against Mogu and Gary, frame 4,133), then the
   whelp under player control in area 24 from frame ~9,000; the script has no movement after that. 12
   of 428 program images exercised. The name-entry screen matches psx-machine at 0.982 in both
-  display buffers (the same presses, shifted by the skipped logo; the interpreter has no memory
+  display buffers (the same presses; the interpreter has no memory
   card, so it needs one more Cross).
 - **With random input (`--seed`)**: seeds 1001-1004 reach 6,000 frames (12 images, a battle).
-- **Stubs hit:** `Exec` (the logo movie is skipped), `SsSepSetDecrescendo`. Low reads (seed 1001,
+- **Stubs hit:** `SsSepSetDecrescendo`. Low reads (seed 1001,
   6000 frames, 12 instructions): `EMI_NextEntry` (0x0), `EMI_VABLoadBody`, `Area_DrawGridActors`
   (0x32) and `Battle_TurnNextPick` (0x8 to 0x32), all through null pointers into kernel RAM, as on
   the PS1. Each runs once on the KSEG0 copy with the base register put back after it.

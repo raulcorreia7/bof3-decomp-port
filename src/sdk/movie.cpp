@@ -69,9 +69,10 @@ constexpr int kMdecRgb24 = 1;
 constexpr int kClearWidth = 960;
 constexpr int kClearHeight = 480;
 constexpr int kVideoModeNtsc = 0;
-constexpr unsigned kPadStart = 1U << 3;
+constexpr unsigned kPadStart = 1U << 11;
 constexpr std::uint32_t kLastFrame = 0xDC;
 constexpr int kVSyncsPerFrame = 2;
+constexpr int kStartVSyncs = 32;
 constexpr std::uint8_t kFullVolume = 128;
 
 struct Frame {
@@ -167,6 +168,9 @@ bool PlayLogoMovie(DiscSource& disc) {
     PutDispEnv(&env[1]);
     SetDispMask(1);
 
+    for (int v = 0; v < kStartVSyncs; ++v) {
+        VSync(0);
+    }
     cd::XaReset();
     cd::XaSetVolume({kFullVolume, 0, kFullVolume, 0});
     Stream stream(disc, *file);
@@ -189,7 +193,9 @@ bool PlayLogoMovie(DiscSource& disc) {
         padded.resize(padded.size() + sizeof(std::uint32_t));
         DecDCTvlc(reinterpret_cast<std::uint32_t*>(padded.data()), runlevel[slot].data());
         primed = true;
-        VSync(kVSyncsPerFrame);
+        for (int v = 0; v < kVSyncsPerFrame; ++v) {
+            VSync(0);
+        }
         PutDispEnv(&env[page]);
         page ^= 1;
         if (last >= kLastFrame) {

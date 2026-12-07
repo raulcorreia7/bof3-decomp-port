@@ -24,6 +24,8 @@ using CdlCB = void (*)(unsigned char, unsigned char*);
 int CdPosToInt(CdlLOC* pos);
 void ResetCallback(void);
 void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
+void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
+unsigned short Psyz_SpuRead(unsigned int reg_offset);
 
 }
 
@@ -46,6 +48,15 @@ char* CD_intstr[8];
 namespace {
 constexpr unsigned kHwCdRom = 0xF0000003U;
 constexpr unsigned kEvSpTrap = 0x1000U;
+constexpr unsigned kSpuMainVolumeLeft = 0x180U;
+constexpr unsigned kSpuMainVolumeRight = 0x182U;
+constexpr unsigned kSpuMainVolumeCurrentLeft = 0x184U;
+constexpr unsigned kSpuMainVolumeCurrentRight = 0x186U;
+constexpr unsigned kSpuControl = 0x1AAU;
+constexpr unsigned kSpuCdVolumeLeft = 0x1B0U;
+constexpr unsigned kSpuCdVolumeRight = 0x1B2U;
+constexpr std::uint16_t kSpuUnityVolume = 0x3FFFU;
+constexpr std::uint16_t kSpuControlOn = 0xC001U;
 constexpr int kNoIntr = 0;
 constexpr int kDataReady = 1;
 constexpr int kComplete = 2;
@@ -344,6 +355,14 @@ int CD_vol(CdlATV* volume) {
 
 int CD_initvol(void) {
     CdlATV volume = {128, 0, 128, 0};
+    if (Psyz_SpuRead(kSpuMainVolumeCurrentLeft) == 0 &&
+        Psyz_SpuRead(kSpuMainVolumeCurrentRight) == 0) {
+        Psyz_SpuWrite(kSpuMainVolumeLeft, kSpuUnityVolume);
+        Psyz_SpuWrite(kSpuMainVolumeRight, kSpuUnityVolume);
+    }
+    Psyz_SpuWrite(kSpuCdVolumeLeft, kSpuUnityVolume);
+    Psyz_SpuWrite(kSpuCdVolumeRight, kSpuUnityVolume);
+    Psyz_SpuWrite(kSpuControl, kSpuControlOn);
     return CD_vol(&volume);
 }
 
@@ -360,7 +379,7 @@ int CD_init(void) {
 }
 
 int CdInit(void) {
-    return CD_init() == 0 ? 1 : 0;
+    return CD_init() == 0 && CD_initvol() == 0 ? 1 : 0;
 }
 
 int CdReading(void) {

@@ -1,5 +1,5 @@
 // The app: the port's entry. It finds and checks the user's disc, maps the PS1 address
-// space, loads the executable, then runs the game's own startup (stup2's BSS clear, SYS_Main)
+// space, loads the executable, then runs PsyQ's startup (stup2's BSS clear) and SYS_Main
 // natively.
 #include "core/address_space.h"
 #include "core/options.h"
@@ -20,6 +20,7 @@
 #include <psyz/system.h>
 #include <psyz/video.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -32,7 +33,10 @@
 #include <system_error>
 
 extern "C" {
-void stup2(void);  // the decomp's model of the PsyQ startup: clears the executable's BSS
+// The executable's BSS as PsyQ's startup (stup2, static in the decomp) clears it: from the
+// first BSS word up to the end marker.
+extern std::uint32_t g_SysStartupReturn;
+extern std::uint32_t D_80190C60;
 void SYS_Main(void);  // the game's main loop; never returns
 }
 
@@ -276,7 +280,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    stup2();
+    std::fill(&g_SysStartupReturn, &D_80190C60, 0U);
     bof3::SeedKernelRam();
     SYS_Main();
     Shutdown(0, "the game returned");

@@ -5,41 +5,8 @@
 ["src/engine/actor/task/actor_spawn_from_def_row.c"]
 hide_in = ["slus/data.h g_GameAreaId"]
 
-["src/engine/area/map/area_party_update.c"]
-lvalue = ["g_CurrentActor"]
-
 ["src/engine/slus/actor_owner_run_data_3.c"]
 hide = ["g_CharSlot"]
-
-["src/overlays/area/area030/04/area030_04.c"]
-lvalue = ["g_CurrentActor"]
-
-["src/overlays/area/area052/13/area052_13.c"]
-declare = ["static void Area_BlockDropColumn(s32 x, s32 y)"]
-
-["src/overlays/area/area080/13/area080_13.c"]
-declare = ["static void* Area_FindFreeSpark(void)"]
-
-["src/overlays/area/area104/14/area_screen.c"]
-declare = ["static void Area_UpdateSubStepByWork0(void)"]
-
-["src/overlays/area/area104/14/area_tidal_caves.c"]
-declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)", "static bool Area_GameRequestMenuOnInput(void)", "static void Area_ActorStopMoving(void)", "static bool Area_ActorTurnByPad(void)"]
-
-["src/overlays/area/area115/13/area115_13.c"]
-declare = ["static void Area_UpdateSubStepByWork0(void)"]
-
-["src/overlays/area/area121/14/area_screen.c"]
-declare = ["static void Area_RunStep(void)", "static void Area_UpdateSubStepByWork0(void)"]
-
-["src/overlays/area/area121/14/area_steel_beach.c"]
-declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)", "static bool Area_GameRequestMenuOnInput(void)", "static void Area_ActorStopMoving(void)", "static bool Area_ActorTurnByPad(void)"]
-
-["src/overlays/area/area130/13/area130_13.c"]
-declare = ["static void Area_DrawSpinTriangle(const SpinEffect* spin)"]
-
-["src/overlays/area/area134/13/area134_13.c"]
-declare = ["u8* Area_FindFreeEffectRow(void)"]
 
 ["src/overlays/area/area135/14/area135_14.c"]
 includes = ["engine/ui/text/text.h"]
@@ -65,80 +32,14 @@ hide = ["UI_WindowDrawBoxOutline"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area145/14/area145_14.c"]
-declare = ["static u8 func_801F4CF0(u16 frame)", "static u8 func_801F504C(s32 t, u32 stage)"]
-
-["src/overlays/area/area151/13/area_screen.c"]
-declare = ["static void Area_UpdateSubStepByWork0(void)"]
-
-["src/overlays/area/area174/13/area174_13.c"]
-declare = ["static u16 Area_MyriaRoomScreenAngle(s32* from, s32* to)"]
-
-["src/overlays/area/area175/13/area175_13.c"]
-declare = ["static void Area_DrawSpinTriangle(const SpinEffect* spin)"]
-
 ["src/overlays/area/area199/13/area199_13.c"]
 declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
 
 ["src/overlays/battle/battle/15/battle_menu_draw.c"]
 declare = ["static void Battle_DrawSelectionFrame(s16 x, s16 y, s32 width, s16 height, u8 color, u8 mask)"]
 
-["src/overlays/bmagic/magic052/03/ovum.c"]
-declare = ["static void BMagic_OvumChildUpdate(void)"]
-
-["src/overlays/bmagic/magic053/03/lavaburst.c"]
-declare = ["static void Effect_SetActiveActorMatrix(void)"]
-
-["src/overlays/bmagic/magic087/03/silence.c"]
-declare = ["static void BMagic_DispatchEffectModeAt6(void)"]
-
-["src/overlays/bmagic/magic093/03/inferno.c"]
-declare = ["static void BMagic_DispatchEffectModeAt4(void)", "static void BMagic_InfernoFlameColumnDrawDisc(void)", "static void BMagic_InfernoFlameColumnDrawBand(void)", "static void BMagic_InfernoTargetCenter(void)"]
-
-["src/overlays/bmagic/magic131/03/kaiser_breath.c"]
-declare = ["static void BMagic_KaiserBreathFreeParticle(void)"]
-
-["src/overlays/bmagic/magic158/03/charm.c"]
-declare = ["static void BMagic_DispatchEffectMode(void)"]
-
-["src/overlays/bmagic/magic213/03/noting.c"]
-declare = ["static void BMagic_NotingSparkleUpdate(void)"]
-
-["src/overlays/bmagic/magic219/03/magma_breath.c"]
-declare = ["static void Effect_SetActiveActorMatrix(void)", "static void BMagic_MagmaBreathRecordDrawGlow(void)"]
-
-["src/overlays/bmagic/magic220/03/geo_breath.c"]
-declare = ["static void Effect_SetActiveActorMatrix(void)", "static void BMagic_GeoBreathChildDrawGlow(void)", "static void BMagic_GeoBreathRecordTask(void)"]
-
-["src/overlays/bmagic/magic226/03/meteor_strike.c"]
-declare = ["static void Effect_SetActiveActorMatrix(void)"]
-
-["src/overlays/boss/boss018/16/boss018_16.c"]
-declare = ["static void func_800C2AA4(void)"]
-
-["src/overlays/boss/boss031/13/boss031_13.c"]
-lvalue = ["g_CurrentActor"]
-
-["src/overlays/boss/boss032/16/boss032_16.c"]
-lvalue = ["g_CurrentActor"]
-
-["src/overlays/boss/boss033/16/boss033_16.c"]
-lvalue = ["SELF"]
-
-["src/overlays/boss/boss050/16/boss050_16.c"]
-lvalue = ["SELF"]
-
-["src/overlays/boss/boss052/16/boss052_16.c"]
-lvalue = ["g_CurrentActor"]
-
-["src/overlays/boss/boss054/16/boss054_16.c"]
-lvalue = ["SELF"]
-
 ["src/overlays/commu/commu02/08/fairy_casino.c"]
 declare = ["static void FairyCasino_DrawCursorTriangle(s32 x, s32 y)", "static void FairyCasino_DrawFramePiece(s32 x, s32 y, s32 index)", "static void Fairy_DrawHeaderMessage(void)", "static void Fairy_DrawCellSprite(s16 x, s16 y, s32 index)", "static void Fairy_DrawCursorTriangle(s32 x, s32 y, s32 bright)"]
-
-["src/overlays/menu/start/08/menu_load_game.c"]
-lvalue = ["g_SceneFlags"]
 
 ["src/overlays/menu/start/08/menu_start.c"]
 includes = ["unit_fixes/party_cursor_view.h"]
@@ -151,43 +52,5 @@ hide = ["D_80148594"]
 includes = ["unit_fixes/party_cursor_view.h"]
 hide = ["D_80148594"]
 
-["src/overlays/plchar/plp012/00/plchar_run_step_script_garr.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp025/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp026/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp247/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp257/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp267/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp278/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/plchar/plp27a/00/plchar_garr_field_task.c"]
-declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
-
-["src/overlays/scenario/scena01/00/scene_frame.c"]
-declare = ["u8 Area_StepSparks(void)"]
-
-["src/overlays/scenario/scena03/00/scenario_triggers.c"]
-includes = ["overlays/scenario/scenario.h", "engine/game/00/game_00.h"]
-declare_first = ["static s32 Scene_BeginStep6WhenFourFlagsSet(void)"]
-declare = ["static s32 Scene_ShowMessage(s32 message_index)"]
-
-["src/overlays/scenario/scena04/00/scenario_triggers.c"]
-declare = ["static void func_801F9CFC(void)", "static s32 Scene_ShowMessage(s32 message_index)"]
-
 ["src/overlays/scenario/scena08/00/scene_frame.c"]
 declare = ["static void Scene_BillboardSpawn(void)", "static void func_801F81F4(u16 value)", "static void func_801F8534(void)"]
-
-["src/overlays/scenario/scena10/00/scena10_00.c"]
-declare = ["static void Scene_PartsBoardDrawWindow(void)", "static void Scene_ModeEnterAreaSetup(void)", "static void Scene_SpawnFromRecord(void)", "static void Scene_ShakeCameraY(void)", "static u16 Scene_Mode2MemberMessage(void)", "static u16 Scene_Mode3MemberMessage(void)"]

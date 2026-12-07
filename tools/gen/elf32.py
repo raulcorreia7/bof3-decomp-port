@@ -93,3 +93,15 @@ class Elf32:
             if s.type == STT_FUNC and in_section and self.sections[s.shndx].exec:
                 out.append(s)
         return out
+
+    def read_u32(self, name: str) -> int | None:
+        for s in self.symbols:
+            if s.name != name or s.shndx in (0, SHN_ABS) or s.shndx >= len(self.sections):
+                continue
+            sec = self.sections[s.shndx]
+            if sec.type != 1:  # SHT_PROGBITS
+                continue
+            off = sec.offset + s.value
+            if off + 4 <= len(self.data):
+                return struct.unpack_from("<I", self.data, off)[0]
+        return None

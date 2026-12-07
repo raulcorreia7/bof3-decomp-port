@@ -1,3 +1,5 @@
+#include "core/address_space.h"
+
 #include "gpu_tag.h"
 
 #include <cstdint>
@@ -104,7 +106,7 @@ void DrawOTag(u32* p) {
         if (next == kTermAddr) {
             break;
         }
-        p = reinterpret_cast<u32*>(static_cast<std::uintptr_t>(kRamKseg0 | next));
+        p = reinterpret_cast<u32*>(bof3::HostPointer(kRamKseg0 | next));
     }
 }
 

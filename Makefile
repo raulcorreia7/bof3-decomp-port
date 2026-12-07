@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: update-decomp help setup build debug release run test check slice format lint missing shims soak diff decomp-bump doctor clean
+.PHONY: update-decomp help setup build debug release run test check slice format lint missing soak diff decomp-bump doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -28,7 +28,7 @@ $(BUILD_DIR)/build.ninja:
 	meson setup $(BUILD_DIR) $(SETUP_ARGS) $(foreach f,$(CROSS) $(CCACHE),--cross-file $(f)) -Ddecomp_dir=$(BOF3_DECOMP_DIR)
 
 build: $(BUILD_DIR)/build.ninja ## Build the port (and the game when the decomp is built).
-	@have=$$(git -C $(BOF3_DECOMP_DIR) rev-parse HEAD 2>/dev/null); [ -z "$$have" ] || [ "$$have" = "$$(cat decomp.rev)" ] || echo "make: the port is proven against decomp $$(cut -c1-10 decomp.rev), $(BOF3_DECOMP_DIR) is at $${have%"$${have#??????????}"}: run 'make update-decomp' or 'git -C $(BOF3_DECOMP_DIR) checkout $$(cut -c1-10 decomp.rev)'"
+	@have=$$(git -C $(BOF3_DECOMP_DIR) rev-parse --short=10 HEAD 2>/dev/null); [ -z "$$have" ] || [ "$$have" = "$$(cut -c1-10 decomp.rev)" ] || echo "make: the port is proven against decomp $$(cut -c1-10 decomp.rev), $(BOF3_DECOMP_DIR) is at $$have: run 'make update-decomp' or 'git -C $(BOF3_DECOMP_DIR) checkout $$(cut -c1-10 decomp.rev)'"
 	ninja -C $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
 
 debug: ## Build build/debug: optimised with debug info, for gdb and addr2line.
@@ -75,9 +75,6 @@ lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs 
 
 missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
 	$(BUILD_DIR)/src/app/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
-
-shims: build ## Rewrite src/game/unit_fixes.toml from the compiler's errors; CHECK=1 fails if stale.
-	python3 tools/gen.py shims --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
 
 soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
 	tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)

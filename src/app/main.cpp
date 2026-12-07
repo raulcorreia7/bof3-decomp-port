@@ -3,7 +3,6 @@
 #include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
-#include "dev/call_redirect.h"
 #include "disc/disc_source.h"
 #include "game/images.h"
 #include "sdk/cd.h"
@@ -44,6 +43,9 @@ extern "C" int VSyncCallbacks(int ch, void (*f)());
 namespace {
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::string_view kLogFile = "bof3.log";
+constexpr std::string_view kSupportedSerial = "SLUS-00422";
+constexpr std::string_view kSupportedRegion = "USA";
+constexpr std::string_view kBootExe = "SLUS_004.22";
 constexpr int kVSyncClockChannel = 7;
 
 std::optional<bof3::InputScript> ReadInputScript(const std::filesystem::path& path) {
@@ -207,23 +209,28 @@ void Fatal(const App& app, std::string_view sentence) {
 }
 
 std::string Verify(bof3::DiscSource& disc) {
-    const bof3::DiscIdentity& identity = bof3::generated::kDiscIdentity;
-    const auto wrong = bof3::CheckIdentity(disc, identity);
-    if (!wrong) {
-        return {};
+    const auto system = disc.ReadFile("SYSTEM.CNF");
+    if (!system) {
+        return bof3::WrongDiscSentence(std::nullopt, kSupportedSerial, kSupportedRegion,
+                                       "SYSTEM.CNF is missing");
     }
-    std::optional<std::string> found;
-    if (const auto system = disc.ReadFile("SYSTEM.CNF")) {
-        found = bof3::SerialInSystemCnf(
-            {reinterpret_cast<const char*>(system->data()), system->size()});
+    const auto found =
+        bof3::SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
+    if (found != kSupportedSerial) {
+        return bof3::WrongDiscSentence(found, kSupportedSerial, kSupportedRegion,
+                                       "SYSTEM.CNF does not boot SLUS-00422");
     }
-    return bof3::WrongDiscSentence(found, identity.serial, identity.region, *wrong);
+    if (!disc.Find(kBootExe)) {
+        return bof3::WrongDiscSentence(found, kSupportedSerial, kSupportedRegion,
+                                       "SLUS_004.22 is missing");
+    }
+    return {};
 }
 
 std::unique_ptr<bof3::DiscSource> OpenChosen(const std::filesystem::path& path,
                                              std::string& problem) {
     const std::array one = {path};
-    auto disc = bof3::LocateDisc(one, bof3::generated::kDiscLayout);
+    auto disc = bof3::LocateDisc(one);
     if (!disc) {
         problem = std::format(
             R"("{}" holds no Breath of Fire III disc. Drop its .cue file, or the folder with SYSTEM.CNF in it.)",
@@ -271,7 +278,7 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
     std::error_code cwd_error;
     const auto candidates = bof3::DiscCandidates(app.options, app.settings, exe_dir,
                                                  std::filesystem::current_path(cwd_error));
-    auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout);
+    auto disc = bof3::LocateDisc(candidates);
     std::string problem = disc ? Verify(*disc) : "No Breath of Fire III disc was found.";
     if (disc && !problem.empty()) {
         bof3::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
@@ -281,7 +288,7 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
         bof3::Log::Error(
             "disc",
             R"(no Breath of Fire III disc found; pass its .cue file or extracted folder as "bof3 DISC", put bof3 beside the extracted files, or set path under [disc] in "{}" (supported: serial {}))",
-            (settings_dir / kSettingsFile).string(), bof3::generated::kDiscIdentity.serial);
+            (settings_dir / kSettingsFile).string(), kSupportedSerial);
     }
     std::optional<std::filesystem::path> picked;
     if (!disc && Windowed(app.options)) {
@@ -301,8 +308,7 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path
         bof3::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
     }
-    bof3::Log::Info("disc", "{} (serial {})", disc->Describe(),
-                    bof3::generated::kDiscIdentity.serial);
+    bof3::Log::Info("disc", "{} (serial {})", disc->Describe(), kSupportedSerial);
     return disc;
 }
 

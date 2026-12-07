@@ -6,8 +6,10 @@
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
+#if UINTPTR_MAX == 0xFFFFFFFFu
 #include "dev/call_redirect.h"
 #include "os/memory.h"
+#endif
 
 #include <array>
 #include <cmath>
@@ -48,13 +50,21 @@ void TestOptions();
 namespace {
 constexpr std::uint32_t kWindow = 0x80100000U;
 constexpr std::uint32_t kFunctionSize = 16;
+#if UINTPTR_MAX == 0xFFFFFFFFu
 constexpr int kUnservedExitStatus = 3;
+#endif
 }
 
 const void* NoBody(std::uint32_t address) {
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(address));
 }
 
+int CallResolved(std::uint32_t address) {
+    const void* fn = ResolveNativeFunction(address);
+    return fn ? reinterpret_cast<int (*)()>(const_cast<void*>(fn))() : -1;
+}
+
+#if UINTPTR_MAX == 0xFFFFFFFFu
 int CallAt(std::uint32_t address) {
     return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))();
 }
@@ -74,6 +84,7 @@ int ExitStatusOfCall(std::uint32_t address) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     // NOLINTEND(misc-include-cleaner)
 }
+#endif
 
 namespace {
 constexpr std::size_t kHeaderSize = 0x800;
@@ -123,6 +134,7 @@ extern "C" int FirstB() {
 void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> images) {
     CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
+    CHECK(registry.Find(kWindow, 0) == nullptr);
     CHECK(registry.Find(kWindow, kAssetWord) == nullptr);
     CHECK(registry.Find(kWindow + kFunctionSize, kFirstWordA) == nullptr);
     CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
@@ -131,15 +143,19 @@ void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> im
 void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image) {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
-    CHECK(CallAt(kWindow) == 1);
+    CHECK(CallResolved(kWindow) == 1);
 
     const std::uint32_t second = kWindow + kFunctionSize;
     std::memcpy(HostPointer(kTable), &second, sizeof(second));
     std::uint32_t pointer = 0;
     std::memcpy(&pointer, HostPointer(kTable), sizeof(pointer));
+    CHECK(CallResolved(pointer) == 2);
+#if UINTPTR_MAX == 0xFFFFFFFFu
+    CHECK(CallAt(kWindow) == 1);
     CHECK(CallAt(pointer) == 2);
     CHECK(HostPointer(kWindow)[kThunkSize] == kTrapOpcode);
     CHECK(HostPointer(kWindow + kCodeSize - 1)[0] == kTrapOpcode);
+#endif
 }
 
 void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images) {
@@ -150,19 +166,28 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(!registry.IsInstalled(images[0]));
     registry.Activate(images[1]);
     CHECK(registry.IsInstalled(images[1]));
-    CHECK(CallAt(kWindow) == 3);
+    CHECK(CallResolved(kWindow) == 3);
+    CHECK(ResolveNativeFunction(kWindow + kFunctionSize) == nullptr);
     CHECK(registry.MissingBodies().size() == 1);
 
+#if UINTPTR_MAX == 0xFFFFFFFFu
+    CHECK(CallAt(kWindow) == 3);
     CHECK(ExitStatusOfCall(kWindow + kMidFunction) == kUnservedExitStatus);
     CHECK(ExitStatusOfCall(kWindow + kFunctionSize) == kUnservedExitStatus);
+#endif
 }
 
 void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images) {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
+    CHECK(ResolveNativeFunction(kWindow) == nullptr);
+#if UINTPTR_MAX == 0xFFFFFFFFu
+    CHECK(HostPointer(kWindow)[0] == kTrapOpcode);
     CHECK(ExitStatusOfCall(kWindow) == kUnservedExitStatus);
+#endif
 }
 
+#if UINTPTR_MAX == 0xFFFFFFFFu
 [[gnu::noinline]] std::uint32_t ReadThrough(const volatile std::uint32_t* p,
                                             std::uintptr_t& after) {
     const std::uint32_t value = *p;
@@ -179,6 +204,7 @@ void CheckLowRead() {
     CHECK(ReadThrough(reinterpret_cast<const volatile std::uint32_t*>(low), after) == kWord);
     CHECK(after == kLow);
 }
+#endif
 
 }
 
@@ -194,17 +220,27 @@ void TestProgramImages() {
                       NoBody(kWindow + kFunctionSize)},
     };
     const std::array images = {
-        ProgramImage{"a", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", functions_b, kWindow, kFirstWordB, kWindow, kWindow + kCodeSize},
+        ProgramImage{"a", "", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+        ProgramImage{"b", "", functions_b, 0, 0, kWindow, kWindow + kCodeSize},
     };
+#if UINTPTR_MAX == 0xFFFFFFFFu
     OverlayRegistry registry(images, os::SetExecutable);
+#else
+    OverlayRegistry registry(images, nullptr);
+#endif
+    CHECK(registry.Find(0, 0) == nullptr);
+    registry.SetIdentity(1, kWindow, kFirstWordB);
+#if UINTPTR_MAX == 0xFFFFFFFFu
     CHECK(InstallCallRedirect(registry, nullptr));
+#endif
 
-    CheckFind(registry, images);
-    CheckFirstImage(registry, images[0]);
-    CheckReplacement(registry, images);
-    CheckForgotten(registry, images);
+    CheckFind(registry, registry.All());
+    CheckFirstImage(registry, registry.All()[0]);
+    CheckReplacement(registry, registry.All());
+    CheckForgotten(registry, registry.All());
+#if UINTPTR_MAX == 0xFFFFFFFFu
     CheckLowRead();
+#endif
 }
 
 namespace {
@@ -552,9 +588,11 @@ void TestOptions() {
 }
 
 int main() {
+#if UINTPTR_MAX == 0xFFFFFFFFu
     if (!bof3::os::MapFixed(bof3::kRamBase, bof3::kRamSize, "main RAM")) {
         return 1;
     }
+#endif
 
     bof3::test::TestPsxExe();
     bof3::test::TestProgramImages();

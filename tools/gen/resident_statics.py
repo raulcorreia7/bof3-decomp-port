@@ -1,12 +1,11 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from elf32 import STT_FUNC, Elf32
-
-STT_FILE = 4
-STB_LOCAL = 0
+DEFINITION = re.compile(r"^(?:MATCH|HAND_ASM)\b([^(=;]*?)\b([A-Za-z_]\w*)\s*\(", re.MULTILINE)
+STATIC = re.compile(r"\bstatic\b")
 
 
 @dataclass(frozen=True)
@@ -21,27 +20,19 @@ class Static:
         return f"bof3_static_{self.address:08X}"
 
 
-def find(elf: Elf32, sdk: list[tuple[int, int]]) -> list[Static]:
+def find(sources: list[Path], funcs: dict[str, tuple[int, int]]) -> list[Static]:
     out = []
-    unit = ""
-    for s in elf.symbols:
-        if s.type == STT_FILE:
-            unit = s.name
-            continue
-        if s.bind != STB_LOCAL or s.type != STT_FUNC or not unit.endswith(".c"):
-            continue
-        if any(lo <= s.value < hi for lo, hi in sdk) or s.shndx >= len(elf.sections):
-            continue
-        if not elf.sections[s.shndx].exec:
-            continue
-        out.append(Static(unit, s.name, s.value, s.size))
+    for source in sources:
+        for m in DEFINITION.finditer(source.read_text(errors="replace")):
+            if STATIC.search(m[1]) and m[2] in funcs:
+                out.append(Static(source.as_posix(), m[2], *funcs[m[2]]))
     return out
 
 
-def write_headers(statics: list[Static], gen_dir: Path, decomp: Path) -> dict[str, list[str]]:
+def write_headers(statics: list[Static], gen_dir: Path) -> dict[str, list[str]]:
     by_unit: dict[str, list[Static]] = {}
     for s in statics:
-        by_unit.setdefault(str(decomp / s.unit), []).append(s)
+        by_unit.setdefault(s.unit, []).append(s)
 
     options = {}
     gen_dir.mkdir(parents=True, exist_ok=True)

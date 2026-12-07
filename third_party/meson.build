@@ -1,8 +1,9 @@
-sdl_src = meson.project_source_root() / 'subprojects/SDL'
+sdl_src = meson.project_source_root() / 'third_party/psyz/external/SDL'
 sdl_build = meson.project_build_root() / 'third_party/sdl'
 sdl_toolchain = meson.project_source_root() / 'cross' / (
     is_windows ? 'i686-mingw.cmake' : 'i686-linux.cmake'
 )
+sdl_toolchain_args = is_32bit ? ['-DCMAKE_TOOLCHAIN_FILE=' + sdl_toolchain] : []
 cmake = find_program('cmake')
 ccache = find_program('ccache', required: false)
 sdl_launcher = ccache.found() ? [
@@ -16,7 +17,7 @@ run_command(
     sdl_build,
     '-G',
     'Ninja',
-    '-DCMAKE_TOOLCHAIN_FILE=' + sdl_toolchain,
+    sdl_toolchain_args,
     '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_POSITION_INDEPENDENT_CODE=OFF',
     '-DSDL_SHARED=OFF',
@@ -38,15 +39,29 @@ sdl_lib = custom_target(
     ],
     build_by_default: false,
 )
-sdl_libs = is_windows ? [] : [
-    meson.get_compiler('c').find_library('m'),
-    meson.get_compiler('c').find_library('dl'),
+cc = meson.get_compiler('c')
+sdl_libs = is_windows ? [
+    cc.find_library('imm32'),
+    cc.find_library('cfgmgr32'),
+    cc.find_library('setupapi'),
+    cc.find_library('version'),
+    cc.find_library('winmm'),
+    cc.find_library('ole32'),
+    cc.find_library('oleaut32'),
+    cc.find_library('gdi32'),
+    cc.find_library('user32'),
+    cc.find_library('advapi32'),
+    cc.find_library('shell32'),
+    cc.find_library('uuid'),
+] : [
+    cc.find_library('m'),
+    cc.find_library('dl'),
     dependency('threads'),
 ]
 sdl_dep = declare_dependency(
     link_with: sdl_lib,
     include_directories: include_directories(
-        '../subprojects/SDL/include',
+        'psyz/external/SDL/include',
         is_system: true,
     ),
     dependencies: sdl_libs,

@@ -5,8 +5,10 @@
 #include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
+#if UINTPTR_MAX == 0xFFFFFFFFu
 #include "dev/difftest.h"
 #include "os/memory.h"
+#endif
 
 #include "observe.h"
 
@@ -20,6 +22,7 @@
 #include <vector>
 
 namespace bof3 {
+#if UINTPTR_MAX == 0xFFFFFFFFu
 namespace {
 constexpr std::uint32_t kVersion = 1;
 constexpr std::string_view kMagic = "BOF3DIFF";
@@ -75,12 +78,19 @@ void OnReturn(std::uint32_t result) {
 }
 
 }
+#endif
 
 bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images,
                     const OverlayRegistry& registry) {
     if (options.diff_function.empty()) {
         return true;
     }
+#if UINTPTR_MAX != 0xFFFFFFFFu
+    (void)images;
+    (void)registry;
+    Log::Error("game", "--diff is only supported on 32-bit dev builds");
+    return false;
+#else
     for (const ProgramImage& image : images) {
         for (const ImageFunction& f : image.functions) {
             if (f.HasBody() && options.diff_function == f.name) {
@@ -98,6 +108,7 @@ bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images
                "--diff names \"{}\", which is not a native game function; nothing was compared",
                options.diff_function);
     return false;
+#endif
 }
 
 }

@@ -123,15 +123,15 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
 
 All generated files are written under `build/*/gen` at build time and never committed.
 
-| input                                   | kind        | becomes                                                                    |
-| --------------------------------------- | ----------- | -------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                         |
-| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies)  , `overlays.ld`, `resident.ld` |
-| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                        |
-| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                    |
-| `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                            |
-| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                 |
-| the failing units (`make shims`)         | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                |
+| input                                   | kind        | becomes                                                                      |
+| --------------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                           |
+| decomp `build/meson/*.elf`              | read        | `program_images.cpp` (layouts, sizes, bodies) , `overlays.ld`, `resident.ld` |
+| decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
+| decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |
+| `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                              |
+| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
+| the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
 ## Settings and saves (owner decision, 2026-12-07)
 

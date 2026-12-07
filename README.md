@@ -71,8 +71,8 @@ BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice   # run the game from source 
 ```
 
 Linux needs a 32-bit toolchain (`gcc -m32` and the X11 or Wayland, Vulkan and ALSA or PipeWire
-development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only; ccache is used when installed), Ninja, Python 3.11
-or newer and `uv` (for the pinned formatters).
+development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only; ccache is used when
+installed), Ninja, Python 3.11 or newer and `uv` (for the pinned formatters).
 
 ## Operating systems
 

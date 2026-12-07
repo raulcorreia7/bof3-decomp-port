@@ -68,10 +68,10 @@ fault) and the report schema.
 - **EMI copy handler:** `src/app/program_loader.cpp` takes slot 0 of `g_EmiEntryTypes` (host data:
   the slot holds a native pointer, so the PS1 thunk alone is not enough) and `EMI_LoadToRam`'s PS1
   entry. It names images by (destination, TOC `first_word`) and activates them on the last sector.
-  The code range of an image is the span of its ELF functions, not its exec sections: splat
-  segments (`.main`) also hold the image's data and handler tables.
-- **Generated tables follow the tools:** the overlay JSON commands depend on `prefix_image.py`
-  but not on `elf32.py`; touch `prefix_image.py` after changing `elf32.py`.
+  The code range of an image is the span of its ELF functions, not its exec sections: splat segments
+  (`.main`) also hold the image's data and handler tables.
+- **Generated tables follow the tools:** the overlay JSON commands depend on `prefix_image.py` but
+  not on `elf32.py`; touch `prefix_image.py` after changing `elf32.py`.
 - **Watchdog:** with `--out` or `--headless`, 20 s without a frame samples the game thread (pc and
   code words on its stack) and exits 2.
 - **Retail-code shadow:** `WriteHook` keeps the bytes it replaces; `--diff` snapshots put them back.
@@ -116,8 +116,8 @@ Refresh scan, the late-install fallback, `Port_EmiArchiveLoaded` and the prelude
 Static data needs no reset: no overlay keeps writable data at a host address (`nm`: every `ov_`
 datum is absolute). Seed 1001 reaches 6000 frames with the same 12 images as before (each about 3
 frames earlier; the old scan also "installed" `exe/logo` from bytes the skipped `Exec` never ran).
-`tools/strip_test.sh` (BOF3_TREE, STRIP_FRAME) zeroes 12.75 MB of code in 427 archives and the
-VRAM at frame 900 matches the real disc 1.0000. The decomp can drop `PORT_EMI_ARCHIVE_LOADED`.
+`tools/strip_test.sh` (BOF3_TREE, STRIP_FRAME) zeroes 12.75 MB of code in 427 archives and the VRAM
+at frame 900 matches the real disc 1.0000. The decomp can drop `PORT_EMI_ARCHIVE_LOADED`.
 Unverified: LZ77 (types 1, 2) entries landing over an active image's code (they do not forget it);
 writes to program windows outside the copy path.
 
@@ -257,11 +257,27 @@ the static executables.
 
 ## Platform lane report 2026-12-07 (Meson migration done, branch `platform/meson`)
 
-Meson replaces CMake for the port layers and the game; SDL3 is built by its own CMake configure and build (`third_party/meson.build`, one `custom_target` wrapped in a `declare_dependency`: Meson's cmake module returned 24 of 324 SDL protocol objects, so it is not used). The SDL step is not always-stale: it reruns when SDL's top `CMakeLists.txt` or `SDL_version.h` change. `make check` (format, build, lint, tests, title slice from the .cue) is green; soak seeds 1001-1003 pass at 6000 frames.
+Meson replaces CMake for the port layers and the game; SDL3 is built by its own CMake configure and
+build (`third_party/meson.build`, one `custom_target` wrapped in a `declare_dependency`: Meson's
+cmake module returned 24 of 324 SDL protocol objects, so it is not used). The SDL step is not
+always-stale: it reruns when SDL's top `CMakeLists.txt` or `SDL_version.h` change. `make check`
+(format, build, lint, tests, title slice from the .cue) is green; soak seeds 1001-1003 pass at 6000
+frames.
 
-Timings, same machine under load 20-38 from other lanes (noisy), `-j6`, CMake baseline -> Meson: clean 48.5 s -> 46 s (29 s with a warm ccache); no-op 58 ms -> 19 ms; one port `.cpp` 1.2 s -> 1.26 s; one game unit 0.6 s -> 0.63 s; `include/common.h` 14.4 s -> 16.4 s (load, not a regression: the unit count is the same). Link of the 45 MB binary: GNU ld 0.59 s, lld 0.48 s, mold fails on the generated address script (`PROVIDE` token), so the default linker stays. ccache is picked up by `cross/i686-linux-ccache.ini` (the Makefile adds it when ccache exists; a cross file with an explicit compiler disables Meson's own detection). Build definitions: CMake 538 lines -> Meson about 400 lines in 10 files plus 2 toolchain files for SDL.
+Timings, same machine under load 20-38 from other lanes (noisy), `-j6`, CMake baseline -> Meson:
+clean 48.5 s -> 46 s (29 s with a warm ccache); no-op 58 ms -> 19 ms; one port `.cpp` 1.2 s -> 1.26
+s; one game unit 0.6 s -> 0.63 s; `include/common.h` 14.4 s -> 16.4 s (load, not a regression: the
+unit count is the same). Link of the 45 MB binary: GNU ld 0.59 s, lld 0.48 s, mold fails on the
+generated address script (`PROVIDE` token), so the default linker stays. ccache is picked up by
+`cross/i686-linux-ccache.ini` (the Makefile adds it when ccache exists; a cross file with an
+explicit compiler disables Meson's own detection). Build definitions: CMake 538 lines -> Meson about
+400 lines in 10 files plus 2 toolchain files for SDL.
 
-Verbs: `make debug` (build/debug), `make release` (build/release, `-O3`, stripped, symbols in `bof3.debug`, libstdc++ and libgcc linked in; LTO not tried), no fixed `-j` (Ninja default, `JOBS=n` overrides; `make lint` uses all cores). The binary is `build/*/src/app/bof3`. `tools/shim_units.py` now builds with `ninja -k 0`, reads the failing units from the compile database and keys entries by `image:function`; it is untested against a real failing unit (no failing unit exists).
+Verbs: `make debug` (build/debug), `make release` (build/release, `-O3`, stripped, symbols in
+`bof3.debug`, libstdc++ and libgcc linked in; LTO not tried), no fixed `-j` (Ninja default, `JOBS=n`
+overrides; `make lint` uses all cores). The binary is `build/*/src/app/bof3`. `tools/shim_units.py`
+now builds with `ninja -k 0`, reads the failing units from the compile database and keys entries by
+`image:function`; it is untested against a real failing unit (no failing unit exists).
 
 CI files need a Meson job (needs workflow scope; not done).
 

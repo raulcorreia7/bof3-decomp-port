@@ -56,9 +56,6 @@ set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM,
 # and an index past an array's declared size reads the memory after it (retail loops do: the
 # optimiser must not assume they stop inside the bounds, nor turn a null dereference into a trap).
-# -fno-tree-dse -fno-dse: retail code stores through a pointer to a name the decomp declares as
-# its own object inside a larger one (Game_PlaceParty: `&D_80145EC8 - 1` inside g_Game); GCC
-# treats the store as out of bounds and deletes it.
 # -fkeep-static-functions: handler tables in retail data reach static functions the C never
 # calls by name; kept bodies also keep the standard calling convention the dispatcher needs.
 set(BOF3_GAME_DEFINES BOF3_PORT LANGUAGE_C _LANGUAGE_C)
@@ -70,8 +67,6 @@ set(BOF3_GAME_OPTIONS
     -fno-delete-null-pointer-checks
     -fno-aggressive-loop-optimizations
     -fno-isolate-erroneous-paths-dereference
-    -fno-tree-dse
-    -fno-dse
     -fno-pic
     -fkeep-static-functions
 )
@@ -128,6 +123,8 @@ execute_process(
         ${BOF3_GEN_ARGS} "--sym-prefix=${BOF3_SYM_PREFIX}" --probe-cc
         "${CMAKE_C_COMPILER}" "--probe-flags=${CMAKE_C_FLAGS}" ${probe_args}
         --unit-fixes "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
+        --no-dse-units
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/inside_object_units.txt"
         --probe-report "${BOF3_GEN}/dropped_units.txt" --cmake-out
         "${BOF3_GEN}/units.cmake" --ld-out "${BOF3_GEN}/resident.ld"
         --entries-out "${BOF3_GEN}/resident.json" --sdk-out
@@ -149,6 +146,7 @@ set_property(
         CMAKE_CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/inside_object_units.txt"
             "${BOF3_DECOMP_DIR}/build/meson/compile_commands.json"
             ${BOF3_PATCHES}
 )

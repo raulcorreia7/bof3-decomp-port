@@ -1,0 +1,54 @@
+# Units that take the address of a data name the decomp declares as its own object although it
+# lies inside a larger one (Game_PlaceParty: `&D_80145EC8 - 1` inside g_Game). GCC treats an
+# access past such a name as out of bounds and deletes the store; these units build with
+# -fno-tree-dse -fno-dse. The scan and the decomp-side fix: DECOMP-FIXES.md, "a name declared
+# inside a larger object". gen_image.py fails on a path that no longer exists.
+src/engine/area/collision/area_climb_ladder.c
+src/engine/cd/drive/cd_on_ready.c
+src/engine/emi/loader/emi.c
+src/engine/emi/loader/emi_party_load.c
+src/engine/game/00/func_801B6674.c
+src/engine/party/party/party_join.c
+src/engine/party/party/party_swap.c
+src/engine/party/party/party_zenny.c
+src/engine/state/battle/game_battle_start.c
+src/engine/state/mode/game_camera_look.c
+src/engine/state/mode/game_clock.c
+src/engine/state/mode/game_menus.c
+src/engine/state/mode/game_scenario_dispatch.c
+src/engine/state/mode/game_update.c
+src/engine/ui/menu/ui_panel_open_master.c
+src/overlays/area/area027/13/event_state.c
+src/overlays/area/area027/13/wall_trail.c
+src/overlays/area/area030/04/area030_04.c
+src/overlays/area/area044/13/area044_13.c
+src/overlays/area/area044/13/area_scene_event_step.c
+src/overlays/area/area075/13/area075_13.c
+src/overlays/area/area100/13/area_light_pillar.c
+src/overlays/area/area104/14/area_tidal_caves.c
+src/overlays/area/area111/13/area111_13.c
+src/overlays/area/area116/13/area116_13.c
+src/overlays/area/area135/14/area135_14.c
+src/overlays/area/area148/13/area_lift_beam.c
+src/overlays/area/area149/13/area149_13.c
+src/overlays/area/area151/13/area151_13.c
+src/overlays/area/area167/13/area_myria_room.c
+src/overlays/area/area170/13/area_he_shells.c
+src/overlays/area/area189/13/area189_13.c
+src/overlays/commu/commu00/00/fairy_jobs.c
+src/overlays/commu/commu00/00/fairy_village.c
+src/overlays/commu/commu01/07/fairy_scene.c
+src/overlays/commu/commu02/08/fairy_casino.c
+src/overlays/commu/commu04/06/fairy_scene.c
+src/overlays/menu/shop/00/menu_inn_rest.c
+src/overlays/menu/shop/00/menu_inn_save.c
+src/overlays/menu/shop/00/menu_inoculation.c
+src/overlays/menu/shop/00/menu_party_swap.c
+src/overlays/menu/shop/00/shop.c
+src/overlays/menu/start/08/menu_camp.c
+src/overlays/scenario/scena00/00/scene_frame.c
+src/overlays/scenario/scena07/00/scene_frame.c
+src/overlays/scenario/scena15/00/character_swap.c
+src/overlays/scenario/scena16/00/scene_setup.c
+src/overlays/scenario/scena17/00/scena17_00.c
+src/overlays/title/game/01/title_draw.c

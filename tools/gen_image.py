@@ -34,13 +34,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import patches  # noqa: E402
 import resident_statics  # noqa: E402
 from elf32 import SHN_ABS, STT_FUNC, STT_OBJECT, Elf32  # noqa: E402
 from unit_fixes import Fix  # noqa: E402
 from unit_fixes import read as read_unit_fixes
 from units import load_units  # noqa: E402
-
-import patches  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -110,6 +109,23 @@ def symbol_rows(
 
 def overlay_prefix(image: str) -> str:
     return "ov_" + image.removeprefix("emi/").replace("/", "_") + "__"
+
+
+NO_DSE_FLAGS = ["-fno-tree-dse", "-fno-dse"]
+
+
+def read_unit_list(path: Path | None, decomp: Path) -> list[str]:
+    """The units listed in `path` (decomp-relative, # comments) as absolute paths; each must exist."""
+    if path is None:
+        return []
+    units = [
+        line.strip()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    if gone := [u for u in units if not (decomp / u).is_file()]:
+        sys.exit(f"gen_image: {path}: no longer in the decomp: {', '.join(gone)}")
+    return [str(decomp / u) for u in units]
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -312,6 +328,11 @@ def main() -> None:
         "--unit-fixes", type=Path, help="temporary per-unit bridges (cmake/unit_fixes.toml)"
     )
     ap.add_argument("--probe-report", type=Path, help="where to list the units the probe dropped")
+    ap.add_argument(
+        "--no-dse-units",
+        type=Path,
+        help="units built with -fno-tree-dse -fno-dse (cmake/inside_object_units.txt)",
+    )
     args = ap.parse_args()
     decomp = args.decomp.resolve()
 
@@ -379,6 +400,8 @@ def main() -> None:
 
     for out in (args.cmake_out, args.ld_out, args.entries_out):
         out.parent.mkdir(parents=True, exist_ok=True)
+    for unit in read_unit_list(args.no_dse_units, decomp):
+        options.setdefault(unit, []).extend(NO_DSE_FLAGS)
     write_cmake(args.cmake_out, args.var, kept, overlays, decomp, options)
     write_ld(args.ld_out, data, provided, address_names(decomp), args.sym_prefix)
     write_entries(args.entries_out, decomp, args.image, funcs, ranges, statics)

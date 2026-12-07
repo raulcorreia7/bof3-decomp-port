@@ -217,8 +217,9 @@ FIXED_ROWS = [
         "4",
         "`-fno-aggressive-loop-optimizations`: retail loops index past a declared size "
         "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; "
-        "`-fno-tree-dse -fno-dse`: stores through a name declared inside a larger object "
-        "(`Game_PlaceParty`, `&D_80145EC8 - 1` in `g_Game`) are deleted otherwise",
+        "`-fno-tree-dse -fno-dse` on the 49 units of `cmake/inside_object_units.txt` only: stores "
+        "through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in "
+        "`g_Game`) are deleted otherwise",
         "the decomp declares the retail sizes and one object per retail object",
     ),
     Row(

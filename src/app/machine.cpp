@@ -10,6 +10,7 @@
 #endif
 #include "disc/disc_source.h"
 #include "game/images.h"
+#include "game/interface.h"
 #include "sdk/cd.h"
 #include "sdk/kernel.h"
 
@@ -27,18 +28,13 @@
 #include <string_view>
 
 extern "C" {
-extern std::uint32_t g_SysStartupReturn;
-extern std::uint32_t D_80190C60;
-extern const std::uint32_t g_EmiSlotLbas[];
-void SYS_Main(void);
 void* VSyncCallbacks(int ch, void (*f)());
 }
 
 namespace bof3 {
 namespace {
-constexpr std::string_view kExePath = "SLUS_004.22";
-constexpr std::size_t kEmiSlotCount = 887;
 constexpr int kCdVSyncChannel = 6;
+const GameInterface* g_game;
 
 bool MapAddressSpace() {
 #if UINTPTR_MAX == 0xFFFFFFFFu
@@ -50,13 +46,13 @@ bool MapAddressSpace() {
 #endif
 }
 
-bool LoadExecutable(DiscSource& disc) {
-    const auto file = disc.ReadFile(kExePath);
+bool LoadExecutable(DiscSource& disc, std::string_view boot_exe) {
+    const auto file = disc.ReadFile(boot_exe);
     PsxExe exe{};
     if (!file || !MapAddressSpace() || !LoadPsxExe(*file, exe)) {
         return false;
     }
-    Log::Debug("game", "loaded \"{}\" ({} bytes) at 0x{:08X}, entry 0x{:08X}", kExePath, exe.t_size,
+    Log::Debug("game", "loaded \"{}\" ({} bytes) at 0x{:08X}, entry 0x{:08X}", boot_exe, exe.t_size,
                exe.t_addr, exe.pc0);
     return true;
 }
@@ -81,9 +77,9 @@ void OnVSync() {
 }
 
 void RunGame() {
-    std::fill(&g_SysStartupReturn, &D_80190C60, 0U);
+    std::fill(g_game->bss_begin, g_game->bss_end, 0U);
     SeedKernelRam();
-    SYS_Main();
+    g_game->entry();
 }
 
 std::uint8_t* HostAddress(std::uint32_t address, std::size_t size) {
@@ -106,13 +102,19 @@ Machine::Machine() : overlays_{generated::kProgramImages, nullptr} {}
 #endif
 
 std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit) {
-    if (!LoadExecutable(disc)) {
+    const GameInterface* game = bof3_game_api();
+    if (!game || game->abi_version != BOF3_GAME_API_VERSION) {
+        Log::Error("game", "incompatible game interface ABI");
         return nullptr;
     }
-    disc.BindSlotLbas({g_EmiSlotLbas, kEmiSlotCount});
+    g_game = game;
+    if (!LoadExecutable(disc, game->boot_exe)) {
+        return nullptr;
+    }
+    disc.BindSlotLbas({game->emi_slot_lbas, game->emi_slot_count});
     std::unique_ptr<Machine> machine{new Machine()};
     ResolveDiscImages(machine->overlays_, disc);
-    if (!InstallProgramLoader(machine->overlays_) || !AttachDisc(disc)) {
+    if (!InstallProgramLoader(machine->overlays_, *game) || !AttachDisc(disc)) {
         return nullptr;
     }
 #if UINTPTR_MAX == 0xFFFFFFFFu

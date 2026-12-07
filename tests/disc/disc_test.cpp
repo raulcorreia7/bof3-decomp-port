@@ -73,7 +73,7 @@ void CheckTree(bool upper) {
     const fs::path root = TempFolder(upper ? "bof3-tree-upper" : "bof3-tree-lower");
     WriteTree(root, upper);
     const std::array candidates = {root / "missing", root};
-    const auto disc = LocateDisc(candidates);
+    const auto disc = LocateDisc(candidates, "SLUS_004.22");
     CHECK(disc != nullptr);
     if (!disc) {
         return;
@@ -132,7 +132,7 @@ void CheckCueImage() {
     std::ofstream(folder / "game.cue") << "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n";
 
     const std::array candidates = {folder};
-    const auto disc = LocateDisc(candidates);
+    const auto disc = LocateDisc(candidates, "SLUS_004.22");
     CHECK(disc != nullptr && disc->Cue() == folder / "game.cue");
     if (!disc) {
         return;
@@ -145,7 +145,7 @@ void CheckCueImage() {
 void CheckIdentityOfTree() {
     const fs::path root = TempFolder("bof3-identity");
     WriteTree(root, true);
-    const auto disc = OpenExtractedTree(root);
+    const auto disc = OpenExtractedTree(root, "SLUS_004.22");
     const auto size = static_cast<std::uint32_t>(kCnf.size());
     const std::string sha = Sha1Hex(Bytes(kCnf));
 
@@ -163,11 +163,42 @@ void CheckIdentityOfTree() {
     fs::remove_all(root);
 }
 
+void CheckCustomBootExe() {
+    const fs::path root = TempFolder("bof3-tree-custom-exe");
+    const std::string cnf = "BOOT = cdrom:\\SLPS_009.90;1\n";
+    const std::vector<std::uint8_t> stream(2 * kXaSectorSize, kStreamFill);
+    WriteFile(root / "SYSTEM.CNF", Bytes(cnf));
+    WriteFile(root / "SLPS_009.90", ExeBytes());
+    WriteFile(root / "BIN" / "A.STR", stream);
+
+    CHECK(HoldsExtractedDisc(root, "SLPS_009.90"));
+    CHECK(!HoldsExtractedDisc(root, "SLUS_004.22"));
+    CHECK(!HoldsExtractedDisc(root, ""));
+
+    const std::array candidates = {root};
+    CHECK(LocateDisc(candidates, "SLUS_004.22") == nullptr);
+    const auto disc = LocateDisc(candidates, "SLPS_009.90");
+    CHECK(disc != nullptr);
+    if (!disc) {
+        fs::remove_all(root);
+        return;
+    }
+
+    const std::array<std::uint32_t, 3> slot_lbas = {kStreamLba, kCnfLba, kExeLba};
+    disc->BindSlotLbas(slot_lbas);
+    const auto exe = disc->Find("\\slps_009.90;1");
+    CHECK(exe && exe->lba == kExeLba && exe->size == ExeBytes().size());
+    CHECK(disc->ReadFile("SLPS_009.90") == ExeBytes());
+    CHECK(!disc->Find("SLUS_004.22"));
+    fs::remove_all(root);
+}
+
 }
 
 void TestDiscSources() {
     CheckTree(true);
     CheckTree(false);
+    CheckCustomBootExe();
     CheckCueImage();
     CheckIdentityOfTree();
 }

@@ -68,8 +68,8 @@ image, one install path) is the surface such a port would hook; this one adds no
   result and its registers as it left them. The other case, a call into a window loaded since the
   last refresh, goes with the EMI loader wrapper.
 - **Static data.** An overlay's `static` data is placed at its PS1 address like its globals
-  (`-fdata-sections`, then `tools/static_data.py` names the datum in each relocation), so one datum
-  has one home and every load of the image starts from the disc's values.
+  (`-fdata-sections`, then `tools/gen/static_data.py` names the datum in each relocation), so one
+  datum has one home and every load of the image starts from the disc's values.
 - **SDK members in the decomp.** A resident unit whose every definition is an SDK function is left
   to PsyZ, so libsnd and libspu state has one owner.
 
@@ -157,15 +157,13 @@ Formatting and lint are tools, not taste: `make format` writes, `make format CHE
   functions of 50 lines or fewer, cognitive complexity 15 or lower. Zero findings.
 - Warnings are errors: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`.
 - `meson format` for Meson files; ruff format and ruff check for Python; mdformat for Markdown.
-- One responsibility per file and per function; a file in `src/` stays under 300 lines.
-- Every file starts with a comment that says what it is, in one or two lines.
-- Every public function has a one-line contract comment in its header.
+- One responsibility per file and per function.
 - Steps inside a function are separated by blank lines; return early.
 - Named constants for every number with a meaning; the PS1 source is cited (psx-spx, PsyQ 3.7).
 - Errors are values (`bool`, `std::optional`, null); one message path, the `bof3:` log line.
 - No exceptions, no RTTI.
-- Comments say what a thing is, its source, or a constraint; never history.
-- A suppression (`NOLINT`) names the check and the reason on the same line.
+- No code comments in the port; a suppression (`NOLINT`) names the check and the reason on the same
+  line.
 
 ## Rendering
 

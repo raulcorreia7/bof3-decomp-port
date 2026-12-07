@@ -1,4 +1,3 @@
-# app: the entry, the generated image glue and the game, linked as one binary.
 gen_cpp = [program_images_cpp, disc_layout_cpp]
 link_args = no_pie + [
     '-static-libstdc++',
@@ -7,8 +6,6 @@ link_args = no_pie + [
     '-Wl,' + overlays_ld.full_path(),
 ]
 if is_windows
-    # PS1 RAM sits at 0x80000000, above 2 GB: the process must be large-address-aware, and a
-    # fixed image base keeps the executable clear of the PS1 ranges the port maps.
     link_args += ['-Wl,--large-address-aware', '-Wl,--disable-dynamicbase']
 endif
 bof3 = executable(

@@ -7,7 +7,6 @@
 #include <vector>
 
 namespace bof3 {
-
 struct ImageFunction {
     std::uint32_t address;
     std::uint32_t size;
@@ -60,4 +59,4 @@ private:
     std::unordered_map<std::uint32_t, int> executable_pages_;
 };
 
-}  // namespace bof3
+}

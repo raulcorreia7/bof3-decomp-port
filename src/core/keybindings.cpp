@@ -1,4 +1,3 @@
-// Keyboard bindings for the PS1 pad, read from the `[input.keys]` table of bof3.toml.
 #include "core/keybindings.h"
 
 #include <array>
@@ -15,9 +14,7 @@
 #include <toml++/toml.hpp>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::array<std::string_view, kPadButtonCount> kButtonNames = {
     "l2",     "r2", "l1", "r1",    "triangle", "circle", "cross", "square",
     "select", "l3", "r3", "start", "up",       "right",  "down",  "left",
@@ -32,7 +29,6 @@ std::size_t FindButtonIndex(std::string_view name) {
     return kPadButtonCount;
 }
 
-// `button = "Key"` or `button = ["Key", "Other"]`; false on any other value type.
 bool ReadKeys(const toml::node& node, std::vector<std::string>& out) {
     out.clear();
     if (const auto key = node.value<std::string>()) {
@@ -53,7 +49,7 @@ bool ReadKeys(const toml::node& node, std::vector<std::string>& out) {
     return true;
 }
 
-}  // namespace
+}
 
 Keybindings DefaultKeybindings() {
     Keybindings out;
@@ -112,4 +108,4 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
     return ParseKeybindings(text, out, error);
 }
 
-}  // namespace bof3
+}

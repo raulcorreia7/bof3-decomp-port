@@ -1,4 +1,3 @@
-// Program images in RAM: which are installed, their thunks, and which pages may run.
 #include "core/overlay_registry.h"
 
 #include "core/address_space.h"
@@ -13,16 +12,13 @@
 #include <vector>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::uint32_t kPageSize = 0x1000U;
 
 const void* Body(const ImageFunction& f) {
     return f.HasBody() ? f.native : nullptr;
 }
 
-// Every page any of the image's functions touches, once each.
 std::vector<std::uint32_t> CodePages(const ProgramImage& image) {
     std::vector<std::uint32_t> pages;
     for (const ImageFunction& f : image.functions) {
@@ -38,7 +34,7 @@ std::vector<std::uint32_t> CodePages(const ProgramImage& image) {
     return pages;
 }
 
-}  // namespace
+}
 
 OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images,
                                  SetExecutableFn set_executable)
@@ -128,7 +124,6 @@ std::vector<const ImageFunction*> OverlayRegistry::MissingBodies() const {
     return missing;
 }
 
-// Writes nothing: the game is loading other code over the image.
 void OverlayRegistry::Forget(const ProgramImage& image) {
     std::erase(installed_, &image);
     CountExecutablePages(image, -1);
@@ -145,4 +140,4 @@ void OverlayRegistry::CountExecutablePages(const ProgramImage& image, int delta)
     }
 }
 
-}  // namespace bof3
+}

@@ -1,7 +1,3 @@
-# sdk: the SDK entry points PsyZ does not serve as the game needs them (PsyQ 3.7 records, CD,
-# kernel). Sees PsyZ's headers and the core and disc layers; never the game or the app.
-# mingw-w64's __readfsdword (GetCurrentFiber, inlined from minicoro) is a known -Warray-bounds
-# false positive: the fs-segment read looks like a read of address 0.
 sdk_lib = static_library(
     'bof3_sdk',
     'cd.cpp',

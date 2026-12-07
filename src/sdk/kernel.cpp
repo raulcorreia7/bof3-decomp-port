@@ -1,18 +1,10 @@
-// BIOS kernel calls the game makes that PsyZ does not serve: cooperative threads, the
-// stack-pointer calls and the critical-section names PsyZ prefixes.
-//
-// The game runs four cooperative threads (SYS_ThreadRun): OpenTh creates one, ChangeTh
-// switches to it, and ChangeTh(0xFF000000) switches back to the main thread. Threads here
-// are minicoro coroutines with native stacks; the PS1 stack addresses and gp the game passes
-// are ignored. Coroutines only yield to their resumer, so a switch from one thread to
-// another goes through the main thread, which resumes the one asked for.
 #include <cstdint>
 #include <cstdio>
 
 #define MINICORO_IMPL
 #define MCO_NO_MULTITHREAD
 #ifdef _WIN32
-// Avoid colliding with Win32's EnterCriticalSection(LPCRITICAL_SECTION) from <windows.h>.
+
 #define EnterCriticalSection Win32EnterCriticalSection
 #endif
 #include <minicoro.h>
@@ -26,16 +18,15 @@ void PS1_ExitCriticalSection(void);
 }
 
 namespace {
-
-constexpr std::uint32_t kThreadIdBase = 0xFF000000u;  // PsyQ: 0xFF000000 | TCB index; 0 is main
+constexpr std::uint32_t kThreadIdBase = 0xFF000000u;
 constexpr int kMaxThreads = 8;
 constexpr std::size_t kStackSize = 512 * 1024;
 
 long (*g_entry[kMaxThreads])();
 mco_coro* g_coro[kMaxThreads];
 bool g_open[kMaxThreads];
-int g_current;  // 0: the main thread
-int g_next;  // the thread a yielding coroutine asked for
+int g_current;
+int g_next;
 
 void SwitchTo(int index) {
     if (index == g_current) {
@@ -55,7 +46,6 @@ void SwitchTo(int index) {
     }
 }
 
-// A PS1 thread entry never returns; if one does, its thread closes and main resumes.
 void ThreadMain(mco_coro* co) {
     int self = static_cast<int>(reinterpret_cast<std::intptr_t>(mco_get_user_data(co)));
     g_entry[self]();
@@ -65,7 +55,7 @@ void ThreadMain(mco_coro* co) {
 
 bool CreateThread(int index) {
     if (g_coro[index]) {
-        mco_destroy(g_coro[index]);  // closed, so suspended or dead
+        mco_destroy(g_coro[index]);
     }
     g_coro[index] = nullptr;
     mco_desc desc = mco_desc_init(ThreadMain, kStackSize);
@@ -73,10 +63,9 @@ bool CreateThread(int index) {
     return mco_create(&g_coro[index], &desc) == MCO_SUCCESS;
 }
 
-}  // namespace
+}
 
 extern "C" {
-
 void EnterCriticalSection(void) {
     PS1_EnterCriticalSection();
 }
@@ -85,7 +74,8 @@ void ExitCriticalSection(void) {
     PS1_ExitCriticalSection();
 }
 
-unsigned long OpenTh(long (*func)(), unsigned long /*sp*/, unsigned long /*gp*/) {
+unsigned long OpenTh(long (*func)(), [[maybe_unused]] unsigned long sp,
+                     [[maybe_unused]] unsigned long gp) {
     for (int i = 1; i < kMaxThreads; ++i) {
         if (g_open[i] || i == g_current) {
             continue;
@@ -106,7 +96,7 @@ int CloseTh(unsigned long thread) {
     if (index == 0 || index >= kMaxThreads) {
         return 0;
     }
-    g_open[index] = false;  // its coroutine is rebuilt by a later OpenTh, never while it runs
+    g_open[index] = false;
     return 1;
 }
 
@@ -119,14 +109,11 @@ int ChangeTh(unsigned long thread) {
     return 1;
 }
 
-// Area_SceneDraw moves the stack into the 1 KB scratchpad for a speed-up the host does not
-// need; the native stack stays.
 unsigned long GetSp(void) {
     return 0;
 }
 
-unsigned long SetSp(unsigned long /*unused*/) {
+unsigned long SetSp([[maybe_unused]] unsigned long value) {
     return 0;
 }
-
-}  // extern "C"
+}

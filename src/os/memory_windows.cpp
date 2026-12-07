@@ -1,5 +1,3 @@
-// Windows x86: PS1 memory with VirtualAlloc at fixed addresses (the executable is
-// large-address-aware, so 0x80000000 is user space), page protection with VirtualProtect.
 #include "os/memory.h"
 
 #include <cstdint>
@@ -9,7 +7,6 @@
 #include <windows.h>
 
 namespace bof3::os {
-
 bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
     void* want = reinterpret_cast<void*>(static_cast<std::uintptr_t>(address));
     void* got = VirtualAlloc(want, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -31,4 +28,4 @@ bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable) {
                           executable ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE, &old) != 0;
 }
 
-}  // namespace bof3::os
+}

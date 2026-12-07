@@ -70,19 +70,19 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs a configured build).
-	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
+	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
 	$(BUILD_DIR)/src/app/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
 
 shims: build ## Rewrite src/game/unit_fixes.toml from the compiler's errors; CHECK=1 fails if stale.
-	python3 tools/shim_units.py --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
+	python3 tools/gen.py shims --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
 
 hacks: build ## Rewrite the hack table in docs/status.md from the build and the last slice log.
-	python3 tools/hacks.py --build $(BUILD_DIR) --log $(BUILD_DIR)/cue.log --write docs/status.md
+	python3 tools/gen.py hacks --build $(BUILD_DIR) --log $(BUILD_DIR)/cue.log --write docs/status.md
 
 survey: build ## Write build/survey/DECOMP-FIXES.md: what only the decomp can change.
-	python3 tools/survey.py fixes --build $(BUILD_DIR) --out build/survey/DECOMP-FIXES.md
+	python3 tools/gen.py survey fixes --build $(BUILD_DIR) --out build/survey/DECOMP-FIXES.md
 
 soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
 	tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)

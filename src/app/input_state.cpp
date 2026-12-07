@@ -1,6 +1,3 @@
-// Reads keyboard bindings from bof3.toml's [input.keys] (reloaded when the file changes) and
-// combines them with any connected SDL3 gamepad to publish port 0's PS1 controller frame via
-// Psyz_PadsSet.
 #include "input_state.h"
 
 #include "core/keybindings.h"
@@ -24,9 +21,7 @@
 #include <vector>
 
 namespace bof3 {
-
 namespace {
-
 constexpr int kWatchIntervalFrames = 30;
 constexpr std::int16_t kTriggerThreshold = 8000;
 
@@ -142,7 +137,6 @@ std::uint16_t ReadKeyboardBits() {
     return bits;
 }
 
-// The PS1 pad bits `pad` holds: buttons by position, the triggers as L2 and R2.
 std::uint16_t GamepadBits(SDL_Gamepad* pad) {
     std::uint16_t bits = 0;
 
@@ -191,7 +185,7 @@ std::uint16_t ReadGamepadBits() {
     return pad ? GamepadBits(pad) : 0;
 }
 
-}  // namespace
+}
 
 void InstallInputState(std::filesystem::path file) {
     g_input = InputState{};
@@ -235,4 +229,4 @@ void PollInputState() {
     Psyz_PadsSet(1, disconnected.data(), PSYZ_PAD_BUF_LEN);
 }
 
-}  // namespace bof3
+}

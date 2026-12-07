@@ -2,7 +2,7 @@
 # lies inside a larger one (Game_PlaceParty: `&D_80145EC8 - 1` inside g_Game). GCC treats an
 # access past such a name as out of bounds and deletes the store; these units build with
 # -fno-tree-dse -fno-dse. The scan and the decomp-side fix: DECOMP-FIXES.md, "a name declared
-# inside a larger object". Each line is `image:function`, a function the unit defines (tools/unit_keys.py); the build fails on a key no unit has.
+# inside a larger object". Each line is `image:function`, a function the unit defines (tools/gen.py); the build fails on a key no unit has.
 emi/etc/game/00:Area_ClimbDismount
 exe/slus_004_22:CD_Idle
 exe/slus_004_22:EMI_ArchiveLoadFamily

@@ -1,4 +1,3 @@
-// Native cross-platform folder picker and error dialog for first-run disc selection.
 #include "disc_prompt.h"
 
 #include <SDL3/SDL_dialog.h>
@@ -22,9 +21,7 @@
 #include <system_error>
 
 namespace bof3 {
-
 namespace {
-
 constexpr std::string_view kPortableMarker = "portable.txt";
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::uint32_t kPollIntervalMs = 16;
@@ -35,7 +32,8 @@ struct DialogState {
     std::atomic<bool> done{false};
 };
 
-void SDLCALL OnFolderSelected(void* userdata, const char* const* filelist, int /*filter*/) {
+void SDLCALL OnFolderSelected(void* userdata, const char* const* filelist,
+                              [[maybe_unused]] int filter) {
     auto* state = static_cast<DialogState*>(userdata);
     if (filelist && filelist[0] && filelist[0][0] != '\0') {
         const std::scoped_lock lock(state->mutex);
@@ -44,10 +42,10 @@ void SDLCALL OnFolderSelected(void* userdata, const char* const* filelist, int /
     state->done.store(true);
 }
 
-}  // namespace
+}
 
 std::filesystem::path ExecutableDir() {
-    const char* base = SDL_GetBasePath();  // owned by SDL
+    const char* base = SDL_GetBasePath();
     return base ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
@@ -102,4 +100,4 @@ void ShowDiscError(std::string_view message) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Breath of Fire III", text.c_str(), nullptr);
 }
 
-}  // namespace bof3
+}

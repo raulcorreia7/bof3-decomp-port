@@ -1,4 +1,3 @@
-// The differential test's capture: two one-byte traps, moved as the call enters and returns.
 #include "dev/difftest.h"
 
 #include "core/call_hooks.h"
@@ -8,9 +7,7 @@
 #include <cstdint>
 
 namespace bof3::dev {
-
 namespace {
-
 constexpr int kEax = 0;
 constexpr int kEsp = 4;
 constexpr std::uint32_t kArgCount = 4;
@@ -20,7 +17,7 @@ struct State {
     DiffCall call{};
     std::uint32_t entry = 0;
     std::uint8_t entry_byte = 0;
-    std::uint32_t ret = 0;  // the return address trapped, 0 when none
+    std::uint32_t ret = 0;
     std::uint8_t ret_byte = 0;
     unsigned calls = 0;
     bool capturing = false;
@@ -36,9 +33,8 @@ std::uint32_t Word(std::uint32_t address) {
     return *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(address));
 }
 
-// Writes the trap opcode at `address` and returns the byte it replaced.
 std::uint8_t Arm(std::uint32_t address) {
-    g_diff.call.set_executable(address, 1, true);  // read, write and execute
+    g_diff.call.set_executable(address, 1, true);
     const std::uint8_t replaced = *Code(address);
     *Code(address) = kTrapOpcode;
     return replaced;
@@ -67,10 +63,10 @@ void OnReturn(FaultRegisters& regs) {
         g_diff.call.on_return(*regs.gpr[kEax]);
         return;
     }
-    g_diff.entry_byte = Arm(g_diff.entry);  // not the call wanted yet: wait for the next one
+    g_diff.entry_byte = Arm(g_diff.entry);
 }
 
-}  // namespace
+}
 
 bool ArmDiff(const DiffCall& call) {
     g_diff.call = call;
@@ -93,8 +89,8 @@ bool OnDiffTrap(FaultRegisters& regs, std::uint32_t address) {
     } else {
         return false;
     }
-    *regs.pc = address;  // run the restored instruction
+    *regs.pc = address;
     return true;
 }
 
-}  // namespace bof3::dev
+}

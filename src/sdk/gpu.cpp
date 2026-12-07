@@ -1,11 +1,3 @@
-// PsyQ 3.7 GPU packet functions on retail layouts.
-//
-// The game builds packets and ordering tables the PS1 way: a tag word holding the
-// packet's word count in its top byte and the low 24 bits of the next packet's address,
-// then the GP0 words. RAM sits at its PS1 address, so a 24-bit link plus 0x80000000 is a
-// valid host pointer. PsyZ's own versions use a wider tag (renamed psyz_* in the port's
-// copy of the library); these walk retail packets and hand the GP0 words to PsyZ's GPU,
-// as the PS1's DMA hands them to the GPU. GP0 encodings: psx-spx, "GPU".
 #include "gpu_tag.h"
 
 #include <cstdint>
@@ -16,7 +8,6 @@ int Psyz_GpuExeque(void);
 }
 
 namespace {
-
 using bof3::sdk::gpu::Addr24;
 using bof3::sdk::gpu::kTermAddr;
 using bof3::sdk::gpu::SetAddr;
@@ -25,11 +16,10 @@ using bof3::sdk::gpu::u32;
 using bof3::sdk::gpu::Words;
 
 constexpr u32 kRamKseg0 = 0x80000000u;
-constexpr u32 kMaxPackets = 1u << 20;  // a ring in a broken table stops here
+constexpr u32 kMaxPackets = 1u << 20;
 constexpr int kNtscDitherFieldLines = 256;
 constexpr u32 kPsyzQueueWordsPerFlush = 0x2000u;
 
-// Retail records (PsyQ 3.7 libgpu.h, 32-bit u_long).
 struct Rect {
     std::int16_t x, y, w, h;
 };
@@ -40,19 +30,17 @@ struct DrawEnv {
     Rect tw;
     std::uint16_t tpage;
     std::uint8_t dtd, dfe, isbg, r0, g0, b0;
-    u32 dr_env[16];  // DR_ENV: tag + 15 words
+    u32 dr_env[16];
 };
 
 static_assert(sizeof(Rect) == 8);
 static_assert(sizeof(DrawEnv) == 92);
 
-// GP0(E1h) draw mode, for the standard 1 MB VRAM GPU (GetGraphType() == 0).
 u32 DrawModeWord(int dfe, int dtd, int tpage) {
     return 0xE1000000u | (dtd ? 0x0200u : 0u) | (dfe ? 0x0400u : 0u) |
            (static_cast<u32>(tpage) & 0x9FFu);
 }
 
-// GP0(E2h) texture window in 8-pixel steps; zero when there is none.
 u32 TexWindowWord(const Rect* tw) {
     if (!tw) {
         return 0;
@@ -76,12 +64,9 @@ u32 OffsetWord(int x, int y) {
     return 0xE5000000u | ((static_cast<u32>(y) & 0x7FF) << 11) | (x & 0x7FF);
 }
 
-}  // namespace
+}
 
 extern "C" {
-
-// --- ordering tables -----------------------------------------------------------------
-
 u32* ClearOTag(u32* ot, int n) {
     for (int i = 0; i + 1 < n; ++i) {
         ot[i] = Addr24(&ot[i + 1]);
@@ -137,8 +122,6 @@ void CatPrim(void* p0, void* p1) {
     SetAddr(p0, Addr24(p1));
 }
 
-// --- drawing environment ---------------------------------------------------------------
-
 DrawEnv* PutDrawEnv(DrawEnv* env) {
     const Rect& c = env->clip;
     Psyz_GpuWriteGP0(AreaTopLeftWord(c.x, c.y));
@@ -174,8 +157,6 @@ DrawEnv* SetDefDrawEnv(DrawEnv* env, int x, int y, int w, int h) {
     return env;
 }
 
-// --- drawing-environment packets -------------------------------------------------------
-
 void SetDrawMode(void* p, int dfe, int dtd, int tpage, Rect* tw) {
     SetLen(p, 2);
     Words(p)[1] = DrawModeWord(dfe, dtd, tpage);
@@ -200,11 +181,10 @@ void SetDrawMove(void* p, Rect* rect, int x, int y) {
         return;
     }
     SetLen(p, 5);
-    Words(p)[1] = 0x01000000u;  // flush the texture cache
-    Words(p)[2] = 0x80000000u;  // VRAM to VRAM copy
+    Words(p)[1] = 0x01000000u;
+    Words(p)[2] = 0x80000000u;
     Words(p)[3] = (static_cast<u32>(rect->y) << 16) | static_cast<std::uint16_t>(rect->x);
     Words(p)[4] = (static_cast<u32>(y) << 16) | static_cast<std::uint16_t>(x);
     Words(p)[5] = (static_cast<u32>(rect->h) << 16) | static_cast<std::uint16_t>(rect->w);
 }
-
-}  // extern "C"
+}

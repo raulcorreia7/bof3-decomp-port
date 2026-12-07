@@ -1,11 +1,8 @@
-// PsyQ 3.7 primitive header setters (setPolyF3 and the rest): each writes the word count and
-// GP0 command code a retail primitive carries. Codes and lengths: psx-spx, "GPU".
 #include "gpu_tag.h"
 
 #include <cstdint>
 
 namespace {
-
 using bof3::sdk::gpu::GetCode;
 using bof3::sdk::gpu::SetCode;
 using bof3::sdk::gpu::SetLine;
@@ -18,10 +15,9 @@ std::uint8_t WithFlag(std::uint8_t code, std::uint8_t flag, int on) {
     return static_cast<std::uint8_t>(on ? (code | flag) : (code & ~flag));
 }
 
-}  // namespace
+}
 
 extern "C" {
-
 void SetPolyF3(void* p) {
     SetPrim(p, 4, 0x20);
 }
@@ -113,5 +109,4 @@ void SetSemiTrans(void* p, int abe) {
 void SetShadeTex(void* p, int tge) {
     SetCode(p, WithFlag(GetCode(p), kRawTexture, tge));
 }
-
-}  // extern "C"
+}

@@ -1,5 +1,3 @@
-# core: the address space model, the PS-X EXE loader, program images and their thunks, options.
-# No SDL, no PsyZ, no OS headers; unit-tested.
 core_lib = static_library(
     'bof3_core',
     'address_space.cpp',

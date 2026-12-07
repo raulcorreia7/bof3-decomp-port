@@ -1,5 +1,3 @@
-# disc: the game's disc from a CUE/BIN image or extracted files, and its identity check. No SDL,
-# no PsyZ, no OS headers, no third-party code; unit-tested.
 disc_lib = static_library(
     'bof3_disc',
     'cue_image.cpp',

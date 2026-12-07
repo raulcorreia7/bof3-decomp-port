@@ -1,4 +1,3 @@
-// Monitor-aware default window sizing and resize persistence via PsyZ's SDL3 hooks.
 #include "window_state.h"
 
 #include "core/options.h"
@@ -17,12 +16,10 @@
 #include <utility>
 
 namespace bof3 {
-
 namespace {
-
 constexpr int kMinWindowWidth = 320;
 constexpr int kMinWindowHeight = 240;
-constexpr int kSettleFrames = 30;  // debounce saves while the user is dragging a window edge
+constexpr int kSettleFrames = 30;
 
 struct Size {
     int w;
@@ -54,7 +51,6 @@ bool QueryUsableBounds(SDL_Window* window, SDL_Rect& usable) {
     return display != 0 && SDL_GetDisplayUsableBounds(display, &usable);
 }
 
-// Picks the largest comfortable 4:3 preset that stays well under the monitor's usable area.
 Size ChooseDefaultSize(SDL_Window* window) {
     constexpr std::array<Size, 3> kPresets = {{{960, 720}, {800, 600}, {640, 480}}};
     SDL_Rect usable{};
@@ -121,7 +117,7 @@ void RecordResize(SDL_Window* window, int w, int h) {
     int cur_w = 0;
     int cur_h = 0;
     if (SDL_GetWindowSize(window, &cur_w, &cur_h) && (cur_w != w || cur_h != h)) {
-        return;  // ignore stale queued resize events from initial window creation
+        return;
     }
     if (w < kMinWindowWidth || h < kMinWindowHeight) {
         return;
@@ -136,7 +132,7 @@ void RecordResize(SDL_Window* window, int w, int h) {
     g_state.dirty = true;
 }
 
-void OnGpuInit(SDL_Window* window, SDL_GPUDevice* /*device*/) {
+void OnGpuInit(SDL_Window* window, [[maybe_unused]] SDL_GPUDevice* device) {
     ApplyInitialWindowSize(window);
 }
 
@@ -152,7 +148,7 @@ void OnSdlEvent(const SDL_Event* event) {
     }
 }
 
-}  // namespace
+}
 
 void InstallWindowState(std::filesystem::path settings_file, unsigned saved_w, unsigned saved_h) {
     g_state = State{
@@ -196,4 +192,4 @@ void FlushWindowState() {
     }
 }
 
-}  // namespace bof3
+}

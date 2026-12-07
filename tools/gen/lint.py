@@ -1,5 +1,3 @@
-"""Runs the pinned clang-tidy over every port source in a build's compile_commands.json."""
-
 import argparse
 import json
 import subprocess
@@ -12,7 +10,6 @@ PORT_FOLDERS = ("src", "tests")
 
 
 def port_sources(build: Path, root: Path) -> list[str]:
-    """The port's own translation units, not the game's or a third party's."""
     commands = json.loads((build / "compile_commands.json").read_text())
     roots = tuple(str(root / folder) + "/" for folder in PORT_FOLDERS)
     files = {str((Path(e["directory"]) / e["file"]).resolve()) for e in commands}
@@ -27,12 +24,12 @@ def tidy(build: Path, source: str) -> tuple[int, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--build", type=Path, default=Path("build/meson"))
     parser.add_argument("--jobs", type=int, default=None)
     args = parser.parse_args()
 
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     sources = port_sources(args.build.resolve(), root)
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda source: tidy(args.build, source), sources))

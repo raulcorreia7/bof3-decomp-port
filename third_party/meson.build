@@ -1,6 +1,3 @@
-# SDL3 (the pinned submodule PsyZ names, subprojects/SDL) through its own CMake build, and
-# PsyZ from the source list in its CMakeLists.txt (tools/psyz.py), so nothing is listed twice.
-# WrapDB's SDL3 does not cross-build here (it links the build machine's libusb; docs/status.md).
 sdl_src = meson.project_source_root() / 'subprojects/SDL'
 sdl_build = meson.project_build_root() / 'third_party/sdl'
 sdl_toolchain = meson.project_source_root() / 'cross' / (
@@ -58,12 +55,13 @@ sdl_dep = declare_dependency(
 psyz_root = meson.project_source_root() / 'third_party/psyz/psyz'
 psyz_list = run_command(
     py,
-    meson.project_source_root() / 'tools/psyz.py',
+    meson.project_source_root() / 'tools/gen.py',
+    'psyz',
     'sources',
     psyz_root / 'CMakeLists.txt',
     check: true,
 )
-fs.read(psyz_root / 'CMakeLists.txt')  # re-run configure when PsyZ's list changes
+fs.read(psyz_root / 'CMakeLists.txt')
 psyz_sources = []
 foreach s : psyz_list.stdout().strip().split('\n')
     psyz_sources += psyz_root / s
@@ -107,16 +105,14 @@ psyz_lib = static_library(
     override_options: ['c_std=gnu11'],
 )
 
-# The shim defines the PsyQ 3.7 entry points whose records differ from PsyZ's (GPU packets,
-# ordering tables, DRAWENV). A renamed copy of libpsyz.a keeps PsyZ's own versions reachable
-# as psyz_<name> and out of the way of the shim's.
 psyz_renames = custom_target(
     'psyz_renames',
     input: meson.project_source_root() / 'src/sdk/psyz_renames.txt',
     output: 'psyz_renames.txt',
     command: [
         py,
-        meson.project_source_root() / 'tools/psyz.py',
+        meson.project_source_root() / 'tools/gen.py',
+        'psyz',
         'renames',
         '@INPUT@',
         '@OUTPUT@',
@@ -129,7 +125,8 @@ psyz_port = custom_target(
     output: 'libpsyz_port.a',
     command: [
         py,
-        meson.project_source_root() / 'tools/psyz.py',
+        meson.project_source_root() / 'tools/gen.py',
+        'psyz',
         'rename-lib',
         find_program('objcopy'),
         find_program('ar'),
@@ -138,7 +135,6 @@ psyz_port = custom_target(
         '@OUTPUT@',
     ],
 )
-# What the port's own code includes of PsyZ's.
 psyz_headers = declare_dependency(
     include_directories: include_directories(psyz_includes, is_system: true),
     compile_args: ['-D__psyz'],

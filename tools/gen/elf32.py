@@ -1,5 +1,3 @@
-"""Minimal little-endian ELF32 reader: sections and symbols of the decomp's image ELFs."""
-
 from __future__ import annotations
 
 import struct
@@ -89,7 +87,6 @@ class Elf32:
         return first.addr, word, min(s.value for s in code), max(s.value + s.size for s in code)
 
     def functions(self) -> list[Symbol]:
-        """Defined functions: STT_FUNC symbols in an executable section."""
         out = []
         for s in self.symbols:
             in_section = s.shndx not in (0, SHN_ABS) and s.shndx < len(self.sections)

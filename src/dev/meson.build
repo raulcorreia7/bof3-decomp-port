@@ -1,4 +1,3 @@
-# dev: diagnostics behind the fault and trap hook and the differential test's capture.
 dev_lib = static_library(
     'bof3_dev',
     'call_redirect.cpp',

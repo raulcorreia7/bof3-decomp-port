@@ -1,12 +1,3 @@
-"""Point an object's references to its `static` data at the data symbols themselves.
-
-The assembler resolves a reference to a file-local datum against its section (`.data.NAME`
-under -fdata-sections), so renaming the datum's symbol would not move it. Repointing each such
-relocation at the datum's own symbol, at offset 0 of that section, keeps every addend and lets
-`objcopy --globalize-symbol` and a linker-script assignment place the datum at its PS1 address,
-where the game's loader puts the retail bytes. Little-endian i386 ELF and COFF objects.
-"""
-
 from __future__ import annotations
 
 import struct
@@ -21,7 +12,6 @@ IMAGE_SYM_CLASS_STATIC = 3
 
 
 def repoint(path: Path, names: set[str], sym_prefix: str = "") -> set[str]:
-    """Rewrites `path` in place; returns the names of `names` whose references now use them."""
     data = bytearray(path.read_bytes())
     done = (
         _repoint_elf(data, names)
@@ -45,7 +35,6 @@ def _repoint_elf(d: bytearray, names: set[str]) -> set[str]:
     strtab = secs[symtab[6]]
     strings = d[strtab[4] : strtab[4] + strtab[5]]
 
-    # section index -> its section symbol, and -> the one static datum at its offset 0
     section_sym: dict[int, int] = {}
     datum: dict[int, tuple[int, str]] = {}
     for i in range(symtab[5] // 16):

@@ -1,4 +1,3 @@
-// Windows x86: a vectored exception handler (DEP makes calls into RAM fault).
 #include <cstdint>
 
 #define WIN32_LEAN_AND_MEAN
@@ -7,9 +6,7 @@
 #include <windows.h>
 
 namespace bof3::dev {
-
 namespace {
-
 FaultHandler g_handler;
 
 LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
@@ -42,11 +39,11 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
                                                                       : EXCEPTION_CONTINUE_SEARCH;
 }
 
-}  // namespace
+}
 
 bool InstallFaultHandler(FaultHandler handler) {
     g_handler = handler;
     return AddVectoredExceptionHandler(1, OnException) != nullptr;
 }
 
-}  // namespace bof3::dev
+}

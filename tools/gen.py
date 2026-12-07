@@ -10,11 +10,8 @@ COMMANDS = {
     "layout": "disc_layout.cpp from the decomp's disc.toml",
     "psyz": "PsyZ source list and renamed library",
     "shims": "rewrite src/game/unit_fixes.toml",
-    "survey": "decomp surveys (hazards, fixes, bounds)",
-    "hacks": "write the hack table of docs/status.md",
     "lint": "clang-tidy over the port",
     "compare": "compare two VRAM dumps",
-    "strip": "zero the code of an extracted disc",
 }
 
 

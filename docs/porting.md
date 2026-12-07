@@ -38,5 +38,4 @@ differs, then fix the cause where it lives.
    - an SDK name behaves differently in PsyZ: fix it in the `sdk` layer, and note it for PsyZ;
    - a port mechanism (thunks, CD timing, threads): fix it in its layer, with a test.
 1. **Prove it.** The soak seed passes further; the new test fails before the fix and passes after.
-   `make survey` lists what only the decomp can change (`build/survey/DECOMP-FIXES.md`), and
-   `make hacks` rewrites the hack table in [status.md](status.md).
+   The hack table in [status.md](status.md) is edited by hand.

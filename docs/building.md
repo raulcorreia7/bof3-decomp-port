@@ -25,4 +25,4 @@ optimised, stripped `build/release`; `make debug` builds `build/debug`. Windows 
 | `make check`                                         | format, build, lint, tests; the slice too when `BOF3_DISC` is set |
 | `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | boot to the title on your disc and compare it                     |
 
-`make help` lists the other verbs (`soak`, `diff`, `missing`, `shims`, `hacks`, `survey`).
+`make help` lists the other verbs (`soak`, `diff`, `missing`, `shims`).

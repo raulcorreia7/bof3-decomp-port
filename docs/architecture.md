@@ -112,8 +112,8 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
    function, a call to one with no native body, or a call into a window with no active image stops
    with its name.
 
-1. `tools/strip_test.sh` proves the code bytes are never needed: an extracted disc with every
-   program image's code zeroed renders the same VRAM as the real one.
+1. The code bytes are never needed: an extracted disc with every program image's code zeroed renders
+   the same VRAM as the real one (a one-off proof, tool removed).
 
 ## Generated and declarative inputs
 

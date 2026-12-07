@@ -94,19 +94,3 @@ decides; LATER = belongs to the modding repo; NO = not for a faithful port.
 | Achievements                                                                   | LATER             | modding repo                                       |
 | Bestiary / item tracker / missable warnings, new UI                            | LATER             | modding repo                                       |
 | HD textures, new fonts, re-translation, rebalance                              | LATER             | modding repo                                       |
-
-## Order to build (after the game runs)
-
-1. With "just works": picture basics, pads + rebinding, volumes, pause/reset/quit, instant loading,
-   screenshots.
-1. Fast-forward, internal resolution, dithering toggle, save states + suspend, card import/export +
-   text export.
-1. Widescreen, perspective-correct / sub-pixel, filters, always-run, analog options, overlay polish.
-1. Whatever of the ASK rows the owner approves.
-
-## Owner decisions (ASK rows)
-
-Boosters (no encounters, battle assist, money) · skip seen cutscenes · instant text beyond the
-game's own option · in-game save anywhere. Recommendation: fast-forward and save states cover the
-same needs without changing the game; leave the four out of the faithful port and give them to the
-modding repo.

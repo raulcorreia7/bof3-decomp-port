@@ -268,19 +268,19 @@ def count_errors(build: Path, jobs: int, rewrite) -> None:
 def psyz_headers(build: Path, jobs: int, psyz: Path) -> None:
     """Every game unit against PsyZ's SDK headers in place of PsyQ 3.7's."""
     decomp = Path(json.loads((build / "src" / "game" / "probe.json").read_text())["decomp"])
-    dropped = (str(decomp / "include" / "psyq"), str(ROOT / "src" / "sdk" / "psyq37"))
-
-    # Two collisions measured apart from the rest: the decomp includes "psyq/libgte.h" by path,
-    # and PsyZ's psyz/assert.h redefines the decomp's STATIC_ASSERT.
-    shadow = (build / "survey" / "psyz-shadow").resolve()
-    (shadow / "psyq").mkdir(parents=True, exist_ok=True)
-    (shadow / "psyz").mkdir(parents=True, exist_ok=True)
-    (shadow / "psyq" / "libgte.h").write_text("#include <libgte.h>\n")
-    (shadow / "psyz" / "assert.h").write_text("/* the decomp's STATIC_ASSERT stays */\n")
+    dropped = (str(decomp / "include" / "psyq"), str(ROOT / "src" / "game" / "compat"))
 
     def rewrite(argv: list[str]) -> list[str]:
-        argv = [a for a in argv if not (a.startswith("-I") and a[2:] in dropped)]
-        return [argv[0], f"-I{shadow}", f"-I{psyz}", "-D__psyz", *argv[1:]]
+        kept = []
+        for i, a in enumerate(argv):
+            if a.startswith("-I") and a[2:] in dropped:
+                continue
+            if a == "-isystem" and argv[i + 1] in dropped:
+                continue
+            if i and argv[i - 1] == "-isystem" and a in dropped:
+                continue
+            kept.append(a)
+        return [kept[0], f"-I{psyz}", "-D__psyz", *kept[1:]]
 
     count_errors(build, jobs, rewrite)
 

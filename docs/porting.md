@@ -22,33 +22,21 @@ What will not port this way: a platform with no 32-bit x86 processes (macOS sinc
 
 ## The divergence workflow
 
-The port is correct when it does what the PS1 does, frame by frame. When it does not, find the first
-function that differs, then fix the cause where it lives.
+The port is correct when it does what the PS1 does. When it does not, find the first function that
+differs, then fix the cause where it lives.
 
-1. **Reproduce.** A route (an input script) that reaches the symptom from boot. Run it under
-   lockstep: psx-machine and the port on the same input, RAM compared at each VSync. The first
-   divergence is reported as a frame, an address and the symbol that owns the address.
-1. **Narrow to a function.** The divergence's address names a global; the functions that write it in
-   that frame are the suspects. The per-function differential test runs one suspect natively and
-   through the bridge interpreter from the same RAM and registers, and compares the results.
+1. **Reproduce.** `make soak DISC=GAME.cue` runs seeds of random input headless; a failure writes a
+   report with the stack ([observe.md](observe.md)).
+   `addr2line -f -i -e build/meson/src/app/bof3 ADDR` names the stack addresses.
+1. **Narrow to a function.** `make diff DISC=GAME.cue FUNC=Name SEED=1 FRAMES=1200` runs one
+   function natively and as retail MIPS from the same RAM and registers, and compares the results.
+   Walk down the callees until the results differ.
 1. **Classify the cause.**
    - the game's C relies on a PS1 behaviour the host lacks (a low read, an uninitialised local, a
-     signedness detail): a port-side shim, or a decomp seam when the source would be cleaner;
+     signedness detail): a port-side shim in `src/game/unit_fixes.toml`, or a decomp seam when the
+     source would be cleaner;
    - an SDK name behaves differently in PsyZ: fix it in the `sdk` layer, and note it for PsyZ;
    - a port mechanism (thunks, CD timing, threads): fix it in its layer, with a test.
-1. **Prove it.** The route passes further under lockstep; the new test fails before the fix and
-   passes after.
-
-### Example: the attract-scene crash
-
-With no input, the game leaves the title for its attract scene and faults in
-`Area_FindOverlappingActor` (`area_scene_record.c:65`) at an address no table should hold, after
-`Area_DrawGridActors` read through a pointer of 0x32. The low read is a symptom: something earlier
-left a record with a small integer where a pointer belongs. The workflow:
-
-1. Route: boot, wait at the title, let the attract scene start. Lockstep reports the first frame
-   where the actor records differ from psx-machine's, and which record.
-1. The functions that wrote that record in that frame are run natively and through the bridge from
-   the same state; the one whose results differ is the cause.
-1. Its fix goes to the layer that owns the cause, with a test, and the route moves on to the next
-   divergence.
+1. **Prove it.** The soak seed passes further; the new test fails before the fix and passes after.
+   `make survey` lists what only the decomp can change (`build/survey/DECOMP-FIXES.md`), and
+   `make hacks` rewrites the hack table in [status.md](status.md).

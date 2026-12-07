@@ -1,7 +1,6 @@
 # Architecture
 
-How the port runs the decomp's C on a PC, and the rules its own code follows. The measurements are
-from 2026-12-07.
+How the port runs the decomp's C on a PC, and the rules its own code follows.
 
 ## Layers
 
@@ -37,15 +36,6 @@ pointers), and it needs to mark installed code pages executable. That is `MapFix
 VirtualProtect), about 30 lines each. Nothing else in a release build is OS-specific: threads are
 minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
 
-## What a later modern port reuses
-
-This repository is the faithful port. A later modding port (scripting, modern code changes) would
-keep everything that is not the game: `os`, `core` (memory model, program images and the function
-table, options), `disc`, `dev`, `sdk` and `app`. None of them names a decomp file; they read the
-decomp only through the generated tables. It would replace `src/game`, `src/game/unit_fixes.toml`,
-`patches/` and the generators' inputs. The function table (name, PS1 address, native body, per
-image, one install path) is the surface such a port would hook; this one adds no hook API.
-
 ## Decisions
 
 - **Host form.** A 32-bit x86 process with the PS1 memory map, so retail pointers need no
@@ -78,7 +68,8 @@ image, one install path) is the surface such a port would hook; this one adds no
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
 
 1. **Game C.** The unit is compiled as is, with `src/game/bof3_port.h` forced first and the PsyQ 3.7
-   headers from `src/sdk/psyq37` and the decomp's `include/psyq`.
+   headers from the decomp's `include/psyq` (a system include path, the SDK's own files), found
+   through `src/game/compat` first.
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
    `src/sdk/psyz_renames.txt` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
@@ -133,7 +124,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 | `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
 | the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
-## Settings and saves (owner decision, 2026-12-07)
+## Settings and saves
 
 - **One configuration file, `bof3.toml`.** Everything is a table in it: `[video]`, `[audio]`,
   `[input.keys]` and `[input.pad]` (hot-reloaded while the game runs), `[disc]`, `[window]` (the
@@ -200,3 +191,20 @@ Measured, not planned. Each needs the decomp's help, so they wait for its typed-
   dispatch (a compiler pass, or a decomp seam routing retail function pointers through one macro).
   It is the only form that reaches every OS and architecture; it comes after the x86 line plays
   start to finish.
+
+## SDK headers
+
+The game compiles against the decomp's `include/psyq` (the PsyQ 3.7 headers as shipped, a system
+include path) and its `include/types.h`. PsyZ's headers build PsyZ and `src/sdk` only. The one port
+header on the game's path is `src/game/compat/inline_c.h`, found before the SDK's file of the same
+name:
+
+- `#include_next <inline_c.h>` keeps every macro the game does not use as the SDK wrote it. The
+  SDK's file has no include guard, so a second include would undo the lines below; this header has
+  one.
+- `gte_ldv0`, `gte_ldv3c`, `gte_rtps`, `gte_rtpt`, `gte_stsxy`, `gte_stsxy2`, `gte_stsxy3` and
+  `gte_stszotz` are MIPS inline assembly in the SDK, which a host cannot run. Each is redefined on
+  PsyZ's GTE data and command registers; the register numbers and commands are the macro's own.
+
+No other SDK header is replaced. `asm.h` needs no stand-in: the game builds with `-DLANGUAGE_C`,
+which hides the register names that collide with C members.

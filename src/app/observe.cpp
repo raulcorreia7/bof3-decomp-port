@@ -1,4 +1,4 @@
-// The observe surface: what an agent reads after a headless run (docs/observe.md).
+// The observe surface: what a script reads after a headless run (docs/observe.md).
 #include "observe.h"
 
 #include "core/options.h"

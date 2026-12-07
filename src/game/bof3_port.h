@@ -1,5 +1,5 @@
 /* Forced first into every game unit (-include). Redefines address macros the host cannot
- * honour as spelled; each is listed for the decomp lanes in docs/status.md. */
+ * honour as spelled; each is listed in docs/status.md. */
 #ifndef BOF3_PORT_H
 #define BOF3_PORT_H
 

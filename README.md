@@ -1,129 +1,69 @@
 # bof3-decomp-port
 
-A native PC port of Breath of Fire III (PlayStation, USA, SLUS-00422) built from the matching
-decompilation, with [PsyZ](https://github.com/Xeeynamo/psyz) standing in for the PlayStation SDK and
-hardware.
+Breath of Fire III (PlayStation, USA) as a native PC program.
 
-**Scope.** The minimum that runs the faithful game from source, start to finish: boot, overlays,
-picture, input, CD reads and streams, sound and music, memory card as files. Out for now: enhanced
-resolution, filters, widescreen, remapping UI, fast-forward, screenshots, mods, performance work
-beyond full speed. How far it runs today: [docs/status.md](docs/status.md). Why it is built this
-way: [docs/architecture.md](docs/architecture.md).
+Built from the [Breath of Fire III decompilation](https://github.com/raulcorreia7/bof3-decomp): the
+game's code, matched byte for byte, compiled natively. It is not playable end to end yet: it boots
+to the title, and under random input it runs to the first field map. What works and what does not:
+[docs/status.md](docs/status.md).
 
-## Owner rules
+## What you need
 
-- **The game stays C and as original as possible.** The decompiled sources compile unmodified,
-  straight from the decomp checkout. C++20 lives only around the game, behind `extern "C"`.
-- **Portability is solved around the game.** A change in the game is the last resort: the smallest
-  macro-level change in the decomp, bytes unchanged, proposed to the decomp lanes, never made here.
-- **Nothing blocks a later C++ move.** The port adds no C that C++ rejects.
-- **MVP first.** The faithful game, nothing removed. Quality of life lives in the port layer and is
-  off by default wherever it changes look or timing.
+- Your own copy of the game: the disc image (`Breath of Fire III (USA).cue` with its `.bin` tracks)
+  or the disc's files extracted to a folder (`SYSTEM.CNF`, `SLUS_004.22`, `BIN/`). Nothing of the
+  game is included. The port checks that the disc is the US release (SLUS-00422).
+- A 32-bit x86 process. Linux i686 works today (a 64-bit machine with multilib). Windows x86 is
+  cross-built in CI and not yet run on a PC. macOS cannot run it
+  ([why](docs/architecture.md#later-other-architectures)).
+- A build: there is no download yet. [docs/building.md](docs/building.md) builds `bof3` from source.
 
-## Run it
+## Run
 
-No install step and no configuration: point `bof3` at your own copy of the game.
+`bof3` looks for the disc in this order: a `.cue` or folder on the command line, the folder `bof3`
+is in, the current folder, then `[disc] path` in `bof3.toml`. A folder holds either one `.cue` or
+the extracted files.
 
 ```sh
-bof3 "Breath of Fire III (USA).cue"   # the disc image (or drop the .cue on bof3)
+bof3 "Breath of Fire III (USA).cue"   # or drop the .cue on bof3
 bof3 --disc /path/to/extracted        # a folder with SYSTEM.CNF, SLUS_004.22 and BIN/
-bof3                                  # looks beside bof3, then in the current folder
+bof3                                  # the disc sits beside bof3 or in the current folder
 ```
 
-The disc is searched in that order, then at `[disc] path` in `bof3.toml` (beside `bof3` when it is
-there or with a `portable.txt` marker, otherwise in the user's config folder; `--config PATH` names
-another file). On an interactive first launch with no disc found, `bof3` opens a folder picker and
-remembers the checked folder in `bof3.toml`. On start the port checks the size and SHA-1 of
-`SYSTEM.CNF` and `SLUS_004.22`; a wrong disc or region gets one line saying so. This repository
-holds no game data and never will.
+On a first launch with no disc found, `bof3` opens a folder picker and remembers your choice in
+`bof3.toml`.
 
-### bof3.toml
+## First run
 
-One file holds every setting; each is optional and the command line wins over it:
+- Keyboard: arrows are the d-pad; `X` cross, `D` circle, `Z` square, `S` triangle; `Q` L1, `W` L2,
+  `E` R2, `R` R1; `Return` start, `Backspace` select. A connected gamepad works without setup.
+  Rebind keys in [docs/settings.md](docs/settings.md).
+- The window size is remembered. `bof3.toml` lives in the user's config folder, or beside `bof3`
+  when a `portable.txt` or a `bof3.toml` is there.
+- Memory cards and an in-game overlay are not in the port yet.
 
-```toml
-[disc]
-path = "/path/to/Breath of Fire III (USA).cue"
+## Troubleshooting
 
-[video]
-internal_res = 0        # 0 = auto, 1 = native PS1, 2.. = scale (--internal-res N)
+| You see                                             | Do                                                                                  |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `the game disc was not found`                       | Pass the `.cue` or the folder (see Run), or set `[disc] path`.                      |
+| `is not the expected disc: <file> is missing`       | Point at the folder that holds `SLUS_004.22` and `BIN/`, or at the `.cue`.          |
+| `is not the one on SLUS-00422`                      | A wrong region, another release or a bad dump. Use the US disc.                     |
+| `bof3.toml is malformed; not rewriting it`          | Fix the TOML or delete the file.                                                    |
+| `keybindings: unknown key name 'X'`                 | Use an [SDL key name](https://wiki.libsdl.org/SDL3/SDL_Scancode) in `[input.keys]`. |
+| `PsyZ cannot read the CUE sheet`                    | Keep the `.cue` with the `.bin` files it names.                                     |
+| `cannot install the call redirect on this platform` | The port needs a 32-bit x86 process (see What you need).                            |
 
-[window]                # written by bof3 when the window is resized
-width = 960
-height = 720
+## More
 
-[input.keys]            # SDL key names; a list binds several keys; reloaded while the game runs
-cross = ["X", "Space"]
-start = "Return"
-```
+- [docs/settings.md](docs/settings.md): `bof3.toml`, command-line options, controls.
+- [docs/building.md](docs/building.md): build and test from a clean clone.
+- [docs/architecture.md](docs/architecture.md) and [docs/porting.md](docs/porting.md): how it works,
+  a new platform, finding where it parts from the PS1.
+- [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md): how to change it, what changed.
+- [docs/status.md](docs/status.md): the checklist. [docs/observe.md](docs/observe.md): headless runs
+  and reports. [docs/qol.md](docs/qol.md): the quality-of-life catalogue.
 
-The buttons are `up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 start select`.
-
-## Build
-
-```sh
-make setup     # PsyZ, SDL3, toml++ and minicoro at their pinned commits
-make build     # build/meson/src/app/bof3 (with BOF3_DECOMP_DIR=<built decomp>); the port core alone otherwise
-make check     # format check, build, lint, tests; the slice too when BOF3_DISC is set
-make release   # build/release: optimised, stripped, symbols in bof3.debug (make debug: build/debug)
-make doctor    # what is missing
-BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice   # run the game from source and check it
-```
-
-Linux needs a 32-bit toolchain (`gcc -m32` and the X11 or Wayland, Vulkan and ALSA or PipeWire
-development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only; ccache is used when
-installed), Ninja, Python 3.11 or newer and `uv` (for the pinned formatters).
-
-## Operating systems
-
-The port reproduces the PS1 memory map, so it runs as a 32-bit x86 process with memory at
-0x80000000.
-
-- **Linux i686**: works today (an x86_64 machine with multilib).
-- **Windows x86**: a 32-bit process, linked large-address-aware so 0x80000000 is user space.
-  `src/os/memory_windows.cpp` maps it with `VirtualAlloc` and makes installed code executable with
-  `VirtualProtect`; the development diagnostics hook traps through a vectored exception handler. CI
-  cross-builds the whole game with MinGW-w64 i686 and runs the RAM mapping test under wine.
-- **macOS**: no 32-bit processes since 10.15, so this form cannot run there. Another route (wasm, or
-  ILP32 work in the decomp) is in the architecture's "Later".
-
-## Architecture
-
-The game is the decomp's C, compiled as is. It calls PsyQ by name; each name resolves to PsyZ or to
-the port's `sdk` layer, nothing in between. Around it, layers with one-way dependencies, each a
-Meson dependency that sees only the headers of what it links (`docs/architecture.md` has the
-diagram):
-
-- `src/os`: PS1 memory at fixed addresses and page protection, one small file per OS. Nothing else
-  is OS-specific.
-- `src/core`: the address space model, the PS-X EXE loader, program images and their entry thunks
-  (`overlay_registry`, `call_hooks`) and the options. No SDL, PsyZ or OS headers; unit-tested.
-- `src/disc`: the disc sources (CUE/BIN image, extracted folder in any case) and the identity check.
-  Unit-tested.
-- `src/sdk`: the SDK entry points PsyZ does not serve as the game needs them: `cd`, `gpu` (PsyQ 3.7
-  packet and ordering-table layouts), `kernel` (threads as minicoro coroutines), `missing` (counted
-  stubs), the PsyQ 3.7 header kit and the PsyZ rename list.
-- `src/game`: the header forced into every game unit and the generated image tables' interface.
-  Per-unit shims live in `src/game/unit_fixes.toml`.
-- `src/dev`: diagnostics behind the fault and trap hook: an unserved call named with its caller, a
-  call into a window loaded since the last refresh, reads through low pointers.
-- `src/app`: start-up (settings folder, disc search, the address space), then the game's own
-  `SYS_Main`.
-
-Generated tables (program images and functions, the disc layout, per-unit shim headers) are written
-under `build/*/gen` from the decomp at build time, never committed.
-
-## What the port reads from the decomp
-
-The contract: `build/meson/compile_commands.json` (the units and their include folders),
-`build/meson/*.elf` (each image's symbols, sizes and retail bytes for the hashes), `src/` and
-`include/` (compiled as is, with `include/psyq` and `include/psx/mem.h`),
-`config/sdk/library-units.jsonl` (which code is SDK), `config/symbols/*.toml` (SDK provenance) and
-`config/disc.toml` (the disc layout and identity hashes). Names are generated from these, never
-written into the port.
-
-## Licence
-
-Not chosen yet; the owner decides. PsyZ's terms apply to what it contributes: MPL-2.0 for the
-library sources (`psyz/src/psyz`, `psyz/src/platform`), MIT for its PsyQ decompilation and tools,
-and no licence for `psyz/include`. toml++ is MIT; minicoro is public domain (Unlicense) or MIT-0.
+This is a fan project, not affiliated with or endorsed by Capcom or Sony. *Breath of Fire* belongs
+to Capcom. PsyZ's terms apply to what it contributes (MPL-2.0 library sources, MIT tools, no licence
+for `psyz/include`); toml++ is MIT; minicoro is public domain or MIT-0. The port's own licence is
+not chosen yet.

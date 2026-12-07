@@ -43,8 +43,6 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-extern "C" void* GetDispEnv(void* env);
-
 namespace bof3::observe {
 namespace {
 constexpr int kHangSeconds = 20;
@@ -54,12 +52,6 @@ constexpr int kBytesPerPixel = 3;
 constexpr double kMsPerSecond = 1000.0;
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
-
-struct DispEnv {
-    std::int16_t x, y, w, h;
-    std::int16_t screen[4];
-    std::uint8_t isinter, isrgb24, pad0, pad1;
-};
 
 struct Loaded {
     long frame;
@@ -83,18 +75,8 @@ struct State {
 
 State g_state;
 
-bool WritePng(const std::filesystem::path& path, int x, int y, int w, int h) {
-    int width = 0;
-    int height = 0;
-    unsigned char* rgb = Psyz_VideoAllocVramDump(&width, &height);
-    if (!rgb) {
-        return false;
-    }
-    const int scale = std::max(1, width / kVramWidth);
-    x = std::clamp(x * scale, 0, width);
-    y = std::clamp(y * scale, 0, height);
-    w = std::clamp(w * scale, 1, width - x);
-    h = std::clamp(h * scale, 1, height - y);
+bool SavePng(const std::filesystem::path& path, unsigned char* rgb, int width, int x, int y, int w,
+             int h) {
     unsigned char* origin = rgb + ((static_cast<std::ptrdiff_t>(y) * width + x) * kBytesPerPixel);
     SDL_Surface* surface =
         SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGB24, origin, width * kBytesPerPixel);
@@ -104,11 +86,23 @@ bool WritePng(const std::filesystem::path& path, int x, int y, int w, int h) {
     return ok;
 }
 
+bool WriteVramPng(const std::filesystem::path& path) {
+    int width = 0;
+    int height = 0;
+    unsigned char* rgb = Psyz_VideoAllocVramDump(&width, &height);
+    if (!rgb) {
+        return false;
+    }
+    const int scale = std::max(1, width / kVramWidth);
+    return SavePng(path, rgb, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
+}
+
 void WriteShot(long frame) {
-    DispEnv disp{};
-    GetDispEnv(&disp);
+    int width = 0;
+    int height = 0;
+    unsigned char* rgb = Psyz_VideoAllocCapturedFrame(&width, &height);
     const auto path = g_state.options->out_dir / ("shot-" + std::to_string(frame) + ".png");
-    if (WritePng(path, disp.x, disp.y, disp.w, disp.h)) {
+    if (rgb && SavePng(path, rgb, width, 0, 0, width, height)) {
         g_state.shots.push_back(path.string());
     }
 }
@@ -327,7 +321,7 @@ void WriteReport(int status, const char* reason) {
     const Options& options = *g_state.options;
     if (options.vram_dump) {
         const auto path = options.out_dir / "vram.png";
-        if (WritePng(path, 0, 0, kVramWidth, kVramWidth / 2)) {
+        if (WriteVramPng(path)) {
             g_state.vram = path.string();
         }
     }

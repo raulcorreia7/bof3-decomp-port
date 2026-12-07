@@ -78,9 +78,8 @@ void ReportStubs() {
 extern "C" {
 void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
-long Exec([[maybe_unused]] void* exec, [[maybe_unused]] long argc, [[maybe_unused]] char** argv) {
-    bof3::Stub("Exec (logo movie skipped)");
-    return 1;
+void StCdInterrupt(void) {
+    bof3::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
 }
 
 void SetInitPadFlag(void) {}

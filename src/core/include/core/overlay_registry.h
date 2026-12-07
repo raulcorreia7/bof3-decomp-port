@@ -36,6 +36,8 @@ public:
     OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable);
     [[nodiscard]] const ProgramImage* Find(std::uint32_t destination,
                                            std::uint32_t first_word) const;
+    [[nodiscard]] const ProgramImage* FindProgram(std::uint32_t first_word,
+                                                  std::uint32_t entry) const;
     [[nodiscard]] const ProgramImage* Named(const char* name) const;
     void Activate(const ProgramImage& image);
     void ForgetOverlapping(std::uint32_t begin, std::uint32_t end);

@@ -36,10 +36,4 @@ SetTile psyz_SetTile
 SetTile1 psyz_SetTile1
 SetTile8 psyz_SetTile8
 SetTile16 psyz_SetTile16
-# SDK members the decomp holds as game C (src/engine/sdk): the game's own build wins.
-SpuInit psyz_SpuInit
-SsUtAutoPan psyz_SsUtAutoPan
-SsUtReverbOff psyz_SsUtReverbOff
-SsUtAutoVol psyz_SsUtAutoVol
-SsSetAutoKeyOffMode psyz_SsSetAutoKeyOffMode
 CdSearchFile psyz_CdSearchFile

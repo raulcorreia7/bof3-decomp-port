@@ -25,6 +25,7 @@ FaultRegisters Registers(ucontext_t& context) {
         .gpr = {reg(REG_EAX), reg(REG_ECX), reg(REG_EDX), reg(REG_EBX), reg(REG_ESP), reg(REG_EBP),
                 reg(REG_ESI), reg(REG_EDI)},
         .pc = reg(REG_EIP),
+        .flags = reg(REG_EFL),
     };
 }
 
@@ -47,13 +48,20 @@ void ChainToPrevious(int sig, siginfo_t* info, void* context) {
 
 void OnSignal(int sig, siginfo_t* info, void* context) {
     FaultRegisters regs = Registers(*static_cast<ucontext_t*>(context));
-    const bool trap = sig == SIGTRAP;
+    const bool step = sig == SIGTRAP && info->si_code == TRAP_TRACE;
+    const bool trap = sig == SIGTRAP && !step;
 
-    // After int3 the pc is past the opcode.
-    const auto address =
-        trap ? *regs.pc - 1
-             : static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(info->si_addr));
-    if (g_handler && g_handler(trap ? FaultKind::kTrap : FaultKind::kAccess, regs, address)) {
+    // After int3 the pc is past the opcode; after a step it is the next instruction.
+    FaultKind kind = FaultKind::kAccess;
+    auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(info->si_addr));
+    if (step) {
+        kind = FaultKind::kStep;
+        address = *regs.pc;
+    } else if (trap) {
+        kind = FaultKind::kTrap;
+        address = *regs.pc - 1;
+    }
+    if (g_handler && g_handler(kind, regs, address)) {
         return;
     }
     ChainToPrevious(sig, info, context);

@@ -30,7 +30,7 @@ units = run_command(
 game_args = [
     '-w', '-funsigned-char', '-fwrapv', '-fno-strict-aliasing', '-fno-delete-null-pointer-checks',
     '-fno-aggressive-loop-optimizations', '-fno-isolate-erroneous-paths-dereference', '-fno-pic',
-    '-fkeep-static-functions',
+    '-fkeep-static-functions', '-fdata-sections',
     '-DBOF3_PORT', '-DLANGUAGE_C', '-D_LANGUAGE_C',
     '-include', prelude,
     '-I' + shim_dir, '-I' + decomp_dir / 'src', '-I' + decomp_dir / 'include', '-I' + decomp_dir / 'include/psyq',

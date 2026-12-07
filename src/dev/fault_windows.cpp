@@ -15,9 +15,10 @@ FaultHandler g_handler;
 LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     EXCEPTION_RECORD* rec = info->ExceptionRecord;
     const bool trap = rec->ExceptionCode == EXCEPTION_BREAKPOINT;
+    const bool step = rec->ExceptionCode == EXCEPTION_SINGLE_STEP;
     const bool access =
         rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2;
-    if (!g_handler || !(trap || access)) {
+    if (!g_handler || !(trap || step || access)) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     CONTEXT* c = info->ContextRecord;
@@ -26,13 +27,19 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
          reinterpret_cast<std::uint32_t*>(&c->Edx), reinterpret_cast<std::uint32_t*>(&c->Ebx),
          reinterpret_cast<std::uint32_t*>(&c->Esp), reinterpret_cast<std::uint32_t*>(&c->Ebp),
          reinterpret_cast<std::uint32_t*>(&c->Esi), reinterpret_cast<std::uint32_t*>(&c->Edi)},
-        reinterpret_cast<std::uint32_t*>(&c->Eip)};
-    const auto address =
-        static_cast<std::uint32_t>(trap ? reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress)
-                                        : rec->ExceptionInformation[1]);
-    return g_handler(trap ? FaultKind::kTrap : FaultKind::kAccess, regs, address)
-               ? EXCEPTION_CONTINUE_EXECUTION
-               : EXCEPTION_CONTINUE_SEARCH;
+        reinterpret_cast<std::uint32_t*>(&c->Eip),
+        reinterpret_cast<std::uint32_t*>(&c->EFlags)};
+    FaultKind kind = FaultKind::kAccess;
+    std::uintptr_t address = rec->ExceptionInformation[1];
+    if (step) {
+        kind = FaultKind::kStep;
+        address = c->Eip;
+    } else if (trap) {
+        kind = FaultKind::kTrap;
+        address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
+    }
+    return g_handler(kind, regs, static_cast<std::uint32_t>(address)) ? EXCEPTION_CONTINUE_EXECUTION
+                                                                      : EXCEPTION_CONTINUE_SEARCH;
 }
 
 }  // namespace

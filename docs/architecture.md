@@ -62,9 +62,16 @@ image, one install path) is the surface such a port would hook; this one adds no
   between PsyZ's layouts and PsyQ 3.7's; PsyZ's versions stay linked under `psyz_` names.
 - **Disc.** One interface, two back ends: the CUE/BIN image, and extracted files composed into raw
   sectors by LBA from a layout generated from the decomp's `config/disc.toml`.
-- **Fault handler.** Development only. Today it serves two cases a release must not need: a call
-  into a window loaded since the last refresh (gone once the EMI seam lands), and reads through low
-  pointers (gone once each is shimmed; `docs/status.md` lists them).
+- **Fault handler.** Diagnostics, plus one case a release needs: retail reads kernel RAM through
+  null pointers, and the host cannot map the first 64 KB. That access runs once on the KSEG0 copy
+  under the trap flag and the base register gets its value back, so the game sees the console's
+  result and its registers as it left them. The other case, a call into a window loaded since the
+  last refresh, goes with the EMI loader wrapper.
+- **Static data.** An overlay's `static` data is placed at its PS1 address like its globals
+  (`-fdata-sections`, then `tools/static_data.py` names the datum in each relocation), so one datum
+  has one home and every load of the image starts from the disc's values.
+- **SDK members in the decomp.** A resident unit whose every definition is an SDK function is left
+  to PsyZ, so libsnd and libspu state has one owner.
 
 ## The life of a call
 

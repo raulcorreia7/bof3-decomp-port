@@ -37,6 +37,7 @@ from unit_keys import key_units  # noqa: E402
 from units import load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+STB_LOCAL = 0
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SPLAT_BOOKKEEPING = re.compile(
     r"_(VRAM|VRAM_END|ROM_START|ROM_END|TEXT_START|TEXT_END|DATA_START|DATA_END|"
@@ -154,6 +155,16 @@ def write_ld(
     write_if_changed(path, "\n".join(lines) + "\n")
 
 
+def is_sdk_unit(unit: dict, sdk: set[str]) -> bool:
+    """A unit whose global definitions are all SDK functions: a PsyQ library member the decomp
+    holds as C. PsyZ serves it, so the libsnd and libspu state it touches has one owner."""
+    obj = Path(unit["object"])
+    if not obj.is_file():
+        return False
+    defined = [s for s in Elf32(obj).symbols if s.bind != STB_LOCAL and s.shndx not in (0, SHN_ABS)]
+    return bool(defined) and all(s.type == STT_FUNC and s.name in sdk for s in defined)
+
+
 def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
     """The [start, end) ranges of the images that are SDK library code (PsyZ serves the SDK)."""
     out = []
@@ -231,6 +242,8 @@ def cmd_units(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
     fixes, no_dse = resolve_fixes(units, args.unit_fixes, args.no_dse_units)
+    sdk = sdk_names(decomp)
+    units = [u for u in units if not (u["image"] in args.image and is_sdk_unit(u, sdk))]
     ranges = sdk_ranges(decomp, args.image)
     statics = [
         st

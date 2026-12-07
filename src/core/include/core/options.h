@@ -8,6 +8,8 @@ namespace bof3 {
 struct Options {
     std::filesystem::path disc;
     std::filesystem::path config;
+    bool help = false;
+    bool help_all = false;
     bool load_only = false;
     bool list_missing = false;
     long dump_after = 0;
@@ -26,6 +28,8 @@ struct Options {
     std::string diff_function;
     unsigned diff_nth = 1;
 };
+
+std::string HelpText(bool all);
 
 Options ParseOptions(int argc, char** argv);
 

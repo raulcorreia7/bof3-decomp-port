@@ -6,7 +6,7 @@ BUILD_DIR ?= build/meson
 BOF3_DECOMP_DIR ?= $(abspath ../bof3/decomp)
 JOBS ?=
 
-CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | grep -v '^src/sdk/psyq37/')
+CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h')
 MESON_SOURCES = $(shell git ls-files '*meson.build' meson.options)
 PY_SOURCES = tools
 MD_SOURCES = README.md CONTRIBUTING.md CHANGELOG.md docs/*.md

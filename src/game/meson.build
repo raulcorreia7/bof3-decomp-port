@@ -1,4 +1,4 @@
-shim_dir = meson.current_source_dir() / '../sdk/psyq37'
+shim_dir = meson.current_source_dir() / 'compat'
 prelude = meson.current_source_dir() / 'bof3_port.h'
 resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
 gen_py = meson.project_source_root() / 'tools/gen.py'
@@ -50,7 +50,8 @@ game_args = [
     '-I' + shim_dir,
     '-I' + decomp_dir / 'src',
     '-I' + decomp_dir / 'include',
-    '-I' + decomp_dir / 'include/psyq',
+    '-isystem',
+    decomp_dir / 'include/psyq',
 ]
 
 dep_files = []

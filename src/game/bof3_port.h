@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifdef _WIN32
+#define _WCHAR_T
+#endif
+
 #if UINTPTR_MAX != 0xFFFFFFFFu
 void* bof3_host_ptr(uint32_t address);
 uint32_t bof3_guest_addr(const void* host);

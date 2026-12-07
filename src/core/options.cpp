@@ -82,6 +82,8 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
         }
     } else if (arg == "--out") {
         options.out_dir = value;
+    } else if (arg == "--audio-out") {
+        options.audio_out = value;
     } else if (arg == "--report") {
         options.report = value;
     } else {
@@ -174,6 +176,8 @@ constexpr HelpLine kHelp[] = {
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
     {"--dump-vram N FILE", "Developer", "Write the VRAM after N frames, then exit"},
     {"--out DIR", "Developer", "Folder for screenshots and the report"},
+    {"--audio-out FILE", "Developer",
+     "Write the game's sound to this WAV, in step with the frames, instead of a sound device"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},

@@ -1,5 +1,7 @@
 #include "observe.h"
 
+#include "audio_sink.h"
+
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "dev/call_redirect.h"
@@ -338,6 +340,7 @@ void Finish(int status, const char* reason) {
     std::fprintf(stderr, "bof3: %s after %ld frames\n", reason, g_state.frame.load());
     ReportStubs();
     WriteReport(status, reason);
+    CloseAudioSink();
     std::fflush(nullptr);
     std::_Exit(status);
 }

@@ -57,6 +57,7 @@ On a first launch with no disc found, `bof3` opens a folder picker and remembers
 - [docs/building.md](docs/building.md): build and test from a clean clone.
 - [docs/architecture.md](docs/architecture.md) and [docs/porting.md](docs/porting.md): how it works,
   a new platform, finding where it parts from the PS1.
+- [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md): how to change it, what changed.
 - [docs/status.md](docs/status.md): the checklist. [docs/observe.md](docs/observe.md): headless runs
   and reports. [docs/dev/](docs/dev): working notes.
 

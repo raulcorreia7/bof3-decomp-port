@@ -1,0 +1,29 @@
+# Changelog
+
+All user-visible changes to the port. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no tagged release yet.
+
+## [Unreleased]
+
+### Added
+
+- Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on
+  the first launch; the disc is checked against the US release.
+- The window title, a window size that is remembered, and key bindings in `bof3.toml`
+  (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
+- `--internal-res N` for the internal resolution.
+- A Windows x86 build, cross-built in CI with MinGW-w64.
+- Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
+  hang watchdog ([docs/observe.md](docs/observe.md)).
+- Every game function has a native body; the 112 SDK copies in the skipped logo are the exception.
+
+### Changed
+
+- The game runs from native code at every overlay load instead of faulting into it.
+- Memory-mapped RAM and the scratchpad sit at their PS1 addresses on Linux and Windows.
+
+### Fixed
+
+- A new game reaches the first field map under random input (the Dauna Mine); the area setup, the
+  static data of overlays, reads through null pointers and the sound and reverb state were wrong
+  before.

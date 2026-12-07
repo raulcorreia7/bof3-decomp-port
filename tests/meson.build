@@ -55,6 +55,16 @@ if not is_windows
     )
 endif
 
+test(
+    'snapshot',
+    executable(
+        'bof3_snapshot_test',
+        'core/snapshot_test.cpp',
+        dependencies: [core_dep],
+        cpp_args: port_warnings,
+    ),
+)
+
 compat_psyq_inc = include_directories('../src/game/compat/psyq', is_system: true)
 test(
     'compat_headers_c',

@@ -1,4 +1,3 @@
-# 32-bit x86 Linux host build on an x86_64 machine (multilib GCC or Clang).
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR i686)
 set(CMAKE_C_FLAGS_INIT "-m32")

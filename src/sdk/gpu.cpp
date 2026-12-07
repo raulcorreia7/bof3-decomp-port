@@ -12,6 +12,7 @@
 
 extern "C" {
 void Psyz_GpuWriteGP0(unsigned int word);
+int Psyz_GpuExeque(void);
 }
 
 namespace {
@@ -25,6 +26,8 @@ using bof3::sdk::gpu::Words;
 
 constexpr u32 kRamKseg0 = 0x80000000u;
 constexpr u32 kMaxPackets = 1u << 20;  // a ring in a broken table stops here
+constexpr int kNtscDitherFieldLines = 256;
+constexpr u32 kPsyzQueueWordsPerFlush = 0x2000u;
 
 // Retail records (PsyQ 3.7 libgpu.h, 32-bit u_long).
 struct Rect {
@@ -100,9 +103,15 @@ u32* ClearOTagR(u32* ot, int n) {
 }
 
 void DrawOTag(u32* p) {
+    u32 queued = 0;
     for (u32 n = 0; p && n < kMaxPackets; ++n) {
         u32 tag = p[0];
         u32 len = tag >> 24;
+        queued += len;
+        if (queued > kPsyzQueueWordsPerFlush) {
+            Psyz_GpuExeque();
+            queued = len;
+        }
         for (u32 i = 1; i <= len; ++i) {
             Psyz_GpuWriteGP0(p[i]);
         }
@@ -159,7 +168,7 @@ DrawEnv* SetDefDrawEnv(DrawEnv* env, int x, int y, int w, int h) {
     env->tw = {};
     env->tpage = 0x0A;
     env->dtd = 1;
-    env->dfe = 0;
+    env->dfe = h <= kNtscDitherFieldLines ? 1 : 0;
     env->isbg = 0;
     env->r0 = env->g0 = env->b0 = 0;
     return env;

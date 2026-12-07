@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Derive cmake/unit_fixes.toml from the compiler's errors on the units the build drops.
+"""Derive src/game/unit_fixes.toml from the compiler's errors on the units that fail to build.
 
-Reads the probe command and the dropped list the last configure wrote (build/<dir>/gen), compiles
-each dropped unit, turns each error it knows into a shim (see tools/unit_fixes.py), and repeats
+Builds with `ninja -k 0`, takes the compile command of each unit that fails from the compile
+database, turns each error it knows into a shim (see tools/unit_fixes.py), and repeats
 until the unit builds or an error is left that no shim covers. Writes every entry that makes its
-unit build, drops the entries of units that now build without one, and writes the units that still
-fail, with their first error, to gen/unfixed.tsv.
+unit build and prints the units that still fail, with their first error.
 
-    tools/shim_units.py --build build/i686 [--check]
+    tools/shim_units.py --build build/meson [--check]
 """
 
 from __future__ import annotations
@@ -15,16 +14,18 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import INCLUDE, Fix, cast_view, included_files, read  # noqa: E402
+from unit_keys import unit_key  # noqa: E402
+from units import load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-TOML = ROOT / "cmake" / "unit_fixes.toml"
+TOML = ROOT / "src" / "game" / "unit_fixes.toml"
 ERROR = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
 NAMED = re.compile(
     r"(?:static declaration of|conflicting types for|conflicting type qualifiers for) ‘(\w+)’"
@@ -176,49 +177,70 @@ def entry(rel: str, fix: Fix) -> str:
     return "\n".join(lines)
 
 
+def failed_units(build: Path) -> list[dict]:
+    """The compile-database entries of the units ninja failed to build."""
+    out = subprocess.run(["ninja", "-C", str(build), "-k", "0"], capture_output=True, text=True)
+    failed = {m[1] for m in re.finditer(r"^FAILED: (?:\[[^\]]*\] )?(\S+)", out.stdout, re.M)}
+    commands = json.loads((build / "compile_commands.json").read_text())
+    return [c for c in commands if c.get("output") in failed]
+
+
+def base_command(entry: dict) -> list[str]:
+    """The entry's compile command without its output, dependency and source arguments."""
+    cmd = shlex.split(entry["command"])
+    skip = {"-o", "-MQ", "-MF"}
+    keep = []
+    it = iter(cmd)
+    for a in it:
+        if a in skip:
+            next(it, None)
+        elif a not in ("-c", "-MD") and not a.endswith(entry["file"]):
+            keep.append(a)
+    return keep
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", type=Path, required=True)
-    ap.add_argument("--check", action="store_true", help="fail when the file would change")
+    ap.add_argument("--check", action="store_true", help="fail when a unit does not build")
     args = ap.parse_args()
-    gen = args.build / "gen"
-    probe = json.loads((gen / "probe.json").read_text())
-    decomp = Path(probe["decomp"])
-    units = {u["file"]: u for u in probe["units"]}
-    existing = read(TOML, decomp)
-    dropped = [str(decomp / line) for line in (gen / "dropped_units.txt").read_text().split()]
-    base = probe["cc"] + probe["flags"]
-    with ThreadPoolExecutor(6) as pool:
-        results = list(
-            pool.map(lambda f: derive(units[f], base, gen / "unit_fixes", existing.get(f)), dropped)
-        )
-
-    # An entry stays only while its unit needs it: units that build plain lose theirs.
-    needed = set(probe.get("shimmed", []))
-    fixes = {f: fx for f, fx in existing.items() if f in needed}
-    unfixed = []
-    for f, (fix, why) in zip(dropped, results, strict=False):
-        if fix:
-            fixes[f] = fix
-        else:
-            unfixed.append((str(Path(f).relative_to(decomp)), why))
-    body = [entry(str(Path(f).relative_to(decomp)), fx) for f, fx in sorted(fixes.items())]
-    text = HEADER + "\n" + "\n\n".join(body) + "\n"
+    build = args.build.resolve()
+    failing = failed_units(build)
     if args.check:
-        if TOML.read_text() != text:
-            sys.exit("shim_units: cmake/unit_fixes.toml is out of date; run make shims")
-        print(f"shim_units: cmake/unit_fixes.toml is current ({len(fixes)} entries)")
+        if failing:
+            sys.exit(f"shim_units: {len(failing)} units do not build; run make shims")
+        print("shim_units: every unit builds")
         return
-    TOML.write_text(text)
-    (gen / "unfixed.tsv").write_text("".join(f"{u}\t{why}\n" for u, why in unfixed))
-    counts: dict[str, int] = {}
-    for fx in fixes.values():
-        for kind in fx.kinds():
-            counts[kind] = counts.get(kind, 0) + len(getattr(fx, kind))
+    decomp = Path(json.loads((build / "src/game/probe.json").read_text())["decomp"])
+    by_file = {u["file"]: u for u in load_units(decomp)}
+    if not failing:
+        (build / "src/game/unfixed.tsv").write_text("")
+        print("shim_units: every unit builds")
+        return
+    fixes = read(TOML)
+    unfixed = []
+    for entry_ in failing:
+        file = (Path(entry_["directory"]) / entry_["file"]).resolve().as_posix()
+        key = unit_key(by_file[file])
+        cmd = base_command(entry_)
+        includes = [a[2:] for a in cmd if a.startswith("-I")]
+        fix, why = derive(
+            {"file": file, "includes": includes},
+            cmd,
+            build / "src/game" / "unit_fixes",
+            fixes.get(key),
+        )
+        if fix:
+            fixes[key] = fix
+        else:
+            unfixed.append((key, why))
+    body = [entry(k, fx) for k, fx in sorted(fixes.items())]
+    TOML.write_text(HEADER + "\n" + "\n\n".join(body) + "\n")
+    (build / "src/game/unfixed.tsv").write_text("".join(f"{k}\t{w}\n" for k, w in unfixed))
+    for key, why in unfixed:
+        print(f"shim_units: {key}: {why}")
     print(
-        f"shim_units: {len(dropped) - len(unfixed)} of {len(dropped)} dropped units build with a shim; "
-        f"{len(fixes)} entries ({', '.join(f'{k} {v}' for k, v in sorted(counts.items()))}); "
-        f"{len(unfixed)} left in {gen / 'unfixed.tsv'}"
+        f"shim_units: {len(failing)} failing units, {len(failing) - len(unfixed)} shimmed, {len(unfixed)} left"
     )
 
 

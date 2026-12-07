@@ -20,7 +20,7 @@ Outputs:
   loader names an image by where it lands and the word it writes there first.
 
     tools/prefix_image.py --elf image.elf --prefix ov_etc_game_01__ --resident gen/resident.ld \
-        --out gen/ov/etc_game_01 a.o b.o
+        --out gen/ov/etc_game_01 a.o b.o   (objects or archives of them)
 """
 
 from __future__ import annotations
@@ -196,7 +196,32 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="output path without extension")
     ap.add_argument("objects", nargs="*", type=Path)
     args = ap.parse_args()
+    with tempfile.TemporaryDirectory() as unpacked:
+        args.objects = unpack(args.objects, Path(unpacked), args.ar)
+        run(args)
 
+
+def unpack(inputs: list[Path], into: Path, ar: str) -> list[Path]:
+    """The object files of the inputs: an archive is extracted, an object is taken as it is."""
+    objects = []
+    for i, path in enumerate(inputs):
+        if path.suffix != ".a":
+            objects.append(path)
+            continue
+        if path.read_bytes()[:8] == b"!<thin>\n":  # Meson's archives name their objects
+            names = subprocess.run(
+                [ar, "t", str(path)], capture_output=True, text=True, check=True
+            ).stdout.split()
+            objects += [Path(n).resolve() for n in names]  # relative to the build root
+            continue
+        folder = into / str(i)
+        folder.mkdir()
+        subprocess.run([ar, "x", str(path.resolve())], cwd=folder, check=True)
+        objects += sorted(folder.glob("*.o"))
+    return objects
+
+
+def run(args: argparse.Namespace) -> None:
     elf = Elf32(args.elf)
     defined, absolute = image_symbols(elf)
     resident = resident_names(args.resident, args.sym_prefix)

@@ -6,9 +6,11 @@ on:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Fetch toml++
@@ -17,30 +19,60 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib ninja-build
-      - uses: astral-sh/setup-uv@v6
+          sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Meson
+        run: uv tool install meson
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-linux-${{ hashFiles('**/meson.build', '.gitmodules') }}
+          restore-keys: ccache-linux-
       - name: make check (no decomp, no game data)
         run: make check BOF3_DECOMP_DIR=/nonexistent
 
   windows:
-    runs-on: windows-2022
+    runs-on: windows-latest
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW32
           install: >-
-            git mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja
+            git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
       - name: Fetch toml++
         run: git submodule update --init third_party/tomlplusplus
-      - name: Build the port core (x86, large-address-aware)
+      - name: Configure
+        run: meson setup build/win32 -Ddecomp_dir=/nonexistent
+      - name: Build
+        run: meson compile -C build/win32
+      - name: Test (maps PS1 RAM at 0x80000000 and the scratchpad)
+        run: meson test -C build/win32 --print-errorlogs
+
+  windows-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Fetch toml++
+        run: git submodule update --init third_party/tomlplusplus
+      - name: Install the MinGW-w64 i686 cross compilers and wine
         run: |
-          cmake -S . -B build/win32 -G Ninja -DBOF3_DECOMP_DIR=/nonexistent
-          cmake --build build/win32 --target bof3_core bof3_disc bof3_os bof3_dev bof3_map_test
-      - name: Map PS1 RAM at 0x80000000 and the scratchpad
-        run: build/win32/bof3_map_test.exe
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-i686 ninja-build wine32:i386 wine
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Meson
+        run: uv tool install meson
+      - name: Configure
+        run: meson setup build/win32 --cross-file cross/i686-mingw.ini -Ddecomp_dir=/nonexistent
+      - name: Build
+        run: meson compile -C build/win32
+      - name: Test under wine
+        run: meson test -C build/win32 --print-errorlogs

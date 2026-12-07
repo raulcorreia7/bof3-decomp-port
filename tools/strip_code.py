@@ -15,7 +15,7 @@ COPY_ENTRY = 0
 def layouts(gen: Path) -> dict[tuple[int, int], tuple[int, int]]:
     found = {}
     entries = [e for e in json.loads((gen / "resident.json").read_text()).values()]
-    entries += [json.loads(p.read_text()) for p in sorted((gen / "ov").glob("*.json"))]
+    entries += [json.loads(p.read_text()) for p in sorted(gen.glob("ov_*.json"))]
     for entry in entries:
         destination, first_word, code_begin, code_end = entry["layout"]
         if code_end > code_begin:

@@ -64,7 +64,7 @@ void FirstRun(const std::filesystem::path& settings_dir) {
                  ".cue on bof3)\n"
                  "    - extracted files:  a folder with SYSTEM.CNF, SLUS_004.22 and BIN/,\n"
                  "                        given with --disc FOLDER or placed beside bof3\n"
-                 "  To remember it, write  disc = \"/path/to/it\"  in %s\n",
+                 "  To remember it, write  [disc] path = \"/path/to/it\"  in %s\n",
                  bof3::generated::kDiscIdentity.serial,
                  (settings_dir / kSettingsFile).string().c_str());
 }

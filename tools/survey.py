@@ -6,9 +6,9 @@ The list holds what only the decomp can change: units the port cannot build even
 port-side shim (the build's gen/unfixed.tsv, from tools/shim_units.py), the port-side shims by
 kind (each deletable once the decomp has one clean form) and the seams the port asks for.
 
-    tools/survey.py fixes --build build/i686 --out build/survey/DECOMP-FIXES.md
+    tools/survey.py fixes --build build/meson --out build/survey/DECOMP-FIXES.md
     tools/survey.py vram --decomp ../bof3/decomp
-    tools/survey.py hazards --build build/i686
+    tools/survey.py hazards --build build/meson
 
 `hazards` compiles every game unit with the warnings that find each class: indexes past a
 declared size (the attract crash), value-returning functions that fall off their end and void
@@ -60,9 +60,14 @@ Byte-neutral changes that make a native build seamless for any port, in priority
 
 def fixes(build: Path, out: Path) -> None:
     unfixed = [
-        line.split("\t", 1) for line in (build / "gen" / "unfixed.tsv").read_text().splitlines()
+        line.split("\t", 1)
+        for line in (
+            (build / "src" / "game" / "unfixed.tsv").read_text().splitlines()
+            if (build / "src" / "game" / "unfixed.tsv").exists()
+            else []
+        )
     ]
-    entries = read(ROOT / "cmake" / "unit_fixes.toml", Path("/")).values()
+    entries = read(ROOT / "src" / "game" / "unit_fixes.toml").values()
     counts = {kind: sum(len(getattr(e, kind)) for e in entries) for kind in KINDS}
 
     lines = [
@@ -77,7 +82,7 @@ def fixes(build: Path, out: Path) -> None:
         "",
         "## Port-side shims",
         "",
-        f"{len(entries)} units build through an entry in the port's `cmake/unit_fixes.toml`. "
+        f"{len(entries)} units build through an entry in the port's `src/game/unit_fixes.toml`. "
         "Each can go once the decomp has one form a modern compiler takes:",
         "",
     ]
@@ -167,8 +172,8 @@ def hazards(build: Path, jobs: int, out: Path) -> None:
     """Writes out/<class>.txt per class and out/BOUNDS.tsv (file, line, array, declared size,
     largest index read); prints the counts."""
     commands = json.loads((build / "compile_commands.json").read_text())
-    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
-    patched = build / "gen" / "patched"
+    decomp = Path(json.loads((build / "src" / "game" / "probe.json").read_text())["decomp"])
+    patched = build / "src" / "game" / "patched"
     units = [c for c in commands if c["file"].startswith((str(decomp), str(patched)))]
 
     def relative(path: str) -> str:
@@ -224,7 +229,7 @@ def count_errors(build: Path, jobs: int, rewrite) -> None:
     """Compiles every game unit with `rewrite` applied to its argv; prints failing units, errors
     by class (distinct sites, a few examples) and records whose size assert fails."""
     commands = json.loads((build / "compile_commands.json").read_text())
-    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
+    decomp = Path(json.loads((build / "src" / "game" / "probe.json").read_text())["decomp"])
     units = [c for c in commands if c["file"].startswith(str(decomp))]
 
     def errors(entry: dict) -> list[str]:
@@ -262,7 +267,7 @@ def count_errors(build: Path, jobs: int, rewrite) -> None:
 
 def psyz_headers(build: Path, jobs: int, psyz: Path) -> None:
     """Every game unit against PsyZ's SDK headers in place of PsyQ 3.7's."""
-    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
+    decomp = Path(json.loads((build / "src" / "game" / "probe.json").read_text())["decomp"])
     dropped = (str(decomp / "include" / "psyq"), str(ROOT / "src" / "sdk" / "psyq37"))
 
     # Two collisions measured apart from the rest: the decomp includes "psyq/libgte.h" by path,

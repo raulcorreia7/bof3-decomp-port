@@ -59,7 +59,7 @@ On a first launch with no disc found, `bof3` opens a folder picker and remembers
   a new platform, finding where it parts from the PS1.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md): how to change it, what changed.
 - [docs/status.md](docs/status.md): the checklist. [docs/observe.md](docs/observe.md): headless runs
-  and reports. [docs/dev/](docs/dev): working notes.
+  and reports. [docs/dev/qol.md](docs/dev/qol.md): the quality-of-life catalogue.
 
 This is a fan project, not affiliated with or endorsed by Capcom or Sony. *Breath of Fire* belongs
 to Capcom. PsyZ's terms apply to what it contributes (MPL-2.0 library sources, MIT tools, no licence

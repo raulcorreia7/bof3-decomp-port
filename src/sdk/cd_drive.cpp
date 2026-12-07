@@ -76,10 +76,11 @@ constexpr std::size_t kSubmodeOffset = 18;
 constexpr std::size_t kAddressOffset = 12;
 constexpr std::size_t kUserOffset = 24;
 constexpr std::size_t kHeaderGetSize = 12;
-constexpr double kVSyncRate = 60000.0 / 1001.0;
-constexpr double kSingleSpeedSectors = 75.0;
-constexpr double kDoubleSpeedSectors = 150.0;
-constexpr double kMaxBudget = 16.0;
+constexpr std::uint64_t kVSyncRateNum = 60000;
+constexpr std::uint64_t kVSyncRateDen = 1001;
+constexpr std::uint64_t kSingleSpeedSectors = 75;
+constexpr std::uint64_t kDoubleSpeedSectors = 150;
+constexpr std::uint64_t kMaxBudgetNum = 16 * kVSyncRateNum;
 constexpr std::size_t kSectorUserSize = 2048;
 constexpr std::size_t kResultBytes = 8;
 
@@ -111,7 +112,7 @@ struct Drive {
     unsigned getsector_calls = 0;
     std::uint8_t filter_file = 0;
     std::uint8_t filter_channel = 0;
-    double budget = 0.0;
+    std::uint64_t budget_num = 0;
     bool reading = false;
     bool valid = false;
     bool consumed = false;
@@ -253,18 +254,16 @@ void AttachDiscDrive(DiscSource& source) {
 }
 
 void DeliverCdSectors() {
-    g_drive.budget =
-        std::min(g_drive.budget +
-                     (((CD_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors : kSingleSpeedSectors) /
-                      kVSyncRate),
-                 kMaxBudget);
-    while (g_drive.budget >= 1.0 && g_drive.reading) {
+    const std::uint64_t rate =
+        (CD_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors : kSingleSpeedSectors;
+    g_drive.budget_num = std::min(g_drive.budget_num + (rate * kVSyncRateDen), kMaxBudgetNum);
+    while (g_drive.budget_num >= kVSyncRateNum && g_drive.reading) {
         if (!g_drive.valid && !LoadSector()) {
             CD_status |= kStatError;
-            g_drive.budget = 0.0;
+            g_drive.budget_num = 0;
             return;
         }
-        g_drive.budget -= 1.0;
+        g_drive.budget_num -= kVSyncRateNum;
         if (IsAdpcm(g_drive.raw.data())) {
             if (PassesFilter(g_drive.raw.data())) {
                 cd::XaPlay(g_drive.raw.data());
@@ -274,7 +273,7 @@ void DeliverCdSectors() {
             continue;
         }
         if (!CD_cbready) {
-            g_drive.budget = 0.0;
+            g_drive.budget_num = 0;
             return;
         }
         std::array<std::uint8_t, kResultBytes> result{};
@@ -283,7 +282,7 @@ void DeliverCdSectors() {
         FinishSector();
     }
     if (!g_drive.reading) {
-        g_drive.budget = 0.0;
+        g_drive.budget_num = 0;
     }
 }
 

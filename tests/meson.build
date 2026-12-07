@@ -64,3 +64,13 @@ test(
         cpp_args: port_warnings,
     ),
 )
+
+test(
+    'snapshot',
+    executable(
+        'bof3_snapshot_test',
+        'core/snapshot_test.cpp',
+        dependencies: [core_dep],
+        cpp_args: port_warnings,
+    ),
+)

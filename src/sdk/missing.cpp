@@ -8,6 +8,7 @@ extern "C" {
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void SsUtSetReverbDepth(short left, short right);
+void SeAutoVol(short voice, short start, short end, short time);
 void SetAutoVol(short voice);
 extern void (*_autovol)(short voice);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 extern char _svm_auto_kof_mode;  // NOLINT(bugprone-reserved-identifier): PsyZ's name
@@ -110,18 +111,8 @@ void SsSepReplay(short access, short seq) {
     _SsSndReplay(access, seq);
 }
 
-void SsSepSetDecrescendo([[maybe_unused]] short a, [[maybe_unused]] short b,
-                         [[maybe_unused]] short c, [[maybe_unused]] long d) {
-    bof3::Stub("SsSepSetDecrescendo");
-}
-
 void SsSetRVol(short left, short right) {
     SsUtSetReverbDepth(left, right);
-}
-
-void SeAutoVol([[maybe_unused]] short a, [[maybe_unused]] short b, [[maybe_unused]] short c,
-               [[maybe_unused]] short d) {
-    bof3::Stub("SeAutoVol");
 }
 
 short SsUtAutoVol(short voice, short start_vol, short end_vol, short delta_time) {

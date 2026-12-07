@@ -67,8 +67,20 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 
 Audio, 2026-12-07: `--audio-out` pulls the one mixer (`Psyz_SpuPullSamples`; effects, and XA through
 libcd) once per VSync. Seed 1001, 1200 frames: 20.02 s of audio, silent until 5 s, then sound
-effects (peak 20,727 of 32,767) to 10 s. No music yet: PsyZ's sequencer entry points (`_SsSeqPlay`,
-`_SsNoteOn`) are not implemented.
+effects (peak 20,727 of 32,767) to 10 s.
+
+Music, 2026-12-07: the port's own libsnd sequencer (`src/sdk/snd/libsnd.c`) replaces PsyZ's `libsnd.c`
+(46 `NOT_IMPLEMENTED` stubs; 22 entry points written, the rest of libsnd stays PsyZ's retail-matching C).
+`_SsSeqPlay` reads the SEQ stream, one tick per VSync, and dispatches through the game's own `SsFCALL` table
+(`SND_SeqInstallFuncs`: note on, program change, pitch bend, meta, main volume, pan, damper, NRPN loop
+markers); notes key PsyZ's SPU voices, so there is still one mixer. Seed 1001, 3000 frames: the first
+sequence starts at 29 s (tempo 82, then 180), 470 note events, 50.05 s of audio, peak 32,766 with 92 of
+4.4 M samples at the SPU's own 16-bit saturation (no sample reaches 32,767). Not yet measured against
+psx-machine: per-frame voice events and sample correlation (the oracle comparison is the next step).
+Known gaps: damper pedal (`_SsContDamper` accepts and ignores), expression (the game installs no handler),
+pitch bend is not remembered for later notes, auto pan and auto volume are linear ramps written without
+the oracle, tempo uses exact fractions where retail rounds units per VSync. Listen:
+`.cache/bof3-swarm/port-1206/audio/music-seed1001-3000f.wav`.
 
 ### 5. Quality of life
 
@@ -115,8 +127,6 @@ longer needs.
 | SDK entry on retail layouts (struct-width bridge) |          36 | packets, ordering tables and DRAWENV in the game's 32-bit layout                                                                                                                                                                                                                                                                                  | as above; then these files go                                                |
 | SDK entry PsyZ lacks, served by the port          |          16 | `ApplyMatrixSV`, `CdSearchFile`, `ChangeTh`, `CloseTh`, `EnterCriticalSection`, `ExitCriticalSection`, `GetSp`, `MulMatrix2`, `OpenTh`, `SetInitPadFlag`, `SetSp`, `SsSepPause`, `SsSepReplay`, `SsSetAutoKeyOffMode`, `SsUtAutoVol`, `__main`                                                                                                    | upstream each to PsyZ                                                        |
 | stub: `Exec (logo movie skipped)`                 |           1 | should run LOGO.EXE (the logo movie) as a native module, then return; logs once when hit                                                                                                                                                                                                                                                          | implement it                                                                 |
-| stub: `SsSepSetDecrescendo`                       |           1 | should fade one SEP sequence's volume down over a number of ticks; logs once when hit                                                                                                                                                                                                                                                             | implement it                                                                 |
-| stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                                                                                                                                                                                 | implement it                                                                 |
 | fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:337) reads 0x00000000 (kernel RAM on the PS1); the host cannot map the first 64 KB, so the access runs once on the KSEG0 copy                                                                                                                                                                                              | stays while retail reads kernel RAM through a null pointer                   |
 | port patch to a game unit (`patches/`)            |           0 | none                                                                                                                                                                                                                                                                                                                                              | each header names the decomp change that drops it                            |
 | resident static aliased (`bof3_static_<ADDR>`)    |         111 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                                                                                                                                                              | stays: the alias is how the image table names a file-local function          |

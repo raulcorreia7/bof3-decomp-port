@@ -7,6 +7,8 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Music: the port plays the game's own sequences (SEQ and SEP) through the one SPU mixer.
+
 - Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on
   the first launch; the disc is checked against the US release.
 - The window title, a window size that is remembered, and key bindings in `bof3.toml`

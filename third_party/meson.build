@@ -3,6 +3,7 @@ sdl_build = meson.project_build_root() / 'third_party/sdl'
 sdl_toolchain = meson.project_source_root() / 'cross' / (
     is_windows ? 'i686-mingw.cmake' : 'i686-linux.cmake'
 )
+sdl_toolchain_args = is_32bit ? ['-DCMAKE_TOOLCHAIN_FILE=' + sdl_toolchain] : []
 cmake = find_program('cmake')
 ccache = find_program('ccache', required: false)
 sdl_launcher = ccache.found() ? [
@@ -16,7 +17,7 @@ run_command(
     sdl_build,
     '-G',
     'Ninja',
-    '-DCMAKE_TOOLCHAIN_FILE=' + sdl_toolchain,
+    sdl_toolchain_args,
     '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_POSITION_INDEPENDENT_CODE=OFF',
     '-DSDL_SHARED=OFF',

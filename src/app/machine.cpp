@@ -4,10 +4,12 @@
 #include "core/log.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
+#if UINTPTR_MAX == 0xFFFFFFFFu
 #include "dev/call_redirect.h"
+#include "os/memory.h"
+#endif
 #include "disc/disc_source.h"
 #include "game/images.h"
-#include "os/memory.h"
 #include "sdk/cd.h"
 #include "sdk/kernel.h"
 
@@ -27,17 +29,23 @@
 extern "C" {
 extern std::uint32_t g_SysStartupReturn;
 extern std::uint32_t D_80190C60;
+extern const std::uint32_t g_EmiSlotLbas[];
 void SYS_Main(void);
 }
 
 namespace bof3 {
 namespace {
 constexpr std::string_view kExePath = "SLUS_004.22";
+constexpr std::size_t kEmiSlotCount = 887;
 
 bool MapAddressSpace() {
+#if UINTPTR_MAX == 0xFFFFFFFFu
     constexpr std::uint32_t kPage = 0x1000U;
     return os::MapFixed(kRamBase, kRamSize, "main RAM") &&
            os::MapFixed(kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
+#else
+    return true;
+#endif
 }
 
 bool LoadExecutable(DiscSource& disc) {
@@ -78,33 +86,42 @@ void RunGame() {
 
 std::uint8_t* HostAddress(std::uint32_t address, std::size_t size) {
     if (address - kRamBase < kRamSize && size <= kRamBase + kRamSize - address) {
-        return reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(address));
+        return HostPointer(address);
     }
     if (address - kScratchpadBase < kScratchpadSize &&
         size <= kScratchpadBase + kScratchpadSize - address) {
-        return reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(address));
+        return HostPointer(address);
     }
     return nullptr;
 }
 
 }
 
+#if UINTPTR_MAX == 0xFFFFFFFFu
 Machine::Machine() : overlays_{generated::kProgramImages, os::SetExecutable} {}
+#else
+Machine::Machine() : overlays_{generated::kProgramImages, nullptr} {}
+#endif
 
 std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit) {
     if (!LoadExecutable(disc)) {
         return nullptr;
     }
+    disc.BindSlotLbas({g_EmiSlotLbas, kEmiSlotCount});
     std::unique_ptr<Machine> machine{new Machine()};
     ResolveDiscImages(machine->overlays_, disc);
     if (!InstallProgramLoader(machine->overlays_) || !AttachDisc(disc)) {
         return nullptr;
     }
+#if UINTPTR_MAX == 0xFFFFFFFFu
     if (!InstallCallRedirect(machine->overlays_, on_exit)) {
         Log::Error("game",
                    "cannot install the call redirect on this platform; the game cannot run here");
         return nullptr;
     }
+#else
+    (void)on_exit;
+#endif
     if (!StartGame(RunGame)) {
         Log::Error("game", "cannot create the game's stack; free some memory and start again");
         return nullptr;

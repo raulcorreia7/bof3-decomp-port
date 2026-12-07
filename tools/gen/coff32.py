@@ -7,6 +7,7 @@ from elf32 import SHN_ABS, STT_FUNC, STT_OBJECT, Symbol
 
 IMAGE_FILE_MACHINE_I386 = 0x014C
 IMAGE_SCN_CNT_CODE = 0x00000020
+IMAGE_SCN_CNT_UNINITIALIZED_DATA = 0x00000080
 IMAGE_SCN_MEM_EXECUTE = 0x20000000
 IMAGE_SYM_CLASS_EXTERNAL = 2
 IMAGE_SYM_CLASS_STATIC = 3
@@ -17,7 +18,8 @@ SHN_COMMON = 0xFFF2
 class Coff32:
     def __init__(self, path: Path):
         self.path = Path(path)
-        d = self.path.read_bytes()
+        self.data = self.path.read_bytes()
+        d = self.data
         machine, nsects, _ts, symtab_off, nsyms, opt_size, _flags = struct.unpack_from(
             "<HHIIIHH", d, 0
         )
@@ -26,9 +28,12 @@ class Coff32:
 
         sec_base = 20 + opt_size
         sec_exec = [False]
+        self.sec_raw: list[tuple[int, int, bool]] = [(0, 0, True)]
         for i in range(nsects):
+            raw_size, raw_ptr = struct.unpack_from("<II", d, sec_base + i * 40 + 16)
             (chars,) = struct.unpack_from("<I", d, sec_base + i * 40 + 36)
             sec_exec.append(bool(chars & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE)))
+            self.sec_raw.append((raw_ptr, raw_size, bool(chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA)))
 
         strtab_off = symtab_off + nsyms * 18
         self.symbols: list[Symbol] = []
@@ -60,3 +65,15 @@ class Coff32:
             is_func = (sym_type & 0xF0) == IMAGE_SYM_DTYPE_FUNCTION or in_exec
             stype = STT_FUNC if is_func else STT_OBJECT
             self.symbols.append(Symbol(name, value, 0, stype, bind, shndx))
+
+    def read_u32(self, name: str) -> int | None:
+        for s in self.symbols:
+            if s.name != name or s.shndx <= 0 or s.shndx >= len(self.sec_raw):
+                continue
+            raw_ptr, raw_size, is_bss = self.sec_raw[s.shndx]
+            if is_bss or s.value + 4 > raw_size:
+                continue
+            off = raw_ptr + s.value
+            if off + 4 <= len(self.data):
+                return struct.unpack_from("<I", self.data, off)[0]
+        return None

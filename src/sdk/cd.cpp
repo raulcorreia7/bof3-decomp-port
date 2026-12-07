@@ -1,5 +1,6 @@
 #include "sdk/cd.h"
 
+#include "core/address_space.h"
 #include "core/call_hooks.h"
 #include "disc/disc_source.h"
 
@@ -65,7 +66,7 @@ void RouteCodeBytes(std::uint32_t begin, std::uint32_t end) {
 
 extern "C" {
 int CdGetSector(void* madr, int size) {
-    const auto begin = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(madr));
+    const std::uint32_t begin = bof3::GuestAddress(madr);
     const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * 4U);
     if (size <= 0 || std::cmp_greater(size, kSectorWords) || end <= g_code_begin ||
         g_code_end <= begin) {

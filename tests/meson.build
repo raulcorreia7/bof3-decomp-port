@@ -1,4 +1,14 @@
 test(
+    'frame_clock',
+    executable(
+        'bof3_frame_clock_test',
+        'core/frame_clock_test.cpp',
+        dependencies: [core_dep],
+        cpp_args: port_warnings,
+    ),
+)
+
+test(
     'gen',
     py,
     args: [

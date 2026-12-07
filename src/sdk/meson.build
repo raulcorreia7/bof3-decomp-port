@@ -1,10 +1,13 @@
 sdk_lib = static_library(
     'bof3_sdk',
     'cd.cpp',
+    'cd_drive.cpp',
+    'cd_xa.cpp',
     'gpu.cpp',
     'gpu_primitives.cpp',
     'kernel.cpp',
     'missing.cpp',
+    'movie.cpp',
     include_directories: 'include',
     dependencies: [
         core_dep,

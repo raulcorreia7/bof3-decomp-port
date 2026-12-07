@@ -57,6 +57,9 @@ void OverlayRegistry::SetIdentity(std::size_t index, std::uint32_t destination,
 
 const ProgramImage* OverlayRegistry::Find(std::uint32_t destination,
                                           std::uint32_t first_word) const {
+    if (first_word == 0) {
+        return nullptr;
+    }
     const auto found = std::ranges::find_if(images_, [&](const ProgramImage& image) {
         return image.HasCodeRange() && image.destination == destination &&
                image.first_word == first_word;
@@ -84,9 +87,11 @@ void OverlayRegistry::Activate(const ProgramImage& image) {
     if (IsInstalled(image)) {
         return;
     }
+#if UINTPTR_MAX == 0xFFFFFFFFu
     if (image.HasCodeRange()) {
         std::memset(HostPointer(image.code_begin), kTrapOpcode, image.code_end - image.code_begin);
     }
+#endif
     for (const ImageFunction& f : image.functions) {
         WriteHook(f.address, f.size, Body(f));
     }
@@ -143,11 +148,20 @@ std::vector<const ImageFunction*> OverlayRegistry::MissingBodies() const {
 }
 
 void OverlayRegistry::Forget(const ProgramImage& image) {
+    if (image.HasCodeRange()) {
+        ClearNativeRange(image.code_begin, image.code_end);
+#if UINTPTR_MAX == 0xFFFFFFFFu
+        std::memset(HostPointer(image.code_begin), kTrapOpcode, image.code_end - image.code_begin);
+#endif
+    }
     std::erase(installed_, &image);
     CountExecutablePages(image, -1);
 }
 
 void OverlayRegistry::CountExecutablePages(const ProgramImage& image, int delta) {
+    if (!set_executable_) {
+        return;
+    }
     for (std::uint32_t page : CodePages(image)) {
         int& users = executable_pages_[page];
         const bool was_executable = users > 0;

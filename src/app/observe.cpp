@@ -3,7 +3,9 @@
 #include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
+#if UINTPTR_MAX == 0xFFFFFFFFu
 #include "dev/call_redirect.h"
+#endif
 #include "sdk/stubs.h"
 
 #include "audio_out.h"
@@ -140,6 +142,7 @@ toml::array StubsHit() {
     return stubs;
 }
 
+#if UINTPTR_MAX == 0xFFFFFFFFu
 const char* NativeFunctionAt(std::uint32_t host_pc) {
     const char* name = "?";
     std::uint32_t best = 0;
@@ -155,15 +158,18 @@ const char* NativeFunctionAt(std::uint32_t host_pc) {
     }
     return name;
 }
+#endif
 
 toml::array LowReadsHit() {
     toml::array sites;
+#if UINTPTR_MAX == 0xFFFFFFFFu
     for (const LowRead& site : LowReads()) {
         sites.push_back(toml::table{{"function", NativeFunctionAt(site.host_pc)},
                                     {"host_pc", std::format("0x{:08X}", site.host_pc)},
                                     {"address", std::format("0x{:08X}", site.address)},
                                     {"hits", static_cast<std::int64_t>(site.hits)}});
     }
+#endif
     return sites;
 }
 
@@ -194,10 +200,20 @@ pthread_t g_game_thread;
 std::atomic<std::uintptr_t> g_hang_esp{0};
 
 void SampleStack([[maybe_unused]] int signal, [[maybe_unused]] siginfo_t* info, void* context) {
+#if defined(__x86_64__)
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+    g_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_RIP]);
+    g_hang_esp = static_cast<std::uintptr_t>(regs[REG_RSP]);
+    g_hang_depth = 1;
+#elif defined(__i386__)
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
     g_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_EIP]);
     g_hang_esp = static_cast<std::uintptr_t>(regs[REG_ESP]);
     g_hang_depth = 1;
+#else
+    (void)context;
+    g_hang_depth = 0;
+#endif
 }
 
 void ScanHangStack() {
@@ -301,8 +317,12 @@ void OnFrame() {
 
 void OnImagesChanged(const OverlayRegistry& registry) {
     g_state.registry = &registry;
-    for (std::size_t i = 0; i < g_state.images.size(); ++i) {
-        const ProgramImage& image = g_state.images[i];
+    const auto images = registry.All();
+    if (g_state.installed.size() != images.size()) {
+        g_state.installed.assign(images.size(), false);
+    }
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
         if (now && !g_state.installed[i]) {
             g_state.loaded.push_back({g_state.frame.load(), image.name});
@@ -335,6 +355,11 @@ void WriteReport(int status, const char* reason) {
     }
 #endif
     const auto missing = g_state.registry ? g_state.registry->MissingBodies().size() : 0;
+#if UINTPTR_MAX == 0xFFFFFFFFu
+    const auto low_read_sites = static_cast<std::int64_t>(LowReads().size());
+#else
+    const std::int64_t low_read_sites = 0;
+#endif
     const toml::table report{
         {"schema", 1},
         {"status", status},
@@ -343,7 +368,7 @@ void WriteReport(int status, const char* reason) {
         {"seed", static_cast<std::int64_t>(options.soak_seed)},
         {"images", LoadedImages()},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
-                               {"low_read_sites", static_cast<std::int64_t>(LowReads().size())}}},
+                               {"low_read_sites", low_read_sites}}},
         {"low_reads", LowReadsHit()},
         {"stubs", StubsHit()},
         {"frame_cpu_ms", toml::table{{"p50", Percentile(g_state.frame_cpu_ms, kP50)},

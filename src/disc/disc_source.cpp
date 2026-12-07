@@ -34,8 +34,7 @@ std::optional<std::filesystem::path> SingleCueIn(const std::filesystem::path& fo
     return cue;
 }
 
-std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate,
-                                          std::span<const LayoutFile> layout) {
+std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate) {
     std::error_code ec;
     if (std::filesystem::is_regular_file(candidate, ec) && candidate.extension() == ".cue") {
         return OpenCueImage(candidate);
@@ -45,7 +44,7 @@ std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate
     }
 
     if (HoldsExtractedDisc(candidate)) {
-        return OpenExtractedTree(candidate, layout);
+        return OpenExtractedTree(candidate);
     }
     const auto cue = SingleCueIn(candidate);
     return cue ? OpenCueImage(*cue) : nullptr;
@@ -71,13 +70,12 @@ std::optional<std::vector<std::uint8_t>> DiscSource::ReadFile(std::string_view p
     return data;
 }
 
-std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                       std::span<const LayoutFile> layout) {
+std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates) {
     for (const std::filesystem::path& candidate : candidates) {
         if (candidate.empty()) {
             continue;
         }
-        if (auto source = OpenCandidate(candidate, layout)) {
+        if (auto source = OpenCandidate(candidate)) {
             return source;
         }
     }

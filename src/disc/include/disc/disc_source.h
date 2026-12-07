@@ -20,12 +20,6 @@ struct DiscFile {
     std::uint32_t size;
 };
 
-struct LayoutFile {
-    const char* path;
-    std::uint32_t lba;
-    std::uint32_t size;
-};
-
 class DiscSource {
 public:
     DiscSource() = default;
@@ -36,6 +30,8 @@ public:
     virtual std::optional<DiscFile> Find(std::string_view path) = 0;
 
     virtual bool ReadSector(std::uint32_t lba, std::uint8_t* raw) = 0;
+
+    virtual void BindSlotLbas(std::span<const std::uint32_t> /*slot_lbas*/) {}
 
     [[nodiscard]] virtual std::filesystem::path Cue() const { return {}; }
 
@@ -48,11 +44,9 @@ std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue);
 
 bool HoldsExtractedDisc(const std::filesystem::path& folder);
 
-std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
-                                              std::span<const LayoutFile> layout);
+std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root);
 
-std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                       std::span<const LayoutFile> layout);
+std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates);
 
 struct IdentityFile {
     const char* path;

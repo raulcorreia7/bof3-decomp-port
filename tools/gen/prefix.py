@@ -49,6 +49,19 @@ def image_symbols(image: Image) -> dict[str, tuple[int, int, bool]]:
     return defined
 
 
+def read_first_word(path: Path, image: Image, prefix: str, sym_prefix: str) -> int:
+    at_load = [name for addr, name in image.data if addr == image.load]
+    if not at_load:
+        return 0
+    is_elf = path.read_bytes()[:4] == b"\x7fELF"
+    reader = Elf32(path) if is_elf else Coff32(path)
+    for name in at_load:
+        val = reader.read_u32(sym_prefix + prefix + name)
+        if val:
+            return val
+    return 0
+
+
 def object_symbols(path: Path, sym_prefix: str = "") -> list:
     is_elf = path.read_bytes()[:4] == b"\x7fELF"
     reader = Elf32(path) if is_elf else Coff32(path)
@@ -215,13 +228,14 @@ def run(args: argparse.Namespace) -> None:
         for addr, size, name in sorted(image.funcs)
     ]
     begin, end = image.code
+    first_word = read_first_word(obj, image, args.prefix, p)
     args.out.with_suffix(".json").write_text(
         json.dumps(
             {
                 "image": image.id,
                 "disc_id": image.disc_id,
                 "functions": entries,
-                "layout": [image.load, 0, begin, end],
+                "layout": [image.load, first_word, begin, end],
             }
         )
         + "\n"

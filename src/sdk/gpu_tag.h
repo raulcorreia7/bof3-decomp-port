@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/address_space.h"
+
 #include <cstdint>
 
 namespace bof3::sdk::gpu {
@@ -13,7 +15,7 @@ inline u32* Words(void* p) {
 }
 
 inline u32 Addr24(const void* p) {
-    return static_cast<u32>(reinterpret_cast<std::uintptr_t>(p)) & kTermAddr;
+    return bof3::GuestAddress(p) & kTermAddr;
 }
 
 inline void SetLen(void* p, u32 len) {

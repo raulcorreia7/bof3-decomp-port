@@ -42,12 +42,22 @@ constexpr std::size_t kCopyEntryType = 0;
 constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
 constexpr std::size_t kSectorUserOffset = 24;
 constexpr std::size_t kEmiHeaderSize = 16;
+constexpr std::size_t kEmiMagicOffset = 8;
+constexpr std::string_view kEmiMagic = "MATH_TBL";
 constexpr std::size_t kEmiEntrySize = 16;
+constexpr std::size_t kEmiSizeOffset = 0;
 constexpr std::size_t kEmiLoadArgOffset = 4;
 constexpr std::size_t kEmiFirstWordOffset = 8;
+constexpr std::size_t kEmiTypeOffset = 12;
 
 bof3::OverlayRegistry* g_registry;
 const bof3::ProgramImage* g_entry_image;
+
+std::uint16_t ReadLe16(const std::uint8_t* data) {
+    std::uint16_t value = 0;
+    std::memcpy(&value, data, sizeof(value));
+    return value;
+}
 
 std::uint32_t ReadLe32(const std::uint8_t* data) {
     std::uint32_t value = 0;
@@ -55,20 +65,47 @@ std::uint32_t ReadLe32(const std::uint8_t* data) {
     return value;
 }
 
+void ForgetClamped(std::uint32_t destination, std::uint32_t size) {
+    constexpr std::uint64_t kRamEnd = static_cast<std::uint64_t>(bof3::kRamBase) + bof3::kRamSize;
+    if (destination < bof3::kRamBase || destination >= kRamEnd || size == 0) {
+        return;
+    }
+    const std::uint64_t end =
+        std::min<std::uint64_t>(static_cast<std::uint64_t>(destination) + size, kRamEnd);
+    g_registry->ForgetOverlapping(destination, static_cast<std::uint32_t>(end));
+}
+
+bool TransferCoversCode(const bof3::ProgramImage& image, std::uint32_t destination,
+                        std::uint32_t size) {
+    if (!image.HasCodeRange()) {
+        return true;
+    }
+    const std::uint64_t end = static_cast<std::uint64_t>(destination) + size;
+    return destination <= image.code_begin && static_cast<std::uint64_t>(image.code_end) <= end;
+}
+
 std::vector<std::uint8_t> ReadEmiToc(bof3::DiscSource& disc, std::string_view path) {
     const auto file = disc.Find(path);
-    if (!file) {
+    if (!file || file->size < kEmiHeaderSize) {
         return {};
     }
     std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
     if (!disc.ReadSector(file->lba, raw.data())) {
         return {};
     }
-    const std::uint32_t count = ReadLe32(raw.data() + kSectorUserOffset);
-    const std::size_t needed = kEmiHeaderSize + (static_cast<std::size_t>(count) * kEmiEntrySize);
-    const std::size_t sectors = (needed + bof3::kSectorSize - 1) / bof3::kSectorSize;
+    const std::uint8_t* header = raw.data() + kSectorUserOffset;
+    if (std::memcmp(header + kEmiMagicOffset, kEmiMagic.data(), kEmiMagic.size()) != 0) {
+        return {};
+    }
+    const std::uint64_t count = ReadLe32(header);
+    const std::uint64_t needed = kEmiHeaderSize + (count * kEmiEntrySize);
+    if (needed > file->size) {
+        return {};
+    }
+    const auto sectors =
+        static_cast<std::size_t>((needed + bof3::kSectorSize - 1) / bof3::kSectorSize);
     std::vector<std::uint8_t> toc(sectors * bof3::kSectorSize);
-    std::memcpy(toc.data(), raw.data() + kSectorUserOffset, bof3::kSectorSize);
+    std::memcpy(toc.data(), header, bof3::kSectorSize);
     for (std::size_t s = 1; s < sectors; ++s) {
         if (!disc.ReadSector(file->lba + static_cast<std::uint32_t>(s), raw.data())) {
             return {};
@@ -83,9 +120,21 @@ std::vector<std::uint8_t> ReadEmiToc(bof3::DiscSource& disc, std::string_view pa
 
 extern "C" void Port_EmiLoadToRam() {
     if (g_EmiStep == 0) {
+        g_entry_image = nullptr;
         const std::uint32_t destination = g_EmiLoadArg;
-        g_registry->ForgetOverlapping(destination, destination + g_EmiBytesLeft);
-        g_entry_image = g_registry->Find(destination, g_EmiFirstWord);
+        const std::uint32_t bytes = g_EmiBytesLeft;
+        ForgetClamped(destination, bytes);
+        if (const bof3::ProgramImage* candidate = g_registry->Find(destination, g_EmiFirstWord)) {
+            if (TransferCoversCode(*candidate, destination, bytes)) {
+                g_entry_image = candidate;
+            } else {
+                bof3::Log::Warn("game",
+                                "skipping overlay \"{}\" at 0x{:08X}: transfer size 0x{:X} does "
+                                "not cover code [0x{:08X}, 0x{:08X})",
+                                candidate->name, destination, bytes, candidate->code_begin,
+                                candidate->code_end);
+            }
+        }
     }
 
     if (g_entry_image) {
@@ -103,8 +152,8 @@ extern "C" void Port_EmiLoadToRam() {
 
 extern "C" void Port_EmiLoadCompressed() {
     if (g_EmiStep == 0) {
-        const std::uint32_t destination = g_EmiLoadArg;
-        g_registry->ForgetOverlapping(destination, destination + g_EmiFirstWord);
+        g_entry_image = nullptr;
+        ForgetClamped(g_EmiLoadArg, g_EmiFirstWord);
     }
     EMI_LoadCompressed();
 }
@@ -123,7 +172,7 @@ long RunProgram(const bof3::ExecHeader& header) {
 void ResolveOneImage(bof3::OverlayRegistry& registry, bof3::DiscSource& disc,
                      std::unordered_map<std::string, std::vector<std::uint8_t>>& tocs,
                      std::size_t index, const bof3::ProgramImage& image) {
-    if (!image.disc_id || image.disc_id[0] == '\0') {
+    if (image.first_word != 0 || !image.disc_id || image.disc_id[0] == '\0') {
         return;
     }
     const std::string_view disc_id = image.disc_id;
@@ -151,8 +200,20 @@ void ResolveOneImage(bof3::OverlayRegistry& registry, bof3::DiscSource& disc,
     const std::size_t offset = kEmiHeaderSize + (entry * kEmiEntrySize);
     if (offset + kEmiEntrySize <= it->second.size()) {
         const std::uint8_t* row = it->second.data() + offset;
-        registry.SetIdentity(index, ReadLe32(row + kEmiLoadArgOffset),
-                             ReadLe32(row + kEmiFirstWordOffset));
+        const std::uint32_t entry_size = ReadLe32(row + kEmiSizeOffset);
+        const std::uint32_t load_arg = ReadLe32(row + kEmiLoadArgOffset);
+        const std::uint32_t first_word = ReadLe32(row + kEmiFirstWordOffset);
+        const std::uint16_t type = ReadLe16(row + kEmiTypeOffset);
+        if (type != kCopyEntryType || first_word == 0 ||
+            (image.destination != 0 && load_arg != image.destination) ||
+            !TransferCoversCode(image, load_arg, entry_size)) {
+            bof3::Log::Warn(
+                "game",
+                "ignoring mismatched TOC entry {} for \"{}\": type={}, load=0x{:08X}, size=0x{:X}",
+                disc_id, image.name, type, load_arg, entry_size);
+            return;
+        }
+        registry.SetIdentity(index, load_arg, first_word);
     }
 }
 
@@ -190,11 +251,25 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
     registry.Activate(*exe);
     const auto copy_handler = reinterpret_cast<std::uintptr_t>(&Port_EmiLoadToRam);
     WriteHook(handler->address, handler->size, reinterpret_cast<const void*>(copy_handler));
+#if UINTPTR_MAX == 0xFFFFFFFFu
     g_EmiEntryTypes[kCopyEntryType] = static_cast<std::uint32_t>(copy_handler);
     for (const std::size_t type : kCompressedEntryTypes) {
         g_EmiEntryTypes[type] =
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Port_EmiLoadCompressed));
     }
+#else
+    g_EmiEntryTypes[kCopyEntryType] = handler->address;
+    const auto lz_handler = std::ranges::find_if(exe->functions, [](const ImageFunction& f) {
+        return std::string_view(f.name) == "EMI_LoadCompressed";
+    });
+    if (lz_handler != exe->functions.end()) {
+        BindNativeFunction(lz_handler->address,
+                           reinterpret_cast<const void*>(&Port_EmiLoadCompressed));
+        for (const std::size_t type : kCompressedEntryTypes) {
+            g_EmiEntryTypes[type] = lz_handler->address;
+        }
+    }
+#endif
     SetProgramRunner(RunProgram);
     observe::OnImagesChanged(registry);
     return true;

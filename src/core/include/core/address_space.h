@@ -14,8 +14,21 @@ inline bool InRam(std::uint32_t address) {
     return address - kRamBase < kRamSize;
 }
 
+inline bool InScratchpad(std::uint32_t address) {
+    return address - kScratchpadBase < kScratchpadSize;
+}
+
+#if UINTPTR_MAX == 0xFFFFFFFFu
 inline std::uint8_t* HostPointer(std::uint32_t address) {
     return reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(address));
 }
+
+inline std::uint32_t GuestAddress(const void* host) {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(host));
+}
+#else
+std::uint8_t* HostPointer(std::uint32_t address);
+std::uint32_t GuestAddress(const void* host);
+#endif
 
 }

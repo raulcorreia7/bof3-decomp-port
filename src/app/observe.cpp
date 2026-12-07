@@ -300,8 +300,12 @@ void OnFrame() {
 
 void OnImagesChanged(const OverlayRegistry& registry) {
     g_state.registry = &registry;
-    for (std::size_t i = 0; i < g_state.images.size(); ++i) {
-        const ProgramImage& image = g_state.images[i];
+    const auto images = registry.All();
+    if (g_state.installed.size() != images.size()) {
+        g_state.installed.assign(images.size(), false);
+    }
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
         if (now && !g_state.installed[i]) {
             g_state.loaded.push_back({g_state.frame.load(), image.name});

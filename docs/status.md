@@ -83,6 +83,14 @@ Optional and off by default, except the presentation basics: the IN and OPT rows
 | frames in lockstep on the route (boot, title, new game, field map)  |                                      0 |
 | hacks (the table below)                                             | 15 shimmed units, 0 patches, 0 dropped |
 
+Build tooling (measured per PR; the Rust `tools/reference` is not counted):
+
+| counter                     | 12-07 start |   now |
+| --------------------------- | ----------: | ----: |
+| tool files (tools/, 2 dirs) |          26 |    21 |
+| tool lines                  |       2,600 | 1,852 |
+| make verbs                  |          22 |    20 |
+
 Pointer-clean counters (they fall as the decomp types its data):
 
 | counter                                         |    now |

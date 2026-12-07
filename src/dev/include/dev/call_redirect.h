@@ -1,6 +1,4 @@
 // What happens when game code reaches memory the port did not prepare:
-//  - a call into a window whose image is not installed yet (the game loaded it since the
-//    last Refresh): installs it and resumes, counted as a fallback hit;
 //  - a call to a function with no native body, a jump into the middle of a function, a
 //    call to code no image holds: one line naming the function, its address and the
 //    caller, then exit status 3 (any other memory fault: exit status 4);
@@ -20,8 +18,5 @@ bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)(int status, 
 
 // Host instructions that read through a low pointer so far.
 std::size_t LowReadSites();
-
-// Calls that reached an image before Refresh had installed it.
-std::size_t FallbackHits();
 
 }  // namespace bof3

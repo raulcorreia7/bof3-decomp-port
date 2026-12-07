@@ -37,3 +37,4 @@ SetTile1 psyz_SetTile1
 SetTile8 psyz_SetTile8
 SetTile16 psyz_SetTile16
 CdSearchFile psyz_CdSearchFile
+CdGetSector psyz_CdGetSector

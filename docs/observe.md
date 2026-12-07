@@ -31,7 +31,7 @@ memory fault.
 | `frames`       | frames run                                                                        |
 | `seed`         | the input seed, 0 for none                                                        |
 | `images`       | `{frame, image}` for each program image installed, in order                       |
-| `counts`       | `no_native`, `low_read_sites`, `fallback_hits`                                    |
+| `counts`       | `no_native`, `low_read_sites`                                                     |
 | `stubs`        | `{name, calls}` for each SDK stub hit                                             |
 | `frame_cpu_ms` | `p50`, `p99` of process CPU time per frame                                        |
 | `stack`        | on a hang: the game thread's pc, then code addresses found on its stack           |

@@ -37,46 +37,22 @@ SEAMS = """\
 
 Byte-neutral changes that make a native build seamless for any port, in priority order.
 
-1. **"An EMI archive finished loading" notification (approved in principle).** Program overlays
-   reach RAM through the game's own streaming steps, so the port cannot tell when a window's code
-   changed. Every wait for a load polls `EMI_IsReady()`, which turns true at one assignment:
-   `src/engine/emi/loader/emi.c`, `EMI_UpdateStream`, `*read_progress = 3;`. *Form,* the only
-   such hook, one line after that assignment:
-
-   ```c
-   PORT_EMI_ARCHIVE_LOADED();
-   ```
-
-   defined once in `include/match/match.h` beside `HAND_ASM_MODEL`:
-
-   ```c
-   #if defined(BOF3_PORT)
-   void Port_EmiArchiveLoaded(void);
-   #define PORT_EMI_ARCHIVE_LOADED() Port_EmiArchiveLoaded()
-   #else
-   #define PORT_EMI_ARCHIVE_LOADED() ((void)0)
-   #endif
-   ```
-
-   It expands to nothing in the matching build, so the bytes are unchanged. *Removes:* the window
-   between a load finishing and the port's next refresh, and with it the fault fallback for
-   overlay calls.
-2. **Scratchpad through one accessor family.** Raw `0x1F80xxxx` literals beside `SCRATCH_PAD`,
+1. **Scratchpad through one accessor family.** Raw `0x1F80xxxx` literals beside `SCRATCH_PAD`,
    `SELF()`, `g_Self`, `SELF_SET` and `SP_*`. *Form:* every scratchpad access through
    `SCRATCH_PAD`-based views in one header. *Removes:* the fixed mapping at 0x1F800000, so a host
    that cannot map that page (64-bit, wasm) can move it.
-3. **Hardware and kernel addresses behind named macros.** `KERNEL_RAM` and casts of RAM literals
+2. **Hardware and kernel addresses behind named macros.** `KERNEL_RAM` and casts of RAM literals
    to pointers. *Form:* names in `include/psx/mem.h` that the port redefines in one header.
    *Removes:* the port's forced-include prelude.
-4. **One typedef for pointers stored in game memory.** Pointer members of records that live in
+3. **One typedef for pointers stored in game memory.** Pointer members of records that live in
    retail data, and the pointer/integer casts around them. *Form:* a `typedef u32 PsxPtr;`-style
    name (a plain pointer under MATCHING and on 32-bit hosts). *Removes:* the 32-bit host
    requirement, for later.
-5. **SDK calls only through the SDK headers.** Private prototypes of SDK functions in game sources
+4. **SDK calls only through the SDK headers.** Private prototypes of SDK functions in game sources
    (ratan2, GetGraphType, checkRECT, _SpuInit, SeAutoPan, SetAutoPan, SeAutoVol, ...). *Form:*
    declare them once in `include/psyq`. *Removes:* signature mismatches between the game's view
    and PsyZ's.
-6. **Compile-time switches.** MATCHING, NON_MATCHING, HAND_ASM_MODEL, BOF3_PORT (via match.h),
+5. **Compile-time switches.** MATCHING, NON_MATCHING, HAND_ASM_MODEL, BOF3_PORT (via match.h),
    ENGINE_LOCAL_DECLS and `BOF3_ASM_MATCH`. *Form:* fold `BOF3_ASM_MATCH` into MATCHING.
    *Removes:* one more switch a port has to know.
 """

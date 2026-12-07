@@ -17,11 +17,9 @@ inline constexpr std::uint8_t kTrapOpcode = 0xCC;  // int3
 // no native body, all traps.
 void WriteHook(std::uint32_t address, std::uint32_t size, const void* native);
 
+void SaveRetailCode(std::uint32_t address, const std::uint8_t* bytes, std::uint32_t size);
+
 // Copies the retail bytes the hook at [address, address + size) replaced into `out`.
 void CopyRetailCode(std::uint32_t address, std::uint32_t size, std::uint8_t* out);
-
-// Whether the hook WriteHook left at `address` is still there (the game has not loaded other
-// code over it).
-bool HookIntact(std::uint32_t address, std::uint32_t size, const void* native);
 
 }  // namespace bof3

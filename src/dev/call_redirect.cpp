@@ -1,5 +1,5 @@
-// The fault and trap diagnostics: an unserved call named with its caller, a call into a
-// window loaded since the last refresh installed and resumed, low-pointer reads served.
+// The fault and trap diagnostics: an unserved call named with its caller, low-pointer reads
+// served.
 #include "dev/call_redirect.h"
 
 #include "core/address_space.h"
@@ -34,7 +34,6 @@ constexpr std::size_t kMessageSize = 256;
 struct Redirect {
     OverlayRegistry* registry = nullptr;
     void (*on_exit)(int status, const char* what) = nullptr;
-    std::size_t fallback_hits = 0;
     std::array<std::uint32_t, kMaxLoggedLowReads> logged_low_reads{};
     std::size_t logged_low_read_count = 0;
 };
@@ -140,16 +139,8 @@ Message DescribeUnservedCall(const ImageFunction* function) {
     return what;
 }
 
-bool OnCallIntoRam(dev::FaultRegisters& regs, std::uint32_t pc) {
-    OverlayRegistry& registry = *g_redirect.registry;
-    registry.Refresh();
-
-    const ImageFunction* function = registry.FunctionAt(pc);
-    if (function && registry.InstalledFunctionCovering(pc, nullptr) == function) {
-        ++g_redirect.fallback_hits;
-        return true;  // resume at pc: the thunk is there now
-    }
-    Unserved(DescribeUnservedCall(function), pc, Caller(regs));
+[[noreturn]] void OnCallIntoRam(dev::FaultRegisters& regs, std::uint32_t pc) {
+    Unserved(DescribeUnservedCall(g_redirect.registry->FunctionAt(pc)), pc, Caller(regs));
 }
 
 bool OnTrap(dev::FaultRegisters& regs, std::uint32_t address) {
@@ -181,7 +172,7 @@ bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t addre
 
     const std::uint32_t pc = *regs.pc;
     if (InRam(pc)) {
-        return OnCallIntoRam(regs, pc);
+        OnCallIntoRam(regs, pc);
     }
     if (BeginLowAccess(regs, address)) {
         return true;
@@ -213,10 +204,6 @@ bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)(int status, 
 
 std::size_t LowReadSites() {
     return g_redirect.logged_low_read_count;
-}
-
-std::size_t FallbackHits() {
-    return g_redirect.fallback_hits;
 }
 
 }  // namespace bof3

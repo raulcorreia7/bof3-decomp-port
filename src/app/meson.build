@@ -18,6 +18,7 @@ bof3 = executable(
     'input_state.cpp',
     'main.cpp',
     'observe.cpp',
+    'program_loader.cpp',
     'window_state.cpp',
     gen_cpp,
     include_directories: ['../game/include'],

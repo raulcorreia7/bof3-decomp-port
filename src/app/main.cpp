@@ -16,6 +16,7 @@
 #include "disc_prompt.h"
 #include "input_state.h"
 #include "observe.h"
+#include "program_loader.h"
 #include "window_state.h"
 #include <psyz/audio.h>
 #include <psyz/input.h>
@@ -85,9 +86,6 @@ App* g_app;
 void Shutdown(int status, const char* why) {
     bof3::FlushWindowState();
     bof3::ReportStubs();
-    if (const std::size_t hits = bof3::FallbackHits()) {
-        std::fprintf(stderr, "bof3: %zu calls reached an image before it was installed\n", hits);
-    }
     bof3::observe::WriteReport(status, why);
     std::fflush(nullptr);
 }
@@ -267,9 +265,7 @@ bool LoadExecutable(bof3::DiscSource& disc) {
 
 // Installs the executable's thunks, audio, CD layer, diagnostics and VSync hook.
 bool PrepareToRun(App& app, bof3::DiscSource& disc) {
-    app.overlays.Refresh();
-    bof3::observe::OnImagesChanged(app.overlays);
-    if (!bof3::AttachDisc(disc)) {
+    if (!bof3::InstallProgramLoader(app.overlays) || !bof3::AttachDisc(disc)) {
         return false;
     }
     if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
@@ -295,12 +291,6 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
 }
 
 }  // namespace
-
-// The game finished loading an EMI archive: install the program images it brought.
-extern "C" void Port_EmiArchiveLoaded() {
-    g_app->overlays.Refresh();
-    bof3::observe::OnImagesChanged(g_app->overlays);
-}
 
 int main(int argc, char** argv) {
     static App app{};

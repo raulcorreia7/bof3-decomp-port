@@ -54,13 +54,24 @@ bool ColorWanted() {
 #endif
 }
 
+bool LocalTime(std::time_t seconds, std::tm& out) {
+#ifdef _WIN32
+    return localtime_s(&out, &seconds) == 0;
+#else
+    return localtime_r(&seconds, &out) != nullptr;
+#endif
+}
+
 std::string Stamp() {
     const auto now = std::chrono::system_clock::now();
     const auto since_epoch =
         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch());
     const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
-    const std::tm* local = std::localtime(&seconds);
-    return std::format("{:02}:{:02}:{:02}.{:03}", local->tm_hour, local->tm_min, local->tm_sec,
+    std::tm local{};
+    if (!LocalTime(seconds, local)) {
+        return "00:00:00.000";
+    }
+    return std::format("{:02}:{:02}:{:02}.{:03}", local.tm_hour, local.tm_min, local.tm_sec,
                        static_cast<int>(since_epoch.count() % kMillisecondsPerSecond));
 }
 
@@ -145,6 +156,10 @@ bool Open(const std::filesystem::path& file) {
     }
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
+    if (sink.file != nullptr) {
+        EmitRepeats(sink);
+        std::fclose(sink.file);
+    }
     sink.file = opened;
     sink.path = file;
     return true;

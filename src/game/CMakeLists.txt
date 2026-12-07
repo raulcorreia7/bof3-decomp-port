@@ -39,7 +39,6 @@ if(CMAKE_AR)
 endif()
 find_program(BOF3_AR NAMES ${_ar_candidates} REQUIRED)
 
-set(_shim_dir "${CMAKE_CURRENT_SOURCE_DIR}/compat")
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/bof3_port.h")
 set(_resident_images "exe/slus_004_22" "emi/etc/game/00")
 set(_gen_py "${PROJECT_SOURCE_DIR}/tools/gen.py")
@@ -87,15 +86,10 @@ set(_game_c_args
     -fno-pic
     -fkeep-static-functions
     -fdata-sections
-    -DBOF3_PORT
-    -DHAND_ASM_MODEL=1
-    -DLANGUAGE_C
-    -D_LANGUAGE_C
+    -DTARGET_PSX=0
     "SHELL:-include \"${_prelude}\""
-    "-I${_shim_dir}"
     "-I${_bof3_decomp_resolved}/src"
     "-I${_bof3_decomp_resolved}/include"
-    "SHELL:-isystem \"${_bof3_decomp_resolved}/include/psyq\""
 )
 
 string(REPLACE ";" "__BOF3_SEMI__" _units_escaped "${_units_stdout}")
@@ -161,6 +155,7 @@ foreach(_line IN LISTS _units_lines)
                 C_STANDARD_REQUIRED ON
                 C_EXTENSIONS ON
         )
+        target_link_libraries(${_kind} PRIVATE bof3_psyq_compat)
         target_compile_options(${_kind} PRIVATE ${_game_c_args} ${_unit_opts})
     endif()
 endforeach()

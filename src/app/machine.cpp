@@ -63,8 +63,9 @@ void SetPads(const Pads& pads) {
     constexpr unsigned kByteMask = 0xFFU;
     std::array<char, PSYZ_PAD_BUF_LEN> port1{};
     port1[1] = kDigitalPad;
-    port1[2] = static_cast<char>(~pads.port1 & kByteMask);
-    port1[3] = static_cast<char>(~(pads.port1 >> kButtonShift) & kByteMask);
+    const unsigned mask = pads.port1;
+    port1[2] = static_cast<char>((~mask) & kByteMask);
+    port1[3] = static_cast<char>((~(mask >> kButtonShift)) & kByteMask);
     Psyz_PadsSet(0, port1.data(), static_cast<int>(port1.size()));
     std::array<char, PSYZ_PAD_BUF_LEN> disconnected{};
     disconnected.fill(static_cast<char>(kByteMask));

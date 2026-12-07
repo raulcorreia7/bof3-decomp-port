@@ -90,6 +90,16 @@ class ResidentStaticsTests(unittest.TestCase):
         self.assertNotIn("/", name)
         self.assertTrue(name.endswith(".h"))
 
+    def test_matches_use_asm_static_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "unit.c"
+            src.write_text("USE_ASM static void asm_helper(void) {}\n")
+            found = resident_statics.find(
+                [("src/exe/unit.c", src)], {"asm_helper": (0x80020000, 16)}
+            )
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0].alias, "bof3_static_80020000")
+
 
 class PrefixTests(unittest.TestCase):
     def test_coff_object_symbols_and_single_parse_per_object(self) -> None:

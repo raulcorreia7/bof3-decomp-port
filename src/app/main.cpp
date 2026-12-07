@@ -55,10 +55,19 @@ std::optional<bof3::InputScript> ReadInputScript(const std::filesystem::path& pa
     }
     std::string text;
     std::array<char, BUFSIZ> chunk{};
-    for (std::size_t n = 0; (n = std::fread(chunk.data(), 1, chunk.size(), file)) > 0;) {
+    for (;;) {
+        const std::size_t n = std::fread(chunk.data(), 1, chunk.size(), file);
         text.append(chunk.data(), n);
+        if (std::ferror(file) != 0 || std::feof(file) != 0 || n == 0) {
+            break;
+        }
     }
+    const bool failed = std::ferror(file) != 0;
     std::fclose(file);
+    if (failed) {
+        bof3::Log::Error("input", R"(cannot read "{}")", path.string());
+        return std::nullopt;
+    }
     bof3::InputScript script;
     std::string bad_word;
     if (!bof3::ParseInputScript(text, script, bad_word)) {

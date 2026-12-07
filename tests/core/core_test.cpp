@@ -73,7 +73,10 @@ int ExitStatusOfCall(std::uint32_t address) {
     const pid_t child = fork();
     if (child == 0) {
         const int null = open("/dev/null", O_WRONLY);
-        dup2(null, STDERR_FILENO);
+        if (null >= 0) {
+            dup2(null, STDERR_FILENO);
+            close(null);
+        }
         CallAt(address);
         _exit(0);
     }
@@ -545,6 +548,8 @@ void CheckRouteClockAndNeutrality() {
     CHECK(SampleInputScript(frame_script, 100, 200) == 0x0008U);
     CHECK(SampleInputScript(frame_script, 50, 100) == 0U);
     CHECK(!ParseInputScript("not_a_press\n", frame_script, error));
+    CHECK(!ParseInputScript("0008@100-104xyz\n", frame_script, error));
+    CHECK(!ParseInputScript("10000@100-104\n", frame_script, error));
 
     for (const InputSettingSpec& spec : InputSettingsRegistry()) {
         CHECK(spec.kind == SettingClass::Comfort);

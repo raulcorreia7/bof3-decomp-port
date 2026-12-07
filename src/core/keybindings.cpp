@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -568,6 +568,37 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
     return ParseKeybindings(text, out, error);
 }
 
+namespace {
+bool ParseExact(std::string_view text, auto& value, int base) {
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value, base);
+    return ec == std::errc{} && ptr == end;
+}
+
+bool ParseRouteWord(std::string_view word, RoutePress& out) {
+    const auto at = word.find('@');
+    if (at == std::string_view::npos) {
+        return false;
+    }
+    const auto dash = word.find('-', at + 1);
+    if (dash == std::string_view::npos) {
+        return false;
+    }
+    std::uint16_t mask = 0;
+    long from = 0;
+    long until = 0;
+    if (!ParseExact(word.substr(0, at), mask, 16) ||
+        !ParseExact(word.substr(at + 1, dash - (at + 1)), from, 10) ||
+        !ParseExact(word.substr(dash + 1), until, 10)) {
+        return false;
+    }
+    out = {mask, from, until};
+    return true;
+}
+
+}
+
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error) {
     out = InputScript{};
     std::istringstream lines{std::string(text)};
@@ -581,14 +612,12 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         std::istringstream words(line);
         std::string word;
         while (words >> word) {
-            unsigned mask = 0;
-            long from = 0;
-            long until = 0;
-            if (std::sscanf(word.c_str(), "%x@%ld-%ld", &mask, &from, &until) != 3) {
+            RoutePress press{};
+            if (!ParseRouteWord(word, press)) {
                 error = word;
                 return false;
             }
-            out.presses.push_back({static_cast<std::uint16_t>(mask), from, until});
+            out.presses.push_back(press);
         }
     }
     return true;

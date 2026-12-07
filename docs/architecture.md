@@ -102,9 +102,8 @@ overlay is open the shell does not call `RunFrame`, so game time stops.
 
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
 
-1. **Game C.** The unit is compiled as is, with `src/game/bof3_port.h` forced first and the PsyQ 3.7
-   headers from the decomp's `include/psyq` (a system include path, the SDK's own files), found
-   through `src/game/compat` first.
+1. **Game C.** The unit is compiled as is with `-DTARGET_PSX=0`, `src/game/bof3_port.h` forced
+   first, and the port's clean-room PsyQ headers (`src/game/compat/psyq`, a system include path).
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
    `src/sdk/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
@@ -233,17 +232,6 @@ Measured, not planned. Each needs the decomp's help, so they wait for its typed-
 
 ## SDK headers
 
-The game compiles against the decomp's `include/psyq` (the PsyQ 3.7 headers as shipped, a system
-include path) and its `include/types.h`. PsyZ's headers build PsyZ and `src/sdk` only. The one port
-header on the game's path is `src/game/compat/inline_c.h`, found before the SDK's file of the same
-name:
-
-- `#include_next <inline_c.h>` keeps every macro the game does not use as the SDK wrote it. The
-  SDK's file has no include guard, so a second include would undo the lines below; this header has
-  one.
-- `gte_ldv0`, `gte_ldv3c`, `gte_rtps`, `gte_rtpt`, `gte_stsxy`, `gte_stsxy2`, `gte_stsxy3` and
-  `gte_stszotz` are MIPS inline assembly in the SDK, which a host cannot run. Each is redefined on
-  PsyZ's GTE data and command registers; the register numbers and commands are the macro's own.
-
-No other SDK header is replaced. `asm.h` needs no stand-in: the game builds with `-DLANGUAGE_C`,
-which hides the register names that collide with C members.
+The game compiles against `src/game/compat/psyq/` (`bof3_psyq_compat`, MIT-licensed clean-room
+fixed-width headers on `-isystem`) and the decomp's `include/types.h`. PsyZ's headers build PsyZ and
+`src/sdk` only. See [docs/compat-headers.md](compat-headers.md).

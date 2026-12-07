@@ -1,16 +1,12 @@
 #include "disc/disc_source.h"
 
-#include "sha1.h"
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
-#include <format>
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -82,15 +78,6 @@ std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> ca
         }
     }
     return nullptr;
-}
-
-std::string Sha1Hex(std::span<const std::uint8_t> data) {
-    std::string hex;
-    hex.reserve(2 * disc::kSha1Size);
-    for (const std::uint8_t byte : disc::Sha1(data)) {
-        hex += std::format("{:02x}", byte);
-    }
-    return hex;
 }
 
 }

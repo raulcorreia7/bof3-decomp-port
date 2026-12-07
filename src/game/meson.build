@@ -1,7 +1,6 @@
 shim_dir = meson.current_source_dir() / 'compat'
 prelude = meson.current_source_dir() / 'bof3_port.h'
 resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
-gen_py = meson.project_source_root() / 'tools/gen.py'
 gen_dir_py = meson.project_source_root() / 'tools/gen'
 
 image_args = []

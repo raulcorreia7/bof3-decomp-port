@@ -68,6 +68,7 @@ foreach s : psyz_list.stdout().strip().split('\n')
         'src/psyz/libcd.c',
         'src/psyz/libsnd.c',
         '../decomp/src/libsnd/ssstop.c',
+        '../decomp/src/libsnd/decres.c',
     ]
         psyz_sources += psyz_root / s
     endif

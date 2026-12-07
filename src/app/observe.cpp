@@ -44,6 +44,10 @@
 #include <toml++/toml.hpp>
 
 namespace bof3::observe {
+
+extern "C" const char __executable_start;  // NOLINT
+extern "C" const char etext;  // NOLINT
+
 namespace {
 constexpr int kHangSeconds = 20;
 constexpr std::size_t kLogTailLines = 20;
@@ -186,9 +190,6 @@ constexpr std::size_t kScanWords = 2048;
 std::array<std::uintptr_t, kMaxStack> g_hang_stack{};
 std::atomic<int> g_hang_depth{-1};
 pthread_t g_game_thread;
-
-extern "C" const char __executable_start;  // NOLINT: the linker's names for the text bounds
-extern "C" const char etext;  // NOLINT
 
 std::atomic<std::uintptr_t> g_hang_esp{0};
 

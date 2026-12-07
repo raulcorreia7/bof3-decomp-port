@@ -59,11 +59,9 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW32
-          update: true
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
-            mingw-w64-i686-cmake mingw-w64-i686-python python-yaml
-            mingw-w64-i686-python-yaml
+            mingw-w64-i686-cmake mingw-w64-i686-python
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -76,6 +74,10 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - name: Install the Python packages
+        run: |
+          python3 -m ensurepip --upgrade
+          python3 -m pip install --no-warn-script-location pyyaml
       - name: Configure
         run: |
           printf '[binaries]\npython3 = %s\n' "'$(cygpath -am /mingw32/bin/python3.exe)'" > native-win32.ini

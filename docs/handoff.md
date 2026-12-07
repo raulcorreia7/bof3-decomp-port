@@ -275,7 +275,9 @@ overrides; `make lint` uses all cores). The binary is `build/*/src/app/bof3`. `t
 now builds with `ninja -k 0`, reads the failing units from the compile database and keys entries by
 `image:function`; it is untested against a real failing unit (no failing unit exists).
 
-CI files need a Meson job (needs workflow scope; not done).
+`make decomp-bump` (`tools/decomp_bump.sh`, pin in `decomp.rev`): follows the decomp's public main, runs the build, `make check`, soak seeds 1001 and 1002, drops unneeded shims (`tools/shim_units.py --unused`, `--drop`), commits and opens an auto-merge PR; on red it appends to DECOMP-FIXES.md and exits 1. Tested only on the already-current path; the green and red paths are untested until the first real bump.
+
+CI is Meson on `linux`, MSYS2 on `windows`, and `windows-cross` (MinGW under wine) as an extra.
 
 Not started (owner asks received, in order): module merge and naming review, comment stripping,
 tools folded into one entry point, architecture-neutral build, settings registry and command line,

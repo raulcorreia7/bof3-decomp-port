@@ -2,44 +2,14 @@
 # tools/shim_units.py from the compiler's errors (tools/unit_fixes.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
 
-["emi/etc/game/00:Actor_SpawnFromDefRow"]
-hide_in = ["slus/data.h g_GameAreaId"]
-
-["exe/slus_004_22:D_80181B00"]
-hide = ["g_CharSlot"]
-
-["emi/world03/area135/14:Area_BlackShipCameraLowerStep"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world03/area135/14:D_801F61F8"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world03/area135/14:g_AreaBlackShipGateStepHandlers"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world03/area135/14:g_AreaBlackShipPanelModeHandlers"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world03/area135/14:g_AreaBlackShipQueueHandlers"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world03/area135/14:g_AreaBlackShipLiftHandlers"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
-["emi/world04/area199/13:func_801F2CC0"]
-declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
-
 ["emi/battle/battle/15:Battle_APPanelOpen"]
 declare = ["static void Battle_DrawSelectionFrame(s16 x, s16 y, s32 width, s16 height, u8 color, u8 mask)"]
 
 ["emi/etc/commu02/08:FairyCasino_DrawCellUnderline"]
 declare = ["static void FairyCasino_DrawCursorTriangle(s32 x, s32 y)", "static void FairyCasino_DrawFramePiece(s32 x, s32 y, s32 index)", "static void Fairy_DrawHeaderMessage(void)", "static void Fairy_DrawCellSprite(s16 x, s16 y, s32 index)", "static void Fairy_DrawCursorTriangle(s32 x, s32 y, s32 bright)"]
+
+["emi/etc/game/00:Actor_SpawnFromDefRow"]
+hide_in = ["slus/data.h g_GameAreaId"]
 
 ["emi/etc/start/08:Menu_DispatchStep"]
 includes = ["unit_fixes/party_cursor_view.h"]
@@ -54,3 +24,33 @@ hide = ["D_80148594"]
 
 ["emi/scenario/scena08/00:Actor_Wait"]
 declare = ["static void Scene_BillboardSpawn(void)", "static void func_801F81F4(u16 value)", "static void func_801F8534(void)"]
+
+["emi/world03/area135/14:Area_BlackShipCameraLowerStep"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world03/area135/14:D_801F61F8"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world03/area135/14:g_AreaBlackShipGateStepHandlers"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world03/area135/14:g_AreaBlackShipLiftHandlers"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world03/area135/14:g_AreaBlackShipPanelModeHandlers"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world03/area135/14:g_AreaBlackShipQueueHandlers"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["emi/world04/area199/13:func_801F2CC0"]
+declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
+
+["exe/slus_004_22:D_80181B00"]
+hide = ["g_CharSlot"]

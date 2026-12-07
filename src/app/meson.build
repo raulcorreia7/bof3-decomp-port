@@ -31,7 +31,7 @@ app_lib = static_library(
     cpp_args: port_warnings,
 )
 
-if is_32bit and built
+if build_game
     gen_cpp = [program_images_cpp]
     link_args = no_pie + [
         '-static-libstdc++',

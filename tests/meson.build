@@ -1,3 +1,15 @@
+test(
+    'gen',
+    py,
+    args: [
+        '-m',
+        'unittest',
+        'discover',
+        '-s',
+        meson.project_source_root() / 'tools/tests',
+    ],
+)
+
 if is_32bit
     map_test = executable(
         'bof3_map_test',

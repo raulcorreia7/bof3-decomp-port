@@ -1,3 +1,4 @@
+#include "core/log.h"
 #include "disc/disc_source.h"
 
 #include "disc_path.h"
@@ -131,20 +132,30 @@ public:
         if (slot_lbas.empty()) {
             return;
         }
+        if (slot_lbas.size() < 2) {
+            Log::Warn("disc",
+                      "extracted tree slot table has {} entry (need at least 2 for root files)",
+                      slot_lbas.size());
+            return;
+        }
         const std::vector<std::string> subfiles = CollectSubfiles(index_);
+        const std::size_t sub_slots = slot_lbas.size() - 2;
+        const std::size_t sub_limit = std::min(subfiles.size(), sub_slots);
+        if (subfiles.size() != sub_slots) {
+            Log::Warn("disc",
+                      "extracted tree has {} subfiles for {} slot LBAs; binding the first {}",
+                      subfiles.size(), sub_slots, sub_limit);
+        }
         std::vector<TreeFile> bound;
-        const std::size_t sub_limit = std::min(subfiles.size(), slot_lbas.size());
         bound.reserve(sub_limit + 2);
         for (std::size_t i = 0; i < sub_limit; ++i) {
             bound.push_back({.path = subfiles[i],
                              .lba = slot_lbas[i],
                              .size = FileSize(index_.at(subfiles[i]))});
         }
-        if (slot_lbas.size() >= 2) {
-            BindRoot(bound, index_, "SYSTEM.CNF", slot_lbas[slot_lbas.size() - 2]);
-            if (!boot_exe_.empty()) {
-                BindRoot(bound, index_, boot_exe_, slot_lbas[slot_lbas.size() - 1]);
-            }
+        BindRoot(bound, index_, "SYSTEM.CNF", slot_lbas[slot_lbas.size() - 2]);
+        if (!boot_exe_.empty()) {
+            BindRoot(bound, index_, boot_exe_, slot_lbas[slot_lbas.size() - 1]);
         }
         std::ranges::sort(bound, {}, &TreeFile::lba);
         files_ = std::move(bound);

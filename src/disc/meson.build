@@ -6,9 +6,11 @@ disc_lib = static_library(
     'extracted_tree.cpp',
     'sha1.cpp',
     include_directories: 'include',
+    dependencies: [log_dep],
     cpp_args: port_warnings,
 )
 disc_dep = declare_dependency(
+    dependencies: [log_dep],
     include_directories: 'include',
     link_with: disc_lib,
 )

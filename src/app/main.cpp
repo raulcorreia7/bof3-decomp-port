@@ -166,12 +166,11 @@ bof3::Pads ScriptInput(const App& app) {
     return {.port1 = buttons};
 }
 
-std::optional<bof3::Pads> AfterFrame() {
+bof3::Pads AfterFrame() {
     bof3::PollWindowState();
-    bof3::PollInputState();
+    bof3::Pads pads{.port1 = bof3::PollInputState()};
     bof3::PumpAudioOut();
     bof3::observe::OnFrame();
-    std::optional<bof3::Pads> pads;
     if (g_app->options.soak_seed != 0) {
         pads = SoakInput(*g_app);
     } else if (!g_app->options.input_script.empty()) {
@@ -334,7 +333,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::optional<bof3::Pads> pads;
+    bof3::Pads pads;
     while (machine->RunFrame(pads).running) {
         pads = AfterFrame();
     }

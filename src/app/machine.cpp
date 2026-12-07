@@ -20,7 +20,6 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,15 +51,18 @@ bool LoadExecutable(DiscSource& disc) {
     return true;
 }
 
-void SetPad(std::uint16_t buttons) {
+void SetPads(const Pads& pads) {
     constexpr char kDigitalPad = 0x41;
     constexpr int kButtonShift = 8;
     constexpr unsigned kByteMask = 0xFFU;
-    std::array<char, PSYZ_PAD_BUF_LEN> frame{};
-    frame[1] = kDigitalPad;
-    frame[2] = static_cast<char>(~buttons & kByteMask);
-    frame[3] = static_cast<char>(~(buttons >> kButtonShift) & kByteMask);
-    Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
+    std::array<char, PSYZ_PAD_BUF_LEN> port1{};
+    port1[1] = kDigitalPad;
+    port1[2] = static_cast<char>(~pads.port1 & kByteMask);
+    port1[3] = static_cast<char>(~(pads.port1 >> kButtonShift) & kByteMask);
+    Psyz_PadsSet(0, port1.data(), static_cast<int>(port1.size()));
+    std::array<char, PSYZ_PAD_BUF_LEN> disconnected{};
+    disconnected.fill(static_cast<char>(kByteMask));
+    Psyz_PadsSet(1, disconnected.data(), static_cast<int>(disconnected.size()));
 }
 
 void OnVSync() {
@@ -109,13 +111,11 @@ std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit) {
     return machine;
 }
 
-Frame Machine::RunFrame(const std::optional<Pads>& pads) {
+Frame Machine::RunFrame(const Pads& pads) {
     if (!running_) {
         return {.number = frame_, .running = false};
     }
-    if (pads) {
-        SetPad(pads->port1);
-    }
+    SetPads(pads);
     running_ = ResumeGame();
     if (running_) {
         ++frame_;

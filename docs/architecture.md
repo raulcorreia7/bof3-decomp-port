@@ -81,7 +81,7 @@ struct Frame { long number; bool running; };        // VSyncs so far; false once
 
 class Machine {
     static std::unique_ptr<Machine> Boot(DiscSource& disc, ExitFn on_exit);
-    Frame RunFrame(const std::optional<Pads>& pads);  // nullopt: the pads as the shell set them
+    Frame RunFrame(const Pads& pads);                 // the only input; port 2 is empty
     static bool Read(std::uint32_t address, std::span<std::uint8_t> out);  // RAM, scratchpad
     static bool Write(std::uint32_t address, std::span<const std::uint8_t> in);
     static std::span<const ProgramImage> Functions();  // image, name, PS1 address, native body
@@ -90,10 +90,13 @@ class Machine {
 ```
 
 To come, in this order: `Frame` gains the picture (the display area at 1x) and the frame's audio
-samples once the shell's presenter and mixer read them from it; `RunFrame` takes `Pads` only, when
-the shell's input produces them; `std::vector<std::uint8_t> Snapshot() const` and
-`bool Restore(std::span<const std::uint8_t>)` (PS1 RAM and scratchpad, PsyZ's data, the game's
-stack; refused for another build or disc).
+samples once the shell's presenter and mixer read them from it;
+`std::vector<std::uint8_t> Snapshot() const` and `bool Restore(std::span<const std::uint8_t>)` (PS1
+RAM and scratchpad, PsyZ's data, the game's stack; refused for another build or disc).
+
+Nothing inside the machine reads a device: the pads come only through `RunFrame` (PsyZ polls its own
+devices only when no pad was set since the last `VSync`, which `RunFrame` always does). While the
+overlay is open the shell does not call `RunFrame`, so game time stops.
 
 ## The life of a call
 

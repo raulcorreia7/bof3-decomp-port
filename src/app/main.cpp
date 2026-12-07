@@ -8,6 +8,7 @@
 #include "game/interface.h"
 #include "sdk/audio.h"
 #include "sdk/cd.h"
+#include "sdk/memcard.h"
 #include "sdk/stubs.h"
 
 #include "audio_out.h"
@@ -388,7 +389,9 @@ int main(int argc, char** argv) {
     bof3::InstallSdlLog();
     bof3::observe::Start(app.options, bof3::generated::kProgramImages);
 
-    const auto disc = OpenDisc(app, bof3::SettingsDir());
+    const auto settings_dir = bof3::SettingsDir();
+    bof3::ConfigureMemCards(bof3::ResolveSaveDir(settings_dir, !Windowed(app.options)));
+    const auto disc = OpenDisc(app, settings_dir);
     if (!disc) {
         return 2;
     }

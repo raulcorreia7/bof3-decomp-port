@@ -81,6 +81,7 @@ psyz_sources = []
 foreach s : psyz_list.stdout().strip().split('\n')
     if s not in [
         'src/psyz/libcd.c',
+        'src/psyz/libcard.c',
         'src/psyz/libsnd.c',
         '../decomp/src/libsnd/ssstop.c',
         '../decomp/src/libsnd/decres.c',
@@ -96,10 +97,7 @@ platform_sources = [
     'sdl3_gpu.c',
     'sdl3_software.c',
 ]
-platform_sources += is_windows ? ['plat_win.c', 'module_win.c'] : [
-    'plat_unix.c',
-    'module_unix.c',
-]
+platform_sources += is_windows ? ['module_win.c'] : ['module_unix.c']
 foreach s : platform_sources
     psyz_sources += psyz_root / 'src/platform' / s
 endforeach

@@ -46,11 +46,11 @@ def load_units(decomp: Path) -> list[dict]:
             elif arg.startswith("-I") and not arg.startswith("-I/"):
                 inc = arg[2:]
                 if inc not in (".", "include/psyq"):  # the port serves PsyZ's SDK headers
-                    includes.append(str((decomp / inc).resolve()))
+                    includes.append((decomp / inc).resolve().as_posix())
         src = (Path(entry["directory"]) / entry["file"]).resolve()
         if not src.exists():
             continue  # a stale entry for a unit the decomp moved
-        units.append({"image": image, "file": str(src), "includes": includes})
+        units.append({"image": image, "file": src.as_posix(), "includes": includes})
     units.sort(key=lambda u: (u["image"] or "", u["file"]))
     return units
 

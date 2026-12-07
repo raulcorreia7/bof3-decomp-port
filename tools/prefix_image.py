@@ -30,9 +30,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coff32 import Coff32  # noqa: E402
 from elf32 import SHN_ABS, STT_FUNC, Elf32  # noqa: E402
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -49,12 +51,13 @@ def fnv1a(data: bytes) -> int:
     return h
 
 
-def resident_names(path: Path) -> dict[str, int]:
+def resident_names(path: Path, sym_prefix: str = "") -> dict[str, int]:
     out = {}
     for line in path.read_text().splitlines():
         m = LD_LINE.match(line)
         if m:
-            out[m[1]] = int(m[2], 16)
+            name = m[1].removeprefix(sym_prefix) if sym_prefix else m[1]
+            out[name] = int(m[2], 16)
     return out
 
 
@@ -106,15 +109,23 @@ def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:
     return out
 
 
-def object_symbols(path: Path) -> list:
-    return [
-        s
-        for s in Elf32(path).symbols
-        if IDENT.match(s.name) and s.type not in (STT_SECTION, STT_FILE)
-    ]
+def object_symbols(path: Path, sym_prefix: str = "") -> list:
+    is_elf = path.read_bytes()[:4] == b"\x7fELF"
+    reader = Elf32(path) if is_elf else Coff32(path)
+    out = []
+    for s in reader.symbols:
+        if s.type in (STT_SECTION, STT_FILE):
+            continue
+        if sym_prefix:
+            if not s.name.startswith(sym_prefix):
+                continue
+            s = replace(s, name=s.name[len(sym_prefix) :])
+        if IDENT.match(s.name):
+            out.append(s)
+    return out
 
 
-def classify(objects, own, absolute, sdk, image_sdk):
+def classify(objects, own, absolute, sdk, image_sdk, sym_prefix=""):
     """(renamed, native functions, native data, static functions, referenced) over the objects."""
     renamed: set[str] = set()
     native_funcs: set[str] = set()
@@ -122,7 +133,7 @@ def classify(objects, own, absolute, sdk, image_sdk):
     local_funcs: set[str] = set()
     referenced: set[str] = set()
     for obj in objects:
-        for s in object_symbols(obj):
+        for s in object_symbols(obj, sym_prefix):
             # A name the objects define is the image's own whenever its ELF knows it.
             if not (
                 own(s.name)
@@ -162,13 +173,18 @@ def main() -> None:
     )
     ap.add_argument("--objcopy", default="objcopy")
     ap.add_argument("--ar", default="ar")
+    ap.add_argument(
+        "--sym-prefix",
+        default="",
+        help="target C symbol prefix in native objects and linker scripts (e.g. '_' on 32-bit Windows)",
+    )
     ap.add_argument("--out", type=Path, required=True, help="output path without extension")
     ap.add_argument("objects", nargs="*", type=Path)
     args = ap.parse_args()
 
     elf = Elf32(args.elf)
     defined, absolute = image_symbols(elf)
-    resident = resident_names(args.resident)
+    resident = resident_names(args.resident, args.sym_prefix)
     hashes = function_hashes(elf, defined)
 
     sdk = set(args.sdk.read_text().split()) if args.sdk else set()
@@ -178,7 +194,7 @@ def main() -> None:
     image_sdk = {
         s.name
         for obj in args.objects
-        for s in object_symbols(obj)
+        for s in object_symbols(obj, args.sym_prefix)
         if s.shndx != 0 and s.bind != STB_LOCAL and s.name in sdk
     }
 
@@ -190,16 +206,17 @@ def main() -> None:
         return name in absolute and resident.get(name) != absolute[name]
 
     renamed, native_funcs, native_data, local_funcs, referenced = classify(
-        args.objects, own, absolute, sdk, image_sdk
+        args.objects, own, absolute, sdk, image_sdk, args.sym_prefix
     )
 
+    p = args.sym_prefix
     args.out.parent.mkdir(parents=True, exist_ok=True)
     lib = args.out.with_suffix(".a")
     with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
         tmpdir = Path(tmp)
         syms = tmpdir / "redefine.txt"
-        syms.write_text("".join(f"{n} {args.prefix}{n}\n" for n in sorted(renamed)))
-        glob = [f"--globalize-symbol={args.prefix}{n}" for n in sorted(local_funcs)]
+        syms.write_text("".join(f"{p}{n} {p}{args.prefix}{n}\n" for n in sorted(renamed)))
+        glob = [f"--globalize-symbol={p}{args.prefix}{n}" for n in sorted(local_funcs)]
         outs = []
         for i, obj in enumerate(args.objects):
             out = tmpdir / f"{i:04d}_{obj.name}"
@@ -221,7 +238,7 @@ def main() -> None:
             continue
         addr = defined[name][0] if name in defined else absolute[name]
         if name in native_data or name in referenced:
-            lines.append(f"{args.prefix}{name} = 0x{addr:08X};")
+            lines.append(f"{p}{args.prefix}{name} = 0x{addr:08X};")
     args.out.with_suffix(".ld").write_text("\n".join(lines) + "\n")
 
     # Every function of the image; one whose unit did not build has no native body, so a

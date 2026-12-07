@@ -11,7 +11,28 @@ add_subdirectory(
 # The shim defines the PsyQ 3.7 entry points whose records differ from PsyZ's (GPU
 # packets, ordering tables, DRAWENV). A renamed copy of libpsyz.a keeps PsyZ's own
 # versions reachable as psyz_<name> and out of the way of the shim's.
-set(BOF3_PSYZ_RENAMES "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyz_renames.txt")
+# i386 PE/COFF spells every C symbol with a leading underscore; ELF does not.
+if(WIN32)
+    set(BOF3_SYM_PREFIX "_")
+else()
+    set(BOF3_SYM_PREFIX "")
+endif()
+set(BOF3_PSYZ_RENAMES_SRC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyz_renames.txt"
+)
+set(BOF3_PSYZ_RENAMES "${CMAKE_BINARY_DIR}/psyz_renames.txt")
+file(STRINGS "${BOF3_PSYZ_RENAMES_SRC}" renames REGEX "^[A-Za-z_]")
+list(
+    TRANSFORM renames
+    REPLACE "^([^ ]+) ([^ ]+)$" "${BOF3_SYM_PREFIX}\\1 ${BOF3_SYM_PREFIX}\\2"
+)
+list(JOIN renames "\n" renames)
+file(CONFIGURE OUTPUT "${BOF3_PSYZ_RENAMES}" CONTENT "${renames}\n" @ONLY)
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOF3_PSYZ_RENAMES_SRC}"
+)
 set(BOF3_PSYZ_LIB "${CMAKE_BINARY_DIR}/libpsyz_port.a")
 add_custom_command(
     OUTPUT "${BOF3_PSYZ_LIB}"
@@ -63,7 +84,7 @@ function(bof3_game_target target)
     target_compile_definitions(${target} PRIVATE ${BOF3_GAME_DEFINES})
     target_compile_options(
         ${target}
-        PRIVATE "SHELL:-include ${BOF3_GAME_PRELUDE}" ${BOF3_GAME_OPTIONS}
+        PRIVATE "SHELL:-include \"${BOF3_GAME_PRELUDE}\"" ${BOF3_GAME_OPTIONS}
     )
 endfunction()
 
@@ -92,16 +113,20 @@ endforeach()
 foreach(i IN LISTS BOF3_GAME_INCLUDES)
     list(APPEND probe_flags -I${i})
 endforeach()
-list(JOIN probe_flags " " probe_flags)
+set(probe_args)
+foreach(flag IN LISTS probe_flags)
+    list(APPEND probe_args "--probe-flag=${flag}")
+endforeach()
 execute_process(
     COMMAND
         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py"
-        ${BOF3_GEN_ARGS} --probe-cc "${CMAKE_C_COMPILER} ${CMAKE_C_FLAGS}"
-        --probe-flags "${probe_flags}" --unit-fixes
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml" --probe-report
-        "${BOF3_GEN}/dropped_units.txt" --cmake-out "${BOF3_GEN}/units.cmake"
-        --ld-out "${BOF3_GEN}/resident.ld" --entries-out
-        "${BOF3_GEN}/resident.json" --sdk-out "${BOF3_GEN}/sdk_names.txt"
+        ${BOF3_GEN_ARGS} "--sym-prefix=${BOF3_SYM_PREFIX}" --probe-cc
+        "${CMAKE_C_COMPILER}" "--probe-flags=${CMAKE_C_FLAGS}" ${probe_args}
+        --unit-fixes "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
+        --probe-report "${BOF3_GEN}/dropped_units.txt" --cmake-out
+        "${BOF3_GEN}/units.cmake" --ld-out "${BOF3_GEN}/resident.ld"
+        --entries-out "${BOF3_GEN}/resident.json" --sdk-out
+        "${BOF3_GEN}/sdk_names.txt"
     RESULT_VARIABLE gen_result
 )
 if(NOT gen_result EQUAL 0)
@@ -135,9 +160,10 @@ function(bof3_add_overlay image prefix elf)
         COMMAND
             "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/prefix_image.py" --elf "${elf}"
-            --prefix ${prefix} --resident "${BOF3_GEN}/resident.ld" --sdk
-            "${BOF3_GEN}/sdk_names.txt" --objcopy "${CMAKE_OBJCOPY}" --ar
-            "${CMAKE_AR}" --out "${out}" "$<TARGET_OBJECTS:${name}>"
+            --prefix ${prefix} "--sym-prefix=${BOF3_SYM_PREFIX}" --resident
+            "${BOF3_GEN}/resident.ld" --sdk "${BOF3_GEN}/sdk_names.txt"
+            --objcopy "${CMAKE_OBJCOPY}" --ar "${CMAKE_AR}" --out "${out}"
+            "$<TARGET_OBJECTS:${name}>"
         DEPENDS
             ${name}
             "$<TARGET_OBJECTS:${name}>"
@@ -159,6 +185,13 @@ bof3_game_target(bof3_game)
 
 get_property(overlay_archives GLOBAL PROPERTY BOF3_OVERLAY_ARCHIVES)
 get_property(overlay_entries GLOBAL PROPERTY BOF3_OVERLAY_ENTRIES)
+string(JOIN "\n" overlay_entries_text ${overlay_entries})
+file(
+    CONFIGURE
+    OUTPUT "${BOF3_GEN}/overlay_entries.txt"
+    CONTENT "${overlay_entries_text}\n"
+    @ONLY
+)
 get_property(overlay_scripts GLOBAL PROPERTY BOF3_OVERLAY_SCRIPTS)
 add_custom_command(
     OUTPUT "${BOF3_GEN}/program_images.cpp" "${BOF3_GEN}/overlays.ld"
@@ -166,9 +199,11 @@ add_custom_command(
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dispatch.py" --resident
         "${BOF3_GEN}/resident.json" --table-out "${BOF3_GEN}/program_images.cpp"
-        --ld-out "${BOF3_GEN}/overlays.ld" ${overlay_entries}
+        --ld-out "${BOF3_GEN}/overlays.ld" --entries-file
+        "${BOF3_GEN}/overlay_entries.txt"
     DEPENDS
         "${BOF3_GEN}/resident.json"
+        "${BOF3_GEN}/overlay_entries.txt"
         ${overlay_entries}
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dispatch.py"
     COMMENT "Writing the program image table"
@@ -204,6 +239,14 @@ target_include_directories(
 )
 target_compile_definitions(bof3_sdk PRIVATE __psyz)
 target_compile_options(bof3_sdk PRIVATE ${BOF3_WARNINGS})
+if(WIN32)
+    # mingw-w64's __readfsdword (GetCurrentFiber, inlined from minicoro) is a known
+    # -Warray-bounds false positive: the fs-segment read looks like a read of address 0.
+    set_source_files_properties(
+        src/sdk/kernel.cpp
+        PROPERTIES COMPILE_OPTIONS -Wno-array-bounds
+    )
+endif()
 target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 
 # --- app: the entry, the generated image glue and the game, linked as one binary ---------
@@ -228,7 +271,12 @@ target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${BOF3_WARNINGS}>)
 target_compile_definitions(bof3 PRIVATE __psyz)
 if(WIN32)
     # PS1 RAM sits at 0x80000000, above 2 GB: the process must be large-address-aware.
-    target_link_options(bof3 PRIVATE "LINKER:--large-address-aware")
+    # A fixed image base keeps the executable clear of the PS1 ranges the port maps.
+    target_link_options(
+        bof3
+        PRIVATE "LINKER:--large-address-aware" "LINKER:--disable-dynamicbase"
+    )
+    target_link_libraries(bof3 PRIVATE ws2_32)
 endif()
 # The game's globals resolve to their PS1 addresses through the generated scripts; a
 # script assignment overrides the object's own definition.
@@ -240,13 +288,17 @@ target_link_options(
         "LINKER:${BOF3_GEN}/overlays.ld"
 )
 if(overlay_archives)
-    target_link_options(
-        bof3
-        PRIVATE
-            "LINKER:--whole-archive"
-            ${overlay_archives}
-            "LINKER:--no-whole-archive"
+    # A response file keeps the 412 archive paths under Windows' command-line limit.
+    list(TRANSFORM overlay_archives PREPEND "\"" OUTPUT_VARIABLE rsp)
+    list(TRANSFORM rsp APPEND "\"")
+    list(JOIN rsp "\n" rsp)
+    file(
+        CONFIGURE
+        OUTPUT "${BOF3_GEN}/overlays.rsp"
+        CONTENT "-Wl,--whole-archive\n${rsp}\n-Wl,--no-whole-archive\n"
+        @ONLY
     )
+    target_link_options(bof3 PRIVATE "@${BOF3_GEN}/overlays.rsp")
 endif()
 target_link_libraries(
     bof3

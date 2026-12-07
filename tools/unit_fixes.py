@@ -65,14 +65,14 @@ class Fix:
             # The rename also covers a hand shim, which may include the header that clashes.
             pre = gen_dir / (re.sub(r"[^\w]", "_", str(self.unit)) + ".hide.h")
             write_if_changed(pre, "".join(f"#define {n} bof3_port_hidden_{n}\n" for n in self.hide))
-            args += ["-include", str(pre)]
+            args += ["-include", pre.as_posix()]
         for inc in self.includes:
             local = toml_dir / inc
-            args += ["-include", str(local.resolve()) if local.exists() else inc]
+            args += ["-include", local.resolve().as_posix() if local.exists() else inc]
         if self.hide_in or self.declare_first or self.declare or self.hide or self.lvalue:
             header = gen_dir / (re.sub(r"[^\w]", "_", str(self.unit)) + ".h")
             write_if_changed(header, shim_header(self, search))
-            args += ["-include", str(header)]
+            args += ["-include", header.as_posix()]
         return args
 
 
@@ -120,7 +120,7 @@ def leading_includes(unit: Path, search: list[Path]) -> list[str]:
         found = resolve(m[2], m[1] == '"', unit, search)
         if found is None or not guarded(found):
             break
-        out.append(f'"{found}"')
+        out.append(f'"{found.as_posix()}"')
     return out
 
 
@@ -184,6 +184,6 @@ def read(path: Path | None, decomp: Path) -> dict[str, Fix]:
         return {}
     fixes = {}
     for unit, row in tomllib.loads(path.read_text()).items():
-        f = decomp / unit
-        fixes[str(f)] = Fix(f, **{k: row.get(k, []) for k in KINDS})
+        f = (decomp / unit).resolve()
+        fixes[f.as_posix()] = Fix(f, **{k: row.get(k, []) for k in KINDS})
     return fixes

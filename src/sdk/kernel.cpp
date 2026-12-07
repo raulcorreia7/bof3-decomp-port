@@ -11,7 +11,14 @@
 
 #define MINICORO_IMPL
 #define MCO_NO_MULTITHREAD
+#ifdef _WIN32
+// Avoid colliding with Win32's EnterCriticalSection(LPCRITICAL_SECTION) from <windows.h>.
+#define EnterCriticalSection Win32EnterCriticalSection
+#endif
 #include <minicoro.h>
+#ifdef _WIN32
+#undef EnterCriticalSection
+#endif
 
 extern "C" {
 void PS1_EnterCriticalSection(void);

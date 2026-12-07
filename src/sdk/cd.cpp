@@ -71,14 +71,20 @@ namespace bof3 {
 bool AttachDisc(DiscSource& source) {
     g_source = &source;
     if (const auto cue = source.Cue(); !cue.empty()) {
-        if (Psyz_CdSetDiskPath(cue.string().c_str()) == 0) {
+        // PsyZ splits the CUE folder on '/', so normalize separators on Windows.
+        const std::string path = cue.generic_string();
+        if (Psyz_CdSetDiskPath(path.c_str()) == 0) {
             return true;
         }
-        std::fprintf(stderr, "bof3: PsyZ cannot read the CUE sheet %s\n", cue.string().c_str());
+        std::fprintf(stderr, "bof3: PsyZ cannot read the CUE sheet %s\n", path.c_str());
         return false;
     }
     Psyz_CdSetReadCB(ReadSector);
     return true;
+}
+
+bool ReadDiscSector(std::uint32_t lba, std::uint8_t* raw) {
+    return g_source && g_source->ReadSector(lba, raw);
 }
 
 void DeliverCdSectors() {

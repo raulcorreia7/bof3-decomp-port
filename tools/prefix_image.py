@@ -74,9 +74,13 @@ def image_symbols(elf: Elf32) -> tuple[dict, dict]:
             or s.type in (STT_SECTION, STT_FILE)
         ):
             continue
-        if s.shndx == SHN_ABS:
+        if s.shndx == SHN_ABS and not in_own_code(elf, s):
             if s.bind != STB_LOCAL:
                 absolute[s.name] = s.value
+            continue
+        if s.shndx == SHN_ABS:  # a function of this image the decomp's script pins by address
+            seen.setdefault(s.name, set()).add(s.value)
+            defined[s.name] = (s.value, s.size, True)
             continue
         if s.shndx == 0 or s.shndx >= len(elf.sections) or not elf.sections[s.shndx].alloc:
             continue
@@ -87,6 +91,18 @@ def image_symbols(elf: Elf32) -> tuple[dict, dict]:
         if len(values) > 1:
             del defined[name]  # ambiguous inside the image: leave it to the compiler
     return defined, absolute
+
+
+def in_own_code(elf: Elf32, s) -> bool:
+    """A sized function symbol whose address lies in one of the image's code sections."""
+    return (
+        s.type == STT_FUNC
+        and s.size > 0
+        and any(
+            sec.alloc and sec.exec and sec.addr <= s.value < sec.addr + sec.size
+            for sec in elf.sections
+        )
+    )
 
 
 def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:

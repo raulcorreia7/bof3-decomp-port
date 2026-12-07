@@ -76,7 +76,7 @@ A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
    headers from the decomp's `include/psyq` (a system include path, the SDK's own files), found
    through `src/game/compat` first.
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
-   `src/sdk/psyz_renames.txt` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
+   `src/sdk/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
    which reads the retail 32-bit packet layout.
 1. **PsyZ.** libgpu queues the transfer for its GPU model; libetc's `VSync` presents and runs the
    port's VSync hook (the CD sectors due).
@@ -126,7 +126,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 | decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |
 | `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                              |
-| `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                   |
+| `src/sdk/psyz_renames.h`                | declarative | `-include` of PsyZ's own build, so it defines the renamed names              |
 | the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
 
 ## Settings and saves

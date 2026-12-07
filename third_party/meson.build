@@ -97,6 +97,8 @@ psyz_lib = static_library(
     psyz_sources,
     c_args: [
         '-D__psyz',
+        '-include',
+        meson.project_source_root() / 'src/sdk/psyz_renames.h',
         '-D_FILE_OFFSET_BITS=64',
         '-fmacro-prefix-map=' + meson.project_source_root() / 'third_party/psyz/=',
     ],
@@ -105,41 +107,11 @@ psyz_lib = static_library(
     override_options: ['c_std=gnu11'],
 )
 
-psyz_renames = custom_target(
-    'psyz_renames',
-    input: meson.project_source_root() / 'src/sdk/psyz_renames.txt',
-    output: 'psyz_renames.txt',
-    command: [
-        py,
-        meson.project_source_root() / 'tools/gen.py',
-        'psyz',
-        'renames',
-        '@INPUT@',
-        '@OUTPUT@',
-        sym_prefix,
-    ],
-)
-psyz_port = custom_target(
-    'psyz_port',
-    input: [psyz_lib, psyz_renames],
-    output: 'libpsyz_port.a',
-    command: [
-        py,
-        meson.project_source_root() / 'tools/gen.py',
-        'psyz',
-        'rename-lib',
-        find_program('objcopy'),
-        find_program('ar'),
-        '@INPUT1@',
-        '@INPUT0@',
-        '@OUTPUT@',
-    ],
-)
 psyz_headers = declare_dependency(
     include_directories: include_directories(psyz_includes, is_system: true),
     compile_args: ['-D__psyz'],
 )
 psyz_dep = declare_dependency(
-    link_with: psyz_port,
+    link_with: psyz_lib,
     dependencies: [sdl_dep, psyz_libs],
 )

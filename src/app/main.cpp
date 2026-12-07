@@ -6,6 +6,7 @@
 #include "disc/disc_source.h"
 #include "game/images.h"
 #include "game/interface.h"
+#include "sdk/audio.h"
 #include "sdk/cd.h"
 #include "sdk/memcard.h"
 #include "sdk/stubs.h"
@@ -78,6 +79,7 @@ struct App {
     bof3::InputScript script;
     long frame = 0;
     long vsyncs = 0;
+    long last_audio_vsyncs = 0;
 };
 
 App* g_app;
@@ -148,7 +150,11 @@ bof3::Pads AfterFrame() {
     VSyncCallbacks(kVSyncClockChannel, CountVSync);
     bof3::PollWindowState();
     bof3::Pads pads{.port1 = bof3::PollInputState()};
-    bof3::PumpAudioOut();
+    const long delta = g_app->vsyncs - g_app->last_audio_vsyncs;
+    const auto vsyncs = static_cast<std::uint64_t>(delta > 0 ? delta : 1);
+    g_app->last_audio_vsyncs = g_app->vsyncs;
+    bof3::PumpAudioOut(vsyncs);
+    bof3::PumpLiveAudio(vsyncs);
     bof3::AdvanceSpuLog();
     bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {

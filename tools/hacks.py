@@ -214,10 +214,12 @@ def generated_rows(build: Path) -> list[Row]:
 FIXED_ROWS = [
     Row(
         "compiler switches that keep the PS1 meaning",
-        "2",
+        "4",
         "`-fno-aggressive-loop-optimizations`: retail loops index past a declared size "
-        "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`",
-        "the decomp declares the retail sizes",
+        "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; "
+        "`-fno-tree-dse -fno-dse`: stores through a name declared inside a larger object "
+        "(`Game_PlaceParty`, `&D_80145EC8 - 1` in `g_Game`) are deleted otherwise",
+        "the decomp declares the retail sizes and one object per retail object",
     ),
     Row(
         "fault handler: call before install",

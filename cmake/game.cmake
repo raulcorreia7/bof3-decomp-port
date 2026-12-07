@@ -56,6 +56,9 @@ set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM,
 # and an index past an array's declared size reads the memory after it (retail loops do: the
 # optimiser must not assume they stop inside the bounds, nor turn a null dereference into a trap).
+# -fno-tree-dse -fno-dse: retail code stores through a pointer to a name the decomp declares as
+# its own object inside a larger one (Game_PlaceParty: `&D_80145EC8 - 1` inside g_Game); GCC
+# treats the store as out of bounds and deletes it.
 # -fkeep-static-functions: handler tables in retail data reach static functions the C never
 # calls by name; kept bodies also keep the standard calling convention the dispatcher needs.
 set(BOF3_GAME_DEFINES BOF3_PORT LANGUAGE_C _LANGUAGE_C)
@@ -67,6 +70,8 @@ set(BOF3_GAME_OPTIONS
     -fno-delete-null-pointer-checks
     -fno-aggressive-loop-optimizations
     -fno-isolate-erroneous-paths-dereference
+    -fno-tree-dse
+    -fno-dse
     -fno-pic
     -fkeep-static-functions
 )

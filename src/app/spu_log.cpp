@@ -22,6 +22,7 @@ void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value) {
     __real_Psyz_SpuWrite(reg_offset, value);
 }
 }
+
 // NOLINTEND(bugprone-reserved-identifier)
 
 namespace bof3 {
@@ -34,7 +35,9 @@ bool OpenSpuLog(const std::filesystem::path& file) {
     return g_log != nullptr;
 }
 
-void AdvanceSpuLog() { ++g_frame; }
+void AdvanceSpuLog() {
+    ++g_frame;
+}
 
 void CloseSpuLog() {
     if (g_log != nullptr) {

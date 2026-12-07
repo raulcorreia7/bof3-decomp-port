@@ -81,12 +81,25 @@ example `spulog`, port log from `bof3 --spu-log FILE`; same route `tests/routes/
 frames, aligned at the first key-on, transfer protocol writes and idle per-tick flushes removed
 because their count depends on the VSyncs per frame, not on the sound). Identical prefix, in
 register writes after the first note: 475 before the changes below, 508 with retail `_SsSndStop`,
-1,162 with retail tempo and `_SsSeqPlay`. Voice, volume, pitch, address, ADSR, key-on and
-reverb-mask writes of the title's first note and its next five key-ons are identical. First
-difference now: the reference keys voice 8 off at reference frame 963 (88 VSyncs after its key-on);
-the port does not key off until later (its first key-off is voice 5), so note-off timing or the
-note's release path still differs. Not yet compared: field music (needs the route past frame 3000),
-battle, jingle, and the sound-RAM upload sizes.
+1,162 with retail tempo and `_SsSeqPlay`, 1,558 with retail note-off and retail `_SsSndDecrescendo`
+(measured with the comparison's own idle-flush filter and a port route whose frames are mapped to
+the reference's VSyncs, `frame_port = (frame_ref - 487) / 2 + 6`; the same route in port frames is
+two VSyncs apart on the title). Retail `_SsVmKeyOff` matches a voice by note, program, sequence and
+bank, not by channel, and does not look at the voice's release state; the port's note-off now does
+the same, which moved the first difference from reference frame 963 to 1502. The next one was the
+title-to-new-game fade: retail's decrescendo sets the sequence volume with live voice update
+(`_SsVmSetSeqVol` argument 1), PsyZ's does not; the port uses retail's. First difference now:
+reference frame 1529, where the reference writes voice 0's registers for the next sequence one VSync
+before the port does. Not yet compared: field music, battle, jingle, sound-RAM upload sizes, sample
+level (the writes do not match long enough on a scene to record WAVs for comparison).
+
+The reference's SPU model keeps every register as written, so the envelope level register (ENVX)
+reads back 0 for every voice. Retail's `_SsVmFlush` frees a voice whose level has read 0 for 16
+ticks, so in the reference every voice is free after 16 ticks and a later note takes voice 0 again;
+on hardware (and in the port when it renders audio, `--audio-out`) a playing voice keeps a non-zero
+level and the allocation differs: with audio rendering the identical prefix ends at reference frame
+890\. The write comparison is therefore only meaningful against a port run without `--audio-out`,
+until the reference models ENVX.
 
 Answers found on the way: the title does play music (`Title_Begin` calls `SND_SeqFadeIn`; the
 reference keys its first voice there, and the port now does the same write for write). Peak on the

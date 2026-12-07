@@ -34,18 +34,27 @@ def normalise(writes):
     return out
 
 
-IDLE_FLUSH = [(0x18C, 0), (0x18E, 0), (0x188, 0), (0x18A, 0), (0x198, 0), (0x19A, 0)]
+IDLE_HEAD = [(0x18C, 0), (0x18E, 0), (0x188, 0), (0x18A, 0)]
 
 
 def drop_idle_flushes(writes):
     """Drop the per-tick flush of key-off, key-on and reverb masks when it changes nothing: the
     number of those depends on how many ticks fit in a frame, not on the sound."""
-    out, index = [], 0
+    out, index, reverb = [], 0, None
     while index < len(writes):
         block = [(w[1], w[2]) for w in writes[index : index + 6]]
-        if block == IDLE_FLUSH:
+        if (
+            len(block) == 6
+            and block[:4] == IDLE_HEAD
+            and block[4][0] == 0x198
+            and block[5] == (0x19A, 0)
+            and (reverb is None or block[4][1] == reverb)
+        ):
+            reverb = block[4][1]
             index += 6
             continue
+        if writes[index][1] == 0x198:
+            reverb = writes[index][2]
         out.append(writes[index])
         index += 1
     return out

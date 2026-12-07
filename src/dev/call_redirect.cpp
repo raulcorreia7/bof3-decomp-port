@@ -1,6 +1,7 @@
 #include "dev/call_redirect.h"
 
 #include "core/address_space.h"
+#include "core/log.h"
 #include "core/overlay_registry.h"
 #include "dev/difftest.h"
 #include "dev/fault.h"
@@ -46,7 +47,7 @@ thread_local LowAccess g_low_access;
 using Message = std::array<char, kMessageSize>;
 
 [[noreturn]] void End(int status, const char* what) {
-    std::fprintf(stderr, "bof3: %s\n", what);
+    Log::Error("game", "{}", what);
     if (g_redirect.on_exit) {
         g_redirect.on_exit(status, what);
     }
@@ -79,8 +80,10 @@ void LogLowRead(std::uint32_t address, std::uint32_t pc) {
 
     g_redirect.low_reads[g_redirect.low_read_count++] = {
         .host_pc = pc, .address = address, .hits = 1};
-    std::fprintf(stderr, "bof3: low-RAM access 0x%08X at host 0x%08X, served from KSEG0\n", address,
-                 pc);
+    Log::Debug(
+        "game",
+        "low memory access at 0x{:08X} from host address 0x{:08X} was served from the KSEG0 mirror",
+        address, pc);
 }
 
 bool BeginLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {

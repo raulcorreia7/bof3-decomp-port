@@ -1,5 +1,7 @@
 #include "audio_out.h"
 
+#include "core/log.h"
+
 #include <psyz/spu.h>
 
 #include <algorithm>
@@ -61,7 +63,7 @@ void WriteHeader(std::uint32_t data_bytes) {
 bool OpenAudioOut(const std::filesystem::path& wav) {
     g_file = std::fopen(wav.string().c_str(), "wb");
     if (!g_file) {
-        std::fprintf(stderr, "bof3: cannot write %s\n", wav.string().c_str());
+        Log::Error("audio", "cannot write \"{}\"; no sound is recorded", wav.string());
         return false;
     }
     WriteHeader(0);

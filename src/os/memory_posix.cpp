@@ -1,8 +1,9 @@
 #include "os/memory.h"
 
+#include "core/log.h"
+
 #include <cerrno>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <sys/mman.h>
 
@@ -20,8 +21,10 @@ bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
         return true;
     }
 
-    std::fprintf(stderr, "bof3: cannot map %s at 0x%08X: %s\n", what, address,
-                 got == MAP_FAILED ? std::strerror(errno) : "the range is taken");
+    Log::Error(
+        "system",
+        "cannot reserve {} bytes for \"{}\" at 0x{:08X}: {}; close other programs and start again",
+        size, what, address, got == MAP_FAILED ? std::strerror(errno) : "the range is taken");
     if (got != MAP_FAILED) {
         munmap(got, size);
     }

@@ -1,6 +1,7 @@
 #include "core/psx_exe.h"
 
 #include "core/address_space.h"
+#include "core/log.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +44,8 @@ bool TextFits(std::span<const std::uint8_t> file, const PsxExe& exe) {
 
 bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
     if (!HasMagic(file)) {
-        std::fprintf(stderr, "bof3: not a PS-X EXE file\n");
+        Log::Error("disc",
+                   "the game program is not a PS-X EXE file; check that the disc is intact");
         return false;
     }
 
@@ -56,7 +58,9 @@ bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
         .b_size = ReadLe32(file, kBssSize),
     };
     if (!TextFits(file, out)) {
-        std::fprintf(stderr, "bof3: PS-X EXE text block does not fit RAM\n");
+        Log::Error(
+            "disc",
+            "the game program does not fit in the console's RAM; check that the disc is intact");
         return false;
     }
 

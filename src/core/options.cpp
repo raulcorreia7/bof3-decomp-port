@@ -1,5 +1,7 @@
 #include "core/options.h"
 
+#include "core/log.h"
+
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -58,10 +60,10 @@ bool ParseSwitch(std::string_view arg, Options& options) {
 
 bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
     const std::pair<std::string_view, std::filesystem::path Options::*> paths[] = {
-        {"--disc", &Options::disc},          {"--config", &Options::config},
-        {"--input", &Options::input_script}, {"--out", &Options::out_dir},
-        {"--report", &Options::report},      {"--audio-out", &Options::audio_out},
-        {"--spu-log", &Options::spu_log},
+        {"--disc", &Options::disc},           {"--config", &Options::config},
+        {"--log-file", &Options::log_file},   {"--input", &Options::input_script},
+        {"--out", &Options::out_dir},         {"--report", &Options::report},
+        {"--audio-out", &Options::audio_out}, {"--spu-log", &Options::spu_log},
     };
     for (const auto& [name, path] : paths) {
         if (arg == name) {
@@ -77,7 +79,9 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
     if (ParsePathFlag(arg, value, options)) {
         return true;
     }
-    if (arg == "--internal-res") {
+    if (arg == "--log-level") {
+        options.log_level = value;
+    } else if (arg == "--internal-res") {
         options.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
         internal_res_given = true;
     } else if (arg == "--soak" || arg == "--seed") {
@@ -135,8 +139,9 @@ bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate) {
     if (std::filesystem::exists(file, ec)) {
         toml::parse_result parsed = toml::parse_file(file.string());
         if (!parsed) {
-            std::fprintf(stderr, "bof3: %s is malformed; not rewriting it\n",
-                         file.string().c_str());
+            Log::Warn("settings",
+                      "\"{}\" is malformed; leaving it untouched, so this change is not saved",
+                      file.string());
             return false;
         }
         table = std::move(parsed).table();
@@ -147,7 +152,7 @@ bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate) {
     std::forward<Fn>(mutate)(table);
     std::ofstream out(file);
     if (!out) {
-        std::fprintf(stderr, "bof3: cannot write %s\n", file.string().c_str());
+        Log::Warn("settings", "cannot write \"{}\"; the setting is not saved", file.string());
         return false;
     }
     out << table << '\n';
@@ -175,6 +180,12 @@ constexpr HelpLine kHelp[] = {
     {"--help-all", "Play", "Show this help with the Developer options"},
     {"--config FILE", "Settings",
      "Read this settings file (default: bof3.toml in your user folder)"},
+    {"--log-level LEVEL", "Settings",
+     "Log error, warn, info or debug and above (default: info; [log] level in the file)"},
+    {"-v, --verbose", "Settings", "Log one level more; -q, --quiet logs one level less"},
+    {"--log-file FILE", "Settings",
+     "Write the log here (default: bof3.log in your user folder; the last run is kept as "
+     "bof3.previous.log)"},
     {"--internal-res N", "Settings",
      "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)"},
     {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
@@ -225,6 +236,10 @@ Options ParseOptions(int argc, char** argv) {
             ++i;
         } else if (ParseSwitch(arg, options)) {
             continue;
+        } else if (arg == "--verbose" || arg == "-v") {
+            ++options.verbosity;
+        } else if (arg == "--quiet" || arg == "-q") {
+            --options.verbosity;
         } else if (arg == "--dump-vram" && i + 2 < argc) {
             options.dump_after = std::strtol(argv[++i], nullptr, 10);
             options.dump_path = argv[++i];
@@ -247,7 +262,7 @@ Settings ReadSettings(const std::filesystem::path& file) {
     toml::parse_result parsed = toml::parse_file(file.string());
     if (!parsed) {
         const std::string reason(parsed.error().description());
-        std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), reason.c_str());
+        Log::Warn("settings", "cannot read \"{}\": {}; using the defaults", file.string(), reason);
         return {};
     }
     const toml::table& table = parsed.table();
@@ -256,6 +271,7 @@ Settings ReadSettings(const std::filesystem::path& file) {
         .internal_res = PositiveSetting(table["video"]["internal_res"]),
         .window_width = PositiveSetting(table["window"]["width"]),
         .window_height = PositiveSetting(table["window"]["height"]),
+        .log_level = table["log"]["level"].value_or(std::string{}),
     };
 }
 

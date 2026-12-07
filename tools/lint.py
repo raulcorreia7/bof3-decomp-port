@@ -15,7 +15,8 @@ def port_sources(build: Path, root: Path) -> list[str]:
     """The port's own translation units, not the game's or a third party's."""
     commands = json.loads((build / "compile_commands.json").read_text())
     roots = tuple(str(root / folder) + "/" for folder in PORT_FOLDERS)
-    return sorted({entry["file"] for entry in commands if entry["file"].startswith(roots)})
+    files = {str((Path(e["directory"]) / e["file"]).resolve()) for e in commands}
+    return sorted(f for f in files if f.startswith(roots))
 
 
 def tidy(build: Path, source: str) -> tuple[int, str]:
@@ -27,8 +28,8 @@ def tidy(build: Path, source: str) -> tuple[int, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, default=Path("build/i686"))
-    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--build", type=Path, default=Path("build/meson"))
+    parser.add_argument("--jobs", type=int, default=None)
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent

@@ -11,7 +11,7 @@ out=build/observe/soak
 mkdir -p "$out"
 while :; do
     run="$out/seed-$seed"
-    build/i686/bof3 --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
+    build/meson/src/app/bof3 --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
     status=$?
     if [ "$status" -eq 0 ]; then
         rm -rf "$run"

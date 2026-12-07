@@ -1,0 +1,17 @@
+option(
+    'decomp_dir',
+    type: 'string',
+    description: 'The bof3-decomp checkout, configured and built (its build/meson holds the units and image ELFs); default ../bof3/decomp',
+)
+option(
+    'overlays',
+    type: 'boolean',
+    value: true,
+    description: 'Build every overlay image (off: the executable and GAME.EMI #0 only)',
+)
+option(
+    'game',
+    type: 'feature',
+    value: 'auto',
+    description: 'Build the game from the decomp (auto: when a built decomp is there)',
+)

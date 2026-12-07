@@ -55,7 +55,7 @@ def load_units(decomp: Path) -> list[dict]:
                 "image": image,
                 "file": src.as_posix(),
                 "includes": includes,
-                "object": (Path(entry["directory"]) / entry["output"]).as_posix(),
+                "object": (db.parent / entry["output"]).as_posix(),
             }
         )
     units.sort(key=lambda u: (u["image"] or "", u["file"]))

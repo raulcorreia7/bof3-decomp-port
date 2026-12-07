@@ -1,5 +1,6 @@
 sdk_lib = static_library(
     'bof3_sdk',
+    'audio_stream.cpp',
     'cd.cpp',
     'cd_drive.cpp',
     'cd_xa.cpp',
@@ -13,6 +14,7 @@ sdk_lib = static_library(
         core_dep,
         disc_dep,
         psyz_headers,
+        sdl_dep,
         declare_dependency(
             include_directories: include_directories(
                 '../../third_party/minicoro',

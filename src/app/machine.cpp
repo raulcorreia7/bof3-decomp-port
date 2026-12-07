@@ -31,12 +31,14 @@ extern std::uint32_t g_SysStartupReturn;
 extern std::uint32_t D_80190C60;
 extern const std::uint32_t g_EmiSlotLbas[];
 void SYS_Main(void);
+void* VSyncCallbacks(int ch, void (*f)());
 }
 
 namespace bof3 {
 namespace {
 constexpr std::string_view kExePath = "SLUS_004.22";
 constexpr std::size_t kEmiSlotCount = 887;
+constexpr int kCdVSyncChannel = 6;
 
 bool MapAddressSpace() {
 #if UINTPTR_MAX == 0xFFFFFFFFu
@@ -74,7 +76,7 @@ void SetPads(const Pads& pads) {
 }
 
 void OnVSync() {
-    DeliverCdSectors();
+    VSyncCallbacks(kCdVSyncChannel, DeliverCdSectors);
     YieldAtVSync();
 }
 

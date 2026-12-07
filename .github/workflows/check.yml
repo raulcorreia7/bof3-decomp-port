@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml \
             libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
-            libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libasound2-dev:i386
+            libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libxtst-dev:i386 libasound2-dev:i386
       - uses: astral-sh/setup-uv@v7
       - name: Install Meson
         run: uv tool install meson
@@ -49,8 +49,6 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
       run:
         shell: msys2 {0}
@@ -63,7 +61,7 @@ jobs:
           msystem: MINGW32
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
-            mingw-w64-i686-cmake mingw-w64-i686-ccache mingw-w64-i686-python-yaml
+            mingw-w64-i686-cmake python-yaml
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -76,13 +74,10 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - uses: actions/cache@v6
-        with:
-          path: .ccache
-          key: ccache-windows-${{ hashFiles('decomp.rev', '**/meson.build', '.gitmodules') }}
-          restore-keys: ccache-windows-
       - name: Configure
-        run: meson setup build/win32 -Ddecomp_dir="$PWD/decomp"
+        run: |
+          printf '[binaries]\npython3 = %s\n' "'$(cygpath -am /usr/bin/python3.exe)'" > native-win32.ini
+          meson setup build/win32 -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini
       - name: Build
         run: meson compile -C build/win32
       - name: Test (maps PS1 RAM at 0x80000000 and the scratchpad)

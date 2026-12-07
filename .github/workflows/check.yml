@@ -62,6 +62,7 @@ jobs:
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
             mingw-w64-i686-cmake mingw-w64-i686-python python-yaml
+            mingw-w64-i686-python-yaml
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -77,7 +78,7 @@ jobs:
       - name: Configure
         run: |
           printf '[binaries]\npython3 = %s\n' "'$(cygpath -am /mingw32/bin/python3.exe)'" > native-win32.ini
-          meson setup build/win32 -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini || { cat build/win32/meson-logs/meson-log.txt; exit 1; }
+          meson setup build/win32 -Ddecomp_dir="$PWD/decomp" --native-file native-win32.ini
       - name: Build
         run: meson compile -C build/win32
       - name: Test (maps PS1 RAM at 0x80000000 and the scratchpad)

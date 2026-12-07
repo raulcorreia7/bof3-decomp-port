@@ -1,11 +1,11 @@
 #ifndef BOF3_PORT_H
 #define BOF3_PORT_H
 
-#include <stdint.h>
-
 #ifdef _WIN32
 #define _WCHAR_T
 #endif
+
+#include <stdint.h>
 
 #if UINTPTR_MAX != 0xFFFFFFFFu
 void* bof3_host_ptr(uint32_t address);

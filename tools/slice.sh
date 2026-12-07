@@ -18,18 +18,17 @@ status=$?
 rm -rf "$empty"
 [ $status -eq 2 ] || { echo "FAIL: expected exit 2 without a disc, got $status"; exit 1; }
 
-# Boots to the title (900 frames) and checks the frame against the interpreter's.
+# Boots through the logo movie to the title (1920 frames) and checks the frame against the interpreter's.
 boot() {
     local name=$1; shift
     echo "== $name: boot through the overlays to the title screen"
-    timeout 180 "$exe" "$@" --dump-vram 900 "$build/$name.ppm" >"$build/$name.log" 2>&1
+    timeout 180 "$exe" "$@" --dump-vram 1920 "$build/$name.ppm" >"$build/$name.log" 2>&1
     grep -v 'DEBUG\|ResetGraph' "$build/$name.log" | tail -n 6
     if grep -q "the game called\|memory fault" "$build/$name.log"; then
         echo "FAIL: a call or access the port cannot serve"; return 1
     fi
-    grep -q "VRAM image" "$build/$name.log" || { echo "FAIL: did not reach frame 900"; return 1; }
+    grep -q "VRAM image" "$build/$name.log" || { echo "FAIL: did not reach frame 1920"; return 1; }
     [ -n "${ref:-}" ] || { echo "SKIP: no reference (cargo not found)"; return 0; }
-    # The port skips the logo movie, so its frame 900 is the interpreter's settled title (frame 1920).
     python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 320,0,704,512 --min 1.0 &&
         python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 0,0,320,240 --min 0.98 &&
         python3 tools/gen.py compare "$build/$name.ppm" "$ref" --rect 0,240,320,240 --min 0.98 ||

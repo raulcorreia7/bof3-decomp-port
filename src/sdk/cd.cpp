@@ -1,48 +1,27 @@
 #include "sdk/cd.h"
 
 #include "core/call_hooks.h"
-#include "core/log.h"
 #include "disc/disc_source.h"
 
-#include <psyz/cd.h>
+#include "cd_drive.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <string>
 #include <utility>
 
 extern "C" {
-using CdlCB = void (*)(unsigned char, unsigned char*);
-CdlCB CdReadyCallback(CdlCB func);
-int CdReady(int mode, unsigned char* result);
 int psyz_CdGetSector(void* madr, int size);
 }
 
 namespace {
-constexpr int kCdlDataReady = 1;
-constexpr double kSectorsPerSecond = 150.0;
-constexpr int kMaxSectorsPerCall = 16;
 constexpr std::uint32_t kSectorWords = 0x200U;
 
 bof3::DiscSource* g_source;
 
 std::uint32_t g_code_begin;
 std::uint32_t g_code_end;
-
-int ReadSector(PsyzCdRead* read) {
-    if (!g_source || read->size > bof3::kRawSectorSize) {
-        return -1;
-    }
-    std::uint8_t raw[bof3::kRawSectorSize];
-    if (!g_source->ReadSector(read->sector, raw)) {
-        return -1;
-    }
-    std::memcpy(read->buffer, raw, read->size);
-    return static_cast<int>(read->size);
-}
 
 struct CdlLoc {
     std::uint8_t minute, second, sector, track;
@@ -65,17 +44,7 @@ std::uint8_t Bcd(std::uint32_t v) {
 namespace bof3 {
 bool AttachDisc(DiscSource& source) {
     g_source = &source;
-    if (const auto cue = source.Cue(); !cue.empty()) {
-        const std::string path = cue.generic_string();
-        if (Psyz_CdSetDiskPath(path.c_str()) == 0) {
-            return true;
-        }
-        Log::Error("disc",
-                   "cannot read the CUE sheet \"{}\"; check that its .bin files sit beside it",
-                   path);
-        return false;
-    }
-    Psyz_CdSetReadCB(ReadSector);
+    AttachDiscDrive(source);
     return true;
 }
 
@@ -83,32 +52,13 @@ bool ReadDiscSector(std::uint32_t lba, std::uint8_t* raw) {
     return g_source && g_source->ReadSector(lba, raw);
 }
 
+DiscSource* AttachedDisc() {
+    return g_source;
+}
+
 void RouteCodeBytes(std::uint32_t begin, std::uint32_t end) {
     g_code_begin = begin;
     g_code_end = end;
-}
-
-void DeliverCdSectors() {
-    using Clock = std::chrono::steady_clock;
-    static Clock::time_point last = Clock::now();
-    static double budget = 0.0;
-
-    Clock::time_point now = Clock::now();
-    budget += std::chrono::duration<double>(now - last).count() * kSectorsPerSecond;
-    last = now;
-    budget = std::min<double>(budget, kMaxSectorsPerCall);
-
-    while (budget >= 1.0) {
-        CdlCB ready = CdReadyCallback(nullptr);
-        CdReadyCallback(ready);
-        unsigned char result[8] = {};
-        if (!ready || CdReady(1, result) != kCdlDataReady) {
-            budget = 0.0;
-            return;
-        }
-        budget -= 1.0;
-        ready(kCdlDataReady, result);
-    }
 }
 
 }

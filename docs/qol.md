@@ -33,7 +33,7 @@ decides; LATER = belongs to the modding repo; NO = not for a faithful port.
 | Smooth 60 fps (interpolated)                                           | some remasters            | LATER                        | game logic is 30/60-locked; interpolation needs object tracking — not faithful-cheap                    |
 | Borders / wallpapers for 4:3                                           | collections               | OPT                          | image file beside the config                                                                            |
 | Screenshot key, photo-clean capture (native + scaled)                  | every port                | IN                           | adapter                                                                                                 |
-| Skip / shorten logo and intro movies                                   | every port                | IN (skip key), DEFAULT plays | the logo program is skipped today — make it a real option                                               |
+| Skip / shorten logo and intro movies                                   | every port                | IN (skip key), DEFAULT plays | Start skips the logo movie; an option to skip it always is open                                         |
 
 ## Sound
 

@@ -6,6 +6,8 @@
 #include "core/overlay_registry.h"
 #include "disc/disc_source.h"
 #include "sdk/cd.h"
+#include "sdk/kernel.h"
+#include "sdk/movie.h"
 
 #include "observe.h"
 
@@ -14,6 +16,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -33,6 +36,7 @@ void EMI_LoadCompressed(void);
 
 namespace {
 constexpr const char* kExecutable = "exe/slus_004_22";
+constexpr const char* kLogoProgram = "exe/logo";
 constexpr const char* kCopyHandler = "EMI_LoadToRam";
 constexpr std::size_t kCopyEntryType = 0;
 constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
@@ -105,6 +109,19 @@ extern "C" void Port_EmiLoadCompressed() {
     EMI_LoadCompressed();
 }
 
+namespace {
+long RunProgram(const bof3::ExecHeader& header) {
+    const bof3::ProgramImage* image = g_registry->FindProgram(header.key[0], header.pc0);
+    if (!image || std::string_view(image->name) != kLogoProgram || !bof3::AttachedDisc()) {
+        std::fprintf(stderr, "bof3: Exec of 0x%08X: no native replacement for that program\n",
+                     header.pc0);
+        return 0;
+    }
+    return bof3::PlayLogoMovie(*bof3::AttachedDisc()) ? 1 : 0;
+}
+
+}
+
 namespace bof3 {
 void ResolveDiscImages(OverlayRegistry& registry, DiscSource& disc) {
     std::unordered_map<std::string, std::vector<std::uint8_t>> tocs;
@@ -114,8 +131,17 @@ void ResolveDiscImages(OverlayRegistry& registry, DiscSource& disc) {
             continue;
         }
         const std::string_view disc_id = images[i].disc_id;
+        if (disc_id.empty()) {
+            continue;
+        }
         const std::size_t hash = disc_id.find('#');
         if (hash == std::string_view::npos) {
+            const auto file = disc.Find(disc_id);
+            std::array<std::uint8_t, kRawSectorSize> raw{};
+            if (file && disc.ReadSector(file->lba, raw.data())) {
+                registry.SetIdentity(i, images[i].destination,
+                                     ReadLe32(raw.data() + kSectorUserOffset));
+            }
             continue;
         }
         std::size_t entry = 0;
@@ -167,6 +193,7 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
         g_EmiEntryTypes[type] =
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Port_EmiLoadCompressed));
     }
+    SetProgramRunner(RunProgram);
     observe::OnImagesChanged(registry);
     return true;
 }

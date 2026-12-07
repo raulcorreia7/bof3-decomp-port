@@ -87,6 +87,8 @@ tables = custom_target(
         '--decomp',
         decomp_dir,
         image_args,
+        '--images',
+        meson.current_build_dir() / 'images',
         '--sym-prefix',
         sym_prefix,
         '--ld-out',
@@ -96,7 +98,11 @@ tables = custom_target(
         '--sdk-out',
         '@OUTPUT2@',
     ],
-    depend_files: dep_files + [files(gen_dir_py / 'image.py')],
+    depend_files: dep_files + files(
+        gen_dir_py / 'image.py',
+        gen_dir_py / 'images.py',
+        gen_dir_py / 'resident_statics.py',
+    ),
 )
 resident_ld = tables[0]
 
@@ -112,7 +118,7 @@ foreach image, info : overlay_info
             py,
             gen_py,
             'prefix',
-            '--elf',
+            '--header',
             info[1],
             '--prefix',
             info[0],
@@ -131,7 +137,11 @@ foreach image, info : overlay_info
             '@INPUT@',
         ],
         depends: tables,
-        depend_files: files(info[1]),
+        depend_files: files(
+            info[1],
+            gen_dir_py / 'prefix.py',
+            gen_dir_py / 'images.py',
+        ),
     )
     overlay_archives += ov[0]
     overlay_jsons += ov

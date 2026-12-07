@@ -54,10 +54,10 @@ decomp_dir = get_option('decomp_dir')
 if decomp_dir == ''
     decomp_dir = meson.project_source_root() / '../bof3/decomp'
 endif
-built = fs.exists(decomp_dir / 'build/meson/exe+slus_004_22.elf')
+built = fs.exists(decomp_dir / 'tools/emit_images.py')
 if get_option('game').enabled() and not built
     error(
-        'No built decomp at ' + decomp_dir + ': set -Ddecomp_dir (the decomp needs `make build`)',
+        'No decomp at ' + decomp_dir + ': set -Ddecomp_dir to a checkout holding tools/emit_images.py',
     )
 endif
 if get_option('game').allowed() and built
@@ -67,6 +67,6 @@ if get_option('game').allowed() and built
     subdir('src/app')
 else
     message(
-        'No built decomp at ' + decomp_dir + ': the port layers and their tests only',
+        'No decomp at ' + decomp_dir + ': the port layers and their tests only',
     )
 endif

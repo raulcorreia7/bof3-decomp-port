@@ -29,3 +29,15 @@ def load_units(decomp: Path) -> list[dict]:
             }
         )
     return units
+
+
+def emit_images(decomp: Path, folder: Path) -> None:
+    script = decomp / "tools" / "emit_images.py"
+    run = subprocess.run(
+        [sys.executable, str(script), "--output-dir", str(folder)],
+        capture_output=True,
+        text=True,
+        cwd=decomp,
+    )
+    if run.returncode:
+        sys.exit(f"{script}: {run.stderr.strip()}")

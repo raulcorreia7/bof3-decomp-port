@@ -68,10 +68,10 @@ fault) and the report schema.
 - **EMI copy handler:** `src/app/program_loader.cpp` takes slot 0 of `g_EmiEntryTypes` (host data:
   the slot holds a native pointer, so the PS1 thunk alone is not enough) and `EMI_LoadToRam`'s PS1
   entry. It names images by (destination, TOC `first_word`) and activates them on the last sector.
-  The code range of an image is the span of its ELF functions, not its exec sections: splat
-  segments (`.main`) also hold the image's data and handler tables.
-- **Generated tables follow the tools:** the overlay JSON commands depend on `prefix_image.py`
-  but not on `elf32.py`; touch `prefix_image.py` after changing `elf32.py`.
+  The code range of an image is the span of its ELF functions, not its exec sections: splat segments
+  (`.main`) also hold the image's data and handler tables.
+- **Generated tables follow the tools:** the overlay JSON commands depend on `prefix_image.py` but
+  not on `elf32.py`; touch `prefix_image.py` after changing `elf32.py`.
 - **Watchdog:** with `--out` or `--headless`, 20 s without a frame samples the game thread (pc and
   code words on its stack) and exits 2.
 - **Retail-code shadow:** `WriteHook` keeps the bytes it replaces; `--diff` snapshots put them back.
@@ -116,20 +116,16 @@ Refresh scan, the late-install fallback, `Port_EmiArchiveLoaded` and the prelude
 Static data needs no reset: no overlay keeps writable data at a host address (`nm`: every `ov_`
 datum is absolute). Seed 1001 reaches 6000 frames with the same 12 images as before (each about 3
 frames earlier; the old scan also "installed" `exe/logo` from bytes the skipped `Exec` never ran).
-`tools/strip_test.sh` (BOF3_TREE, STRIP_FRAME) zeroes 12.75 MB of code in 427 archives and the
-VRAM at frame 900 matches the real disc 1.0000. The decomp can drop `PORT_EMI_ARCHIVE_LOADED`.
+`tools/strip_test.sh` (BOF3_TREE, STRIP_FRAME) zeroes 12.75 MB of code in 427 archives and the VRAM
+at frame 900 matches the real disc 1.0000. The decomp can drop `PORT_EMI_ARCHIVE_LOADED`.
 Unverified: LZ77 (types 1, 2) entries landing over an active image's code (they do not forget it);
 writes to program windows outside the copy path.
 
 Unverified: the COFF path of `tools/static_data.py` and the Windows single-step path (CI builds no
 game; a MinGW game build under wine is the check).
 
-Divergence suspects from the PsyZ overlap check (`briefs/port-psyz-overlap.md`), port-side fixes
-only: our `DrawOTag` feeds PsyZ word by word and PsyZ drops words once its 0x4000-word queue is full
-(measure the peak per frame, split or flush first); PsyZ's `ClearImage` runs at once while our
-queued words wait; our `SetDefDrawEnv` sets dfe 0 (PsyQ: h \<= 256 on NTSC); `MulMatrix2` and
-`ApplyMatrixSV` lack IR saturation and FLAG (go through PsyZ's MVMVA); GTE OFX/OFY fractions are
-dropped.
+PsyZ overlap suspects: checked, results in `status.md` ("PsyZ overlap suspects"). GTE OFX/OFY
+fractions stay a PsyZ change.
 
 Then the route (`--input` scripts, `make diff` per divergence). Research items from the coordinator
 for the route: a UBSan/ASan build of the game over the soak first, the pointer-width audit, exact

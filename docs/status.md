@@ -214,6 +214,18 @@ points alone are 367 lines.
 | low read rewrites a live register           | base register left at KSEG0               | one instruction on KSEG0 under the trap flag, register restored                           |
 | libsnd state written where PsyZ never reads | 6 SDK members built as game C, 5 renames  | 0: PsyZ serves them; the port serves `SsUtAutoVol`, `SsSetAutoKeyOffMode` on PsyZ's state |
 
+## PsyZ overlap suspects (checked 2026-12-07)
+
+| suspect                                             | finding                                                                                                 | now                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `DrawOTag` overflows PsyZ's 0x4000-word GP0 queue   | peak 5,345 words in one `DrawOTag` (seed 1001, 4000 frames, battle); `Psyz_GpuWriteGP0` drops when full | `DrawOTag` calls `Psyz_GpuExeque` before passing 0x2000 words; never reached so far       |
+| PsyZ's `ClearImage` overtakes queued words          | not a divergence: `psyz_clr` goes through `GPU_Enqueue` into the same queue, in order                   | no change                                                                                 |
+| `SetDefDrawEnv` dfe                                 | the bridge set 0; PsyQ sets `h <= 256` on NTSC (the game: 240, so 1)                                    | `h <= 256`                                                                                |
+| `MulMatrix2`, `ApplyMatrixSV` without IR saturation | plain C products                                                                                        | PsyZ's GTE (`SetRotMatrix`, `rtv0`, `stsv`): IR saturation, FLAG, the rotation matrix set |
+| GTE OFX/OFY fractions dropped                       | inside PsyZ                                                                                             | deferred: a PsyZ change                                                                   |
+
+Seed 1001 reaches 6000 frames with the same 12 images and the slice passes after these changes.
+
 ## Backlog, in order
 
 1. Bridge (`--bridge`, never in a release): an interpreter runs functions with no native body and

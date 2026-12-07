@@ -14,6 +14,10 @@ void SsUtSetReverbDepth(short left, short right);
 void SetAutoVol(short voice);
 extern void (*_autovol)(short voice);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 extern char _svm_auto_kof_mode;  // NOLINT(bugprone-reserved-identifier): PsyZ's name
+void SetRotMatrix(void* m);
+void Psyz_GteLdv0(void* v);
+void Psyz_GteRtv0(void);
+void Psyz_GteStsv(void* out);
 }
 
 namespace {
@@ -87,37 +91,25 @@ long Exec(void* /*exec*/, long /*argc*/, char** /*argv*/) {
 // Marks the controller library initialised (libapi); PsyZ's pads need no flag.
 void SetInitPadFlag(void) {}
 
-// m1 = m0 * m1 (rotation part, 3.12 fixed point); libgte MulMatrix2.
 Matrix* MulMatrix2(Matrix* m0, Matrix* m1) {
-    Matrix r = *m1;
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            std::int32_t sum = 0;
-            for (int k = 0; k < 3; ++k) {
-                sum += m0->m[i][k] * m1->m[k][j];
-            }
-            r.m[i][j] = static_cast<std::int16_t>(sum >> 12);
-        }
-    }
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            m1->m[i][j] = r.m[i][j];
-        }
+    SetRotMatrix(m0);
+    for (int j = 0; j < 3; ++j) {
+        SVector column = {m1->m[0][j], m1->m[1][j], m1->m[2][j], 0};
+        Psyz_GteLdv0(&column);
+        Psyz_GteRtv0();
+        Psyz_GteStsv(&column);
+        m1->m[0][j] = column.vx;
+        m1->m[1][j] = column.vy;
+        m1->m[2][j] = column.vz;
     }
     return m1;
 }
 
-// v1 = m * v0 (3.12 fixed point); libgte ApplyMatrixSV.
 SVector* ApplyMatrixSV(Matrix* m, SVector* v0, SVector* v1) {
-    std::int32_t in[3] = {v0->vx, v0->vy, v0->vz};
-    std::int16_t out[3];
-    for (int i = 0; i < 3; ++i) {
-        out[i] = static_cast<std::int16_t>(
-            (m->m[i][0] * in[0] + m->m[i][1] * in[1] + m->m[i][2] * in[2]) >> 12);
-    }
-    v1->vx = out[0];
-    v1->vy = out[1];
-    v1->vz = out[2];
+    SetRotMatrix(m);
+    Psyz_GteLdv0(v0);
+    Psyz_GteRtv0();
+    Psyz_GteStsv(v1);
     return v1;
 }
 

@@ -1,29 +1,12 @@
 # Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
-# tools/gen.py from the compiler's errors (tools/gen.py has the kinds); the build
+# tools/gen.py shims from the compiler's errors (tools/gen/unit_fixes.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
-
-["src/overlays/battle/battle/15/battle_menu_draw.c"]
-declare = ["static void Battle_DrawSelectionFrame(s16 x, s16 y, s32 width, s16 height, u8 color, u8 mask)"]
-
-["src/overlays/commu/commu02/08/fairy_casino.c"]
-declare = ["static void FairyCasino_DrawCursorTriangle(s32 x, s32 y)", "static void FairyCasino_DrawFramePiece(s32 x, s32 y, s32 index)", "static void Fairy_DrawHeaderMessage(void)", "static void Fairy_DrawCellSprite(s16 x, s16 y, s32 index)", "static void Fairy_DrawCursorTriangle(s32 x, s32 y, s32 bright)"]
 
 ["src/engine/actor/task/actor_spawn_from_def_row.c"]
 hide_in = ["slus/data.h g_GameAreaId"]
 
-["src/overlays/menu/start/08/menu_start.c"]
-includes = ["unit_fixes/party_cursor_view.h"]
-
-["src/overlays/menu/start/08/menu_start_items.c"]
-includes = ["unit_fixes/party_cursor_view.h"]
-hide = ["D_80148594"]
-
-["src/overlays/menu/start/08/menu_start_skills.c"]
-includes = ["unit_fixes/party_cursor_view.h"]
-hide = ["D_80148594"]
-
-["src/overlays/scenario/scena08/00/scene_frame.c"]
-declare = ["static void Scene_BillboardSpawn(void)", "static void func_801F81F4(u16 value)", "static void func_801F8534(void)"]
+["src/engine/slus/actor_owner_run_data_3.c"]
+hide = ["g_CharSlot"]
 
 ["src/overlays/area/area135/14/area135_14.c"]
 includes = ["engine/ui/text/text.h"]
@@ -37,10 +20,6 @@ hide = ["UI_WindowDrawBoxOutline"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area_black_ship_walk_handlers.c"]
-includes = ["engine/ui/text/text.h"]
-hide = ["UI_WindowDrawBoxOutline"]
-
 ["src/overlays/area/area135/14/area_black_ship_panel_handlers.c"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
@@ -49,8 +28,17 @@ hide = ["UI_WindowDrawBoxOutline"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area199/13/area199_13.c"]
-declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
+["src/overlays/area/area135/14/area_black_ship_walk_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
 
-["src/engine/slus/actor_owner_run_data_3.c"]
-hide = ["g_CharSlot"]
+["src/overlays/menu/start/08/menu_start.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+
+["src/overlays/menu/start/08/menu_start_items.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+hide = ["D_80148594"]
+
+["src/overlays/menu/start/08/menu_start_skills.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+hide = ["D_80148594"]

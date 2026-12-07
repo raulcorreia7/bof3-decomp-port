@@ -28,6 +28,7 @@ $(BUILD_DIR)/build.ninja:
 	meson setup $(BUILD_DIR) $(SETUP_ARGS) $(foreach f,$(CROSS) $(CCACHE),--cross-file $(f)) -Ddecomp_dir=$(BOF3_DECOMP_DIR)
 
 build: $(BUILD_DIR)/build.ninja ## Build the port (and the game when the decomp is built).
+	@have=$$(git -C $(BOF3_DECOMP_DIR) rev-parse HEAD 2>/dev/null); [ -z "$$have" ] || [ "$$have" = "$$(cat decomp.rev)" ] || echo "make: the port is proven against decomp $$(cut -c1-10 decomp.rev), $(BOF3_DECOMP_DIR) is at $${have%"$${have#??????????}"}: run 'make update-decomp' or 'git -C $(BOF3_DECOMP_DIR) checkout $$(cut -c1-10 decomp.rev)'"
 	ninja -C $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
 
 debug: ## Build build/debug: optimised with debug info, for gdb and addr2line.
@@ -88,7 +89,7 @@ diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail 
 	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
 		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
-update-decomp: ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
+update-decomp: $(BUILD_DIR)/build.ninja ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
 	tools/decomp_bump.sh $(BOF3_DECOMP_DIR)
 
 decomp-bump: update-decomp ## Alias of update-decomp, kept for a week.

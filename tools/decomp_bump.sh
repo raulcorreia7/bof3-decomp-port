@@ -9,7 +9,7 @@ decomp=${1:?decomp checkout}
 log=${2:-$HOME/.cache/bof3-swarm/port-1206/DECOMP-FIXES.md}
 : "${BOF3_DISC:?set BOF3_DISC to the .cue}"
 build=${BUILD_DIR:-build/meson}
-mkdir -p build
+mkdir -p build/observe
 sha=$(git -C "$decomp" rev-parse HEAD)
 git -C "$decomp" fetch -q origin main || exit 1
 git -C "$decomp" merge-base --is-ancestor "$sha" origin/main || { echo "decomp-bump: $sha is not on the public main"; exit 1; }

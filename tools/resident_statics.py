@@ -23,7 +23,6 @@ class Static:
     name: str
     address: int
     size: int
-    code: bytes
 
     @property
     def alias(self) -> str:
@@ -42,11 +41,9 @@ def find(elf: Elf32, sdk: list[tuple[int, int]]) -> list[Static]:
             continue
         if any(lo <= s.value < hi for lo, hi in sdk) or s.shndx >= len(elf.sections):
             continue
-        sec = elf.sections[s.shndx]
-        if not sec.exec:
+        if not elf.sections[s.shndx].exec:
             continue
-        code = elf.section_bytes(sec)[s.value - sec.addr : s.value - sec.addr + s.size]
-        out.append(Static(unit, s.name, s.value, s.size, code))
+        out.append(Static(unit, s.name, s.value, s.size))
     return out
 
 

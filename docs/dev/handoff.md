@@ -65,9 +65,13 @@ fault) and the report schema.
   `gen_image.py` probes each unit and applies an entry only when the unit fails without it.
 - **Static aliases:** a static function that a retail table points at gets a global
   `bof3_static_<ADDR>` alias, through a generated forced include (`tools/resident_statics.py`).
-- **Install on the EMI hook:** `PORT_EMI_ARCHIVE_LOADED()` calls `Port_EmiArchiveLoaded`, which runs
-  `OverlayRegistry::Refresh`. The late-install fault fallback stays as a counter (`fallback_hits`)
-  until lockstep routes show it never fires.
+- **EMI copy handler:** `src/app/program_loader.cpp` takes slot 0 of `g_EmiEntryTypes` (host data:
+  the slot holds a native pointer, so the PS1 thunk alone is not enough) and `EMI_LoadToRam`'s PS1
+  entry. It names images by (destination, TOC `first_word`) and activates them on the last sector.
+  The code range of an image is the span of its ELF functions, not its exec sections: splat
+  segments (`.main`) also hold the image's data and handler tables.
+- **Generated tables follow the tools:** the overlay JSON commands depend on `prefix_image.py`
+  but not on `elf32.py`; touch `prefix_image.py` after changing `elf32.py`.
 - **Watchdog:** with `--out` or `--headless`, 20 s without a frame samples the game thread (pc and
   code words on its stack) and exits 2.
 - **Retail-code shadow:** `WriteHook` keeps the bytes it replaces; `--diff` snapshots put them back.
@@ -105,26 +109,17 @@ handler stays installed in release for the low reads alone: the host cannot map 
 the read value matters (`Area_DrawGridActors` sorts on it); everything else in it is a diagnostic. A
 KUSEG mirror above 64 KB is deferred: 0 sites there on any run so far.
 
-Next, the loader (`port-emi-loader.md`), as worked out:
-
-1. **Table.** `prefix_image.py` adds to each image's JSON its destination (lowest allocated section
-   address), the first word at it (from the ELF bytes) and its code range (functions are one
-   contiguous range). `gen_dispatch.py` emits them beside the function lists.
-1. **Wrapper.** The executable's install puts a port function at `EMI_LoadToRam`'s PS1 address
-   instead of the native body. It reads `g_EmiStep` (0 on an entry's first sector), `g_EmiLoadArg`
-   (destination) and `g_EmiBytesLeft`; on the first sector it forgets every installed image
-   overlapping `[dest, dest + size)` and picks the image by (dest, first word); it calls the native
-   `EMI_LoadToRam`; when `g_EmiBytesLeft` reaches 0 it activates the image (thunks and trap fill, no
-   hash).
-1. **No code bytes.** The sdk CD layer owns `CdGetSector`: while the wrapper names a program entry,
-   bytes falling in its code range go to the retail shadow (`call_hooks.cpp`, the difftest reads it)
-   instead of RAM, and the first word is read from the sector before anything is skipped. Then
-   delete FNV hashing, `RetailBytesInRam`/`CodeInRam`/`HooksIntact`, `Refresh` and its VSync call,
-   the late-install fallback in `call_redirect.cpp`, `Port_EmiArchiveLoaded` and the prelude macro;
-   tell the coordinator so the decomp drops `PORT_EMI_ARCHIVE_LOADED`.
-1. **Strip test.** A dev script copies the extracted disc folder, zeroes the code bytes of every
-   program entry (code ranges from the table, entries from `config/disc.toml` and the EMI TOCs),
-   runs `--dump-vram` on both and compares; a CI job runs it where a disc is available.
+Landed (the loader PR): program images activate from the EMI copy handler by (destination, first
+word) when their copy entry completes; code bytes never reach RAM (`CdGetSector` routes the code
+range to the difftest's shadow); the executable activates from its function list; FNV hashing, the
+Refresh scan, the late-install fallback, `Port_EmiArchiveLoaded` and the prelude macro are gone.
+Static data needs no reset: no overlay keeps writable data at a host address (`nm`: every `ov_`
+datum is absolute). Seed 1001 reaches 6000 frames with the same 12 images as before (each about 3
+frames earlier; the old scan also "installed" `exe/logo` from bytes the skipped `Exec` never ran).
+`tools/strip_test.sh` (BOF3_TREE, STRIP_FRAME) zeroes 12.75 MB of code in 427 archives and the
+VRAM at frame 900 matches the real disc 1.0000. The decomp can drop `PORT_EMI_ARCHIVE_LOADED`.
+Unverified: LZ77 (types 1, 2) entries landing over an active image's code (they do not forget it);
+writes to program windows outside the copy path.
 
 Unverified: the COFF path of `tools/static_data.py` and the Windows single-step path (CI builds no
 game; a MinGW game build under wine is the check).
@@ -228,8 +223,7 @@ Owner order of 2026-12-07 (coordinator messages):
    views and changes bindings and every setting live, writing `bof3.toml` (documented). QOL: the IN
    and OPT rows of `briefs/port-qol.md`.
 1. Task 2(c): the time-boxed free-layout prototype with a go / not-yet recommendation.
-1. Task 2(d): the review items that still matter under that recommendation; replace
-   `PORT_EMI_ARCHIVE_LOADED()` with a wrapper around the loader function.
+1. Task 2(d): the review items that still matter under that recommendation.
 1. Task 3: the scripted `--input` new-game route under lockstep.
 
 Still open from PR #1 (`refs/pull/1/head`, branch `pr-1`): logo through `Exec` and `stream.cpp`; the

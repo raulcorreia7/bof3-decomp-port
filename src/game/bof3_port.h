@@ -10,9 +10,4 @@
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))
 
-/* The game finished loading an EMI archive (emi.c, EMI_UpdateStream): the port installs the
- * program images now in RAM. match.h leaves the hook empty unless it is predefined. */
-void Port_EmiArchiveLoaded(void);
-#define PORT_EMI_ARCHIVE_LOADED() Port_EmiArchiveLoaded()
-
 #endif

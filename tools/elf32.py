@@ -78,6 +78,15 @@ class Elf32:
             return bytes(sec.size)
         return self.data[sec.offset : sec.offset + sec.size]
 
+    def load_layout(self) -> tuple[int, int, int, int]:
+        secs = [s for s in self.sections if s.alloc and s.size]
+        first = min(secs, key=lambda s: s.addr)
+        (word,) = struct.unpack_from("<I", self.section_bytes(first), 0)
+        code = self.functions()
+        if not code:
+            return first.addr, word, 0, 0
+        return first.addr, word, min(s.value for s in code), max(s.value + s.size for s in code)
+
     def functions(self) -> list[Symbol]:
         """Defined functions: STT_FUNC symbols in an executable section."""
         out = []

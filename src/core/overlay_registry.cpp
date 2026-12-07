@@ -5,10 +5,11 @@
 #include "core/call_hooks.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace bof3 {
@@ -16,34 +17,9 @@ namespace bof3 {
 namespace {
 
 constexpr std::uint32_t kPageSize = 0x1000U;
-constexpr std::uint32_t kFnvOffsetBasis = 0x811C9DC5U;
-constexpr std::uint32_t kFnvPrime = 0x01000193U;
-
-std::uint32_t Fnv1a(const std::uint8_t* bytes, std::uint32_t size) {
-    std::uint32_t hash = kFnvOffsetBasis;
-    for (std::uint32_t i = 0; i < size; ++i) {
-        hash = (hash ^ bytes[i]) * kFnvPrime;
-    }
-    return hash;
-}
 
 const void* Body(const ImageFunction& f) {
     return f.HasBody() ? f.native : nullptr;
-}
-
-bool RetailBytesInRam(const ImageFunction& f) {
-    return InRam(f.address) && InRam(f.address + f.size - 1) &&
-           Fnv1a(HostPointer(f.address), f.size) == f.hash;
-}
-
-bool CodeInRam(const ProgramImage& image) {
-    return std::ranges::all_of(image.functions, RetailBytesInRam);
-}
-
-bool HooksIntact(const ProgramImage& image) {
-    return std::ranges::all_of(image.functions, [](const ImageFunction& f) {
-        return HookIntact(f.address, f.size, Body(f));
-    });
 }
 
 // Every page any of the image's functions touches, once each.
@@ -75,25 +51,41 @@ OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images,
     std::ranges::sort(by_address_, {}, [](const auto& entry) { return entry.first->address; });
 }
 
-std::size_t OverlayRegistry::Refresh() {
+const ProgramImage* OverlayRegistry::Find(std::uint32_t destination,
+                                          std::uint32_t first_word) const {
+    const auto found = std::ranges::find_if(images_, [&](const ProgramImage& image) {
+        return image.HasCodeRange() && image.destination == destination &&
+               image.first_word == first_word;
+    });
+    return found == images_.end() ? nullptr : &*found;
+}
+
+const ProgramImage* OverlayRegistry::Named(const char* name) const {
+    const auto found = std::ranges::find_if(
+        images_, [&](const ProgramImage& image) { return std::string_view(image.name) == name; });
+    return found == images_.end() ? nullptr : &*found;
+}
+
+void OverlayRegistry::Activate(const ProgramImage& image) {
+    if (IsInstalled(image)) {
+        return;
+    }
+    if (image.HasCodeRange()) {
+        std::memset(HostPointer(image.code_begin), kTrapOpcode, image.code_end - image.code_begin);
+    }
+    for (const ImageFunction& f : image.functions) {
+        WriteHook(f.address, f.size, Body(f));
+    }
+    installed_.push_back(&image);
+    CountExecutablePages(image, +1);
+}
+
+void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end) {
     for (const ProgramImage* image : std::vector(installed_)) {
-        if (!HooksIntact(*image)) {
+        if (image->HasCodeRange() && begin < image->code_end && image->code_begin < end) {
             Forget(*image);
         }
     }
-
-    std::size_t installed = 0;
-    for (const ProgramImage& image : images_) {
-        if (image.functions.empty() || IsInstalled(image)) {
-            continue;
-        }
-        if (!RetailBytesInRam(image.functions.front()) || !CodeInRam(image)) {
-            continue;
-        }
-        Install(image);
-        ++installed;
-    }
-    return installed;
 }
 
 const ImageFunction* OverlayRegistry::FunctionAt(std::uint32_t address) const {
@@ -134,14 +126,6 @@ std::vector<const ImageFunction*> OverlayRegistry::MissingBodies() const {
         }
     }
     return missing;
-}
-
-void OverlayRegistry::Install(const ProgramImage& image) {
-    for (const ImageFunction& f : image.functions) {
-        WriteHook(f.address, f.size, Body(f));
-    }
-    installed_.push_back(&image);
-    CountExecutablePages(image, +1);
 }
 
 // Writes nothing: the game is loading other code over the image.

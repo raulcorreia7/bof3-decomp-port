@@ -1,5 +1,5 @@
-// The registry on two images sharing one window: install, replace, the trap, a wrong image;
-// a read through a low pointer.
+// The registry on two images sharing one window: find, activate, forget on overlap, the
+// trap; a read through a low pointer.
 #include "core/address_space.h"
 #include "core/call_hooks.h"
 #include "core/overlay_registry.h"
@@ -20,6 +20,10 @@ namespace {
 
 constexpr std::uint32_t kTable = 0x80120000U;  // a retail table of code addresses
 constexpr std::uint32_t kMidFunction = 8;
+constexpr std::uint32_t kCodeSize = 2 * kFunctionSize;
+constexpr std::uint32_t kFirstWordA = 0x0000000AU;
+constexpr std::uint32_t kFirstWordB = 0x0000000BU;
+constexpr std::uint32_t kAssetWord = 0x0000000CU;
 
 extern "C" int FirstA() {
     return 1;
@@ -33,10 +37,16 @@ extern "C" int FirstB() {
     return 3;
 }
 
-// Image A lands: calls through its retail addresses reach the native bodies.
+void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> images) {
+    CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
+    CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
+    CHECK(registry.Find(kWindow, kAssetWord) == nullptr);
+    CHECK(registry.Find(kWindow + kFunctionSize, kFirstWordA) == nullptr);
+    CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
+}
+
 void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image) {
-    Load(RetailCode(0x10, 2));
-    CHECK(registry.Refresh() == 1);
+    registry.Activate(image);
     CHECK(registry.IsInstalled(image));
     CHECK(CallAt(kWindow) == 1);
 
@@ -46,13 +56,16 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image) {
     std::memcpy(&pointer, HostPointer(kTable), sizeof(pointer));
     CHECK(CallAt(pointer) == 2);
     CHECK(HostPointer(kWindow)[kThunkSize] == kTrapOpcode);
+    CHECK(HostPointer(kWindow + kCodeSize - 1)[0] == kTrapOpcode);
 }
 
-// Image B replaces A in the same window; its function with no body traps.
 void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images) {
-    Load(RetailCode(0x80, 2));
-    CHECK(registry.Refresh() == 1);
+    registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
+    CHECK(registry.IsInstalled(images[0]));
+
+    registry.ForgetOverlapping(kWindow + kCodeSize - 1, kWindow + kCodeSize);
     CHECK(!registry.IsInstalled(images[0]));
+    registry.Activate(images[1]);
     CHECK(registry.IsInstalled(images[1]));
     CHECK(CallAt(kWindow) == 3);
     CHECK(registry.MissingBodies().size() == 1);
@@ -61,12 +74,8 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(ExitStatusOfCall(kWindow + kFunctionSize) == kUnservedExitStatus);
 }
 
-// Bytes that are neither image: nothing is installed, and a call stops the process.
-void CheckWrongImage(OverlayRegistry& registry, std::span<const ProgramImage> images) {
-    auto wrong = RetailCode(0x10, 2);
-    wrong.back() ^= 0xFF;
-    Load(wrong);
-    CHECK(registry.Refresh() == 0);
+void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images) {
+    registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(ExitStatusOfCall(kWindow) == kUnservedExitStatus);
 }
@@ -93,28 +102,27 @@ void CheckLowRead() {
 }  // namespace
 
 void TestProgramImages() {
-    const auto code_a = RetailCode(0x10, 2);
-    const auto code_b = RetailCode(0x80, 2);
     const std::array functions_a = {
-        ImageFunction{kWindow, kFunctionSize, HashOf(code_a, 0), "FirstA",
-                      reinterpret_cast<const void*>(&FirstA)},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, HashOf(code_a, 1), "SecondA",
+        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
                       reinterpret_cast<const void*>(&SecondA)},
     };
     const std::array functions_b = {
-        ImageFunction{kWindow, kFunctionSize, HashOf(code_b, 0), "FirstB",
-                      reinterpret_cast<const void*>(&FirstB)},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, HashOf(code_b, 1), "SecondB",
+        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB)},
+        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB",
                       NoBody(kWindow + kFunctionSize)},
     };
-    const std::array images = {ProgramImage{"a", functions_a}, ProgramImage{"b", functions_b}};
+    const std::array images = {
+        ProgramImage{"a", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+        ProgramImage{"b", functions_b, kWindow, kFirstWordB, kWindow, kWindow + kCodeSize},
+    };
     OverlayRegistry registry(images, os::SetExecutable);
     CHECK(InstallCallRedirect(registry, nullptr));
 
-    CHECK(registry.Refresh() == 0);
+    CheckFind(registry, images);
     CheckFirstImage(registry, images[0]);
     CheckReplacement(registry, images);
-    CheckWrongImage(registry, images);
+    CheckForgotten(registry, images);
     CheckLowRead();
 }
 

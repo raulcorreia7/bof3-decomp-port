@@ -9,6 +9,7 @@
 // rate.
 #include "sdk/cd.h"
 
+#include "core/call_hooks.h"
 #include "disc/disc_source.h"
 
 #include <psyz/cd.h>
@@ -20,11 +21,13 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 
 extern "C" {
 using CdlCB = void (*)(unsigned char, unsigned char*);
 CdlCB CdReadyCallback(CdlCB func);
 int CdReady(int mode, unsigned char* result);
+int psyz_CdGetSector(void* madr, int size);
 }
 
 namespace {
@@ -32,8 +35,12 @@ namespace {
 constexpr int kCdlDataReady = 1;
 constexpr double kSectorsPerSecond = 150.0;  // double speed (CdlModeSpeed), 2048-byte sectors
 constexpr int kMaxSectorsPerCall = 16;  // after a stall, catch up gradually
+constexpr std::uint32_t kSectorWords = 0x200U;
 
 bof3::DiscSource* g_source;
+
+std::uint32_t g_code_begin;
+std::uint32_t g_code_end;
 
 // PsyZ's read hook for an extracted tree; a negative return is a disk error to libcd.
 int ReadSector(PsyzCdRead* read) {
@@ -88,6 +95,11 @@ bool ReadDiscSector(std::uint32_t lba, std::uint8_t* raw) {
     return g_source && g_source->ReadSector(lba, raw);
 }
 
+void RouteCodeBytes(std::uint32_t begin, std::uint32_t end) {
+    g_code_begin = begin;
+    g_code_end = end;
+}
+
 void DeliverCdSectors() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point last = Clock::now();
@@ -114,6 +126,25 @@ void DeliverCdSectors() {
 }  // namespace bof3
 
 extern "C" {
+
+int CdGetSector(void* madr, int size) {
+    const auto begin = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(madr));
+    const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * 4U);
+    if (size <= 0 || std::cmp_greater(size, kSectorWords) || end <= g_code_begin ||
+        g_code_end <= begin) {
+        return psyz_CdGetSector(madr, size);
+    }
+
+    std::uint8_t sector[kSectorWords * 4U];
+    const int ok = psyz_CdGetSector(sector, size);
+    const std::uint32_t code_begin = std::max(begin, g_code_begin);
+    const std::uint32_t code_end = std::min(end, g_code_end);
+    auto* ram = static_cast<std::uint8_t*>(madr);
+    std::memcpy(ram, sector, code_begin - begin);
+    bof3::SaveRetailCode(code_begin, sector + (code_begin - begin), code_end - code_begin);
+    std::memcpy(ram + (code_end - begin), sector + (code_end - begin), end - code_end);
+    return ok;
+}
 
 // libcd CdSearchFile: the file's position (BCD minute/second/sector) and size.
 CdlFile* CdSearchFile(CdlFile* fp, char* name) {

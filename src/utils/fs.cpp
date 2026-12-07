@@ -1,5 +1,7 @@
 #include "utils/fs.h"
 
+#include "utils/platform.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -13,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
+#if PLATFORM_WINDOWS
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -35,7 +37,7 @@ void SetError(std::string* error_out, std::string message) {
 
 bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                        std::string* error_out) {
-#ifdef _WIN32
+#if PLATFORM_WINDOWS
     if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) == 0) {
         SetError(error_out, "cannot replace \"" + to.string() + "\" (Win32 error " +
                                 std::to_string(GetLastError()) + ")");

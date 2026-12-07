@@ -179,7 +179,8 @@ bool PersistCard(int port) {
         return false;
     }
     const std::size_t written = std::fwrite(card.data.data(), 1, card.data.size(), file);
-    const bool closed = std::fflush(file) == 0 && std::fclose(file) == 0;
+    const bool flushed = std::fflush(file) == 0;
+    const bool closed = std::fclose(file) == 0 && flushed;
     if (written != card.data.size() || !closed) {
         std::filesystem::remove(temp, ec);
         bof3::Log::Warn("memcard", R"(short write saving "{}")", target.string());

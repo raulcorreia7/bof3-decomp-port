@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -49,8 +48,6 @@ std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
 
 std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
                                        std::string_view boot_exe);
-
-std::string Sha1Hex(std::span<const std::uint8_t> data);
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw);
 

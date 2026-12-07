@@ -5,7 +5,6 @@ add_library(
     disc_path.cpp
     disc_source.cpp
     extracted_tree.cpp
-    sha1.cpp
 )
 target_include_directories(bof3_disc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(

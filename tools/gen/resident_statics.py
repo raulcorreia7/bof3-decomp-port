@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFINITION = re.compile(r"^(?:MATCH|HAND_ASM)\b([^(=;]*?)\b([A-Za-z_]\w*)\s*\(", re.MULTILINE)
+DEFINITION = re.compile(r"^(?:MATCH|USE_ASM)\b([^(=;]*?)\b([A-Za-z_]\w*)\s*\(", re.MULTILINE)
 STATIC = re.compile(r"\bstatic\b")
 UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]")
 

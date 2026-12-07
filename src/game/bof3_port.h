@@ -1,10 +1,6 @@
 #ifndef BOF3_PORT_H
 #define BOF3_PORT_H
 
-#ifdef _WIN32
-#define _WCHAR_T
-#endif
-
 #include <stdint.h>
 
 #if UINTPTR_MAX != 0xFFFFFFFFu

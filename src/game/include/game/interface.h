@@ -1,12 +1,8 @@
-#pragma once
+#ifndef BOF3_GAME_INTERFACE_H
+#define BOF3_GAME_INTERFACE_H
 
-#ifdef __cplusplus
-#include <cstddef>
-#include <cstdint>
-#else
 #include <stddef.h>
 #include <stdint.h>
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,4 +43,6 @@ const bof3_game_api_t* bof3_game_api(void);
 namespace bof3 {
 using GameInterface = bof3_game_api_t;
 }
+#endif
+
 #endif

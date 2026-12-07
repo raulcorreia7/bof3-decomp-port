@@ -29,8 +29,10 @@ ADDRESS_NAME = re.compile(r"\b(?:D|func)_([0-9A-F]{8})\b")
 def sdk_names(decomp: Path) -> set[str]:
     names = set()
     proto = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
-    for h in (decomp / "include" / "psyq").rglob("*.h"):
-        names |= set(proto.findall(h.read_text(errors="replace")))
+    for psyq_dir in (ROOT / "src" / "game" / "compat" / "psyq", decomp / "include" / "psyq"):
+        if psyq_dir.is_dir():
+            for h in psyq_dir.rglob("*.h"):
+                names |= set(proto.findall(h.read_text(errors="replace")))
     for line in (decomp / "config" / "sdk" / "library-units.jsonl").read_text().splitlines():
         row = json.loads(line)
         if row.get("symbol"):
@@ -118,7 +120,7 @@ def write_ld(
     for name, addr in sorted(funcs.items(), key=lambda kv: (kv[1], kv[0])):
         lines.append(f"PROVIDE({sym_prefix}{name} = 0x{addr:08X});")
     lines.append(
-        "/* Address names the sources spell that no image table holds (HAND_ASM models, views). */"
+        "/* Address names the sources spell that no image table holds (USE_ASM models, views). */"
     )
     for name, addr in sorted(spelled.items(), key=lambda kv: (kv[1], kv[0])):
         if name not in data and name not in funcs:

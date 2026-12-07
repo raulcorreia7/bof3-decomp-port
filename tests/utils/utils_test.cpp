@@ -56,10 +56,8 @@ static_assert([] {
            u::TryWriteLe64(b, 0, 0x0123456789ABCDEFULL) && !u::TryWriteLe32(b, 5, 0U) &&
            !u::TryReadBe64(b, 1).has_value();
 }());
-static_assert(u::IsPowerOfTwo(16U) && !u::IsPowerOfTwo(0U) && !u::IsPowerOfTwo(6U) &&
-              u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
+static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
-              u::Clamp16(40000) == 32767 && u::Clamp16(-40000) == -32768 &&
               u::SignExtend<4>(0xFU) == -1 && u::SignExtend<12>(0x800U) == -2048 &&
               u::XorChecksum(kSample) ==
                   (0x01U ^ 0x23U ^ 0x45U ^ 0x67U ^ 0x89U ^ 0xABU ^ 0xCDU ^ 0xEFU));

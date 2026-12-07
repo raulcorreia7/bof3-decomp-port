@@ -45,13 +45,10 @@ VAB audio header, MDEC table, and kernel execution record uses explicit fixed-wi
   `gte_stsxy*`, `gte_stszotz`, and related ops) through the portable C entry points
   `Psyz_GteDataWrite`, `Psyz_GteDataRead`, and `Psyz_GteCommand` with no MIPS inline assembly.
 
-## Wave 2 Cutover
+## Status
 
-This header pack lands standalone with zero changes to `src/game/CMakeLists.txt` or
-`src/game/bof3_port.h`. The Wave 2 cutover then only needs to:
-
-1. Point `src/game/CMakeLists.txt` at `bof3_psyq_compat` (`-isystem src/game/compat/psyq`) instead
-   of `decomp/include/psyq` (and remove the legacy `src/game/compat/inline_c.h` shim).
-1. Remove the `#ifdef _WIN32 #define _WCHAR_T #endif` workaround from `src/game/bof3_port.h`.
-1. Retire any remaining references to unlicensed `third_party/psyz/include/` headers as `src/sdk`
-   migrates to the fixed-width surface.
+`src/game/CMakeLists.txt` wires `bof3_psyq_compat` (`-isystem src/game/compat/psyq`) onto every game
+translation unit with `-DTARGET_PSX=0`, replacing `decomp/include/psyq` and the legacy
+`src/game/compat/inline_c.h` shim and `#ifdef _WIN32 #define _WCHAR_T #endif` workaround. Remaining
+`third_party/psyz/include/` references in `src/sdk` will retire as the SDK layer migrates to the
+fixed-width surface.

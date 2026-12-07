@@ -55,8 +55,6 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}/tools/windows
     defaults:
       run:
         shell: msys2 {0}

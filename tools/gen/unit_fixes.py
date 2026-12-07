@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -151,7 +152,8 @@ def read(path: Path | None, by_key: dict[str, dict] | None = None) -> dict[str, 
             fixes[key] = Fix(Path(key), **{k: row.get(k, []) for k in KINDS})
             continue
         if key not in by_key:
-            raise SystemExit(f"unit_fixes: {path.name}: no unit defines {key}; the decomp moved on")
+            sys.stderr.write(f"unit_fixes: {path.name}: skipped {key}, no unit defines it\n")
+            continue
         f = by_key[key]["file"]
         fixes[f] = Fix(Path(f), **{k: row.get(k, []) for k in KINDS})
     return fixes

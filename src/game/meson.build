@@ -4,10 +4,8 @@ resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
 gen_py = meson.project_source_root() / 'tools/gen.py'
 gen_dir_py = meson.project_source_root() / 'tools/gen'
 fixes_file = meson.project_source_root() / 'src/game/unit_fixes.toml'
-no_dse_file = meson.project_source_root() / 'src/game/inside_object_units.txt'
 fs.read(decomp_dir / 'build/meson/compile_commands.json')
 fs.read(fixes_file)
-fs.read(no_dse_file)
 
 image_args = []
 foreach image : resident_images
@@ -26,8 +24,6 @@ units = run_command(
     get_option('overlays') ? ['--overlays'] : [],
     '--unit-fixes',
     fixes_file,
-    '--no-dse-units',
-    no_dse_file,
     check: true,
 ).stdout().strip().split('\n')
 
@@ -38,6 +34,8 @@ game_args = [
     '-fno-strict-aliasing',
     '-fno-delete-null-pointer-checks',
     '-fno-aggressive-loop-optimizations',
+    '-fno-tree-dse',
+    '-fno-dse',
     '-fno-isolate-erroneous-paths-dereference',
     '-fno-pic',
     '-fkeep-static-functions',

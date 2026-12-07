@@ -9,6 +9,7 @@ decomp=${1:?decomp checkout}
 log=${2:-$HOME/.cache/bof3-swarm/port-1206/DECOMP-FIXES.md}
 : "${BOF3_DISC:?set BOF3_DISC to the .cue}"
 build=${BUILD_DIR:-build/meson}
+mkdir -p build
 sha=$(git -C "$decomp" rev-parse HEAD)
 git -C "$decomp" fetch -q origin main || exit 1
 git -C "$decomp" merge-base --is-ancestor "$sha" origin/main || { echo "decomp-bump: $sha is not on the public main"; exit 1; }
@@ -21,15 +22,16 @@ red() {
     echo "decomp-bump: red: $1"; exit 1
 }
 
-git switch -q -c "build/follow-decomp-${sha:0:10}" || exit 1
+git switch -q -C "build/follow-decomp-${sha:0:10}" || exit 1
 echo "$sha" >decomp.rev
-if ! out=$(BOF3_DECOMP_DIR=$decomp ninja -C "$build" -k 0 2>&1); then
-    shim=$(python3 tools/shim_units.py --build "$build" 2>&1)
-    class=BACKPORT
-    case $shim in *"0 left"*) class=PORT-ONLY ;; esac
-    red "the build fails" "$(printf '%s\n%s' "$(echo "$out" | grep -m5 'FAILED')" "$shim")" "$class"
+if ! out=$(ninja -C "$build" -k 0 2>&1); then
+    shim=$(python3 tools/gen.py shims --build "$build" 2>&1)
+    case $shim in
+    *" 0 left"*) out=$(ninja -C "$build" -k 0 2>&1) || red "the build fails after new shims" "$(echo "$out" | grep -m5 'FAILED')" PORT-ONLY ;;
+    *) red "the build fails" "$(printf '%s\n%s' "$(echo "$out" | grep -m5 'FAILED')" "$shim")" BACKPORT ;;
+    esac
 fi
-python3 tools/shim_units.py --build "$build" --unused | grep -v '^shim_units:' >build/unused-shims.txt
+python3 tools/gen.py shims --build "$build" --unused | grep -v '^shim_units:' >build/unused-shims.txt
 make check BOF3_DECOMP_DIR="$decomp" >build/bump-check.log 2>&1 ||
     red "make check fails" "$(grep -m8 'FAIL\|error' build/bump-check.log)" BACKPORT
 for seed in 1001 1002; do
@@ -38,8 +40,9 @@ for seed in 1001 1002; do
 done
 if [ -s build/unused-shims.txt ]; then
     echo "decomp-bump: shims no longer needed:"; cat build/unused-shims.txt
-    python3 tools/shim_units.py --build "$build" --drop build/unused-shims.txt
+    python3 tools/gen.py shims --build "$build" --drop build/unused-shims.txt
 fi
+echo "decomp-bump: green: ${sha:0:10} builds, passes the check and the soak"
 git add decomp.rev src/game/unit_fixes.toml
 git -c user.name='Raúl Correia' -c user.email=19838093+raulcorreia7@users.noreply.github.com commit -qm "build: follow decomp ${sha:0:10}" || exit 1
 git push -q origin HEAD || exit 1

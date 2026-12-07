@@ -11,7 +11,16 @@ extern "C" {
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void SsUtSetReverbDepth(short left, short right);
+void SetAutoVol(short voice);
+extern void (*_autovol)(short voice);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
+extern char _svm_auto_kof_mode;  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 }
+
+namespace {
+
+constexpr short kVoiceCount = 24;  // SPU voices
+
+}  // namespace
 
 namespace {
 
@@ -132,6 +141,21 @@ void SsSetRVol(short left, short right) {
 
 void SeAutoVol(short /*unused*/, short /*unused*/, short /*unused*/, short /*unused*/) {
     bof3::Stub("SeAutoVol");
+}
+
+// PsyQ libsnd ut_autov.c (PsyZ's decomp holds it, unbuilt): the volume sweep _SsVmFlush runs.
+short SsUtAutoVol(short voice, short start_vol, short end_vol, short delta_time) {
+    _autovol = SetAutoVol;
+    if (voice < 0 || voice >= kVoiceCount) {
+        return -1;
+    }
+    SeAutoVol(voice, start_vol, end_vol, delta_time);
+    return 0;
+}
+
+// PsyQ libsnd vs_auto.c: the mode _SsVmFlush reads to key voices off when their sweep ends.
+void SsSetAutoKeyOffMode(short mode) {
+    _svm_auto_kof_mode = static_cast<char>(mode);
 }
 
 }  // extern "C"

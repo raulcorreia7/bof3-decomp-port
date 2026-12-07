@@ -42,6 +42,7 @@ from unit_fixes import read as read_unit_fixes
 from units import load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+STB_LOCAL = 0
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 SPLAT_BOOKKEEPING = re.compile(
     r"_(VRAM|VRAM_END|ROM_START|ROM_END|TEXT_START|TEXT_END|DATA_START|DATA_END|"
@@ -239,6 +240,16 @@ def write_ld(
     write_if_changed(path, "\n".join(lines) + "\n")
 
 
+def is_sdk_unit(unit: dict, sdk: set[str]) -> bool:
+    """A unit whose global definitions are all SDK functions: a PsyQ library member the decomp
+    holds as C. PsyZ serves it, so the libsnd and libspu state it touches has one owner."""
+    obj = Path(unit["object"])
+    if not obj.is_file():
+        return False
+    defined = [s for s in Elf32(obj).symbols if s.bind != STB_LOCAL and s.shndx not in (0, SHN_ABS)]
+    return bool(defined) and all(s.type == STT_FUNC and s.name in sdk for s in defined)
+
+
 def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
     """The [start, end) ranges of the images that are SDK library code (PsyZ serves the SDK)."""
     out = []
@@ -371,13 +382,14 @@ def main() -> None:
             args.probe_report.write_text(
                 "".join(f"{Path(f).relative_to(decomp).as_posix()}\n" for f in sorted(dropped))
             )
-    kept_all = [u for u in all_units if u["file"] not in dropped]
+    sdk = sdk_names(decomp)
+    sdk_units = {u["file"] for u in all_units if u["image"] in args.image and is_sdk_unit(u, sdk)}
+    kept_all = [u for u in all_units if u["file"] not in dropped | sdk_units]
     kept = [u for u in kept_all if u["image"] in args.image]
     overlays: dict[str, list[dict]] = {}
     for u in kept_all:
         if u["image"] not in args.image:
             overlays.setdefault(u["image"], []).append(u)
-    sdk = sdk_names(decomp)
     data, funcs = symbol_rows(decomp, args.image, sdk)
     if args.sdk_out:
         write_if_changed(args.sdk_out, "".join(f"{n}\n" for n in sorted(sdk)))
@@ -409,6 +421,7 @@ def main() -> None:
         f"gen_image: resident {len(kept)} units, {len(data)} data symbols pinned, {len(funcs)} functions; "
         f"overlays {len(overlays)} images, {sum(map(len, overlays.values()))} units; "
         f"{len(dropped)} dropped by the probe, {len(shimmed)} built through a port-side shim; "
+        f"{len(sdk_units)} SDK members left to PsyZ; "
         f"{sum(map(len, statics.values()))} resident statics aliased; {len(patched)} units patched"
     )
 

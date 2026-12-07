@@ -50,7 +50,14 @@ def load_units(decomp: Path) -> list[dict]:
         src = (Path(entry["directory"]) / entry["file"]).resolve()
         if not src.exists():
             continue  # a stale entry for a unit the decomp moved
-        units.append({"image": image, "file": src.as_posix(), "includes": includes})
+        units.append(
+            {
+                "image": image,
+                "file": src.as_posix(),
+                "includes": includes,
+                "object": (Path(entry["directory"]) / entry["output"]).as_posix(),
+            }
+        )
     units.sort(key=lambda u: (u["image"] or "", u["file"]))
     return units
 

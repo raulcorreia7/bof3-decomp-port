@@ -55,8 +55,8 @@ bool ColorWanted() {
 
 std::string Stamp() {
     const auto now = std::chrono::system_clock::now();
-    const auto since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now.time_since_epoch());
+    const auto since_epoch =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch());
     const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
     const std::tm* local = std::localtime(&seconds);
     return std::format("{:02}:{:02}:{:02}.{:03}", local->tm_hour, local->tm_min, local->tm_sec,
@@ -170,7 +170,8 @@ void Write(Level level, std::string_view category, std::string_view message) {
         return;
     }
     const std::scoped_lock guard(sink.lock);
-    if (sink.last_level == level && sink.last_category == category && sink.last_message == message) {
+    if (sink.last_level == level && sink.last_category == category &&
+        sink.last_message == message) {
         ++sink.repeats;
         return;
     }

@@ -4,14 +4,16 @@
 Overlays reuse names and addresses: hundreds of images load into the same windows, and the
 same name can mean different addresses in different images. Each image's objects are
 rewritten so that every name the image's ELF defines (or sees at an address of its own)
-becomes `<prefix><name>`. Static functions are made global under that name, so the
-dispatch table can reach handler tables' targets. Names the image shares with the
-resident executable stay as they are.
+becomes `<prefix><name>`. Static functions and data are made global under that name: the
+dispatch table reaches handler tables' targets, and static data gets its PS1 address like
+global data (tools/static_data.py). Names the image shares with the resident executable
+stay as they are.
 
 Outputs:
 - `<out>.a`: the renamed objects;
-- `<out>.ld`: `<prefix><name> = 0x...;` for the image's global data (overriding the native
-  definition, so data lives in the bytes the game's loader copies into the window) and for
+- `<out>.ld`: `<prefix><name> = 0x...;` for the image's data, global or static (overriding
+  the native definition, so data lives in the bytes the game's loader copies into the window,
+  and every load of the image starts from the disc's values) and for
   each function or datum the objects reference but the image has no native body for;
 - `<out>.json`: dispatch entries `[address, size, hash, symbol]` for the image's native
   functions; the hash (FNV-1a over the retail function bytes) tells images apart when
@@ -36,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from coff32 import Coff32  # noqa: E402
 from elf32 import SHN_ABS, STT_FUNC, Elf32  # noqa: E402
+from static_data import repoint as static_data_repoint  # noqa: E402
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 COMPILER_LOCAL = re.compile(r"^(LM\d+|gcc2_compiled\.|__gnu_compiled_c|L\d+)$")
@@ -141,12 +144,12 @@ def object_symbols(path: Path, sym_prefix: str = "") -> list:
     return out
 
 
-def classify(objects, own, absolute, sdk, image_sdk, sym_prefix=""):
-    """(renamed, native functions, native data, static functions, referenced) over the objects."""
+def classify(objects, own, defined, absolute, sdk, image_sdk, sym_prefix=""):
+    """(renamed, native functions, native data, static names, referenced) over the objects."""
     renamed: set[str] = set()
     native_funcs: set[str] = set()
     native_data: set[str] = set()
-    local_funcs: set[str] = set()
+    local_names: set[str] = set()
     referenced: set[str] = set()
     for obj in objects:
         for s in object_symbols(obj, sym_prefix):
@@ -164,17 +167,21 @@ def classify(objects, own, absolute, sdk, image_sdk, sym_prefix=""):
                 referenced.add(s.name)
                 renamed.add(s.name)
             elif s.bind == STB_LOCAL:
-                # Static data stays as it is: the assembler turned its references into
-                # section-relative ones, so a new name would not move it.
+                # Static data moves to its PS1 address like global data, once
+                # static_data.repoint has its references name it.
                 if s.type == STT_FUNC:
-                    local_funcs.add(s.name)
                     native_funcs.add(s.name)
-                    renamed.add(s.name)
+                elif s.name in defined and not defined[s.name][2]:
+                    native_data.add(s.name)
+                else:
+                    continue
+                local_names.add(s.name)
+                renamed.add(s.name)
             else:
                 (native_funcs if s.type == STT_FUNC else native_data).add(s.name)
                 renamed.add(s.name)
 
-    return renamed, native_funcs, native_data, local_funcs, referenced
+    return renamed, native_funcs, native_data, local_names, referenced
 
 
 def main() -> None:
@@ -221,8 +228,8 @@ def main() -> None:
             return True
         return name in absolute and resident.get(name) != absolute[name]
 
-    renamed, native_funcs, native_data, local_funcs, referenced = classify(
-        args.objects, own, absolute, sdk, image_sdk, args.sym_prefix
+    renamed, native_funcs, native_data, local_names, referenced = classify(
+        args.objects, own, defined, absolute, sdk, image_sdk, args.sym_prefix
     )
 
     p = args.sym_prefix
@@ -232,13 +239,14 @@ def main() -> None:
         tmpdir = Path(tmp)
         syms = tmpdir / "redefine.txt"
         syms.write_text("".join(f"{p}{n} {p}{args.prefix}{n}\n" for n in sorted(renamed)))
-        glob = [f"--globalize-symbol={p}{args.prefix}{n}" for n in sorted(local_funcs)]
+        glob = [f"--globalize-symbol={p}{args.prefix}{n}" for n in sorted(local_names)]
+        static_data = local_names - native_funcs
         outs = []
         for i, obj in enumerate(args.objects):
             out = tmpdir / f"{i:04d}_{obj.name}"
-            subprocess.run(
-                [args.objcopy, f"--redefine-syms={syms}", *glob, str(obj), str(out)], check=True
-            )
+            shutil.copyfile(obj, out)
+            static_data_repoint(out, static_data, p)
+            subprocess.run([args.objcopy, f"--redefine-syms={syms}", *glob, str(out)], check=True)
             outs.append(str(out))
         if lib.exists():
             lib.unlink()

@@ -56,6 +56,8 @@ set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM,
 # and an index past an array's declared size reads the memory after it (retail loops do: the
 # optimiser must not assume they stop inside the bounds, nor turn a null dereference into a trap).
+# -fdata-sections: each datum in its own section, so tools/static_data.py can place an overlay's
+# `static` data at its PS1 address like its globals.
 # -fkeep-static-functions: handler tables in retail data reach static functions the C never
 # calls by name; kept bodies also keep the standard calling convention the dispatcher needs.
 set(BOF3_GAME_DEFINES BOF3_PORT LANGUAGE_C _LANGUAGE_C)
@@ -69,6 +71,7 @@ set(BOF3_GAME_OPTIONS
     -fno-isolate-erroneous-paths-dereference
     -fno-pic
     -fkeep-static-functions
+    -fdata-sections
 )
 set(BOF3_GAME_PRELUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/game/bof3_port.h")
 set(BOF3_GAME_INCLUDES

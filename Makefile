@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build debug release run test check slice format lint missing shims hacks survey soak diff decomp-bump doctor clean
+.PHONY: update-decomp help setup build debug release run test check slice format lint missing shims hacks survey soak diff decomp-bump doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -94,8 +94,10 @@ diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail 
 	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
 		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
-decomp-bump: ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
+update-decomp: ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
 	tools/decomp_bump.sh $(BOF3_DECOMP_DIR)
+
+decomp-bump: update-decomp ## Alias of update-decomp, kept for a week.
 
 doctor: ## Report the host tools, the decomp and the disc.
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"

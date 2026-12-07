@@ -204,9 +204,10 @@ def unused(build: Path, decomp: Path) -> list[str]:
         for c in json.loads((build / "compile_commands.json").read_text())
     }
     rows = read(TOML)
-    gone = []
-    for file, unit in by_file.items():
-        key = unit_key(unit)
+    keys = {file: unit_key(unit) for file, unit in by_file.items()}
+    gone = sorted(set(rows) - set(keys.values()))
+    for file in by_file:
+        key = keys[file]
         if key not in rows or file not in commands:
             continue
         fix = Fix(Path(file), **{k: getattr(rows[key], k) for k in KINDS})

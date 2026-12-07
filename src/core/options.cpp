@@ -60,7 +60,7 @@ bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
     const std::pair<std::string_view, std::filesystem::path Options::*> paths[] = {
         {"--disc", &Options::disc},          {"--config", &Options::config},
         {"--input", &Options::input_script}, {"--out", &Options::out_dir},
-        {"--report", &Options::report},
+        {"--report", &Options::report},      {"--audio-out", &Options::audio_out},
     };
     for (const auto& [name, path] : paths) {
         if (arg == name) {
@@ -185,6 +185,8 @@ constexpr HelpLine kHelp[] = {
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
     {"--dump-vram N FILE", "Developer", "Write the VRAM after N frames, then exit"},
     {"--out DIR", "Developer", "Folder for screenshots and the report"},
+    {"--audio-out FILE", "Developer",
+     "Write the game's sound to this WAV, in step with the frames, instead of a sound device"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},

@@ -7,17 +7,18 @@ bof3 --disc GAME.cue --headless --seed 7 --frames 6000 --shot 600,1200 --vram-du
 make soak DISC=GAME.cue            # seeds one after another; failures in build/observe/soak
 ```
 
-| option               | effect                                                                |
-| -------------------- | --------------------------------------------------------------------- |
-| `--headless`         | no window and no sound device (SDL's offscreen and dummy drivers), 1x |
-| `--out DIR`          | the run's folder; `build/observe/run` when headless                   |
-| `--frames N`         | end after N frames (exit 0), or the timeout for `--until` (exit 2)    |
-| `--until image:NAME` | end when that program image installs (`emi/etc/start/08`), exit 0     |
-| `--seed S`           | port 0 is a digital pad holding random buttons, from seed S           |
-| `--input FILE`       | port 0 holds the buttons FILE schedules (below)                       |
-| `--shot F,F…`        | `DIR/shot-F.png`: the display area at 1x after frame F                |
-| `--vram-dump`        | `DIR/vram.png`: the whole VRAM when the run ends                      |
-| `--report FILE`      | the JSON report; `DIR/report.json` when `--out` is given              |
+| option               | effect                                                                          |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `--headless`         | no window and no sound device (SDL's offscreen and dummy drivers), 1x           |
+| `--out DIR`          | the run's folder; `build/observe/run` when headless                             |
+| `--frames N`         | end after N frames (exit 0), or the timeout for `--until` (exit 2)              |
+| `--until image:NAME` | end when that program image installs (`emi/etc/start/08`), exit 0               |
+| `--seed S`           | port 0 is a digital pad holding random buttons, from seed S                     |
+| `--input FILE`       | port 0 holds the buttons FILE schedules (below)                                 |
+| `--shot F,F…`        | `DIR/shot-F.png`: the display area at 1x after frame F                          |
+| `--vram-dump`        | `DIR/vram.png`: the whole VRAM when the run ends                                |
+| `--audio-out FILE`   | write the game's sound to a 44.1 kHz stereo WAV, one VSync of samples per frame |
+| `--report FILE`      | the JSON report; `DIR/report.json` when `--out` is given                        |
 
 An input script is a list of `MASK@FROM-UNTIL` words, `#` starting a comment: the hex pad mask (PS1
 bit order: Select 0001, Start 0008, Up 0010, Right 0020, Down 0040, Left 0080, L2 0100, R2 0200, L1

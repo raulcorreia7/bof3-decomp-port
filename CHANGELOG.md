@@ -15,6 +15,8 @@ All user-visible changes to the port. The format follows
 - A Windows x86 build, cross-built in CI with MinGW-w64.
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
   hang watchdog ([docs/observe.md](docs/observe.md)).
+- `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
+  for listening to a run without a window.
 - Every game function has a native body; the 112 SDK copies in the skipped logo are the exception.
 
 ### Changed

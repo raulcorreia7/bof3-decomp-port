@@ -6,6 +6,7 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
+#include "audio_out.h"
 #include "diff_capture.h"
 #include "disc_prompt.h"
 #include "input_state.h"
@@ -108,6 +109,7 @@ App* g_app;
 
 void Shutdown(int status, const char* why) {
     bof3::FlushWindowState();
+    bof3::CloseAudioOut();
     bof3::ReportStubs();
     bof3::observe::WriteReport(status, why);
     std::fflush(nullptr);
@@ -167,6 +169,7 @@ bof3::Pads ScriptInput(const App& app) {
 std::optional<bof3::Pads> AfterFrame() {
     bof3::PollWindowState();
     bof3::PollInputState();
+    bof3::PumpAudioOut();
     bof3::observe::OnFrame();
     std::optional<bof3::Pads> pads;
     if (g_app->options.soak_seed != 0) {
@@ -284,6 +287,9 @@ bool PrepareToRun(App& app, const bof3::Machine& machine) {
         bof3::InstallInputState(app.settings_file);
 
         Psyz_AudioInit();
+    }
+    if (!app.options.audio_out.empty() && !bof3::OpenAudioOut(app.options.audio_out)) {
+        return false;
     }
     Psyz_VideoSetInternalResolution(bof3::EffectiveInternalRes(app.options, app.settings));
     return true;

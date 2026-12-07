@@ -26,6 +26,7 @@ struct Options {
     bool vram_dump = false;
     std::filesystem::path out_dir;
     std::filesystem::path report;
+    std::filesystem::path audio_out;
     std::string diff_function;
     unsigned diff_nth = 1;
 };

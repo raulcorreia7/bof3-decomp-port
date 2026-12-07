@@ -10,6 +10,7 @@ if is_windows
 endif
 bof3 = executable(
     'bof3',
+    'audio_out.cpp',
     'diff_capture.cpp',
     'disc_prompt.cpp',
     'input_state.cpp',

@@ -87,9 +87,6 @@ def overlay_prefix(image: str) -> str:
     return "ov_" + image.removeprefix("emi/").replace("/", "_") + "__"
 
 
-NO_DSE_FLAGS = ["-fno-tree-dse", "-fno-dse"]
-
-
 def write_if_changed(path: Path, text: str) -> None:
     if not path.exists() or path.read_text() != text:
         path.write_text(text)
@@ -179,22 +176,17 @@ def write_entries(
     write_if_changed(path, json.dumps(out) + "\n")
 
 
-def resolve_fixes(units: list[dict], path: Path, no_dse: Path) -> tuple[dict[str, Fix], set[str]]:
-    keys = [line.strip() for line in no_dse.read_text().splitlines()]
-    keys = [k for k in keys if k and not k.startswith("#")]
-    wanted = {k.split(":")[0] for k in keys}
-    if path.exists():
-        wanted |= {k.split(":")[0] for k in tomllib.loads(path.read_text())}
-    by_key = key_units(units, wanted)
-    if gone := [k for k in keys if k not in by_key]:
-        sys.exit(f"gen_image: {no_dse}: no unit defines {', '.join(gone)}; the decomp moved on")
-    return read_unit_fixes(path, by_key), {by_key[k]["file"] for k in keys}
+def resolve_fixes(units: list[dict], path: Path) -> dict[str, Fix]:
+    if not path.exists():
+        return {}
+    by_key = key_units(units, {k.split(":")[0] for k in tomllib.loads(path.read_text())})
+    return read_unit_fixes(path, by_key)
 
 
 def cmd_units(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
-    fixes, no_dse = resolve_fixes(units, args.unit_fixes, args.no_dse_units)
+    fixes = resolve_fixes(units, args.unit_fixes)
     sdk = sdk_names(decomp)
     units = [u for u in units if not (u["image"] in args.image and is_sdk_unit(u, sdk))]
     ranges = sdk_ranges(decomp, args.image)
@@ -215,8 +207,6 @@ def cmd_units(args: argparse.Namespace) -> None:
                 args.unit_fixes.parent, args.gen / "unit_fixes", [Path(i) for i in u["includes"]]
             )
         opts += aliases.get(u["file"], [])
-        if u["file"] in no_dse:
-            opts += NO_DSE_FLAGS
         incs = [f"-I{i}" for i in u["includes"]]
         groups.setdefault((u["image"], tuple(incs + opts)), []).append(u["file"])
     names: dict[str, int] = {}
@@ -273,7 +263,6 @@ def main() -> None:
     u.add_argument("--gen", type=Path, required=True)
     u.add_argument("--overlays", action="store_true")
     u.add_argument("--unit-fixes", type=Path, required=True)
-    u.add_argument("--no-dse-units", type=Path, required=True)
     t = sub.choices["tables"]
     t.add_argument("--sym-prefix", default="")
     t.add_argument("--ld-out", type=Path, required=True)

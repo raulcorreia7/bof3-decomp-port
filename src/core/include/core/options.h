@@ -11,6 +11,8 @@ namespace bof3 {
 struct Options {
     std::filesystem::path disc;  // `--disc PATH` or a positional .cue (a dropped file)
     std::filesystem::path config;  // `--config PATH`: another settings file than bof3.toml
+    bool help = false;  // `--help` or `-h`
+    bool help_all = false;  // `--help-all`: the developer options too
     bool load_only = false;  // stop after loading the executable (a smoke test)
     bool list_missing = false;  // print every game function with no native body
     long dump_after = 0;  // write VRAM to dump_path after this many frames, then exit
@@ -30,6 +32,9 @@ struct Options {
     std::string diff_function;  // `--diff NAME[:N]`: capture the Nth call (default 1) of NAME
     unsigned diff_nth = 1;
 };
+
+// The text of `--help`; `all` adds the Developer group.
+std::string HelpText(bool all);
 
 // The options in `argv`; unknown arguments are ignored.
 Options ParseOptions(int argc, char** argv);

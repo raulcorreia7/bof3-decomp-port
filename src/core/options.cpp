@@ -44,6 +44,9 @@ std::vector<long> ParseFrames(std::string_view list) {
 // One flag with no value: true when `arg` was it.
 bool ParseSwitch(std::string_view arg, Options& options) {
     const std::pair<std::string_view, bool Options::*> switches[] = {
+        {"--help", &Options::help},
+        {"-h", &Options::help},
+        {"--help-all", &Options::help_all},
         {"--headless", &Options::headless},
         {"--vram-dump", &Options::vram_dump},
         {"--load-only", &Options::load_only},
@@ -151,7 +154,62 @@ bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate) {
     return static_cast<bool>(out);
 }
 
+bool IsDiscArgument(std::string_view arg) {
+    std::error_code ec;
+    const std::filesystem::path path(arg);
+    const std::string extension = path.extension().string();
+    return extension == ".cue" || extension == ".bin" || extension == ".iso" ||
+           std::filesystem::is_directory(path, ec);
+}
+
+struct HelpLine {
+    const char* usage;
+    const char* group;
+    const char* text;
+};
+
+constexpr HelpLine kHelp[] = {
+    {"[DISC]", "Play", "The disc: a .cue image or a folder of extracted files (default: search)"},
+    {"--disc PATH", "Play", "The same, as a switch"},
+    {"-h, --help", "Play", "Show this help"},
+    {"--help-all", "Play", "Show this help with the Developer options"},
+    {"--config FILE", "Settings",
+     "Read this settings file (default: bof3.toml in your user folder)"},
+    {"--internal-res N", "Settings",
+     "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)"},
+    {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
+    {"--frames N", "Developer", "Stop after N frames (default: run until closed)"},
+    {"--until image:NAME", "Developer", "Stop when that program image loads"},
+    {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
+    {"--shot F[,F...]", "Developer", "Save a screenshot at these frames"},
+    {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
+    {"--dump-vram N FILE", "Developer", "Write the VRAM after N frames, then exit"},
+    {"--out DIR", "Developer", "Folder for screenshots and the report"},
+    {"--report FILE", "Developer", "Write a JSON summary of the run"},
+    {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
+    {"--list-missing", "Developer", "List game functions with no native code, then exit"},
+    {"--load-only", "Developer", "Stop after loading the executable"},
+};
+
 }  // namespace
+
+std::string HelpText(bool all) {
+    std::string text =
+        "Usage: bof3 [options] [DISC]\n\nPlay Breath of Fire III (USA) from your own disc.\n";
+    for (const std::string_view group : {"Play", "Settings", "Developer"}) {
+        if (group == "Developer" && !all) {
+            continue;
+        }
+        text += "\n" + std::string(group) + ":\n";
+        for (const HelpLine& line : kHelp) {
+            if (std::string_view(line.group) == group) {
+                text += std::string("  ") + line.usage + "\n      " + line.text + "\n";
+            }
+        }
+    }
+    text += "\nExamples:\n  bof3 \"Breath of Fire III (USA).cue\"\n  bof3 ~/games/bof3-files\n";
+    return text;
+}
 
 Options ParseOptions(int argc, char** argv) {
     Options options;
@@ -165,7 +223,7 @@ Options ParseOptions(int argc, char** argv) {
         } else if (arg == "--dump-vram" && i + 2 < argc) {
             options.dump_after = std::strtol(argv[++i], nullptr, 10);
             options.dump_path = argv[++i];
-        } else if (!arg.starts_with("-") && std::filesystem::path(arg).extension() == ".cue") {
+        } else if (!arg.starts_with("-") && IsDiscArgument(arg)) {
             options.disc = arg;
         }
     }

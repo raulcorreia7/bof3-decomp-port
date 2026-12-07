@@ -53,6 +53,13 @@ void CheckCommandLine() {
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
 
+    const std::string plain = HelpText(false);
+    CHECK(plain.starts_with("Usage: bof3 [options] [DISC]") &&
+          plain.find("--headless") == std::string::npos);
+    CHECK(HelpText(true).find("--headless") != std::string::npos);
+    CHECK(Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all);
+    CHECK(Parse({"bof3", "/tmp"}).disc == "/tmp");
+
     const Options none = Parse({"bof3", "notes.txt"});
     CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_after == 0 &&
           none.internal_res == 0 && none.soak_seed == 0);

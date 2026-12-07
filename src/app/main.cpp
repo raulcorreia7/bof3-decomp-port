@@ -58,18 +58,23 @@ bool MapAddressSpace() {
 // The first-run message when no candidate holds the disc.
 void FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
-                 "bof3: the game disc was not found.\n"
-                 "  This port runs your own copy of Breath of Fire III (USA, %s), either:\n"
-                 "    - the disc image:   bof3 \"Breath of Fire III (USA).cue\"   (or drop the "
-                 ".cue on bof3)\n"
-                 "    - extracted files:  a folder with SYSTEM.CNF, SLUS_004.22 and BIN/,\n"
-                 "                        given with --disc FOLDER or placed beside bof3\n"
-                 "  To remember it, write  [disc] path = \"/path/to/it\"  in %s\n",
+                 "bof3: no game disc found.\n"
+                 "\n"
+                 "Point bof3 at your copy of Breath of Fire III (USA, %s):\n"
+                 "  - pass the .cue file or the extracted folder: bof3 \"Game.cue\"\n"
+                 "  - drop the .cue file on bof3\n"
+                 "  - put bof3 beside the extracted files (SYSTEM.CNF, BIN/)\n"
+                 "\n"
+                 "To remember it, add these two lines to\n"
+                 "  %s\n"
+                 "  [disc]\n"
+                 "  path = \"/path/to/it\"\n"
+                 "\n"
+                 "Run 'bof3 --help' for all options.\n",
                  bof3::generated::kDiscIdentity.serial,
                  (settings_dir / kSettingsFile).string().c_str());
 }
 
-// The port's state beside the game's own memory.
 struct App {
     bof3::Options options;
     bof3::Settings settings;
@@ -295,6 +300,10 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
 int main(int argc, char** argv) {
     static App app{};
     app.options = bof3::ParseOptions(argc, argv);
+    if (app.options.help || app.options.help_all) {
+        std::fputs(bof3::HelpText(app.options.help_all).c_str(), stdout);
+        return 0;
+    }
     app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
     g_app = &app;
     bof3::observe::Start(app.options, bof3::generated::kProgramImages);

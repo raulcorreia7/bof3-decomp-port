@@ -51,7 +51,7 @@ subdir('src/disc')
 if is_32bit
     subdir('src/dev')
 endif
-if fs.exists(meson.project_source_root() / 'subprojects/SDL/CMakeLists.txt')
+if fs.exists(meson.project_source_root() / 'third_party/psyz/external/SDL/CMakeLists.txt')
     subdir('third_party')
     subdir('src/sdk')
 endif
@@ -71,7 +71,7 @@ if get_option('game').allowed() and is_32bit and built
     subdir('src/game')
     subdir('src/app')
 else
-    if fs.exists(meson.project_source_root() / 'subprojects/SDL/CMakeLists.txt')
+    if fs.exists(meson.project_source_root() / 'third_party/psyz/external/SDL/CMakeLists.txt')
         subdir('src/app')
     endif
     message(

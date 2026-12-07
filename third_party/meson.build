@@ -1,4 +1,4 @@
-sdl_src = meson.project_source_root() / 'subprojects/SDL'
+sdl_src = meson.project_source_root() / 'third_party/psyz/external/SDL'
 sdl_build = meson.project_build_root() / 'third_party/sdl'
 sdl_toolchain = meson.project_source_root() / 'cross' / (
     is_windows ? 'i686-mingw.cmake' : 'i686-linux.cmake'
@@ -47,7 +47,7 @@ sdl_libs = is_windows ? [] : [
 sdl_dep = declare_dependency(
     link_with: sdl_lib,
     include_directories: include_directories(
-        '../subprojects/SDL/include',
+        'psyz/external/SDL/include',
         is_system: true,
     ),
     dependencies: sdl_libs,

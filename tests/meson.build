@@ -56,4 +56,13 @@ if not is_windows
             link_args: is_32bit ? no_pie : [],
         ),
     )
+    test(
+        'memcard',
+        executable(
+            'bof3_memcard_test',
+            'sdk/memcard_test.cpp',
+            dependencies: [sdk_dep, psyz_headers],
+            cpp_args: port_warnings,
+        ),
+    )
 endif

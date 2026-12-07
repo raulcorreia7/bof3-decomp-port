@@ -170,18 +170,6 @@ dispatch = custom_target(
 )
 program_images_cpp = dispatch[0]
 overlays_ld = dispatch[1]
-disc_layout_cpp = custom_target(
-    'disc_layout',
-    input: decomp_dir / 'config/disc.toml',
-    output: 'disc_layout.cpp',
-    command: [
-        py,
-        gen_py,
-        'layout',
-        '@INPUT@',
-        '@OUTPUT@',
-    ],
-)
 
 game_objects = []
 foreach lib : resident_libs

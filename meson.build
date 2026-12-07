@@ -17,9 +17,10 @@ project(
     ],
 )
 
-if meson.get_compiler('c').sizeof('void*') != 4
+is_32bit = meson.get_compiler('c').sizeof('void*') == 4
+if get_option('game').enabled() and not is_32bit
     error(
-        'bof3-port builds for a 32-bit host: use --cross-file cross/i686-linux.ini or cross/i686-mingw.ini',
+        'the current game target requires a 32-bit host: use --cross-file cross/i686-linux.ini or cross/i686-mingw.ini (or pass -Dgame=disabled for native 64-bit port layers)',
     )
 endif
 
@@ -47,7 +48,13 @@ toml_dep = declare_dependency(
 subdir('src/core')
 subdir('src/os')
 subdir('src/disc')
-subdir('src/dev')
+if is_32bit
+    subdir('src/dev')
+endif
+if fs.exists(meson.project_source_root() / 'subprojects/SDL/CMakeLists.txt')
+    subdir('third_party')
+    subdir('src/sdk')
+endif
 subdir('tests')
 
 decomp_dir = get_option('decomp_dir')
@@ -60,12 +67,13 @@ if get_option('game').enabled() and not built
         'No decomp at ' + decomp_dir + ': set -Ddecomp_dir to a checkout holding tools/emit_images.py',
     )
 endif
-if get_option('game').allowed() and built
-    subdir('third_party')
-    subdir('src/sdk')
+if get_option('game').allowed() and is_32bit and built
     subdir('src/game')
     subdir('src/app')
 else
+    if fs.exists(meson.project_source_root() / 'subprojects/SDL/CMakeLists.txt')
+        subdir('src/app')
+    endif
     message(
         'No decomp at ' + decomp_dir + ': the port layers and their tests only',
     )

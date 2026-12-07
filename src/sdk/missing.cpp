@@ -10,6 +10,7 @@ extern "C" {
 // PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
+void SsUtSetReverbDepth(short left, short right);
 }
 
 namespace {
@@ -124,8 +125,9 @@ void SsSepSetDecrescendo(short /*unused*/, short /*unused*/, short /*unused*/, l
     bof3::Stub("SsSepSetDecrescendo");
 }
 
-void SsSetRVol(short /*unused*/, short /*unused*/) {
-    bof3::Stub("SsSetRVol");
+// PsyQ's SsSetRVol sets the reverb depth, as SsUtSetReverbDepth does.
+void SsSetRVol(short left, short right) {
+    SsUtSetReverbDepth(left, right);
 }
 
 void SeAutoVol(short /*unused*/, short /*unused*/, short /*unused*/, short /*unused*/) {

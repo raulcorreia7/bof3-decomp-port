@@ -33,7 +33,9 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml
+          sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml \
+            libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
+            libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libasound2-dev:i386
       - uses: astral-sh/setup-uv@v7
       - name: Install Meson
         run: uv tool install meson
@@ -56,6 +58,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          install: >-
+            git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
+            mingw-w64-i686-cmake mingw-w64-i686-ccache mingw-w64-i686-python-yaml
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
@@ -66,12 +74,6 @@ jobs:
           ref: ${{ steps.pin.outputs.rev }}
           path: decomp
           submodules: false
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW32
-          install: >-
-            git mingw-w64-i686-gcc mingw-w64-i686-meson mingw-w64-i686-ninja
-            mingw-w64-i686-cmake mingw-w64-i686-ccache mingw-w64-i686-python-yaml
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - uses: actions/cache@v6

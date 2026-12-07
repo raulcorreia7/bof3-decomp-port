@@ -48,21 +48,7 @@ std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root)
 
 std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates);
 
-struct IdentityFile {
-    const char* path;
-    std::uint32_t size;
-    const char* sha1;
-};
-
-struct DiscIdentity {
-    const char* serial;
-    const char* region;
-    std::span<const IdentityFile> files;
-};
-
 std::string Sha1Hex(std::span<const std::uint8_t> data);
-
-std::optional<std::string> CheckIdentity(DiscSource& disc, const DiscIdentity& identity);
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw);
 

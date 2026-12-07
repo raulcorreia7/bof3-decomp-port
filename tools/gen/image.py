@@ -127,7 +127,7 @@ def write_ld(
     for name, addr in sorted(other.items(), key=lambda kv: (kv[1], kv[0])):
         if name not in data and name not in funcs and name not in spelled:
             lines.append(f"PROVIDE({sym_prefix}{name} = 0x{addr:08X});")
-    write_if_changed(path, "\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n")
 
 
 def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
@@ -160,7 +160,7 @@ def write_entries(
         begin, end = header.code
         layout = [header.load, 0, begin, end] if image.startswith("emi/") else [0, 0, 0, 0]
         out[image] = {"disc_id": header.disc_id, "functions": sorted(rows), "layout": layout}
-    write_if_changed(path, json.dumps(out) + "\n")
+    path.write_text(json.dumps(out) + "\n")
 
 
 def cmd_units(args: argparse.Namespace) -> None:
@@ -172,13 +172,13 @@ def cmd_units(args: argparse.Namespace) -> None:
     ranges = sdk_ranges(decomp, args.image)
     found = find_statics(units, folder, args.image, ranges)
     aliases = resident_statics.write_headers(
-        [st for rows in found.values() for st in rows], args.gen / "statics"
+        [st for rows in found.values() for st in rows], args.gen / "statics", args.sym_prefix
     )
     groups: dict[tuple, list[str]] = {}
     for u in units:
         if u["image"] not in args.image and not args.overlays:
             continue
-        opts = list(aliases.get(u["file"], []))
+        opts = list(aliases.get(u["key"], []))
         incs = [f"-I{i}" for i in u["includes"]]
         groups.setdefault((u["image"], tuple(incs + opts)), []).append(u["file"])
     names: dict[str, int] = {}
@@ -187,8 +187,10 @@ def cmd_units(args: argparse.Namespace) -> None:
         base = "ov_" + image.replace("/", "_") if image not in args.image else "resident"
         n = names[base] = names.get(base, 0) + 1
         lines.append(f"{base}_{n}|{image}|{';'.join(opts)}|{';'.join(files)}")
-    deps = [image_headers.path_of(folder, i) for i in args.image]
-    deps.append(decomp / "config" / "sdk" / "library-units.jsonl")
+    deps = [
+        decomp / "tools" / "emit_images.py",
+        decomp / "config" / "sdk" / "library-units.jsonl",
+    ]
     deps += sorted((decomp / "config" / "symbols").glob("*.toml"))
     lines += [f"DEP|{d}" for d in deps]
     lines += [
@@ -208,7 +210,7 @@ def find_statics(
     for image in images:
         header = image_headers.load(folder, image)
         rows = {name: (addr, size) for addr, size, name in header.funcs}
-        sources = [Path(u["file"]) for u in units if u["image"] == image]
+        sources = [(u["key"], Path(u["file"])) for u in units if u["image"] == image]
         out[image] = [
             st
             for st in resident_statics.find(sources, rows)
@@ -219,6 +221,7 @@ def find_statics(
 
 def cmd_tables(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
+    emit_images(decomp, args.images)
     sdk = sdk_names(decomp)
     data, funcs, other = symbol_rows(args.images, args.image, sdk)
     ranges = sdk_ranges(decomp, args.image)
@@ -227,7 +230,7 @@ def cmd_tables(args: argparse.Namespace) -> None:
         for st in rows:
             funcs.pop(st.name, None)
     provided = funcs | {st.alias: st.address for rows in statics.values() for st in rows}
-    write_if_changed(args.sdk_out, "".join(f"{n}\n" for n in sorted(sdk)))
+    args.sdk_out.write_text("".join(f"{n}\n" for n in sorted(sdk)))
     write_ld(args.ld_out, data, provided, address_names(decomp), other, args.sym_prefix)
     write_entries(args.entries_out, args.images, args.image, funcs, ranges, statics)
 
@@ -240,12 +243,12 @@ def main() -> None:
         p.set_defaults(fn=fn)
         p.add_argument("--decomp", type=Path, required=True)
         p.add_argument("--image", action="append", required=True)
+        p.add_argument("--sym-prefix", default="")
     u = sub.choices["units"]
     u.add_argument("--gen", type=Path, required=True)
     u.add_argument("--overlays", action="store_true")
     t = sub.choices["tables"]
     t.add_argument("--images", type=Path, required=True)
-    t.add_argument("--sym-prefix", default="")
     t.add_argument("--ld-out", type=Path, required=True)
     t.add_argument("--entries-out", type=Path, required=True)
     t.add_argument("--sdk-out", type=Path, required=True)

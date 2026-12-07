@@ -18,6 +18,8 @@ units = run_command(
     image_args,
     '--gen',
     meson.current_build_dir(),
+    '--sym-prefix',
+    sym_prefix,
     get_option('overlays') ? ['--overlays'] : [],
     check: true,
 ).stdout().strip().split('\n')
@@ -96,9 +98,11 @@ tables = custom_target(
         '@OUTPUT2@',
     ],
     depend_files: dep_files + files(
+        gen_py,
         gen_dir_py / 'image.py',
         gen_dir_py / 'images.py',
         gen_dir_py / 'resident_statics.py',
+        gen_dir_py / 'units.py',
     ),
 )
 resident_ld = tables[0]
@@ -106,10 +110,22 @@ resident_ld = tables[0]
 cc_cmd = ';'.join(meson.get_compiler('c').cmd_array())
 objcopy_prog = find_program('objcopy')
 ar_prog = find_program('ar')
+ov_depend_files = files(
+    gen_py,
+    gen_dir_py / 'prefix.py',
+    gen_dir_py / 'images.py',
+    gen_dir_py / 'elf32.py',
+    gen_dir_py / 'coff32.py',
+    gen_dir_py / 'static_data.py',
+)
 overlay_objects = []
 overlay_jsons = []
 foreach image, info : overlay_info
     name = info[0].replace('__', '')
+    ov_toml = decomp_dir / 'config/symbols' / (
+        image.replace('/', '+') + '.toml'
+    )
+    ov_deps = fs.exists(ov_toml) ? ov_depend_files + files(ov_toml) : ov_depend_files
     ov = custom_target(
         name,
         input: overlay_libs.get(image, []),
@@ -139,11 +155,7 @@ foreach image, info : overlay_info
             '@INPUT@',
         ],
         depends: tables,
-        depend_files: files(
-            info[1],
-            gen_dir_py / 'prefix.py',
-            gen_dir_py / 'images.py',
-        ),
+        depend_files: ov_deps,
     )
     overlay_objects += ov[0]
     overlay_jsons += ov
@@ -167,6 +179,10 @@ dispatch = custom_target(
         meson.current_build_dir(),
     ],
     depends: tables,
+    depend_files: files(
+        gen_py,
+        gen_dir_py / 'dispatch.py',
+    ),
 )
 program_images_cpp = dispatch[0]
 overlays_ld = dispatch[1]

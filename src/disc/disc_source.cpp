@@ -91,18 +91,4 @@ std::string Sha1Hex(std::span<const std::uint8_t> data) {
     return hex;
 }
 
-std::optional<std::string> CheckIdentity(DiscSource& disc, const DiscIdentity& identity) {
-    for (const IdentityFile& want : identity.files) {
-        const auto data = disc.ReadFile(want.path);
-        if (!data) {
-            return std::format("{} is missing", want.path);
-        }
-        if (data->size() != want.size || Sha1Hex(*data) != want.sha1) {
-            return std::format("{} is not the one on {} ({})", want.path, identity.serial,
-                               identity.region);
-        }
-    }
-    return std::nullopt;
-}
-
 }

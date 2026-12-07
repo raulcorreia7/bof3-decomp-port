@@ -142,25 +142,42 @@ void CheckCueImage() {
     fs::remove_all(folder);
 }
 
-void CheckIdentityOfTree() {
-    const fs::path root = TempFolder("bof3-identity");
+void CheckBindSlotLbasBounds() {
+    const fs::path root = TempFolder("bof3-slot-bounds");
     WriteTree(root, true);
+    const std::vector<std::uint8_t> extra(kSectorSize, 0x33);
+    WriteFile(root / "BIN" / "B.STR", extra);
+    WriteFile(root / "BIN" / "C.STR", extra);
     const auto disc = OpenExtractedTree(root);
-    const auto size = static_cast<std::uint32_t>(kCnf.size());
-    const std::string sha = Sha1Hex(Bytes(kCnf));
 
-    const std::array right = {IdentityFile{"SYSTEM.CNF", size, sha.c_str()}};
-    CHECK(!CheckIdentity(*disc, {"SLUS-00422", "NTSC-U", right}));
-    const std::array wrong = {
-        IdentityFile{"SYSTEM.CNF", size, "0000000000000000000000000000000000000000"}};
-    CHECK(CheckIdentity(*disc, {"SLUS-00422", "NTSC-U", wrong}).has_value());
+    // Fewer than 2 slots: must not underflow or drop existing entries.
+    const std::array<std::uint32_t, 1> short_slots = {99};
+    disc->BindSlotLbas(short_slots);
+    CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
+
+    // More subfiles (3) than subfile slots (3 - 2 = 1): must clamp and not clobber root LBAs.
+    const std::array<std::uint32_t, 3> slot_lbas = {kStreamLba, kCnfLba, kExeLba};
+    disc->BindSlotLbas(slot_lbas);
+    const auto a = disc->Find("BIN/A.STR");
+    const auto cnf = disc->Find("SYSTEM.CNF");
+    const auto exe = disc->Find("SLUS_004.22");
+    CHECK(a && a->lba == kStreamLba);
+    CHECK(cnf && cnf->lba == kCnfLba);
+    CHECK(exe && exe->lba == kExeLba);
+    CHECK(!disc->Find("BIN/B.STR"));
+    CHECK(!disc->Find("BIN/C.STR"));
+    CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
+    CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
+    fs::remove_all(root);
+}
+
+void CheckSha1() {
     CHECK(Sha1Hex({}) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
     CHECK(Sha1Hex(Bytes("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d");
     const std::string two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
     CHECK(Sha1Hex(Bytes(two_blocks)) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
     CHECK(Sha1Hex(std::vector<std::uint8_t>(1000000, 'a')) ==
           "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
-    fs::remove_all(root);
 }
 
 }
@@ -169,7 +186,8 @@ void TestDiscSources() {
     CheckTree(true);
     CheckTree(false);
     CheckCueImage();
-    CheckIdentityOfTree();
+    CheckBindSlotLbasBounds();
+    CheckSha1();
 }
 
 }

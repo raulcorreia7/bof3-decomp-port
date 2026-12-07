@@ -1,4 +1,5 @@
 #include "core/disc_sentence.h"
+#include "core/keybindings.h"
 #include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
@@ -32,24 +33,20 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+extern "C" int VSyncCallbacks(int ch, void (*f)());
+
 namespace {
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::string_view kLogFile = "bof3.log";
+constexpr int kVSyncClockChannel = 7;
 
-struct Press {
-    std::uint16_t mask;
-    long from;
-    long until;
-};
-
-std::optional<std::vector<Press>> ReadInputScript(const std::filesystem::path& path) {
+std::optional<bof3::InputScript> ReadInputScript(const std::filesystem::path& path) {
     std::FILE* file = std::fopen(path.string().c_str(), "r");
     if (file == nullptr) {
         return std::nullopt;
@@ -60,26 +57,14 @@ std::optional<std::vector<Press>> ReadInputScript(const std::filesystem::path& p
         text.append(chunk.data(), n);
     }
     std::fclose(file);
-    std::vector<Press> presses;
-    std::istringstream lines(text);
-    std::string line;
-    while (std::getline(lines, line)) {
-        line = line.substr(0, line.find('#'));
-        std::istringstream words(line);
-        std::string word;
-        while (words >> word) {
-            unsigned mask = 0;
-            long from = 0;
-            long until = 0;
-            if (std::sscanf(word.c_str(), "%x@%ld-%ld", &mask, &from, &until) != 3) {
-                bof3::Log::Error("input", R"("{}" holds "{}" where MASK@FROM-UNTIL was expected)",
-                                 path.string(), word);
-                return std::nullopt;
-            }
-            presses.push_back({static_cast<std::uint16_t>(mask), from, until});
-        }
+    bof3::InputScript script;
+    std::string bad_word;
+    if (!bof3::ParseInputScript(text, script, bad_word)) {
+        bof3::Log::Error("input", R"("{}" holds "{}" where MASK@FROM-UNTIL was expected)",
+                         path.string(), bad_word);
+        return std::nullopt;
     }
-    return presses;
+    return script;
 }
 
 struct App {
@@ -89,13 +74,21 @@ struct App {
     std::uint32_t soak_state = 0;
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
-    std::vector<Press> presses;
+    bof3::InputScript script;
     long frame = 0;
+    long vsyncs = 0;
 };
 
 App* g_app;
 
+void CountVSync() {
+    if (g_app != nullptr) {
+        ++g_app->vsyncs;
+    }
+}
+
 void Shutdown(int status, const char* why) {
+    bof3::CloseInputState();
     bof3::FlushWindowState();
     bof3::CloseAudioOut();
     bof3::CloseSpuLog();
@@ -147,16 +140,11 @@ bof3::Pads SoakInput(App& app) {
 }
 
 bof3::Pads ScriptInput(const App& app) {
-    std::uint16_t buttons = 0;
-    for (const Press& press : app.presses) {
-        if (app.frame >= press.from && app.frame < press.until) {
-            buttons |= press.mask;
-        }
-    }
-    return {.port1 = buttons};
+    return {.port1 = bof3::SampleInputScript(app.script, app.frame, app.vsyncs)};
 }
 
 bof3::Pads AfterFrame() {
+    VSyncCallbacks(kVSyncClockChannel, CountVSync);
     bof3::PollWindowState();
     bof3::Pads pads{.port1 = bof3::PollInputState()};
     bof3::PumpAudioOut();
@@ -345,17 +333,18 @@ bool LoadInputScript(App& app) {
     if (app.options.input_script.empty()) {
         return true;
     }
-    auto presses = ReadInputScript(app.options.input_script);
-    if (!presses) {
+    auto script = ReadInputScript(app.options.input_script);
+    if (!script) {
         bof3::Log::Error("input", R"(cannot read the input script "{}")",
                          app.options.input_script.string());
         return false;
     }
-    app.presses = std::move(*presses);
+    app.script = std::move(*script);
     return true;
 }
 
 void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point started) {
+    VSyncCallbacks(kVSyncClockChannel, CountVSync);
     bof3::Pads pads;
     bool first_frame = true;
     while (machine.RunFrame(pads).running) {

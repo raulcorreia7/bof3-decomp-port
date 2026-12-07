@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,16 +32,187 @@ enum class PadButton : std::size_t {
 
 constexpr std::size_t kPadButtonCount = static_cast<std::size_t>(PadButton::Count);
 
-struct Keybindings {
-    std::array<std::vector<std::string>, kPadButtonCount> keys;
+enum class InputAction : std::size_t {
+    L2 = 0,
+    R2 = 1,
+    L1 = 2,
+    R1 = 3,
+    Triangle = 4,
+    Circle = 5,
+    Cross = 6,
+    Square = 7,
+    Select = 8,
+    L3 = 9,
+    R3 = 10,
+    Start = 11,
+    Up = 12,
+    Right = 13,
+    Down = 14,
+    Left = 15,
+    Menu = 16,
+    Help = 17,
+    Radial = 18,
+    Count = 19,
 };
 
-Keybindings DefaultKeybindings();
+constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
 
-std::string_view PadButtonName(PadButton button);
+enum class PadToken : std::uint8_t {
+    None = 0,
+    South,
+    East,
+    West,
+    North,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
+    LeftShoulder,
+    RightShoulder,
+    LeftTrigger,
+    RightTrigger,
+    LeftStick,
+    RightStick,
+    Start,
+    Back,
+    Guide,
+    LeftStickUp,
+    LeftStickDown,
+    LeftStickLeft,
+    LeftStickRight,
+    RightStickUp,
+    RightStickDown,
+    RightStickLeft,
+    RightStickRight,
+    Count,
+};
+
+constexpr std::size_t kPadTokenCount = static_cast<std::size_t>(PadToken::Count);
+
+enum class SettingClass : std::uint8_t {
+    Comfort,
+    Assist,
+};
+
+struct InputSettingSpec {
+    std::string_view key;
+    SettingClass kind;
+    float default_value;
+    float min_value;
+    float max_value;
+    std::string_view description;
+};
+
+struct ActionSpec {
+    InputAction action;
+    std::string_view name;
+    std::string_view default_keys;
+    std::string_view default_pad;
+    std::string_view source;
+    bool is_pad_button;
+};
+
+struct StickConfig {
+    float left_deadzone = 0.25F;
+    float left_diagonal = 0.35F;
+    float right_deadzone = 0.35F;
+    float trigger_threshold = 0.25F;
+
+    bool operator==(const StickConfig&) const = default;
+};
+
+struct Keybindings {
+    std::array<std::vector<std::string>, kInputActionCount> keys;
+    std::array<std::vector<std::string>, kInputActionCount> pad;
+    StickConfig sticks;
+};
+
+struct PadDeviceState {
+    std::array<bool, kPadTokenCount> buttons{};
+    float left_x = 0.0F;
+    float left_y = 0.0F;
+    float right_x = 0.0F;
+    float right_y = 0.0F;
+    float left_trigger = 0.0F;
+    float right_trigger = 0.0F;
+};
+
+enum class InputLayer : std::uint8_t {
+    Game,
+    Overlay,
+};
+
+struct RouterOutput {
+    std::uint16_t game_pad = 0;
+    std::uint32_t overlay_actions = 0;
+    std::uint32_t shell_triggers = 0;
+    bool radial_held = false;
+};
+
+struct PadChord {
+    std::vector<PadToken> tokens;
+};
+
+class InputRouter {
+public:
+    InputRouter();
+
+    void Configure(const Keybindings& bindings);
+
+    void SetLayer(InputLayer layer);
+
+    [[nodiscard]] InputLayer Layer() const { return layer_; }
+
+    [[nodiscard]] RouterOutput Update(std::uint32_t keyboard_action_mask,
+                                      const PadDeviceState& pad);
+
+private:
+    std::array<std::vector<PadChord>, kInputActionCount> pad_chords_{};
+    StickConfig sticks_{};
+    InputLayer layer_ = InputLayer::Game;
+    std::uint16_t last_raw_game_bits_ = 0;
+    std::uint16_t suppressed_game_bits_ = 0;
+    std::uint32_t prev_shell_ = 0;
+};
+
+enum class RouteClock : std::uint8_t {
+    VSync,
+    Frames,
+};
+
+struct RoutePress {
+    std::uint16_t mask = 0;
+    long from = 0;
+    long until = 0;
+};
+
+struct InputScript {
+    RouteClock clock = RouteClock::VSync;
+    std::vector<RoutePress> presses;
+};
+
+[[nodiscard]] std::span<const ActionSpec> ActionRegistry();
+
+[[nodiscard]] std::span<const InputSettingSpec> InputSettingsRegistry();
+
+[[nodiscard]] Keybindings DefaultKeybindings();
+
+[[nodiscard]] std::string_view PadButtonName(PadButton button);
+
+[[nodiscard]] std::string_view InputActionName(InputAction action);
+
+[[nodiscard]] PadToken ParsePadToken(std::string_view name);
+
+[[nodiscard]] bool ParsePadChord(std::string_view spec, PadChord& out);
+
+[[nodiscard]] std::string FormatControlsMarkdown();
 
 bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string& error);
 
 bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, std::string& error);
+
+bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
+
+[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, long frame, long vsync);
 
 }

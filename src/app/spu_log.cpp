@@ -1,5 +1,7 @@
 #include "spu_log.h"
 
+#include "core/log.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -30,7 +32,7 @@ namespace bof3 {
 bool OpenSpuLog(const std::filesystem::path& file) {
     g_log = std::fopen(file.string().c_str(), "w");
     if (g_log == nullptr) {
-        std::fprintf(stderr, "bof3: cannot write %s\n", file.string().c_str());
+        Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());
     }
     return g_log != nullptr;
 }

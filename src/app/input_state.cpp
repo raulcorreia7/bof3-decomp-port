@@ -1,6 +1,7 @@
 #include "input_state.h"
 
 #include "core/keybindings.h"
+#include "core/log.h"
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
@@ -79,7 +80,9 @@ void CompileBindings(const Keybindings& bindings) {
         for (const std::string& name : bindings.keys[i]) {
             const SDL_Scancode code = ResolveKeyName(name);
             if (code == SDL_SCANCODE_UNKNOWN) {
-                std::fprintf(stderr, "bof3: keybindings: unknown key name '%s'\n", name.c_str());
+                Log::Warn("input",
+                          "\"{}\" in [input.keys] is not a key name; that binding is ignored",
+                          name);
                 continue;
             }
             g_input.scancodes[i].push_back(code);
@@ -91,12 +94,13 @@ void LoadOrReload(bool log_reload) {
     Keybindings parsed;
     std::string error;
     if (!LoadKeybindingsFile(g_input.file, parsed, error)) {
-        std::fprintf(stderr, "bof3: %s: %s\n", g_input.file.string().c_str(), error.c_str());
+        Log::Warn("input", "cannot read \"{}\": {}; keeping the previous key bindings",
+                  g_input.file.string(), error);
         return;
     }
     CompileBindings(parsed);
     if (log_reload) {
-        std::printf("bof3: reloaded [input.keys] from %s\n", g_input.file.string().c_str());
+        Log::Info("input", "reloaded the key bindings from \"{}\"", g_input.file.string());
     }
 }
 

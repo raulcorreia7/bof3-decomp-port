@@ -19,6 +19,7 @@ bof3 = executable(
     'main.cpp',
     'observe.cpp',
     'program_loader.cpp',
+    'sdl_log.cpp',
     'spu_log.cpp',
     'window_state.cpp',
     gen_cpp,

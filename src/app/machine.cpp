@@ -1,6 +1,7 @@
 #include "machine.h"
 
 #include "core/address_space.h"
+#include "core/log.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
 #include "dev/call_redirect.h"
@@ -21,7 +22,6 @@
 #include <cstring>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 
 extern "C" {
@@ -46,8 +46,8 @@ bool LoadExecutable(DiscSource& disc) {
     if (!file || !MapAddressSpace() || !LoadPsxExe(*file, exe)) {
         return false;
     }
-    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n",
-                std::string(kExePath).c_str(), exe.t_addr, exe.t_size, exe.pc0);
+    Log::Debug("game", "loaded \"{}\" ({} bytes) at 0x{:08X}, entry 0x{:08X}", kExePath, exe.t_size,
+               exe.t_addr, exe.pc0);
     return true;
 }
 
@@ -100,11 +100,12 @@ std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit) {
         return nullptr;
     }
     if (!InstallCallRedirect(machine->overlays_, on_exit)) {
-        std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
+        Log::Error("game",
+                   "cannot install the call redirect on this platform; the game cannot run here");
         return nullptr;
     }
     if (!StartGame(RunGame)) {
-        std::fprintf(stderr, "bof3: cannot create the game's stack\n");
+        Log::Error("game", "cannot create the game's stack; free some memory and start again");
         return nullptr;
     }
     Psyz_SetVSyncCb(OnVSync);

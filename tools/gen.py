@@ -7,7 +7,6 @@ COMMANDS = {
     "image": "the unit probe and the resident tables",
     "prefix": "namespace an overlay image",
     "dispatch": "program_images.cpp and overlays.ld",
-    "layout": "disc_layout.cpp from the decomp's disc.toml",
     "psyz": "PsyZ source list",
     "lint": "clang-tidy over the port",
     "compare": "compare two VRAM dumps",

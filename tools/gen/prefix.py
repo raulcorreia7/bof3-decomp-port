@@ -78,14 +78,19 @@ def object_symbols(path: Path, sym_prefix: str = "") -> list:
     return out
 
 
-def classify(objects, own, defined, sdk, image_sdk, sym_prefix=""):
+def classify(objects, own, defined, sdk, image_sdk, sym_prefix="", symbols_by_object=None):
     renamed: set[str] = set()
     native_funcs: set[str] = set()
     native_data: set[str] = set()
     local_names: set[str] = set()
     referenced: set[str] = set()
     for obj in objects:
-        for s in object_symbols(obj, sym_prefix):
+        syms = (
+            symbols_by_object[obj]
+            if symbols_by_object is not None
+            else object_symbols(obj, sym_prefix)
+        )
+        for s in syms:
             if not own(s.name):
                 continue
             if s.shndx == 0:
@@ -159,17 +164,21 @@ def run(args: argparse.Namespace) -> None:
 
     sdk = set(args.sdk.read_text().split()) if args.sdk else set()
 
+    symbols_by_object = {
+        obj: object_symbols(obj, args.sym_prefix) for obj in dict.fromkeys(args.objects)
+    }
+
     image_sdk = {
         s.name
-        for obj in args.objects
-        for s in object_symbols(obj, args.sym_prefix)
+        for syms in symbols_by_object.values()
+        for s in syms
         if s.shndx != 0 and s.bind != STB_LOCAL and s.name in sdk
     }
 
     defines = {
         s.name
-        for obj in args.objects
-        for s in object_symbols(obj, args.sym_prefix)
+        for syms in symbols_by_object.values()
+        for s in syms
         if s.shndx != 0 and s.name not in sdk
     }
 
@@ -182,13 +191,13 @@ def run(args: argparse.Namespace) -> None:
         return addr is not None and resident.get(name) != addr
 
     renamed, native_funcs, native_data, local_names, referenced = classify(
-        args.objects, own, defined, sdk, image_sdk, args.sym_prefix
+        args.objects, own, defined, sdk, image_sdk, args.sym_prefix, symbols_by_object
     )
 
     p = args.sym_prefix
     args.out.parent.mkdir(parents=True, exist_ok=True)
     obj = args.out.with_suffix(".o")
-    cc = [part for part in args.cc.split(";") if part and Path(part).name != "ccache"]
+    cc = [part for part in args.cc.split(";") if part and Path(part).stem.lower() != "ccache"]
     with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
         tmpdir = Path(tmp)
         syms = tmpdir / "redefine.txt"

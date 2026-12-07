@@ -69,7 +69,8 @@ if get_option('game').enabled() and not built
         'No decomp at ' + decomp_dir + ': set -Ddecomp_dir to a checkout holding tools/emit_images.py',
     )
 endif
-if get_option('game').allowed() and is_32bit and built
+build_game = get_option('game').allowed() and is_32bit and built
+if build_game
     subdir('src/game')
     subdir('src/app')
 else
@@ -78,7 +79,15 @@ else
     )
         subdir('src/app')
     endif
-    message(
-        'No decomp at ' + decomp_dir + ': the port layers and their tests only',
-    )
+    if not get_option('game').allowed()
+        message(
+            'Game disabled (-Dgame=disabled): the port layers and their tests only',
+        )
+    elif not is_32bit
+        message('64-bit host: the port layers and their tests only')
+    else
+        message(
+            'No decomp at ' + decomp_dir + ': the port layers and their tests only',
+        )
+    endif
 endif

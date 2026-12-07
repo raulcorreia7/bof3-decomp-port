@@ -28,11 +28,6 @@ fs = import('fs')
 py = find_program('python3')
 is_windows = host_machine.system() == 'windows'
 sym_prefix = is_windows ? '_' : ''
-gen_py = meson.project_source_root() / 'tools/gen.py'
-cygpath = find_program('cygpath', required: false)
-if cygpath.found()
-    gen_py = run_command(cygpath, '-u', gen_py, check: true).stdout().strip()
-endif
 
 port_warnings = [
     '-Wall',

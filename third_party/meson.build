@@ -56,7 +56,7 @@ sdl_dep = declare_dependency(
 psyz_root = meson.project_source_root() / 'third_party/psyz/psyz'
 psyz_list = run_command(
     py,
-    gen_py,
+    meson.project_source_root() / 'tools/gen.py',
     'psyz',
     'sources',
     psyz_root / 'CMakeLists.txt',

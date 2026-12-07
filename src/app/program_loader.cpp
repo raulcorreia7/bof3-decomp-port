@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/overlay_registry.h"
 #include "disc/disc_source.h"
+#include "game/interface.h"
 #include "sdk/cd.h"
 #include "sdk/kernel.h"
 #include "sdk/movie.h"
@@ -24,19 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
-extern "C" {
-extern volatile std::uint32_t g_EmiBytesLeft;
-extern volatile std::uint32_t g_EmiLoadArg;
-extern volatile std::uint32_t g_EmiFirstWord;
-extern std::uint32_t g_EmiStep;
-extern std::uint32_t g_EmiEntryTypes[];
-void EMI_LoadToRam(void);
-void EMI_LoadCompressed(void);
-}
-
 namespace {
-constexpr const char* kExecutable = "exe/slus_004_22";
-constexpr const char* kLogoProgram = "exe/logo";
 constexpr const char* kCopyHandler = "EMI_LoadToRam";
 constexpr std::size_t kCopyEntryType = 0;
 constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
@@ -51,6 +40,7 @@ constexpr std::size_t kEmiFirstWordOffset = 8;
 constexpr std::size_t kEmiTypeOffset = 12;
 
 bof3::OverlayRegistry* g_registry;
+const bof3::GameInterface* g_game;
 const bof3::ProgramImage* g_entry_image;
 
 std::uint16_t ReadLe16(const std::uint8_t* data) {
@@ -119,12 +109,13 @@ std::vector<std::uint8_t> ReadEmiToc(bof3::DiscSource& disc, std::string_view pa
 }
 
 extern "C" void Port_EmiLoadToRam() {
-    if (g_EmiStep == 0) {
+    if (*g_game->emi_step == 0) {
         g_entry_image = nullptr;
-        const std::uint32_t destination = g_EmiLoadArg;
-        const std::uint32_t bytes = g_EmiBytesLeft;
+        const std::uint32_t destination = *g_game->emi_load_arg;
+        const std::uint32_t bytes = *g_game->emi_bytes_left;
         ForgetClamped(destination, bytes);
-        if (const bof3::ProgramImage* candidate = g_registry->Find(destination, g_EmiFirstWord)) {
+        if (const bof3::ProgramImage* candidate =
+                g_registry->Find(destination, *g_game->emi_first_word)) {
             if (TransferCoversCode(*candidate, destination, bytes)) {
                 g_entry_image = candidate;
             } else {
@@ -140,10 +131,10 @@ extern "C" void Port_EmiLoadToRam() {
     if (g_entry_image) {
         bof3::RouteCodeBytes(g_entry_image->code_begin, g_entry_image->code_end);
     }
-    EMI_LoadToRam();
+    g_game->emi_load_to_ram();
     bof3::RouteCodeBytes(0, 0);
 
-    if (g_entry_image && g_EmiBytesLeft == 0) {
+    if (g_entry_image && *g_game->emi_bytes_left == 0) {
         g_registry->Activate(*g_entry_image);
         g_entry_image = nullptr;
         bof3::observe::OnImagesChanged(*g_registry);
@@ -151,22 +142,28 @@ extern "C" void Port_EmiLoadToRam() {
 }
 
 extern "C" void Port_EmiLoadCompressed() {
-    if (g_EmiStep == 0) {
+    if (*g_game->emi_step == 0) {
         g_entry_image = nullptr;
-        ForgetClamped(g_EmiLoadArg, g_EmiFirstWord);
+        ForgetClamped(*g_game->emi_load_arg, *g_game->emi_first_word);
     }
-    EMI_LoadCompressed();
+    g_game->emi_load_compressed();
 }
 
 namespace {
 long RunProgram(const bof3::ExecHeader& header) {
     const bof3::ProgramImage* image = g_registry->FindProgram(header.key[0], header.pc0);
-    if (!image || std::string_view(image->name) != kLogoProgram || !bof3::AttachedDisc()) {
+    if (!image || std::string_view(image->name) != g_game->logo_image_name ||
+        !bof3::AttachedDisc()) {
         std::fprintf(stderr, "bof3: Exec of 0x%08X: no native replacement for that program\n",
                      header.pc0);
         return 0;
     }
-    return bof3::PlayLogoMovie(*bof3::AttachedDisc()) ? 1 : 0;
+    const bof3::LogoMovieSpec spec{
+        .path = g_game->logo_movie_path,
+        .sectors = g_game->logo_movie_sectors,
+        .is_pal = g_game->is_pal != 0,
+    };
+    return bof3::PlayLogoMovie(*bof3::AttachedDisc(), spec) ? 1 : 0;
 }
 
 void ResolveOneImage(bof3::OverlayRegistry& registry, bof3::DiscSource& disc,
@@ -228,12 +225,13 @@ void ResolveDiscImages(OverlayRegistry& registry, DiscSource& disc) {
     }
 }
 
-bool InstallProgramLoader(OverlayRegistry& registry) {
+bool InstallProgramLoader(OverlayRegistry& registry, const GameInterface& game) {
     g_registry = &registry;
-    const ProgramImage* exe = registry.Named(kExecutable);
+    g_game = &game;
+    const ProgramImage* exe = registry.Named(game.exe_image_name);
     if (!exe) {
         Log::Error("game", "the image table has no \"{}\"; this is not the supported disc version",
-                   kExecutable);
+                   game.exe_image_name);
         return false;
     }
     const auto handler = std::ranges::find_if(exe->functions, [](const ImageFunction& f) {
@@ -241,7 +239,7 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
     });
     if (handler == exe->functions.end()) {
         Log::Error("game", R"("{}" has no "{}" function; this is not the supported disc version)",
-                   kExecutable, kCopyHandler);
+                   game.exe_image_name, kCopyHandler);
         return false;
     }
 
@@ -252,13 +250,13 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
     const auto copy_handler = reinterpret_cast<std::uintptr_t>(&Port_EmiLoadToRam);
     WriteHook(handler->address, handler->size, reinterpret_cast<const void*>(copy_handler));
 #if UINTPTR_MAX == 0xFFFFFFFFu
-    g_EmiEntryTypes[kCopyEntryType] = static_cast<std::uint32_t>(copy_handler);
+    game.emi_entry_types[kCopyEntryType] = static_cast<std::uint32_t>(copy_handler);
     for (const std::size_t type : kCompressedEntryTypes) {
-        g_EmiEntryTypes[type] =
+        game.emi_entry_types[type] =
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Port_EmiLoadCompressed));
     }
 #else
-    g_EmiEntryTypes[kCopyEntryType] = handler->address;
+    game.emi_entry_types[kCopyEntryType] = handler->address;
     const auto lz_handler = std::ranges::find_if(exe->functions, [](const ImageFunction& f) {
         return std::string_view(f.name) == "EMI_LoadCompressed";
     });
@@ -266,7 +264,7 @@ bool InstallProgramLoader(OverlayRegistry& registry) {
         BindNativeFunction(lz_handler->address,
                            reinterpret_cast<const void*>(&Port_EmiLoadCompressed));
         for (const std::size_t type : kCompressedEntryTypes) {
-            g_EmiEntryTypes[type] = lz_handler->address;
+            game.emi_entry_types[type] = lz_handler->address;
         }
     }
 #endif

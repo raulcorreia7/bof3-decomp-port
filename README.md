@@ -64,13 +64,14 @@ The buttons are `up down left right cross circle square triangle l1 r1 l2 r2 l3 
 ```sh
 make setup     # PsyZ, SDL3, toml++ and minicoro at their pinned commits
 make build     # build/meson/src/app/bof3 (with BOF3_DECOMP_DIR=<built decomp>); the port core alone otherwise
-make check     # format check, build, tests; the slice too when BOF3_DISC is set
+make check     # format check, build, lint, tests; the slice too when BOF3_DISC is set
+make release   # build/release: optimised, stripped, symbols in bof3.debug (make debug: build/debug)
 make doctor    # what is missing
 BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice   # run the game from source and check it
 ```
 
 Linux needs a 32-bit toolchain (`gcc -m32` and the X11 or Wayland, Vulkan and ALSA or PipeWire
-development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only), Ninja, Python 3.11
+development libraries), Meson 1.3 or newer (and CMake, which builds SDL3 only; ccache is used when installed), Ninja, Python 3.11
 or newer and `uv` (for the pinned formatters).
 
 ## Operating systems

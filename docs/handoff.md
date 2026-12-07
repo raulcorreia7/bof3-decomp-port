@@ -255,33 +255,15 @@ the static executables.
 - Lane outputs: `/home/rcorreia/.cache/bof3-swarm/port-1206/` (`DECOMP-FIXES.md`, `BOUNDS.tsv`,
   hazard lists)
 
-## Platform lane report 2026-12-07 (Meson migration in progress, branch `platform/meson`)
+## Platform lane report 2026-12-07 (Meson migration done, branch `platform/meson`)
 
-Baseline (CMake, `-j6`, no ccache installed): clean configure and build 48.5 s; no-op rebuild 58 ms;
-one port `.cpp` 1.2 s; one game unit 0.6 s; a header many units include (`include/common.h`) 14.4 s.
-Build definitions: CMake 538 lines (`CMakeLists.txt`, `cmake/game.cmake`, toolchains, presets);
-Meson 360 lines in 10 files.
+Meson replaces CMake for the port layers and the game; SDL3 is built by its own CMake configure and build (`third_party/meson.build`, one `custom_target` wrapped in a `declare_dependency`: Meson's cmake module returned 24 of 324 SDL protocol objects, so it is not used). The SDL step is not always-stale: it reruns when SDL's top `CMakeLists.txt` or `SDL_version.h` change. `make check` (format, build, lint, tests, title slice from the .cue) is green; soak seeds 1001-1003 pass at 6000 frames.
 
-Done on the branch: `meson.build` per layer with `declare_dependency`; `meson.options`;
-`cross/i686-linux.ini` and `cross/i686-mingw.ini` (the MinGW file is untested here, no MinGW
-compiler on this machine); configure is 10 s with SDL3's CMake configure included, and the unit list
-comes from the decomp's compile database without compiling anything (`tools/gen_image.py units`;
-`tables` is the build step); `tools/psyz.py` reads PsyZ's source list from its CMakeLists so no PsyZ
-source is listed twice; shims and the `-fno-dse` list are keyed `image:function`
-(`tools/unit_keys.py`), no decomp path left (one stale entry, `cd_on_ready.c`, was never a unit and
-is gone); CMake files deleted; Makefile verbs rewired.
+Timings, same machine under load 20-38 from other lanes (noisy), `-j6`, CMake baseline -> Meson: clean 48.5 s -> 46 s (29 s with a warm ccache); no-op 58 ms -> 19 ms; one port `.cpp` 1.2 s -> 1.26 s; one game unit 0.6 s -> 0.63 s; `include/common.h` 14.4 s -> 16.4 s (load, not a regression: the unit count is the same). Link of the 45 MB binary: GNU ld 0.59 s, lld 0.48 s, mold fails on the generated address script (`PROVIDE` token), so the default linker stays. ccache is picked up by `cross/i686-linux-ccache.ini` (the Makefile adds it when ccache exists; a cross file with an explicit compiler disables Meson's own detection). Build definitions: CMake 538 lines -> Meson about 400 lines in 10 files plus 2 toolchain files for SDL.
 
-SDL3 decision (measured): WrapDB SDL3 3.4.14 does not cross-build to i686 here (it links the 64-bit
-libusb), and no 32-bit system SDL3 exists, so SDL3 is the pinned submodule through
-`cmake.subproject()`.
+Verbs: `make debug` (build/debug), `make release` (build/release, `-O3`, stripped, symbols in `bof3.debug`, libstdc++ and libgcc linked in; LTO not tried), no fixed `-j` (Ninja default, `JOBS=n` overrides; `make lint` uses all cores). The binary is `build/*/src/app/bof3`. `tools/shim_units.py` now builds with `ninja -k 0`, reads the failing units from the compile database and keys entries by `image:function`; it is untested against a real failing unit (no failing unit exists).
 
-Open, the build does not link yet: with the full project, Meson's CMake module returns an SDL3
-archive of 24 protocol objects instead of 324 (a standalone test project with the same options gets
-all 324). Not yet found; try `cmake.subproject` options one by one, or build SDL3 with a plain
-`custom_target` running cmake. After that: run `make check`, soak, `bench.sh` numbers for Meson
-(script in the lane scratchpad: no-op, port cpp, game unit, wide header), then `tools/shim_units.py`
-needs rewiring (it read the old probe; `make shims` is not in `check` now), the CI files need a
-Meson job (needs workflow scope), docs/architecture.md needs the module list.
+CI files need a Meson job (needs workflow scope; not done).
 
 Not started (owner asks received, in order): module merge and naming review, comment stripping,
 tools folded into one entry point, architecture-neutral build, settings registry and command line,

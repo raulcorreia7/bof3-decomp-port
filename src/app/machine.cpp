@@ -27,8 +27,13 @@
 #include <span>
 #include <string_view>
 
+extern "C" {
+void* VSyncCallbacks(int ch, void (*f)());
+}
+
 namespace bof3 {
 namespace {
+constexpr int kCdVSyncChannel = 6;
 const GameInterface* g_game;
 
 bool MapAddressSpace() {
@@ -67,7 +72,7 @@ void SetPads(const Pads& pads) {
 }
 
 void OnVSync() {
-    DeliverCdSectors();
+    VSyncCallbacks(kCdVSyncChannel, DeliverCdSectors);
     YieldAtVSync();
 }
 

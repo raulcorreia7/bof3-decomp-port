@@ -71,11 +71,12 @@ bool OpenAudioOut(const std::filesystem::path& wav) {
     return true;
 }
 
-void PumpAudioOut() {
-    if (!g_file) {
+void PumpAudioOut(std::uint64_t vsyncs) {
+    if (!g_file || vsyncs == 0) {
         return;
     }
-    ++g_vsyncs;
+    const std::uint64_t prev_bucket = g_vsyncs / kHeaderRefreshVsyncs;
+    g_vsyncs += vsyncs;
     const std::uint64_t due = g_vsyncs * kSampleRate * kFrameRateDen / kFrameRateNum;
     std::array<short, kChunkFrames * kChannels> buffer{};
     std::fseek(g_file, 0, SEEK_END);
@@ -87,7 +88,7 @@ void PumpAudioOut() {
                     g_file);
         g_frames_written += static_cast<std::uint64_t>(frames);
     }
-    if (g_vsyncs % kHeaderRefreshVsyncs == 0) {
+    if (g_vsyncs / kHeaderRefreshVsyncs != prev_bucket) {
         WriteHeader(DataBytes());
         std::fseek(g_file, 0, SEEK_END);
     }

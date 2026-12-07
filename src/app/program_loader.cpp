@@ -5,6 +5,7 @@
 #include "core/overlay_registry.h"
 #include "sdk/cd.h"
 #include "sdk/kernel.h"
+#include "sdk/movie.h"
 
 #include "observe.h"
 
@@ -27,6 +28,7 @@ void EMI_LoadCompressed(void);
 
 namespace {
 constexpr const char* kExecutable = "exe/slus_004_22";
+constexpr const char* kLogoProgram = "exe/logo";
 constexpr const char* kCopyHandler = "EMI_LoadToRam";
 constexpr std::size_t kCopyEntryType = 0;
 constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
@@ -67,23 +69,12 @@ extern "C" void Port_EmiLoadCompressed() {
 namespace {
 long RunProgram(const bof3::ExecHeader& header) {
     const bof3::ProgramImage* image = g_registry->FindProgram(header.key[0], header.pc0);
-    if (!image) {
-        std::fprintf(stderr, "bof3: Exec of 0x%08X: no program image has that id and entry\n",
+    if (!image || std::string_view(image->name) != kLogoProgram || !bof3::AttachedDisc()) {
+        std::fprintf(stderr, "bof3: Exec of 0x%08X: no native replacement for that program\n",
                      header.pc0);
         return 0;
     }
-    const auto entry = std::ranges::find_if(
-        image->functions, [&](const bof3::ImageFunction& f) { return f.address == header.pc0; });
-    g_registry->ForgetOverlapping(image->code_begin, image->code_end);
-    g_registry->Activate(*image);
-    bof3::observe::OnImagesChanged(*g_registry);
-
-    std::memset(bof3::HostPointer(header.b_addr), 0, header.b_size);
-    reinterpret_cast<void (*)()>(const_cast<void*>(entry->native))();
-
-    g_registry->ForgetOverlapping(image->code_begin, image->code_end);
-    bof3::observe::OnImagesChanged(*g_registry);
-    return 1;
+    return bof3::PlayLogoMovie(*bof3::AttachedDisc()) ? 1 : 0;
 }
 
 }

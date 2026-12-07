@@ -19,31 +19,12 @@ struct CdlATV {
     std::uint8_t val0, val1, val2, val3;
 };
 
-struct StHEADER {
-    std::uint16_t id, type, secCount, nSectors;
-    std::uint32_t frameCount, frameSize;
-    std::uint16_t width, height;
-    std::uint32_t dummy1, dummy2;
-    CdlLOC loc;
-};
-
 using CdlCB = void (*)(unsigned char, unsigned char*);
 
 int CdPosToInt(CdlLOC* pos);
-int VSync(int mode);
-std::uint32_t psyz_StGetNext(std::uint32_t** addr, std::uint32_t** header);
 void ResetCallback(void);
 void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
-void data_ready_callback(void);
-int init_ring_status(std::int32_t start, std::uint32_t count);
 
-extern StHEADER* StRingAddr;
-extern volatile std::int32_t StRingSize;
-extern std::int32_t StRingIdx1, StRingIdx2, StFinalSector;
-extern std::int32_t Stframe_no, StEndFrame, StStartFrame, StSTART_FLAG;
-extern std::int32_t StCHANNEL, CChannel;
-extern std::int16_t Stsector_offset;
-extern void (*StFunc2)(void);
 }
 
 extern "C" {
@@ -89,14 +70,6 @@ constexpr double kSingleSpeedSectors = 75.0;
 constexpr double kDoubleSpeedSectors = 150.0;
 constexpr double kMaxBudget = 16.0;
 constexpr std::size_t kSectorUserSize = 2048;
-constexpr std::size_t kStreamHeaderBytes = 32;
-constexpr std::size_t kStreamPayloadBytes = kSectorUserSize - kStreamHeaderBytes;
-constexpr std::size_t kStreamSectorWords = 0x3F;
-constexpr std::uint16_t kStreamMagic = 0x160;
-constexpr unsigned kStreamChannelShift = 10;
-constexpr unsigned kStreamChannelMask = 0x1F;
-constexpr std::uint16_t kSlotFilled = 3;
-constexpr std::uint16_t kSlotOverflow = 1;
 constexpr std::size_t kResultBytes = 8;
 
 enum Command : std::uint8_t {
@@ -251,8 +224,8 @@ bool LoadSector() {
     return true;
 }
 
-void FinishSector(bool stream) {
-    if (stream || g_drive.consumed) {
+void FinishSector() {
+    if (g_drive.consumed) {
         g_drive.valid = false;
         ++g_drive.lba;
     }
@@ -278,7 +251,6 @@ void DeliverCdSectors() {
             return;
         }
         g_drive.budget -= 1.0;
-        const bool stream = (CD_mode & kModeRt) != 0;
         if (IsAdpcm(g_drive.raw.data())) {
             if (PassesFilter(g_drive.raw.data())) {
                 cd::XaPlay(g_drive.raw.data());
@@ -294,7 +266,7 @@ void DeliverCdSectors() {
         std::array<std::uint8_t, kResultBytes> result{};
         result[0] = static_cast<std::uint8_t>(CD_status);
         CD_cbready(static_cast<unsigned char>(kDataReady), result.data());
-        FinishSector(stream);
+        FinishSector();
     }
     if (!g_drive.reading) {
         g_drive.budget = 0.0;
@@ -304,96 +276,6 @@ void DeliverCdSectors() {
 }
 
 extern "C" {
-void StCdInterrupt(void) {
-    if (StFinalSector == 1 || !g_drive.valid || g_drive.consumed) {
-        return;
-    }
-    g_drive.consumed = true;
-    const std::uint8_t* user = g_drive.raw.data() + kUserOffset;
-    auto* header = reinterpret_cast<StHEADER*>(&StRingAddr[StRingIdx1]);
-    auto* words = reinterpret_cast<std::uint16_t*>(header);
-    if (words[0] != 0) {
-        return;
-    }
-    std::memcpy(header, user, kStreamHeaderBytes);
-    std::memcpy(&header->loc, g_drive.raw.data() + kAddressOffset, sizeof(CdlLOC));
-    if (StSTART_FLAG == 1 && StStartFrame != 0) {
-        if (StStartFrame != words[4]) {
-            words[0] = 0;
-            return;
-        }
-        StSTART_FLAG = 0;
-    }
-    if (words[0] != kStreamMagic ||
-        ((words[1] >> kStreamChannelShift) & kStreamChannelMask) !=
-            static_cast<unsigned>(CChannel)) {
-        words[0] = 0;
-        return;
-    }
-    if (Stsector_offset != static_cast<std::int16_t>(words[2]) ||
-        (Stframe_no != 0 && Stframe_no != words[4])) {
-        Stframe_no = 0;
-        Stsector_offset = 0;
-        init_ring_status(StRingIdx2, static_cast<std::uint32_t>(StRingIdx1 - StRingIdx2));
-        StRingIdx1 = StRingIdx2;
-        words[0] = 0;
-        return;
-    }
-    if (words[2] == 0) {
-        Stsector_offset = 0;
-        Stframe_no = words[4];
-        if (StEndFrame != 0 && static_cast<std::uint32_t>(Stframe_no) >=
-                                   static_cast<std::uint32_t>(StEndFrame)) {
-            Stframe_no = 0;
-            Stsector_offset = 0;
-            init_ring_status(StRingIdx2, static_cast<std::uint32_t>(StRingIdx1 - StRingIdx2));
-            StRingIdx1 = StRingIdx2;
-            words[0] = 0;
-            StSTART_FLAG = 1;
-            if (StFunc2) {
-                StFunc2();
-            }
-            return;
-        }
-        if (static_cast<std::uint32_t>(StRingSize - StRingIdx1 - 1) < words[3]) {
-            if (StEndFrame == 0) {
-                words[0] = kSlotOverflow;
-                StSTART_FLAG = 1;
-                if (StFunc2) {
-                    StFunc2();
-                }
-                return;
-            }
-            if (static_cast<std::int16_t>(StRingAddr->id) != 0) {
-                words[0] = 0;
-                return;
-            }
-            words[0] = kSlotOverflow;
-            StRingIdx1 = 0;
-            std::memcpy(StRingAddr, header, kStreamHeaderBytes);
-            header = StRingAddr;
-            words = reinterpret_cast<std::uint16_t*>(header);
-        }
-        StRingIdx2 = StRingIdx1;
-    }
-    ++Stsector_offset;
-    auto* payload = reinterpret_cast<std::uint8_t*>(&StRingAddr[StRingSize]) +
-                    (static_cast<std::size_t>(StRingIdx1) * kStreamSectorWords * sizeof(StHEADER));
-    std::memcpy(payload, user + kStreamHeaderBytes, kStreamPayloadBytes);
-    const bool final_sector = static_cast<std::uint16_t>(words[3] - 1) == words[2];
-    if (final_sector) {
-        StFinalSector = 1;
-        Stsector_offset = 0;
-        Stframe_no = 0;
-        CChannel = StCHANNEL;
-    }
-    words[0] = kSlotFilled;
-    ++StRingIdx1;
-    if (final_sector) {
-        data_ready_callback();
-    }
-}
-
 int CD_sync(int, std::uint8_t* result) {
     if (result) {
         std::memcpy(result, g_drive.last_result.data(), g_drive.last_result_size);
@@ -518,12 +400,4 @@ int CdReadSync(int, std::uint8_t* result) {
     }
     return 0;
 }
-}
-
-extern "C" std::uint32_t StGetNext(std::uint32_t** addr, std::uint32_t** header) {
-    const std::uint32_t ready = psyz_StGetNext(addr, header);
-    if (ready != 0 && g_drive.reading) {
-        VSync(0);
-    }
-    return ready;
 }

@@ -73,6 +73,10 @@ void ReportStubs() {
 extern "C" {
 void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
+void StCdInterrupt(void) {
+    bof3::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
+}
+
 void SetInitPadFlag(void) {}
 
 Matrix* MulMatrix2(Matrix* m0, Matrix* m1) {

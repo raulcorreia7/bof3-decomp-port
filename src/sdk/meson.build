@@ -7,6 +7,7 @@ sdk_lib = static_library(
     'gpu_primitives.cpp',
     'kernel.cpp',
     'missing.cpp',
+    'movie.cpp',
     include_directories: 'include',
     dependencies: [
         core_dep,

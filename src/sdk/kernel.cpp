@@ -150,10 +150,7 @@ long Exec(void* exec, [[maybe_unused]] long argc, [[maybe_unused]] char** argv) 
     if (!g_program_runner) {
         return 0;
     }
-    PS1_ExitCriticalSection();
-    const long status = g_program_runner(*header);
-    PS1_EnterCriticalSection();
-    return status;
+    return g_program_runner(*header);
 }
 
 unsigned long GetSp(void) {

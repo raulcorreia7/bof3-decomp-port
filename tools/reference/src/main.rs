@@ -27,6 +27,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let frame = machine.frame();
         if dumps.contains(&frame) {
             dump(&machine, &args[3].replace("{}", &frame.to_string()))?;
+            dump_display(&machine, &args[3].replace("{}", &frame.to_string()))?;
+            if let Ok(range) = std::env::var("BOF3_RAM") {
+                let (from, len) = range.split_once(':').expect("ADDR:LEN");
+                let from = usize::from_str_radix(from, 16)? & 0x1F_FFFF;
+                let len = usize::from_str_radix(len, 16)?;
+                std::fs::write(args[3].replace("{}", &frame.to_string()).replace(".ppm", ".ram"), &machine.ram()[from..from + len])?;
+            }
         }
         machine.kernel_mut().buttons =
             presses.iter().filter(|(_, from, until)| (*from..*until).contains(&frame)).fold(0, |m, p| m | p.0);
@@ -35,7 +42,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .run_until(|m| m.frame() >= next, 2_000_000)
             .map_err(|halt| format!("stopped at frame {frame}: {halt}"))?;
     }
-    dump(&machine, &args[3].replace("{}", &frames.to_string()))
+    dump(&machine, &args[3].replace("{}", &frames.to_string()))?;
+    dump_display(&machine, &args[3].replace("{}", &frames.to_string()))
+}
+
+fn dump_display(machine: &psx_machine::Machine, vram_path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let frame = machine.display();
+    let mut out = std::io::BufWriter::new(std::fs::File::create(vram_path.replace(".ppm", ".display.ppm"))?);
+    write!(out, "P6\n{} {}\n255\n", frame.width, frame.height)?;
+    for px in frame.rgba.chunks_exact(4) {
+        out.write_all(&px[..3])?;
+    }
+    Ok(())
 }
 
 fn dump(machine: &psx_machine::Machine, path: &str) -> Result<(), Box<dyn std::error::Error>> {

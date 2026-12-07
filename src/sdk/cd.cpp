@@ -53,6 +53,10 @@ bool ReadDiscSector(std::uint32_t lba, std::uint8_t* raw) {
     return g_source && g_source->ReadSector(lba, raw);
 }
 
+DiscSource* AttachedDisc() {
+    return g_source;
+}
+
 void RouteCodeBytes(std::uint32_t begin, std::uint32_t end) {
     g_code_begin = begin;
     g_code_end = end;

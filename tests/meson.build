@@ -1,3 +1,13 @@
+test(
+    'frame_clock',
+    executable(
+        'bof3_frame_clock_test',
+        'core/frame_clock_test.cpp',
+        dependencies: [core_dep],
+        cpp_args: port_warnings,
+    ),
+)
+
 if is_32bit
     map_test = executable(
         'bof3_map_test',

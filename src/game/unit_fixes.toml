@@ -2,55 +2,55 @@
 # tools/shim_units.py from the compiler's errors (tools/unit_fixes.py has the kinds); the build
 # applies an entry only when its unit fails without it, and warns when an entry is unused.
 
-["src/engine/actor/task/actor_spawn_from_def_row.c"]
+["emi/etc/game/00:Actor_SpawnFromDefRow"]
 hide_in = ["slus/data.h g_GameAreaId"]
 
-["src/engine/slus/actor_owner_run_data_3.c"]
+["exe/slus_004_22:D_80181B00"]
 hide = ["g_CharSlot"]
 
-["src/overlays/area/area135/14/area135_14.c"]
+["emi/world03/area135/14:Area_BlackShipCameraLowerStep"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area135_14_handlers.c"]
+["emi/world03/area135/14:D_801F61F8"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area_black_ship_gate_handlers.c"]
+["emi/world03/area135/14:g_AreaBlackShipGateStepHandlers"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area_black_ship_panel_handlers.c"]
+["emi/world03/area135/14:g_AreaBlackShipPanelModeHandlers"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area_black_ship_queue_handlers.c"]
+["emi/world03/area135/14:g_AreaBlackShipQueueHandlers"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area135/14/area_black_ship_walk_handlers.c"]
+["emi/world03/area135/14:g_AreaBlackShipLiftHandlers"]
 includes = ["engine/ui/text/text.h"]
 hide = ["UI_WindowDrawBoxOutline"]
 
-["src/overlays/area/area199/13/area199_13.c"]
+["emi/world04/area199/13:func_801F2CC0"]
 declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
 
-["src/overlays/battle/battle/15/battle_menu_draw.c"]
+["emi/battle/battle/15:Battle_APPanelOpen"]
 declare = ["static void Battle_DrawSelectionFrame(s16 x, s16 y, s32 width, s16 height, u8 color, u8 mask)"]
 
-["src/overlays/commu/commu02/08/fairy_casino.c"]
+["emi/etc/commu02/08:FairyCasino_DrawCellUnderline"]
 declare = ["static void FairyCasino_DrawCursorTriangle(s32 x, s32 y)", "static void FairyCasino_DrawFramePiece(s32 x, s32 y, s32 index)", "static void Fairy_DrawHeaderMessage(void)", "static void Fairy_DrawCellSprite(s16 x, s16 y, s32 index)", "static void Fairy_DrawCursorTriangle(s32 x, s32 y, s32 bright)"]
 
-["src/overlays/menu/start/08/menu_start.c"]
+["emi/etc/start/08:Menu_DispatchStep"]
 includes = ["unit_fixes/party_cursor_view.h"]
 
-["src/overlays/menu/start/08/menu_start_items.c"]
-includes = ["unit_fixes/party_cursor_view.h"]
-hide = ["D_80148594"]
-
-["src/overlays/menu/start/08/menu_start_skills.c"]
+["emi/etc/start/08:Menu_EquipChooseCommand"]
 includes = ["unit_fixes/party_cursor_view.h"]
 hide = ["D_80148594"]
 
-["src/overlays/scenario/scena08/00/scene_frame.c"]
+["emi/etc/start/08:Menu_PackSkills"]
+includes = ["unit_fixes/party_cursor_view.h"]
+hide = ["D_80148594"]
+
+["emi/scenario/scena08/00:Actor_Wait"]
 declare = ["static void Scene_BillboardSpawn(void)", "static void func_801F81F4(u16 value)", "static void func_801F8534(void)"]

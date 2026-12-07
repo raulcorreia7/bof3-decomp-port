@@ -27,7 +27,7 @@ def tidy(build: Path, source: str) -> tuple[int, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, default=Path("build/i686"))
+    parser.add_argument("--build", type=Path, default=Path("build/meson"))
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
 

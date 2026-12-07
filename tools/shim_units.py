@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive cmake/unit_fixes.toml from the compiler's errors on the units the build drops.
+"""Derive src/game/unit_fixes.toml from the compiler's errors on the units the build drops.
 
 Reads the probe command and the dropped list the last configure wrote (build/<dir>/gen), compiles
 each dropped unit, turns each error it knows into a shim (see tools/unit_fixes.py), and repeats
@@ -7,7 +7,7 @@ until the unit builds or an error is left that no shim covers. Writes every entr
 unit build, drops the entries of units that now build without one, and writes the units that still
 fail, with their first error, to gen/unfixed.tsv.
 
-    tools/shim_units.py --build build/i686 [--check]
+    tools/shim_units.py --build build/meson [--check]
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import INCLUDE, Fix, cast_view, included_files, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-TOML = ROOT / "cmake" / "unit_fixes.toml"
+TOML = ROOT / "src" / "game" / "unit_fixes.toml"
 ERROR = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
 NAMED = re.compile(
     r"(?:static declaration of|conflicting types for|conflicting type qualifiers for) ‘(\w+)’"
@@ -206,8 +206,8 @@ def main() -> None:
     text = HEADER + "\n" + "\n\n".join(body) + "\n"
     if args.check:
         if TOML.read_text() != text:
-            sys.exit("shim_units: cmake/unit_fixes.toml is out of date; run make shims")
-        print(f"shim_units: cmake/unit_fixes.toml is current ({len(fixes)} entries)")
+            sys.exit("shim_units: src/game/unit_fixes.toml is out of date; run make shims")
+        print(f"shim_units: src/game/unit_fixes.toml is current ({len(fixes)} entries)")
         return
     TOML.write_text(text)
     (gen / "unfixed.tsv").write_text("".join(f"{u}\t{why}\n" for u, why in unfixed))

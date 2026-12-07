@@ -93,7 +93,7 @@ their aliases.
 
 Every mechanism the port needs beyond compiling the game and linking PsyZ. A new one lands only with
 a row here and a way to zero. `make hacks` regenerates the table from the build and the last slice
-log; `make shims CHECK=1` (in `make check`) fails when `cmake/unit_fixes.toml` holds an entry the
+log; `make shims CHECK=1` (in `make check`) fails when `src/game/unit_fixes.toml` holds an entry the
 current decomp no longer needs.
 
 <!-- hacks:begin (tools/hacks.py writes this table) -->
@@ -114,7 +114,7 @@ current decomp no longer needs.
 | fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:337) reads 0x00000000; the host cannot map page 0                                                                                                                                                                                                                                                                                                               | a port-side shim of that read, or the decomp's fix                           |
 | port patch to a game unit (`patches/`)            |           0 | none                                                                                                                                                                                                                                                                                                                                                                                   | each header names the decomp change that drops it                            |
 | resident static aliased (`bof3_static_<ADDR>`)    |         111 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                                                                                                                                                                                                   | stays: the alias is how the image table names a file-local function          |
-| compiler switches that keep the PS1 meaning       |           4 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; `-fno-tree-dse -fno-dse` on the 49 units of `cmake/inside_object_units.txt` only: stores through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in `g_Game`) are deleted otherwise | the decomp declares the retail sizes and one object per retail object        |
+| compiler switches that keep the PS1 meaning       |           4 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`; `-fno-tree-dse -fno-dse` on the 49 units of `src/game/inside_object_units.txt` only: stores through a name declared inside a larger object (`Game_PlaceParty`, `&D_80145EC8 - 1` in `g_Game`) are deleted otherwise | the decomp declares the retail sizes and one object per retail object        |
 | fault handler: call before install                | 1 mechanism | a call reaching an image the EMI hook has not installed; never hit to frame 3000                                                                                                                                                                                                                                                                                                       | deleted once the lockstep routes show it is never hit                        |
 | thunk traps (`int3` after each entry thunk)       | 1 mechanism | stops a jump into the middle of a function or a call with no native body, by name                                                                                                                                                                                                                                                                                                      | stays as a diagnostic; never hit on a passing route                          |
 | fixed-address memory (RAM, scratchpad)            |  2 mappings | retail data holds absolute PS1 pointers                                                                                                                                                                                                                                                                                                                                                | inherent to the 32-bit host form; `docs/architecture.md` has the later forms |
@@ -168,7 +168,7 @@ points alone are 367 lines.
 - one command per job: `make setup`, `build`, `run DISC=…`, `check`, `test`, `lint`, `format`,
   `missing`, `shims`, `survey`;
 - formatting and lint by tool, checked in CI;
-- layers as CMake targets: a layer sees only the headers of what it links.
+- layers as Meson dependencies: a layer sees only the headers of what it links.
 
 ## Measurements
 

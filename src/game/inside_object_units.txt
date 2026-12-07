@@ -1,0 +1,53 @@
+# Units that take the address of a data name the decomp declares as its own object although it
+# lies inside a larger one (Game_PlaceParty: `&D_80145EC8 - 1` inside g_Game). GCC treats an
+# access past such a name as out of bounds and deletes the store; these units build with
+# -fno-tree-dse -fno-dse. The scan and the decomp-side fix: DECOMP-FIXES.md, "a name declared
+# inside a larger object". Each line is `image:function`, a function the unit defines (tools/unit_keys.py); the build fails on a key no unit has.
+emi/etc/game/00:Area_ClimbDismount
+exe/slus_004_22:CD_Idle
+exe/slus_004_22:EMI_ArchiveLoadFamily
+emi/etc/game/00:func_801B6674
+emi/etc/game/00:Party_MemberJoin
+emi/etc/game/00:Party_BattlersSwapRows
+exe/slus_004_22:Party_AddZenny
+emi/etc/game/00:Game_BattleIsPartyInPlace
+emi/etc/game/00:Game_CameraLookUpdate
+emi/etc/game/00:Game_CameraOrbitByPad
+emi/etc/game/00:Game_AbilityMenuLoad
+emi/etc/game/00:Game_PartyFaceSceneCamera
+emi/etc/game/00:Game_LoadCampMenu
+emi/etc/game/00:UI_PanelOpenMaster
+emi/world00/area027/13:Area_DropInEvent2
+emi/world00/area027/13:Area_DropInEvent1
+emi/world00/area030/04:Area_DoNothing
+emi/world01/area044/13:func_801F2DF4
+emi/world01/area044/13:func_801F3740
+emi/world01/area075/13:Area_PressesEvent
+emi/world02/area100/13:Area_ActorSnapToGround
+emi/world02/area104/14:Area_BuildMinimap
+emi/world02/area111/13:Area_ClearActor
+emi/world03/area116/13:Area_ActorSnapToGround
+emi/world03/area135/14:Area_BlackShipCameraLowerStep
+emi/world03/area148/13:func_801F3C24
+emi/world03/area149/13:Area_DrawScreenTint
+emi/world03/area151/13:func_801F2E5C
+emi/world04/area167/13:Area_MyriaStationWorkersFallEffectDraw
+emi/world04/area170/13:Area_HeShellsStepHook
+emi/world04/area189/13:Actor_ClearVelocity
+emi/etc/commu00/00:Fairy_CountFairies
+emi/etc/commu00/00:Fairy_InitVillage
+emi/etc/commu01/07:g_Commu01MoveStepHandlers
+emi/etc/commu02/08:FairyCasino_DrawCellUnderline
+emi/etc/commu04/06:Fairy_EndCommuScene
+emi/etc/shop/00:Menu_InnClose
+emi/etc/shop/00:Menu_InnMenuAskStay
+emi/etc/shop/00:Menu_InoculationChooseMember
+emi/etc/shop/00:Menu_StartFadeIn
+emi/etc/shop/00:Master_PickQuitter
+emi/etc/start/08:Menu_CampChoiceBegin
+emi/scenario/scena00/00:func_801F8D70
+emi/scenario/scena07/00:Actor_Wait
+emi/scenario/scena15/00:Scene_CharacterSwapRun
+emi/scenario/scena16/00:GFX_PaletteCopyCapped
+emi/scenario/scena17/00:Scene_DispatchActor
+emi/etc/game/01:Title_DrawChoicePrompt

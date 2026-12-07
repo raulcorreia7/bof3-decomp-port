@@ -7,8 +7,8 @@ Two jobs: bringing the port up on a new platform, and finding where the port and
 The port needs a 32-bit x86 process that can map memory at 0x80000000. On another OS with that, the
 work is small and in a fixed order; each step has a check.
 
-1. **Toolchain.** Add `cmake/<triple>.cmake` and a preset in `CMakePresets.json`. Check:
-   `cmake --preset <name>` configures.
+1. **Toolchain.** Add `cross/<triple>.ini`. Check:
+   `meson setup build/<name> --cross-file cross/<triple>.ini` configures.
 1. **`os`.** Write `src/os/memory_<os>.cpp`: `MapFixed` (memory at a fixed address, read and write)
    and `SetExecutable` (page protection). Check: `make test` maps RAM and installs thunks.
 1. **`dev`.** Write `src/dev/fault_<os>.cpp`: the access-fault and breakpoint hook with the eight

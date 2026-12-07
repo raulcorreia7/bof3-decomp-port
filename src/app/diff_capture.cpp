@@ -2,6 +2,7 @@
 
 #include "core/address_space.h"
 #include "core/call_hooks.h"
+#include "core/log.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "dev/difftest.h"
@@ -11,7 +12,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -61,7 +61,7 @@ void WriteSnapshot(const char* name, std::uint32_t result) {
     Put(out, result);
     out.write(reinterpret_cast<const char*>(ram.data()), static_cast<std::streamsize>(ram.size()));
     out.write(reinterpret_cast<const char*>(HostPointer(kScratchpadBase)), kScratchpadSize);
-    std::fprintf(stderr, "bof3: diff snapshot %s\n", path.string().c_str());
+    Log::Info("game", "saved the diff snapshot \"{}\"", path.string());
 }
 
 void OnEntry(const std::array<std::uint32_t, 4>& args) {
@@ -94,8 +94,9 @@ bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images
             }
         }
     }
-    std::fprintf(stderr, "bof3: --diff: no native function named %s\n",
-                 options.diff_function.c_str());
+    Log::Error("game",
+               "--diff names \"{}\", which is not a native game function; nothing was compared",
+               options.diff_function);
     return false;
 }
 

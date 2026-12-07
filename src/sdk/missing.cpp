@@ -1,8 +1,10 @@
+#include "core/log.h"
 #include "sdk/stubs.h"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <span>
+#include <string>
 
 extern "C" {
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
@@ -48,7 +50,9 @@ void Stub(const char* name) {
             return;
         }
     }
-    std::fprintf(stderr, "bof3: stub: %s\n", name);
+    Log::Debug("game",
+               "the port does not implement the SDK function \"{}\" yet; the call does nothing",
+               name);
     if (g_stub_count < sizeof(g_stubs) / sizeof(g_stubs[0])) {
         g_stubs[g_stub_count++] = {name, 1};
     }
@@ -62,11 +66,11 @@ void ReportStubs() {
     if (g_stub_count == 0) {
         return;
     }
-    std::fprintf(stderr, "bof3: %u stubs called:", g_stub_count);
+    std::string calls;
     for (unsigned i = 0; i < g_stub_count; ++i) {
-        std::fprintf(stderr, " %s x%lu", g_stubs[i].name, g_stubs[i].calls);
+        calls += std::format("{}{} x{}", i == 0 ? "" : ", ", g_stubs[i].name, g_stubs[i].calls);
     }
-    std::fprintf(stderr, "\n");
+    Log::Warn("game", "{} unimplemented SDK functions were called: {}", g_stub_count, calls);
 }
 
 }

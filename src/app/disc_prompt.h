@@ -1,16 +1,19 @@
 #pragma once
 
 #include <filesystem>
-#include <optional>
+#include <functional>
+#include <string>
 #include <string_view>
 
 namespace bof3 {
+using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
+
 std::filesystem::path ExecutableDir();
 
 std::filesystem::path SettingsDir();
 
-std::optional<std::filesystem::path> BrowseDiscFolder(const std::filesystem::path& default_dir);
+bool AskForDisc(std::string_view message, const DiscCheck& check);
 
-void ShowDiscError(std::string_view message);
+void ShowFatal(std::string_view sentence);
 
 }

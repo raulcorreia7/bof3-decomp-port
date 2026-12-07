@@ -167,10 +167,15 @@ All generated files are written under `build/*/gen` at build time and never comm
   only for what the user changed through the UI (window size, a picked disc folder), keeping
   comments and unknown keys where toml++ allows; `bof3 --write-config` writes a commented template
   of the defaults.
+
 - **Saves.** The canonical save is the binary memory-card image (`.mcr`, byte-compatible with
   emulators). `bof3 save export` writes an editable TOML form (field names from the decomp's
   `SaveData` record) and imports it back; `--format json` is output only, for scripts. A user
   touches `bof3.toml`, the card images, and exported saves when asked for.
+
+- **The log, `bof3.log`.** Written by `src/core/log.cpp` in the user folder (this run and
+  `bof3.previous.log`); read by the player and in bug reports. Without it the only record is a
+  terminal. Headless runs keep their `report.json` and write no log file.
 
 ## Code style
 
@@ -186,7 +191,8 @@ Formatting and lint are tools, not taste: `make format` writes, `make format CHE
 - One responsibility per file and per function.
 - Steps inside a function are separated by blank lines; return early.
 - Named constants for every number with a meaning; the PS1 source is cited (psx-spx, PsyQ 3.7).
-- Errors are values (`bool`, `std::optional`, null); one message path, the `bof3:` log line.
+- Errors are values (`bool`, `std::optional`, null); one message path, `Log::Error/Warn/Info/Debug`
+  (`src/core/log.h`): what happened, to what in quotes, what the port did or the player can do.
 - No exceptions, no RTTI.
 - No code comments in the port; a suppression (`NOLINT`) names the check and the reason on the same
   line.

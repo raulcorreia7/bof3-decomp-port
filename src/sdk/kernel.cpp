@@ -1,5 +1,7 @@
 #include "sdk/kernel.h"
 
+#include "core/log.h"
+
 #include <cstdint>
 #include <cstdio>
 
@@ -115,7 +117,8 @@ unsigned long OpenTh(long (*func)(), [[maybe_unused]] unsigned long sp,
         g_open[i] = true;
         return kThreadIdBase | static_cast<unsigned long>(i);
     }
-    std::fprintf(stderr, "bof3: OpenTh: no free thread\n");
+    bof3::Log::Warn("game",
+                    "the game asked for a thread but all of them are in use; the request failed");
     return 0xFFFFFFFFul;
 }
 

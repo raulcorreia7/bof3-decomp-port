@@ -61,6 +61,7 @@ bool ParsePathFlag(std::string_view arg, const char* value, Options& options) {
         {"--disc", &Options::disc},          {"--config", &Options::config},
         {"--input", &Options::input_script}, {"--out", &Options::out_dir},
         {"--report", &Options::report},      {"--audio-out", &Options::audio_out},
+        {"--spu-log", &Options::spu_log},
     };
     for (const auto& [name, path] : paths) {
         if (arg == name) {
@@ -187,6 +188,8 @@ constexpr HelpLine kHelp[] = {
     {"--out DIR", "Developer", "Folder for screenshots and the report"},
     {"--audio-out FILE", "Developer",
      "Write the game's sound to this WAV, in step with the frames, instead of a sound device"},
+    {"--spu-log FILE", "Developer",
+     "Write every SPU register write as FRAME OFFSET VALUE lines (hex), for comparing sound"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},

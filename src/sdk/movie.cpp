@@ -1,7 +1,8 @@
 #include "sdk/movie.h"
 
-#include "cd_xa.h"
 #include "disc/disc_source.h"
+
+#include "cd_xa.h"
 
 #include <array>
 #include <cstddef>
@@ -35,6 +36,7 @@ void DecDCTReset(int mode);
 void DecDCTin(std::uint32_t* runlevel, int mode);
 void DecDCTout(std::uint32_t* buffer, int words);
 int DecDCToutSync(int mode);
+
 struct DecDctEnv {
     std::uint8_t iq_y[64];
     std::uint8_t iq_c[64];

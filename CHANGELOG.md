@@ -7,18 +7,28 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Music: the port plays the game's own sequences (SEQ and SEP) through the one SPU mixer.
+
 - Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on
   the first launch; the disc is checked against the US release.
+
 - The window title, a window size that is remembered, and key bindings in `bof3.toml`
   (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
+
 - `--internal-res N` for the internal resolution.
+
 - A Windows x86 build, cross-built in CI with MinGW-w64.
+
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
   hang watchdog ([docs/observe.md](docs/observe.md)).
+
 - `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
   for listening to a run without a window.
+
 - The logo movie plays: picture, sound and timing equal the PS1's; Start skips it.
-- Every game function has a native body; the 112 SDK copies in the skipped logo are the exception.
+
+- Every game function has a native body; the 112 SDK copies in the logo program, which the native
+  movie player replaces, are the exception.
 
 ### Changed
 
@@ -27,7 +37,8 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
-- Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches the speakers (the SPU's CD volume and enable were never set).
+- Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches
+  the speakers (the SPU's CD volume and enable were never set).
 - A new game reaches the first field map under random input (the Dauna Mine); the area setup, the
   static data of overlays, reads through null pointers and the sound and reverb state were wrong
   before.

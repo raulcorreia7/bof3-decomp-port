@@ -64,10 +64,15 @@ psyz_list = run_command(
 fs.read(psyz_root / 'CMakeLists.txt')
 psyz_sources = []
 foreach s : psyz_list.stdout().strip().split('\n')
-    if s != 'src/psyz/libcd.c'
+    if s not in [
+        'src/psyz/libcd.c',
+        'src/psyz/libsnd.c',
+        '../decomp/src/libsnd/ssstop.c',
+    ]
         psyz_sources += psyz_root / s
     endif
 endforeach
+psyz_sources += meson.project_source_root() / 'src/sdk/snd/libsnd.c'
 psyz_sources += psyz_root / 'src/psyz/libgte_sw_sqrt.c'
 platform_sources = [
     'sdl3_log.c',

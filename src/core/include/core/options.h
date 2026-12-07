@@ -27,6 +27,7 @@ struct Options {
     std::filesystem::path out_dir;
     std::filesystem::path report;
     std::filesystem::path audio_out;
+    std::filesystem::path spu_log;
     std::string diff_function;
     unsigned diff_nth = 1;
 };

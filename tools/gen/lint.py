@@ -13,7 +13,7 @@ def port_sources(build: Path, root: Path) -> list[str]:
     commands = json.loads((build / "compile_commands.json").read_text())
     roots = tuple(str(root / folder) + "/" for folder in PORT_FOLDERS)
     files = {str((Path(e["directory"]) / e["file"]).resolve()) for e in commands}
-    return sorted(f for f in files if f.startswith(roots))
+    return sorted(f for f in files if f.startswith(roots) and not f.endswith(".c"))
 
 
 def tidy(build: Path, source: str) -> tuple[int, str]:

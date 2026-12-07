@@ -1,7 +1,9 @@
 #include "cd_drive.h"
-#include "cd_xa.h"
+
 #include "disc/disc_source.h"
 #include "sdk/cd.h"
+
+#include "cd_xa.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +28,6 @@ void ResetCallback(void);
 void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
 void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
 unsigned short Psyz_SpuRead(unsigned int reg_offset);
-
 }
 
 extern "C" {
@@ -144,8 +145,8 @@ bool IsAdpcm(const std::uint8_t* raw) {
 }
 
 bool PassesFilter(const std::uint8_t* raw) {
-    return (CD_mode & kModeFilter) == 0 ||
-           (raw[kFileOffset] == g_drive.filter_file && raw[kChannelOffset] == g_drive.filter_channel);
+    return (CD_mode & kModeFilter) == 0 || (raw[kFileOffset] == g_drive.filter_file &&
+                                            raw[kChannelOffset] == g_drive.filter_channel);
 }
 
 void StartReading() {
@@ -168,60 +169,60 @@ void StopReading() {
 int Command(std::uint8_t command, const std::uint8_t* param, std::uint8_t* result) {
     CD_com = command;
     switch (command) {
-    case kSetloc:
-        if (!param) {
-            return -2;
-        }
-        std::memcpy(&CD_pos, param, sizeof(CD_pos));
-        return 0;
-    case kReadN:
-    case kReadS:
-        StartReading();
-        return 0;
-    case kSetfilter:
-        if (!param) {
-            return -2;
-        }
-        g_drive.filter_file = param[0];
-        g_drive.filter_channel = param[1];
-        return 0;
-    case kSetmode:
-        if (!param) {
-            return -2;
-        }
-        CD_mode = *param;
-        return 0;
-    case kStop:
-    case kPause:
-        StopReading();
-        return 0;
-    case kMute:
-        bof3::cd::XaSetMute(true);
-        return 0;
-    case kDemute:
-        bof3::cd::XaSetMute(false);
-        return 0;
-    case kGetlocL:
-        if (result) {
-            std::memcpy(result, g_drive.raw.data() + kAddressOffset, 4);
-            result[4] = g_drive.filter_file;
-            result[5] = g_drive.filter_channel;
-            result[6] = 0;
-            result[7] = 0;
-            CacheResult(result, kResultBytes, kComplete);
-        }
-        return 0;
-    case kNop:
-        StatusResult(result, kComplete);
-        return 0;
-    case kStandby:
-    case kReset:
-    case kSeekL:
-    case kSeekP:
-        return 0;
-    default:
-        std::fprintf(stderr, "bof3: CD command 0x%02X is not served\n", command);
-        return 0;
+        case kSetloc:
+            if (!param) {
+                return -2;
+            }
+            std::memcpy(&CD_pos, param, sizeof(CD_pos));
+            return 0;
+        case kReadN:
+        case kReadS:
+            StartReading();
+            return 0;
+        case kSetfilter:
+            if (!param) {
+                return -2;
+            }
+            g_drive.filter_file = param[0];
+            g_drive.filter_channel = param[1];
+            return 0;
+        case kSetmode:
+            if (!param) {
+                return -2;
+            }
+            CD_mode = *param;
+            return 0;
+        case kStop:
+        case kPause:
+            StopReading();
+            return 0;
+        case kMute:
+            bof3::cd::XaSetMute(true);
+            return 0;
+        case kDemute:
+            bof3::cd::XaSetMute(false);
+            return 0;
+        case kGetlocL:
+            if (result) {
+                std::memcpy(result, g_drive.raw.data() + kAddressOffset, 4);
+                result[4] = g_drive.filter_file;
+                result[5] = g_drive.filter_channel;
+                result[6] = 0;
+                result[7] = 0;
+                CacheResult(result, kResultBytes, kComplete);
+            }
+            return 0;
+        case kNop:
+            StatusResult(result, kComplete);
+            return 0;
+        case kStandby:
+        case kReset:
+        case kSeekL:
+        case kSeekP:
+            return 0;
+        default:
+            std::fprintf(stderr, "bof3: CD command 0x%02X is not served\n", command);
+            return 0;
     }
 }
 
@@ -251,9 +252,9 @@ void AttachDiscDrive(DiscSource& source) {
 
 void DeliverCdSectors() {
     g_drive.budget =
-        std::min(g_drive.budget + (((CD_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors
-                                                                : kSingleSpeedSectors) /
-                                   kVSyncRate),
+        std::min(g_drive.budget +
+                     (((CD_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors : kSingleSpeedSectors) /
+                      kVSyncRate),
                  kMaxBudget);
     while (g_drive.budget >= 1.0 && g_drive.reading) {
         if (!g_drive.valid && !LoadSector()) {

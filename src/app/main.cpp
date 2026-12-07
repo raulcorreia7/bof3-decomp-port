@@ -13,6 +13,7 @@
 #include "machine.h"
 #include "observe.h"
 #include "program_loader.h"
+#include "spu_log.h"
 #include "window_state.h"
 #include <psyz/audio.h>
 #include <psyz/input.h>
@@ -110,6 +111,7 @@ App* g_app;
 void Shutdown(int status, const char* why) {
     bof3::FlushWindowState();
     bof3::CloseAudioOut();
+    bof3::CloseSpuLog();
     bof3::ReportStubs();
     bof3::observe::WriteReport(status, why);
     std::fflush(nullptr);
@@ -170,6 +172,7 @@ bof3::Pads AfterFrame() {
     bof3::PollWindowState();
     bof3::Pads pads{.port1 = bof3::PollInputState()};
     bof3::PumpAudioOut();
+    bof3::AdvanceSpuLog();
     bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {
         pads = SoakInput(*g_app);
@@ -288,6 +291,9 @@ bool PrepareToRun(App& app, const bof3::Machine& machine) {
         Psyz_AudioInit();
     }
     if (!app.options.audio_out.empty() && !bof3::OpenAudioOut(app.options.audio_out)) {
+        return false;
+    }
+    if (!app.options.spu_log.empty() && !bof3::OpenSpuLog(app.options.spu_log)) {
         return false;
     }
     Psyz_VideoSetInternalResolution(bof3::EffectiveInternalRes(app.options, app.settings));

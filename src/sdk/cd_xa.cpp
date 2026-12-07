@@ -29,8 +29,8 @@ constexpr std::uint8_t kCodingEightBit = 0x30;
 constexpr std::uint32_t kInputRate = 37800;
 constexpr std::uint32_t kOutputRate = 44100;
 constexpr std::uint32_t kPhaseOne = 0x10000;
-constexpr std::uint32_t kPhaseStep = static_cast<std::uint32_t>(
-    (static_cast<std::uint64_t>(kInputRate) << 16) / kOutputRate);
+constexpr std::uint32_t kPhaseStep =
+    static_cast<std::uint32_t>((static_cast<std::uint64_t>(kInputRate) << 16) / kOutputRate);
 constexpr std::uint32_t kPrimePhase = 4 * kPhaseOne;
 constexpr std::size_t kMaxQueuedFrames = kInputRate;
 constexpr int kVolumeShift = 7;
@@ -188,13 +188,14 @@ extern "C" std::size_t Psyz_CdPullSamples(short* out, std::size_t num_frames) {
         const int left = Hermite(xa.window, 0, xa.phase);
         const int right = Hermite(xa.window, 1, xa.phase);
         const bof3::cd::Volume& v = xa.volume;
-        out[written * 2] = xa.muted ? 0
-                                    : Clamp16(((left * v.left_to_left) + (right * v.right_to_left)) >>
-                                              kVolumeShift);
+        out[written * 2] =
+            xa.muted
+                ? 0
+                : Clamp16(((left * v.left_to_left) + (right * v.right_to_left)) >> kVolumeShift);
         out[(written * 2) + 1] =
-            xa.muted ? 0
-                     : Clamp16(((left * v.left_to_right) + (right * v.right_to_right)) >>
-                               kVolumeShift);
+            xa.muted
+                ? 0
+                : Clamp16(((left * v.left_to_right) + (right * v.right_to_right)) >> kVolumeShift);
         xa.phase += kPhaseStep;
         ++written;
     }

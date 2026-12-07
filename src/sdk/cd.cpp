@@ -1,8 +1,9 @@
 #include "sdk/cd.h"
 
-#include "cd_drive.h"
 #include "core/call_hooks.h"
 #include "disc/disc_source.h"
+
+#include "cd_drive.h"
 
 #include <algorithm>
 #include <cstdint>

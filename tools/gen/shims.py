@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import INCLUDE, KINDS, Fix, cast_view, included_files, read  # noqa: E402
 from units import load_units  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 TOML = ROOT / "src" / "game" / "unit_fixes.toml"
 ERROR = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
 NAMED = re.compile(
@@ -138,6 +138,7 @@ def derive(
 ) -> tuple[Fix | None, str]:
     path = Path(unit["file"])
     fix = fix or Fix(path)
+    fix.unit = path
     search = [Path(i) for i in unit["includes"]]
     cmd = base + [f"-I{i}" for i in unit["includes"]]
     files = included_files(path, search)
@@ -264,6 +265,14 @@ def main() -> None:
             fixes.get(key),
             entry_["directory"],
         )
+        if not fix and key in fixes:
+            fix, why = derive(
+                {"file": file, "includes": includes},
+                cmd,
+                build / "src/game" / "unit_fixes",
+                None,
+                entry_["directory"],
+            )
         if fix:
             fixes[key] = fix
         else:

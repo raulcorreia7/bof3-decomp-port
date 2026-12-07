@@ -28,6 +28,7 @@ $(BUILD_DIR)/build.ninja:
 	meson setup $(BUILD_DIR) $(SETUP_ARGS) $(foreach f,$(CROSS) $(CCACHE),--cross-file $(f)) -Ddecomp_dir=$(BOF3_DECOMP_DIR)
 
 build: $(BUILD_DIR)/build.ninja ## Build the port (and the game when the decomp is built).
+	@have=$$(git -C $(BOF3_DECOMP_DIR) rev-parse HEAD 2>/dev/null); [ -z "$$have" ] || [ "$$have" = "$$(cat decomp.rev)" ] || echo "make: the port is proven against decomp $$(cut -c1-10 decomp.rev), $(BOF3_DECOMP_DIR) is at $${have%"$${have#??????????}"}: run 'make update-decomp' or 'git -C $(BOF3_DECOMP_DIR) checkout $$(cut -c1-10 decomp.rev)'"
 	ninja -C $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
 
 debug: ## Build build/debug: optimised with debug info, for gdb and addr2line.

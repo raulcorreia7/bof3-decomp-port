@@ -4,6 +4,7 @@ link_args = no_pie + [
     '-static-libgcc',
     '-Wl,' + resident_ld.full_path(),
     '-Wl,' + overlays_ld.full_path(),
+    '-Wl,--wrap=Psyz_SpuWrite',
 ]
 if is_windows
     link_args += ['-Wl,--large-address-aware', '-Wl,--disable-dynamicbase']
@@ -18,6 +19,7 @@ bof3 = executable(
     'main.cpp',
     'observe.cpp',
     'program_loader.cpp',
+    'spu_log.cpp',
     'window_state.cpp',
     gen_cpp,
     include_directories: ['../game/include'],

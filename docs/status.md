@@ -69,18 +69,35 @@ Audio, 2026-12-07: `--audio-out` pulls the one mixer (`Psyz_SpuPullSamples`; eff
 libcd) once per VSync. Seed 1001, 1200 frames: 20.02 s of audio, silent until 5 s, then sound
 effects (peak 20,727 of 32,767) to 10 s.
 
-Music, 2026-12-07: the port's own libsnd sequencer (`src/sdk/snd/libsnd.c`) replaces PsyZ's `libsnd.c`
-(46 `NOT_IMPLEMENTED` stubs; 22 entry points written, the rest of libsnd stays PsyZ's retail-matching C).
-`_SsSeqPlay` reads the SEQ stream, one tick per VSync, and dispatches through the game's own `SsFCALL` table
-(`SND_SeqInstallFuncs`: note on, program change, pitch bend, meta, main volume, pan, damper, NRPN loop
-markers); notes key PsyZ's SPU voices, so there is still one mixer. Seed 1001, 3000 frames: the first
-sequence starts at 29 s (tempo 82, then 180), 470 note events, 50.05 s of audio, peak 32,766 with 92 of
-4.4 M samples at the SPU's own 16-bit saturation (no sample reaches 32,767). Not yet measured against
-psx-machine: per-frame voice events and sample correlation (the oracle comparison is the next step).
-Known gaps: damper pedal (`_SsContDamper` accepts and ignores), expression (the game installs no handler),
-pitch bend is not remembered for later notes, auto pan and auto volume are linear ramps written without
-the oracle, tempo uses exact fractions where retail rounds units per VSync. Listen:
-`.cache/bof3-swarm/port-1206/audio/music-seed1001-3000f.wav`.
+Music, 2026-12-07: the port's own libsnd sequencer (`src/sdk/snd/libsnd.c`) replaces PsyZ's
+`libsnd.c` and PsyZ's `ssstop.c` (25 entry points written; the rest of libsnd stays PsyZ's C).
+`_SsSeqPlay` follows the retail code (disassembled from the executable: a per-VSync delta counter
+with the `unk52`/`unk54` rate pair, tempo `60000000 / usec` truncated, rate recomputed on every
+tempo event); `_SsSndStop` is retail's, which neither turns reverb off nor clears the damper (PsyZ's
+copy, from a newer SDK, does both). Notes key PsyZ's SPU voices, so there is still one mixer.
+
+SPU register-write comparison (`tools/spu_compare.py`; reference log from player `psx-machine`
+example `spulog`, port log from `bof3 --spu-log FILE`; same route `tests/routes/new-game.txt`, 3000
+frames, aligned at the first key-on, transfer protocol writes and idle per-tick flushes removed
+because their count depends on the VSyncs per frame, not on the sound). Identical prefix, in
+register writes after the first note: 475 before the changes below, 508 with retail `_SsSndStop`,
+1,162 with retail tempo and `_SsSeqPlay`. Voice, volume, pitch, address, ADSR, key-on and
+reverb-mask writes of the title's first note and its next five key-ons are identical. First
+difference now: the reference keys voice 8 off at reference frame 963 (88 VSyncs after its key-on);
+the port does not key off until later (its first key-off is voice 5), so note-off timing or the
+note's release path still differs. Not yet compared: field music (needs the route past frame 3000),
+battle, jingle, and the sound-RAM upload sizes.
+
+Answers found on the way: the title does play music (`Title_Begin` calls `SND_SeqFadeIn`; the
+reference keys its first voice there, and the port now does the same write for write). Peak on the
+route is 22,363 with no saturated sample; the 32,766 saturation belonged to the random-input seed
+1001 run, so it is not settled whether the reference saturates there. PsyZ's `CD_initvol` writes
+SPUCNT like retail's, so no row for it.
+
+Known gaps: damper pedal (`_SsContDamper` accepts and ignores), expression (the game installs no
+handler), pitch bend is not remembered for later notes, auto pan and auto volume are linear ramps
+written without the oracle; 21 libsnd entry points are still PsyZ's NOT_IMPLEMENTED stubs. Listen:
+`.cache/bof3-swarm/port-1206/audio/music-route-new-game-3000f.wav` (route, 50 s).
 
 ### 5. Quality of life
 
@@ -196,10 +213,10 @@ points alone are 367 lines.
   display buffers (the same presses, shifted by the skipped logo; the interpreter has no memory
   card, so it needs one more Cross).
 - **With random input (`--seed`)**: seeds 1001-1004 reach 6,000 frames (12 images, a battle).
-- **Stubs hit:** `Exec` (the logo movie is skipped). Low reads (seed 1001,
-  6000 frames, 12 instructions): `EMI_NextEntry` (0x0), `EMI_VABLoadBody`, `Area_DrawGridActors`
-  (0x32) and `Battle_TurnNextPick` (0x8 to 0x32), all through null pointers into kernel RAM, as on
-  the PS1. Each runs once on the KSEG0 copy with the base register put back after it.
+- **Stubs hit:** `Exec` (the logo movie is skipped). Low reads (seed 1001, 6000 frames, 12
+  instructions): `EMI_NextEntry` (0x0), `EMI_VABLoadBody`, `Area_DrawGridActors` (0x32) and
+  `Battle_TurnNextPick` (0x8 to 0x32), all through null pointers into kernel RAM, as on the PS1.
+  Each runs once on the KSEG0 copy with the base register put back after it.
 
 ## Sanitizers (ASan + UBSan, 2026-12-07)
 

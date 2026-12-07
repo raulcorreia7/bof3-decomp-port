@@ -11,14 +11,20 @@ All user-visible changes to the port. The format follows
 
 - Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on
   the first launch; the disc is checked against the US release.
+
 - The window title, a window size that is remembered, and key bindings in `bof3.toml`
   (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
+
 - `--internal-res N` for the internal resolution.
+
 - A Windows x86 build, cross-built in CI with MinGW-w64.
+
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
   hang watchdog ([docs/observe.md](docs/observe.md)).
+
 - `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
   for listening to a run without a window.
+
 - Every game function has a native body; the 112 SDK copies in the skipped logo are the exception.
 
 ### Changed

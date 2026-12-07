@@ -326,6 +326,21 @@ void _SsContNrpn2(short access, short seq, unsigned char value) {}
 void _SsContRpn1(short access, short seq, unsigned char value) {}
 void _SsContRpn2(short access, short seq, unsigned char value) {}
 
+static void SetTempoRate(struct SeqStruct* score) {
+    unsigned ticks = (unsigned)(score->resolution * score->tempo);
+    unsigned frame = 60 * VBLANK_MINUS;
+
+    if (ticks * 10 < frame) {
+        score->unk52 = score->unk54 = (s16)(10 * frame / ticks);
+    } else {
+        score->unk52 = -1;
+        score->unk54 = (s16)(ticks * 10 / frame);
+        if (frame / 2 < ticks * 10 % frame) {
+            score->unk54++;
+        }
+    }
+}
+
 void _SsGetMetaEvent(short access, short seq, unsigned char type) {
     struct SeqStruct* score = Score(access, seq);
     int length = ReadByte(score);
@@ -337,7 +352,10 @@ void _SsGetMetaEvent(short access, short seq, unsigned char type) {
         }
     } else if (type == META_TEMPO && length == 3) {
         usec = score->seq_ptr[0] << 16 | score->seq_ptr[1] << 8 | score->seq_ptr[2];
-        score->tempo = usec ? (60000000 + usec / 2) / usec : score->tempo;
+        if (usec) {
+            score->tempo = 60000000 / usec;
+            SetTempoRate(score);
+        }
         score->seq_ptr += length;
     } else {
         score->seq_ptr += length;
@@ -393,32 +411,39 @@ static void RunEvent(short access, short seq) {
 
 void _SsSeqPlay(short access, short seq) {
     struct SeqStruct* score = Score(access, seq);
-    unsigned period = 60 * VBLANK_MINUS;
-    int credit;
+    int span;
 
     if (score->play_mode != SSPLAY_PLAY) {
         return;
     }
     if (score->unkAC == 0) {
         score->unkAC = 1;
-        score->unkA8 = 0;
         score->tempo = (s32)score->unk94;
         score->delta_value = score->unk84;
     }
-    score->unkA8 += score->resolution * score->tempo * TICK_UNITS;
-    credit = (int)((unsigned)score->unkA8 / period);
-    score->unkA8 = (s32)((unsigned)score->unkA8 % period);
-    while (score->play_mode == SSPLAY_PLAY) {
-        if (score->delta_value > credit) {
-            score->delta_value -= credit;
-            return;
+    if (score->delta_value > score->unk54) {
+        if (score->unk52 > 0) {
+            score->unk52--;
+        } else if (score->unk52 == 0) {
+            score->unk52 = score->unk54;
+            score->delta_value--;
+        } else {
+            score->delta_value -= score->unk54;
         }
-        credit -= score->delta_value;
-        RunEvent(access, seq);
-        if (score->play_mode == SSPLAY_PLAY) {
-            score->delta_value = _SsReadDeltaValue(access, seq);
-        }
+        return;
     }
+    span = score->delta_value;
+    do {
+        do {
+            RunEvent(access, seq);
+            if (score->play_mode != SSPLAY_PLAY) {
+                return;
+            }
+            score->delta_value = _SsReadDeltaValue(access, seq);
+        } while (score->delta_value == 0);
+        span += score->delta_value;
+    } while (span < score->unk54);
+    score->delta_value = span - score->unk54;
 }
 
 void _SsSndTempo(short access, short seq) {
@@ -495,3 +520,42 @@ void SetAutoVol(short voice) {
     v->unk22 = v->unk20;
     ApplyLevels(voice, v->start_vol, v->pan);
 }
+
+void _SsSndStop(short sep_access_num, short seq_num) {
+    struct SeqStruct* score = Score(sep_access_num, seq_num);
+    int i;
+
+    score->flags &= ~(SEQ_FLAG_1 | SEQ_FLAG_2 | SEQ_FLAG_8 | SEQ_FLAG_400);
+    score->flags |= SEQ_FLAG_4;
+    _SsVmSeqKeyOff(sep_access_num | (seq_num << 8));
+    score->play_mode = SSPLAY_PAUSE;
+    score->unk88 = 0;
+    score->unk1C = 0;
+    score->unk18 = 0;
+    score->unk19 = 0;
+    score->unk1E = 0;
+    score->fn_idx = 0;
+    score->unk1B = 0;
+    score->unk1F = 0;
+    score->channel_idx = 0;
+    score->unk21 = 0;
+    score->unk1D = 0;
+    score->unk15 = 0;
+    score->running_status = 0;
+    score->delta_value = score->unk84;
+    score->unk94 = score->tempo;
+    score->unk54 = score->unk56;
+    score->seq_ptr = score->read_pos;
+    score->next_sep_pos = score->read_pos;
+    for (i = 0; i < 16; i++) {
+        score->programs[i] = i;
+        score->panpot[i] = 64;
+        score->vol[i] = 127;
+    }
+    score->unk5C = 127;
+    score->unk5E = 127;
+}
+
+void SsSeqStop(short seq_access_num) { _SsSndStop(seq_access_num, 0); }
+
+void SsSepStop(short sep_access_num, short seq_num) { _SsSndStop(sep_access_num, seq_num); }

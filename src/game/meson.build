@@ -8,7 +8,7 @@ resident_images = ['exe/slus_004_22', 'emi/etc/game/00']
 gen_image = meson.project_source_root() / 'tools/gen_image.py'
 fixes_file = meson.project_source_root() / 'src/game/unit_fixes.toml'
 no_dse_file = meson.project_source_root() / 'src/game/inside_object_units.txt'
-fs.read(decomp_dir / 'build/meson/compile_commands.json') # re-run configure when the decomp's units change
+fs.read(decomp_dir / 'build/meson/compile_commands.json')  # re-run configure when the decomp's units change
 fs.read(fixes_file)
 fs.read(no_dse_file)
 
@@ -17,9 +17,19 @@ foreach image : resident_images
     image_args += ['--image', image]
 endforeach
 units = run_command(
-    py, gen_image, 'units', '--decomp', decomp_dir, image_args, '--gen', meson.current_build_dir(),
+    py,
+    gen_image,
+    'units',
+    '--decomp',
+    decomp_dir,
+    image_args,
+    '--gen',
+    meson.current_build_dir(),
     get_option('overlays') ? ['--overlays'] : [],
-    '--unit-fixes', fixes_file, '--no-dse-units', no_dse_file,
+    '--unit-fixes',
+    fixes_file,
+    '--no-dse-units',
+    no_dse_file,
     check: true,
 ).stdout().strip().split('\n')
 
@@ -28,12 +38,25 @@ units = run_command(
 # 1997 sources trip hundreds of modern warnings. -fkeep-static-functions: handler tables in
 # retail data reach static functions the C never calls by name.
 game_args = [
-    '-w', '-funsigned-char', '-fwrapv', '-fno-strict-aliasing', '-fno-delete-null-pointer-checks',
-    '-fno-aggressive-loop-optimizations', '-fno-isolate-erroneous-paths-dereference', '-fno-pic',
-    '-fkeep-static-functions', '-fdata-sections',
-    '-DBOF3_PORT', '-DLANGUAGE_C', '-D_LANGUAGE_C',
-    '-include', prelude,
-    '-I' + shim_dir, '-I' + decomp_dir / 'src', '-I' + decomp_dir / 'include', '-I' + decomp_dir / 'include/psyq',
+    '-w',
+    '-funsigned-char',
+    '-fwrapv',
+    '-fno-strict-aliasing',
+    '-fno-delete-null-pointer-checks',
+    '-fno-aggressive-loop-optimizations',
+    '-fno-isolate-erroneous-paths-dereference',
+    '-fno-pic',
+    '-fkeep-static-functions',
+    '-fdata-sections',
+    '-DBOF3_PORT',
+    '-DLANGUAGE_C',
+    '-D_LANGUAGE_C',
+    '-include',
+    prelude,
+    '-I' + shim_dir,
+    '-I' + decomp_dir / 'src',
+    '-I' + decomp_dir / 'include',
+    '-I' + decomp_dir / 'include/psyq',
 ]
 
 dep_files = []
@@ -65,8 +88,22 @@ endforeach
 tables = custom_target(
     'tables',
     output: ['resident.ld', 'resident.json', 'sdk_names.txt'],
-    command: [py, gen_image, 'tables', '--decomp', decomp_dir, image_args, '--sym-prefix', sym_prefix,
-        '--ld-out', '@OUTPUT0@', '--entries-out', '@OUTPUT1@', '--sdk-out', '@OUTPUT2@'],
+    command: [
+        py,
+        gen_image,
+        'tables',
+        '--decomp',
+        decomp_dir,
+        image_args,
+        '--sym-prefix',
+        sym_prefix,
+        '--ld-out',
+        '@OUTPUT0@',
+        '--entries-out',
+        '@OUTPUT1@',
+        '--sdk-out',
+        '@OUTPUT2@',
+    ],
     depend_files: dep_files + [files(gen_image)],
 )
 resident_ld = tables[0]
@@ -81,10 +118,27 @@ foreach image, info : overlay_info
         name,
         input: overlay_libs.get(image, []),
         output: [name + '.a', name + '.ld', name + '.json'],
-        command: [py, meson.project_source_root() / 'tools/prefix_image.py', '--elf', info[1],
-            '--prefix', info[0], '--sym-prefix', sym_prefix, '--resident', resident_ld.full_path(),
-            '--sdk', tables[2].full_path(), '--objcopy', find_program('objcopy'), '--ar', find_program('ar'),
-            '--out', '@OUTDIR@' / name, '@INPUT@'],
+        command: [
+            py,
+            meson.project_source_root() / 'tools/prefix_image.py',
+            '--elf',
+            info[1],
+            '--prefix',
+            info[0],
+            '--sym-prefix',
+            sym_prefix,
+            '--resident',
+            resident_ld.full_path(),
+            '--sdk',
+            tables[2].full_path(),
+            '--objcopy',
+            find_program('objcopy'),
+            '--ar',
+            find_program('ar'),
+            '--out',
+            '@OUTDIR@' / name,
+            '@INPUT@',
+        ],
         depends: tables,
         depend_files: files(info[1]),
     )
@@ -96,8 +150,18 @@ dispatch = custom_target(
     'dispatch',
     input: overlay_jsons,
     output: ['program_images.cpp', 'overlays.ld'],
-    command: [py, meson.project_source_root() / 'tools/gen_dispatch.py', '--resident', tables[1].full_path(),
-        '--table-out', '@OUTPUT0@', '--ld-out', '@OUTPUT1@', '--dir', meson.current_build_dir()],
+    command: [
+        py,
+        meson.project_source_root() / 'tools/gen_dispatch.py',
+        '--resident',
+        tables[1].full_path(),
+        '--table-out',
+        '@OUTPUT0@',
+        '--ld-out',
+        '@OUTPUT1@',
+        '--dir',
+        meson.current_build_dir(),
+    ],
     depends: tables,
 )
 program_images_cpp = dispatch[0]
@@ -106,7 +170,12 @@ disc_layout_cpp = custom_target(
     'disc_layout',
     input: decomp_dir / 'config/disc.toml',
     output: 'disc_layout.cpp',
-    command: [py, meson.project_source_root() / 'tools/gen_disc_layout.py', '@INPUT@', '@OUTPUT@'],
+    command: [
+        py,
+        meson.project_source_root() / 'tools/gen_disc_layout.py',
+        '@INPUT@',
+        '@OUTPUT@',
+    ],
 )
 
 game_objects = []

@@ -9,4 +9,8 @@ dev_lib = static_library(
     dependencies: core_dep,
     cpp_args: port_warnings,
 )
-dev_dep = declare_dependency(include_directories: 'include', link_with: dev_lib, dependencies: core_dep)
+dev_dep = declare_dependency(
+    include_directories: 'include',
+    link_with: dev_lib,
+    dependencies: core_dep,
+)

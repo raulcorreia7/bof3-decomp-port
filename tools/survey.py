@@ -84,7 +84,8 @@ Byte-neutral changes that make a native build seamless for any port, in priority
 
 def fixes(build: Path, out: Path) -> None:
     unfixed = [
-        line.split("\t", 1) for line in (
+        line.split("\t", 1)
+        for line in (
             (build / "src" / "game" / "unfixed.tsv").read_text().splitlines()
             if (build / "src" / "game" / "unfixed.tsv").exists()
             else []

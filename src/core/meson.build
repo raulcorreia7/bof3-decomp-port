@@ -12,4 +12,7 @@ core_lib = static_library(
     dependencies: toml_dep,
     cpp_args: port_warnings,
 )
-core_dep = declare_dependency(include_directories: 'include', link_with: core_lib)
+core_dep = declare_dependency(
+    include_directories: 'include',
+    link_with: core_lib,
+)

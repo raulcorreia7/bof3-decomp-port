@@ -199,7 +199,9 @@ def dropped_rows(build: Path) -> list[Row]:
 def generated_rows(build: Path) -> list[Row]:
     """Port patches to game units and the resident statics' aliases."""
     patches = sorted((ROOT / "patches").glob("*.patch"))
-    statics = sum(h.read_text().count(".globl") for h in (build / "src" / "game" / "statics").glob("*.h"))
+    statics = sum(
+        h.read_text().count(".globl") for h in (build / "src" / "game" / "statics").glob("*.h")
+    )
     return [
         Row(
             "port patch to a game unit (`patches/`)",

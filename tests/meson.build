@@ -8,7 +8,7 @@ map_test = executable(
 )
 test('map', map_test)
 
-if not is_windows # the tests fork to watch the trap end a process
+if not is_windows  # the tests fork to watch the trap end a process
     core_tests = executable(
         'bof3_core_tests',
         'disc_test.cpp',

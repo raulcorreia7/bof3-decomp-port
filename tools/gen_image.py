@@ -258,7 +258,9 @@ def cmd_units(args: argparse.Namespace) -> None:
         opts: list[str] = []
         fix = fixes.get(u["file"])
         if fix:
-            opts += fix.args(args.unit_fixes.parent, args.gen / "unit_fixes", [Path(i) for i in u["includes"]])
+            opts += fix.args(
+                args.unit_fixes.parent, args.gen / "unit_fixes", [Path(i) for i in u["includes"]]
+            )
         opts += aliases.get(u["file"], [])
         if u["file"] in no_dse:
             opts += NO_DSE_FLAGS
@@ -274,7 +276,11 @@ def cmd_units(args: argparse.Namespace) -> None:
     deps.append(decomp / "config" / "sdk" / "library-units.jsonl")
     deps += sorted((decomp / "config" / "symbols").glob("*.toml"))
     lines += [f"DEP|{d}" for d in deps]
-    lines += [f"OVERLAY|{i}|{overlay_prefix(i)}|{image_elf(decomp, i)}" for i in sorted({u["image"] for u in units} - set(args.image)) if args.overlays]
+    lines += [
+        f"OVERLAY|{i}|{overlay_prefix(i)}|{image_elf(decomp, i)}"
+        for i in sorted({u["image"] for u in units} - set(args.image))
+        if args.overlays
+    ]
     write_if_changed(args.gen / "units.txt", "\n".join(lines) + "\n")
     write_if_changed(
         args.gen / "probe.json",

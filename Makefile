@@ -1,9 +1,10 @@
 # The port's make verbs; `make` lists them. BOF3_DECOMP_DIR is a configured, built decomp
 # checkout; without one, build and check cover the port's layers and tests only.
 CROSS ?= cross/i686-linux.ini
+CCACHE = $(if $(shell command -v ccache),$(if $(filter cross/i686-linux.ini,$(CROSS)),cross/i686-linux-ccache.ini))
 BUILD_DIR ?= build/meson
 BOF3_DECOMP_DIR ?= $(abspath ../bof3/decomp)
-JOBS ?= 6
+JOBS ?=
 
 CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | grep -v '^src/sdk/psyq37/')
 MESON_SOURCES = $(shell git ls-files '*meson.build' meson.options)
@@ -14,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test check slice format lint missing shims hacks survey soak diff doctor clean
+.PHONY: help setup build debug release run test check slice format lint missing shims hacks survey soak diff doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -24,23 +25,30 @@ setup: ## Fetch PsyZ, SDL3, toml++ and minicoro at their pinned commits.
 	tools/bootstrap.sh
 
 $(BUILD_DIR)/build.ninja:
-	meson setup $(BUILD_DIR) --cross-file $(CROSS) -Ddecomp_dir=$(BOF3_DECOMP_DIR)
+	meson setup $(BUILD_DIR) $(SETUP_ARGS) $(foreach f,$(CROSS) $(CCACHE),--cross-file $(f)) -Ddecomp_dir=$(BOF3_DECOMP_DIR)
 
 build: $(BUILD_DIR)/build.ninja ## Build the port (and the game when the decomp is built).
-	ninja -C $(BUILD_DIR) -j $(JOBS)
+	ninja -C $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
+
+debug: ## Build build/debug: optimised with debug info, for gdb and addr2line.
+	$(MAKE) build BUILD_DIR=build/debug
+
+release: ## Build build/release: -O3, stripped, symbols in bof3.debug, libstdc++ and libgcc linked in.
+	$(MAKE) build BUILD_DIR=build/release SETUP_ARGS="--buildtype=release -Ddebug=true"
+	cd build/release/src/app && objcopy --only-keep-debug bof3 bof3.debug && strip --strip-unneeded bof3 && objcopy --add-gnu-debuglink=bof3.debug bof3
 
 run: build ## Run the game: DISC=<.cue or extracted folder> (else beside bof3, the folder, bof3.toml).
-	$(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)")
+	$(BUILD_DIR)/src/app/bof3 $(if $(DISC),--disc "$(DISC)")
 
 test: build ## Run the tests that need no game data.
-	meson test -C $(BUILD_DIR) --print-errorlogs
+	meson test -C $(BUILD_DIR) --print-errorlogs $(if $(JOBS),--num-processes $(JOBS))
 
 check: ## The gate: format, build, lint, tests, and the slice when BOF3_DISC is set.
 	$(MAKE) format CHECK=1
 	$(MAKE) build
 	$(MAKE) lint
 	$(MAKE) test
-	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; \
+	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/src/app/bof3 ]; then $(MAKE) slice; \
 	else echo "check: slice skipped (needs a built game and BOF3_DISC=<your .cue>)"; fi
 
 slice: build ## Boot to the title on your disc (BOF3_DISC=.cue, BOF3_TREE=folder) and compare it.
@@ -62,10 +70,10 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs a configured build).
-	python3 tools/lint.py --build $(BUILD_DIR) --jobs $(JOBS)
+	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
-	$(BUILD_DIR)/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
+	$(BUILD_DIR)/src/app/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
 
 shims: build ## Rewrite src/game/unit_fixes.toml from the compiler's errors; CHECK=1 fails if stale.
 	python3 tools/shim_units.py --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
@@ -81,7 +89,7 @@ soak: build ## Run seeds of random input headless until stopped; failures in bui
 
 diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail MIPS from one state.
 	cargo build -q --release --manifest-path tools/reference/Cargo.toml --target-dir build/reference
-	$(BUILD_DIR)/bof3 --disc "$(DISC)" --headless --out build/observe/diff-$(FUNC) \
+	$(BUILD_DIR)/src/app/bof3 --disc "$(DISC)" --headless --out build/observe/diff-$(FUNC) \
 		--diff $(FUNC):$(or $(N),1) $(if $(SEED),--seed $(SEED)) --frames $(or $(FRAMES),6000); \
 	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
 		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)

@@ -5,8 +5,8 @@ from 2026-12-07.
 
 ## Layers
 
-Each layer is a Meson dependency (`declare_dependency`) that sees only the headers of what it links, so a dependency against
-the arrows does not compile.
+Each layer is a Meson dependency (`declare_dependency`) that sees only the headers of what it links,
+so a dependency against the arrows does not compile.
 
 ```text
             app            start-up: settings folder, disc search, address space, SYS_Main
@@ -123,11 +123,11 @@ All generated files are written under `build/*/gen` at build time and never comm
 
 | input                                   | kind        | becomes                                                                    |
 | --------------------------------------- | ----------- | -------------------------------------------------------------------------- |
-| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                                  |
+| decomp `compile_commands.json`          | read        | the per-group compile lines (`gen_image.py units`)                         |
 | decomp `build/meson/*.elf`              | read        | `program_images.cpp` (sizes, hashes, bodies), `overlays.ld`, `resident.ld` |
 | decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                        |
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                    |
-| `src/game/unit_fixes.toml`                 | declarative | `gen/unit_fixes/*.h`, forced into failing units                            |
+| `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                            |
 | `src/sdk/psyz_renames.txt`              | declarative | the PsyZ library with those names prefixed                                 |
 | the probe                               | measured    | `dropped_units.txt`, `probe.json`, `unfixed.tsv`                           |
 

@@ -13,7 +13,7 @@ State on 2026-12-07 on `main` after the PR #1 integration, built against decomp 
 | frames in lockstep                                        | 0                                                                |
 | units built through a shim / port patches / dropped units | 15 / 0 / 0                                                       |
 | shims by kind                                             | declare 11, hide 9, includes 9, hide_in 1, 1 hand-written header |
-| units built with `-fno-tree-dse -fno-dse`                 | 49 (`src/game/inside_object_units.txt`; was the whole game)         |
+| units built with `-fno-tree-dse -fno-dse`                 | 49 (`src/game/inside_object_units.txt`; was the whole game)      |
 | stubs hit on the route                                    | `Exec` (logo skipped), `SsSepSetDecrescendo`                     |
 | hazard sites (`tools/survey.py hazards`)                  | array bounds 327, return-type 86, cast-function-type 157         |
 
@@ -144,10 +144,10 @@ record/replay, the frame clock (VSync(-1), 30/60 logic ticks), GTE RTPS/RTPT bit
 
 - **Build today:** CMake (`CMakeLists.txt` for the port layers and tests, `cmake/game.cmake` for the
   game, `cmake/i686-*.cmake` toolchains, presets `linux-x86` and `windows-x86`). Configure runs
-  `tools/gen_image.py` (unit probe, per-unit shims from `src/game/unit_fixes.toml`, the DSE unit list
-  `src/game/inside_object_units.txt`, resident link script, statics aliases); each overlay is an object
-  library namespaced by `tools/prefix_image.py`. A configure takes about 5 s; a full game build at
-  `-j6` a few minutes.
+  `tools/gen_image.py` (unit probe, per-unit shims from `src/game/unit_fixes.toml`, the DSE unit
+  list `src/game/inside_object_units.txt`, resident link script, statics aliases); each overlay is
+  an object library namespaced by `tools/prefix_image.py`. A configure takes about 5 s; a full game
+  build at `-j6` a few minutes.
 - **Platform code:** `src/os` (fixed-address memory, POSIX and Windows), `src/core` (address space,
   EXE loader, image registry, options and `bof3.toml`, key bindings), `src/disc` (CUE and folder
   back ends, SHA-1 identity), `src/sdk` (PsyZ glue, GPU bridge, CD, kernel, missing SDK entries),
@@ -197,9 +197,9 @@ Owner order of 2026-12-07 (coordinator messages):
    libraries, parallel `meson test`.
 1. Decomp path independence (with the Meson pass): the decomp renames its tree family by family
    (map: `/home/rcorreia/.cache/bof3-swarm/paths-1207/MAP.tsv`). Key every per-unit list
-   (`src/game/inside_object_units.txt`, `src/game/unit_fixes.toml`, `party_cursor_view.h`) by image id and
-   function name or derive it from the decomp's build output, never by decomp file path. Until then,
-   keep the decomp pinned and bump across the rename deliberately with the map.
+   (`src/game/inside_object_units.txt`, `src/game/unit_fixes.toml`, `party_cursor_view.h`) by image
+   id and function name or derive it from the decomp's build output, never by decomp file path.
+   Until then, keep the decomp pinned and bump across the rename deliberately with the map.
 1. Game-code policy (owner): fix game code in the decomp as a byte-keeping cleanup (request in
    `DECOMP-FIXES.md`); a port patch only when the decomp cannot take it, marked "until decomp fix X"
    in the hack table and deleted when it lands. Bump the decomp pin each milestone and prune what it
@@ -263,12 +263,33 @@ the static executables.
 
 ## Platform lane report 2026-12-07 (Meson migration in progress, branch `platform/meson`)
 
-Baseline (CMake, `-j6`, no ccache installed): clean configure and build 48.5 s; no-op rebuild 58 ms; one port `.cpp` 1.2 s; one game unit 0.6 s; a header many units include (`include/common.h`) 14.4 s. Build definitions: CMake 538 lines (`CMakeLists.txt`, `cmake/game.cmake`, toolchains, presets); Meson 360 lines in 10 files.
+Baseline (CMake, `-j6`, no ccache installed): clean configure and build 48.5 s; no-op rebuild 58 ms;
+one port `.cpp` 1.2 s; one game unit 0.6 s; a header many units include (`include/common.h`) 14.4 s.
+Build definitions: CMake 538 lines (`CMakeLists.txt`, `cmake/game.cmake`, toolchains, presets);
+Meson 360 lines in 10 files.
 
-Done on the branch: `meson.build` per layer with `declare_dependency`; `meson.options`; `cross/i686-linux.ini` and `cross/i686-mingw.ini` (the MinGW file is untested here, no MinGW compiler on this machine); configure is 10 s with SDL3's CMake configure included, and the unit list comes from the decomp's compile database without compiling anything (`tools/gen_image.py units`; `tables` is the build step); `tools/psyz.py` reads PsyZ's source list from its CMakeLists so no PsyZ source is listed twice; shims and the `-fno-dse` list are keyed `image:function` (`tools/unit_keys.py`), no decomp path left (one stale entry, `cd_on_ready.c`, was never a unit and is gone); CMake files deleted; Makefile verbs rewired.
+Done on the branch: `meson.build` per layer with `declare_dependency`; `meson.options`;
+`cross/i686-linux.ini` and `cross/i686-mingw.ini` (the MinGW file is untested here, no MinGW
+compiler on this machine); configure is 10 s with SDL3's CMake configure included, and the unit list
+comes from the decomp's compile database without compiling anything (`tools/gen_image.py units`;
+`tables` is the build step); `tools/psyz.py` reads PsyZ's source list from its CMakeLists so no PsyZ
+source is listed twice; shims and the `-fno-dse` list are keyed `image:function`
+(`tools/unit_keys.py`), no decomp path left (one stale entry, `cd_on_ready.c`, was never a unit and
+is gone); CMake files deleted; Makefile verbs rewired.
 
-SDL3 decision (measured): WrapDB SDL3 3.4.14 does not cross-build to i686 here (it links the 64-bit libusb), and no 32-bit system SDL3 exists, so SDL3 is the pinned submodule through `cmake.subproject()`.
+SDL3 decision (measured): WrapDB SDL3 3.4.14 does not cross-build to i686 here (it links the 64-bit
+libusb), and no 32-bit system SDL3 exists, so SDL3 is the pinned submodule through
+`cmake.subproject()`.
 
-Open, the build does not link yet: with the full project, Meson's CMake module returns an SDL3 archive of 24 protocol objects instead of 324 (a standalone test project with the same options gets all 324). Not yet found; try `cmake.subproject` options one by one, or build SDL3 with a plain `custom_target` running cmake. After that: run `make check`, soak, `bench.sh` numbers for Meson (script in the lane scratchpad: no-op, port cpp, game unit, wide header), then `tools/shim_units.py` needs rewiring (it read the old probe; `make shims` is not in `check` now), the CI files need a Meson job (needs workflow scope), docs/architecture.md needs the module list.
+Open, the build does not link yet: with the full project, Meson's CMake module returns an SDL3
+archive of 24 protocol objects instead of 324 (a standalone test project with the same options gets
+all 324). Not yet found; try `cmake.subproject` options one by one, or build SDL3 with a plain
+`custom_target` running cmake. After that: run `make check`, soak, `bench.sh` numbers for Meson
+(script in the lane scratchpad: no-op, port cpp, game unit, wide header), then `tools/shim_units.py`
+needs rewiring (it read the old probe; `make shims` is not in `check` now), the CI files need a
+Meson job (needs workflow scope), docs/architecture.md needs the module list.
 
-Not started (owner asks received, in order): module merge and naming review, comment stripping, tools folded into one entry point, architecture-neutral build, settings registry and command line, overlay with save states, stats, audio, rendering options, drop-in test, release and debug build types, power and 60 fps measurements.
+Not started (owner asks received, in order): module merge and naming review, comment stripping,
+tools folded into one entry point, architecture-neutral build, settings registry and command line,
+overlay with save states, stats, audio, rendering options, drop-in test, release and debug build
+types, power and 60 fps measurements.

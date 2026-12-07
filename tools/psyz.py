@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """PsyZ build inputs read from PsyZ's own CMake file, so the port lists no PsyZ source twice.
 
-    tools/psyz.py sources third_party/psyz/psyz/CMakeLists.txt   # one common source per line
-    tools/psyz.py renames src/sdk/psyz_renames.txt out.txt [PREFIX]  # objcopy --redefine-syms file
-    tools/psyz.py rename-lib objcopy ar syms.txt libpsyz.a out.a   # a thin archive, renamed whole
+tools/psyz.py sources third_party/psyz/psyz/CMakeLists.txt   # one common source per line
+tools/psyz.py renames src/sdk/psyz_renames.txt out.txt [PREFIX]  # objcopy --redefine-syms file
+tools/psyz.py rename-lib objcopy ar syms.txt libpsyz.a out.a   # a thin archive, renamed whole
 """
 
 from __future__ import annotations
@@ -37,7 +37,9 @@ def rename_lib(objcopy: str, ar: str, syms: Path, lib: Path, out: Path) -> None:
         renamed = []
         for i, name in enumerate(members.stdout.split()):
             dest = Path(tmp) / f"{i:04d}_{Path(name).name}"
-            subprocess.run([objcopy, f"--redefine-syms={syms}", str(Path(name)), str(dest)], check=True)
+            subprocess.run(
+                [objcopy, f"--redefine-syms={syms}", str(Path(name)), str(dest)], check=True
+            )
             renamed.append(str(dest))
         out.unlink(missing_ok=True)
         subprocess.run([ar, "rcs", str(out), *renamed], check=True)

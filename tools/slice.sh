@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 build=${BUILD_DIR:-build/meson}
-exe=$(realpath "$build/bof3")
+exe=$(realpath "$build/src/app/bof3")
 : "${BOF3_DISC:?set BOF3_DISC to your Breath of Fire III (USA) .cue}"
 export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
 

@@ -10,8 +10,21 @@ sdk_lib = static_library(
     'kernel.cpp',
     'missing.cpp',
     include_directories: 'include',
-    dependencies: [core_dep, disc_dep, psyz_headers,
-        declare_dependency(include_directories: include_directories('../../third_party/minicoro', is_system: true))],
+    dependencies: [
+        core_dep,
+        disc_dep,
+        psyz_headers,
+        declare_dependency(
+            include_directories: include_directories(
+                '../../third_party/minicoro',
+                is_system: true,
+            ),
+        ),
+    ],
     cpp_args: port_warnings + (is_windows ? ['-Wno-array-bounds'] : []),
 )
-sdk_dep = declare_dependency(include_directories: 'include', link_with: sdk_lib, dependencies: [core_dep, disc_dep])
+sdk_dep = declare_dependency(
+    include_directories: 'include',
+    link_with: sdk_lib,
+    dependencies: [core_dep, disc_dep],
+)

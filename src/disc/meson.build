@@ -10,4 +10,7 @@ disc_lib = static_library(
     include_directories: 'include',
     cpp_args: port_warnings,
 )
-disc_dep = declare_dependency(include_directories: 'include', link_with: disc_lib)
+disc_dep = declare_dependency(
+    include_directories: 'include',
+    link_with: disc_lib,
+)

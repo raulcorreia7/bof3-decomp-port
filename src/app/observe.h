@@ -1,22 +1,24 @@
 #pragma once
 
-#include "core/options.h"
-#include "core/overlay_registry.h"
+#include "app/options.h"
+#include "app/overlay_registry.h"
+#include "game/images.h"
 
 #include <span>
 
-namespace bof3::observe {
-inline constexpr int kReached = 0;
-inline constexpr int kTimeout = 2;
+namespace bof3
+{
+inline constexpr int kObserveReached = 0;
+inline constexpr int kObserveTimeout = 2;
 
-void Start(const Options& options, std::span<const ProgramImage> images);
+void ObserveStart(const Options& options, std::span<const ProgramImage> images);
 
-void OnFrame();
+void ObserveOnFrame();
 
-void OnImagesChanged(const OverlayRegistry& registry);
+void ObserveImagesChanged(const OverlayRegistry& registry);
 
-[[noreturn]] void Finish(int status, const char* reason);
+[[noreturn]] void ObserveFinish(int status, const char* reason);
 
-void WriteReport(int status, const char* reason);
+void ObserveWriteReport(int status, const char* reason);
 
 }

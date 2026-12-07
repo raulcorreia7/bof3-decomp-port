@@ -54,26 +54,30 @@
 #define CdlModeStream 0x100
 #define CdlModeStream2 0x120
 
-typedef struct {
+typedef struct
+{
     uint8_t minute;
     uint8_t second;
     uint8_t sector;
     uint8_t track;
 } CdlLOC;
 
-typedef struct {
+typedef struct
+{
     uint8_t file;
     uint8_t chan;
     uint16_t pad;
 } CdlFILTER;
 
-typedef struct {
+typedef struct
+{
     CdlLOC pos;
     uint32_t size;
     char name[16];
 } CdlFILE;
 
-typedef struct {
+typedef struct
+{
     uint8_t val0;
     uint8_t val1;
     uint8_t val2;

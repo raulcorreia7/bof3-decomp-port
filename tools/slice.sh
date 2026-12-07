@@ -3,7 +3,7 @@
 # forms: the disc image ($BOF3_DISC, a .cue) and, when $BOF3_TREE is set, the extracted
 # disc folder. Exit status 0 when every step that is expected to work does.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 build=${BUILD_DIR:-build/linux-i686}
 exe=$(realpath "$build/src/app/bof3")
 : "${BOF3_DISC:?set BOF3_DISC to your Breath of Fire III (USA) .cue}"

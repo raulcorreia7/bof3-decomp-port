@@ -7,38 +7,47 @@
 
 #define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
 
-extern "C" {
-int CheckGameInterfaceFromC(void);
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    int CheckGameInterfaceFromC(void);
 
-std::uint32_t g_SysStartupReturn = 0;
-std::uint32_t D_80190C60 = 0;
-extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
+    std::uint32_t g_SysStartupReturn = 0;
+    std::uint32_t D_80190C60 = 0;
+    extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
 
-void SYS_Main(void) {}
+    void SYS_Main(void) {}
 
-volatile std::uint32_t g_EmiBytesLeft = 0;
-volatile std::uint32_t g_EmiLoadArg = 0;
-volatile std::uint32_t g_EmiFirstWord = 0;
-std::uint32_t g_EmiStep = 0;
-std::uint32_t g_EmiEntryTypes[3] = {0, 0, 0};
+    volatile std::uint32_t g_EmiBytesLeft = 0;
+    volatile std::uint32_t g_EmiLoadArg = 0;
+    volatile std::uint32_t g_EmiFirstWord = 0;
+    std::uint32_t g_EmiStep = 0;
+    std::uint32_t g_EmiEntryTypes[3] = {0, 0, 0};
 
-void EMI_LoadToRam(void) {}
+    void EMI_LoadToRam(void) {}
 
-void EMI_LoadCompressed(void) {}
+    void EMI_LoadCompressed(void) {}
 }
 
-namespace bof3::test {
+// NOLINTEND(readability-identifier-naming)
+
+namespace bof3::test
+{
 inline int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line) {
-    if (!ok) {
+inline void Check(bool ok, const char* what, const char* file, int line)
+{
+    if (!ok)
+    {
         std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
         ++g_failures;
     }
 }
 
-namespace {
-void CheckMetadata(const GameInterface& game) {
+namespace
+{
+void CheckMetadata(const GameInterface& game)
+{
     CHECK(game.abi_version == BOF3_GAME_API_VERSION);
     CHECK(std::string_view(game.version_id) == "us");
     CHECK(std::string_view(game.serial) == "SLUS-00422");
@@ -51,7 +60,8 @@ void CheckMetadata(const GameInterface& game) {
     CHECK(game.is_pal == 0);
 }
 
-void CheckBindings(const GameInterface& game) {
+void CheckBindings(const GameInterface& game)
+{
     CHECK(game.emi_slot_lbas == g_EmiSlotLbas);
     CHECK(game.emi_slot_count == 887U);
     CHECK(game.bss_begin == &g_SysStartupReturn);
@@ -67,11 +77,13 @@ void CheckBindings(const GameInterface& game) {
 }
 }
 
-void TestGameInterface() {
+void TestGameInterface()
+{
     static_assert(std::is_same_v<GameInterface, bof3_game_api_t>);
     const GameInterface* game = bof3_game_api();
     CHECK(game != nullptr);
-    if (!game) {
+    if (!game)
+    {
         return;
     }
     CheckMetadata(*game);
@@ -81,9 +93,11 @@ void TestGameInterface() {
 
 }
 
-int main() {
+int main()
+{
     bof3::test::TestGameInterface();
-    if (bof3::test::g_failures != 0) {
+    if (bof3::test::g_failures != 0)
+    {
         return 1;
     }
     std::printf("interface tests: all passed\n");

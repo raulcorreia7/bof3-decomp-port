@@ -9,37 +9,33 @@ How the port runs the decomp's C on a PC, and the rules its own code follows.
 
 ## Layers
 
-Each layer is a CMake target that sees only the public headers of what it links, so a dependency
-against the arrows does not compile.
+The port is organized into four flat folders under `src/`. Each folder is a CMake target with an
+explicit `FILE_SET HEADERS` interface, and `arch_rules.txt` enforces the layer boundaries via
+`ripwire . --arch=arch_rules.txt`.
 
 ```text
-            app            start-up: settings folder, disc search, address space, SYS_Main
-          /  |  \
-       game  |  dev        game: the decomp's units, the forced prelude, generated image tables
-        |    |   |         dev: fault and trap diagnostics (debug), later the bridge and lockstep
-       sdk   |   |         sdk: PsyQ names PsyZ does not serve as the game needs them
-      /   \  |   |
-  PsyZ    disc  core       disc: CUE/BIN image, extracted tree, identity check
-   |        \   /          core: address space, PS-X EXE, program images and thunks, options
-  SDL3        os           os: PS1 memory at fixed addresses, page protection
+          app            startup, settings, input routing, window state, frame clock, dev hooks
+        /  |  \
+     game  |   \         game: clean-room PsyQ compat headers, C ABI metadata, decomp units
+       \   |    |
+        \  psx /         psx: PS1 memory map, CD/disc/XA, GPU, SPU/audio, kernel, memcard, snapshot
+          \ |
+          base           base: platform macros, logging, filesystem, endianness, strings, CRC32, bits
 ```
 
-| layer  | may use                      | may not use            | tested by    |
-| ------ | ---------------------------- | ---------------------- | ------------ |
-| `os`   | the OS's memory calls        | everything else        | `make test`  |
-| `core` | the C++ library, toml++      | SDL, PsyZ, OS headers  | `make test`  |
-| `disc` | the C++ library              | SDL, PsyZ, OS headers  | `make test`  |
-| `dev`  | `core`, `os`, signals or SEH | SDL, PsyZ              | `make test`  |
-| `sdk`  | `core`, `disc`, PsyZ         | SDL, OS headers        | `make slice` |
-| `game` | `sdk` names only (C)         | anything of the port's | `make slice` |
-| `app`  | everything                   | —                      | `make slice` |
+| layer  | may use                        | may not use                    | tested by   |
+| ------ | ------------------------------ | ------------------------------ | ----------- |
+| `base` | C++20 stdlib, thin OS adapters | `psx`, `game`, `app`, SDL/PsyZ | `make test` |
+| `psx`  | `base`, PsyZ, SDL3 audio, OS   | `game`, `app`                  | `make test` |
+| `game` | C89/C11, `compat/psyq/` only   | `base`, `psx`, `app`, SDL/PsyZ | `make test` |
+| `app`  | `base`, `psx`, `game`, SDL3    | PsyZ headers directly          | `make test` |
 
-**Why `os` exists.** SDL3 allocates memory wherever the C library does and has no page protection.
-The port needs RAM at 0x80000000 and the scratchpad at 0x1F800000 (retail data holds absolute
-pointers), and it needs to mark installed code pages executable. That is `MapFixed` and
-`SetExecutable`: `memory_posix.cpp` (mmap, mprotect) and `memory_windows.cpp` (VirtualAlloc,
-VirtualProtect), about 30 lines each. Nothing else in a release build is OS-specific: threads are
-minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
+**Memory mapping in `psx`.** SDL3 allocates memory through the C library and has no page protection.
+On 32-bit targets the port maps PS1 RAM at `0x80000000` and the scratchpad at `0x1F800000` (retail
+data holds absolute pointers) and toggles execute permission on installed code pages. That is
+`MapFixed` and `SetExecutable` in `src/psx/memory_posix.cpp` (`mmap`, `mprotect`) and
+`src/psx/memory_windows.cpp` (`VirtualAlloc`, `VirtualProtect`). Threads are minicoro coroutines,
+and windows, input and audio use SDL3.
 
 ## Decisions
 
@@ -105,8 +101,8 @@ A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
 1. **Game C.** The unit is compiled as is with `-DTARGET_PSX=0`, `src/game/bof3_port.h` forced
    first, and the port's clean-room PsyQ headers (`src/game/compat/psyq`, a system include path).
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
-   `src/sdk/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to the `sdk` layer instead,
-   which reads the retail 32-bit packet layout.
+   `src/psx/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to `src/psx/` instead, which
+   reads the retail 32-bit packet layout.
 1. **PsyZ.** libgpu queues the transfer for its GPU model; libetc's `VSync` presents and runs the
    port's VSync hook (the CD sectors due).
 1. **SDL3.** PsyZ's `sdl3_gpu` back end draws with Vulkan, Direct3D 12 or Metal; `sdl3_gl` is the
@@ -155,8 +151,7 @@ All generated files are written under `build/*/gen` at build time and never comm
 | decomp `config/sdk/library-units.jsonl` | read        | `sdk_names.txt` (which code is SDK)                                          |
 | decomp `config/disc.toml`               | read        | `disc_layout.cpp` (layout and identity)                                      |
 | `src/game/unit_fixes.toml`              | declarative | `gen/unit_fixes/*.h`, forced into failing units                              |
-| `src/sdk/psyz_renames.h`                | declarative | `-include` of PsyZ's own build, so it defines the renamed names              |
-| the failing units (`make shims`)        | measured    | `unfixed.tsv`, new `unit_fixes.toml` entries                                 |
+| `src/psx/psyz_renames.h`                | declarative | `-include` of PsyZ's own build, so it defines the renamed names              |
 
 ## Settings and saves
 
@@ -172,7 +167,7 @@ All generated files are written under `build/*/gen` at build time and never comm
   `SaveData` record) and imports it back; `--format json` is output only, for scripts. A user
   touches `bof3.toml`, the card images, and exported saves when asked for.
 
-- **The log, `bof3.log`.** Written by `src/core/log.cpp` in the user folder (this run and
+- **The log, `bof3.log`.** Written by `src/base/log.cpp` in the user folder (this run and
   `bof3.previous.log`); read by the player and in bug reports. Without it the only record is a
   terminal. Headless runs keep their `report.json` and write no log file.
 
@@ -181,20 +176,27 @@ All generated files are written under `build/*/gen` at build time and never comm
 Formatting and lint are tools, not taste: `make format` writes, `make format CHECK=1` and
 `make lint` check, and CI runs both.
 
-- clang-format (`.clang-format`): 4-space indent, 100 columns, grouped includes, a blank line
-  between definitions, braces always, at most one empty line.
-- clang-tidy (`.clang-tidy`): bugprone, performance, modernize, readability, include-cleaner;
-  functions of 50 lines or fewer, cognitive complexity 15 or lower. Zero findings.
+- clang-format (`.clang-format`): Allman braces, 4-space indent, 100 columns, grouped includes, a
+  blank line between definitions, braces always.
+- clang-tidy (`.clang-tidy`): bugprone, performance, modernize, readability (including
+  `readability-identifier-naming` and `readability-magic-numbers`), include-cleaner; functions of 50
+  lines or fewer, cognitive complexity 12 or lower. Zero findings.
+- Static checks: `cppcheck`, `ripwire . --arch=arch_rules.txt`, and `ast-grep` rules in
+  `tools/ast-grep/`.
 - Warnings are errors: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion`.
 - ruff format and ruff check for Python; mdformat for Markdown.
 - One responsibility per file and per function.
 - Steps inside a function are separated by blank lines; return early.
-- Named constants for every number with a meaning; the PS1 source is cited (psx-spx, PsyQ 3.7).
+- Named constants (`kPascalCase`) for every number with a meaning; the PS1 source is cited (psx-spx,
+  PsyQ 3.7).
+- Naming: single `namespace bof3`, `PascalCase` types/functions/methods/enumerators, `m_snake_case`
+  private members, `s_snake_case` file-local state, `g_snake_case` external globals,
+  `bof3_snake_case` C ABI exports.
 - Errors are values (`bool`, `std::optional`, null); one message path, `Log::Error/Warn/Info/Debug`
-  (`src/core/log.h`): what happened, to what in quotes, what the port did or the player can do.
+  (`src/base/log.h`): what happened, to what in quotes, what the port did or the player can do.
 - No exceptions, no RTTI.
-- No code comments in the port; a suppression (`NOLINT`) names the check and the reason on the same
-  line.
+- No noisy code comments; keep concise single-line notes only on invariants or public contracts, and
+  keep `NOLINT` suppressions scoped to C ABI or third-party boundary names.
 
 ## Rendering
 
@@ -234,4 +236,4 @@ Measured, not planned. Each needs the decomp's help, so they wait for its typed-
 
 The game compiles against `src/game/compat/psyq/` (`bof3_psyq_compat`, MIT-licensed clean-room
 fixed-width headers on `-isystem`) and the decomp's `include/types.h`. PsyZ's headers build PsyZ and
-`src/sdk` only. See [docs/compat-headers.md](compat-headers.md).
+`src/psx` only. See [docs/compat-headers.md](compat-headers.md).

@@ -31,7 +31,8 @@ typedef uint32_t uint;
 typedef uint32_t ulong;
 typedef uint32_t sys_clock;
 
-typedef struct _quad {
+typedef struct _quad
+{
     int32_t val[2];
 } quad;
 

@@ -1,0 +1,11 @@
+id: port-no-raw-uintptr-max
+valid:
+  - |
+    #if BOF3_PTR32
+    int x = 1;
+    #endif
+invalid:
+  - |
+    #if UINTPTR_MAX == 0xFFFFFFFFu
+    int x = 1;
+    #endif

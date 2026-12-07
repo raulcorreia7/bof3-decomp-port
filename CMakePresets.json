@@ -7,26 +7,15 @@
     },
     "configurePresets": [
         {
-            "name": "base",
-            "hidden": true,
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/${presetName}",
-            "cacheVariables": {
-                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-                "BOF3_PSX_BACKEND": "psyz"
-            }
-        },
-        {
             "name": "linux-native64",
             "displayName": "Linux x86_64 (native port layers + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/linux-native64",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "BOF3_PSX_BACKEND": "psyz",
                 "BOF3_GAME": "OFF",
                 "BOF3_DEV": "OFF"
             }
@@ -34,27 +23,32 @@
         {
             "name": "linux-native64-asan",
             "displayName": "Linux x86_64 (ASan + UBSan)",
-            "inherits": "linux-native64",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/linux-native64-asan",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
                 "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
-                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined",
+                "BOF3_PSX_BACKEND": "psyz",
+                "BOF3_GAME": "OFF",
+                "BOF3_DEV": "OFF"
             }
         },
         {
             "name": "linux-i686",
             "displayName": "Linux i686 (32-bit full game + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/linux-i686",
             "toolchainFile": "${sourceDir}/cross/i686-linux.cmake",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "BOF3_PSX_BACKEND": "psyz",
                 "BOF3_GAME": "AUTO",
                 "BOF3_DEV": "ON"
             }
@@ -62,16 +56,15 @@
         {
             "name": "windows-mingw32",
             "displayName": "Windows i686 (MSYS2 MinGW32 full game + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/windows-mingw32",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "BOF3_PSX_BACKEND": "psyz",
                 "BOF3_GAME": "AUTO",
                 "BOF3_DEV": "ON"
             }
@@ -79,12 +72,8 @@
         {
             "name": "win64-msvc",
             "displayName": "Windows x64 (MSVC)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/win64-msvc",
             "architecture": {
                 "value": "x64",
                 "strategy": "external"
@@ -97,6 +86,9 @@
                 "CMAKE_C_COMPILER": "cl",
                 "CMAKE_CXX_COMPILER": "cl",
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "BOF3_PSX_BACKEND": "psyz",
                 "BOF3_GAME": "OFF",
                 "BOF3_DEV": "OFF"
             }
@@ -104,15 +96,14 @@
         {
             "name": "macos-arm64",
             "displayName": "macOS arm64 (Apple Silicon)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/macos-arm64",
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "arm64",
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "BOF3_PSX_BACKEND": "psyz",
                 "BOF3_GAME": "OFF",
                 "BOF3_DEV": "OFF"
             }

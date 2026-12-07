@@ -15,14 +15,14 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
       - name: Checkout decomp at pinned commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: raulcorreia7/bof3-decomp
           ref: ${{ steps.pin.outputs.rev }}
@@ -34,45 +34,52 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake python3-yaml \
+          sudo apt-get install -y gcc-multilib g++-multilib ninja-build ccache cmake cppcheck python3-yaml \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
             libxi-dev:i386 libxfixes-dev:i386 libxss-dev:i386 libxtst-dev:i386 libasound2-dev:i386
-      - uses: astral-sh/setup-uv@v7
-      - uses: actions/cache@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-${{ hashFiles('decomp.rev', '**/CMakeLists.txt', 'CMakePresets.json', '.gitmodules') }}
-          restore-keys: ccache-linux-
+          key: ccache-linux-${{ hashFiles('decomp.rev') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-${{ hashFiles('decomp.rev') }}-
+            ccache-linux-
       - name: Configure, build and test (linux-native64, BOF3_GAME=OFF)
         run: |
           cmake --preset linux-native64
           cmake --build --preset linux-native64
+          cmake --build --preset linux-native64 --target all_verify_interface_header_sets
           ctest --preset linux-native64 --output-on-failure
       - name: make check (linux-i686, BOF3_GAME=ON, no disc)
         run: make check BOF3_DECOMP_DIR="$PWD/decomp" CMAKE_ARGS="-DBOF3_GAME=ON"
 
   windows:
     runs-on: windows-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
           msystem: MINGW32
+          cache: true
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-ninja
             mingw-w64-i686-cmake mingw-w64-i686-python
+            mingw-w64-x86_64-ccache
       - name: Read pinned decomp revision
         id: pin
         run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
       - name: Checkout decomp at pinned commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: raulcorreia7/bof3-decomp
           ref: ${{ steps.pin.outputs.rev }}
@@ -80,22 +87,37 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-win-${{ hashFiles('decomp.rev') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-win-${{ hashFiles('decomp.rev') }}-
+            ccache-win-
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
           build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Configure, build and test (BOF3_GAME=OFF)
         run: |
+          CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
           cmake --preset windows-mingw32 \
             -DBOF3_GAME=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
           cmake --build --preset windows-mingw32
+          cmake --build --preset windows-mingw32 --target all_verify_interface_header_sets
           ctest --preset windows-mingw32 --output-on-failure
       - name: Reconfigure, build and test (BOF3_GAME=ON)
         run: |
+          CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
           cmake --preset windows-mingw32 \
             -DBOF3_GAME=ON \
             -DBOF3_DECOMP_DIR="$(cygpath -am "$PWD/decomp")" \
+            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
           cmake --build --preset windows-mingw32
+          cmake --build --preset windows-mingw32 --target all_verify_interface_header_sets
           ctest --preset windows-mingw32 --output-on-failure

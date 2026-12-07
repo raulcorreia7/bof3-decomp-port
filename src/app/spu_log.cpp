@@ -1,50 +1,57 @@
 #include "spu_log.h"
 
-#include "core/log.h"
+#include "base/log.h"
+#include "psx/backend.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <string>
 
-namespace {
-std::FILE* g_log = nullptr;
-std::uint64_t g_frame = 0;
-}
+namespace bof3
+{
+namespace
+{
+constexpr unsigned kSpuFifoReg = 0x1A8U;
 
-// NOLINTBEGIN(bugprone-reserved-identifier)
-extern "C" {
-void __real_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
+std::FILE* s_log = nullptr;
+std::uint64_t s_frame = 0;
 
-void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value) {
-    constexpr unsigned kFifo = 0x1A8;
-    if (g_log != nullptr && reg_offset != kFifo) {
-        std::fprintf(g_log, "%llu %03x %04x\n", static_cast<unsigned long long>(g_frame),
+void OnSpuWrite(unsigned int reg_offset, unsigned short value)
+{
+    if (s_log != nullptr && reg_offset != kSpuFifoReg)
+    {
+        std::fprintf(s_log, "%llu %03x %04x\n", static_cast<unsigned long long>(s_frame),
                      reg_offset, static_cast<unsigned>(value));
     }
-    __real_Psyz_SpuWrite(reg_offset, value);
-}
 }
 
-// NOLINTEND(bugprone-reserved-identifier)
+}
 
-namespace bof3 {
-
-bool OpenSpuLog(const std::filesystem::path& file) {
-    g_log = std::fopen(file.string().c_str(), "w");
-    if (g_log == nullptr) {
+bool OpenSpuLog(const std::filesystem::path& file)
+{
+    s_log = std::fopen(file.string().c_str(), "w");
+    if (s_log == nullptr)
+    {
         Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());
+        return false;
     }
-    return g_log != nullptr;
+    SetSpuWriteObserver(OnSpuWrite);
+    return true;
 }
 
-void AdvanceSpuLog() {
-    ++g_frame;
+void AdvanceSpuLog()
+{
+    ++s_frame;
 }
 
-void CloseSpuLog() {
-    if (g_log != nullptr) {
-        std::fclose(g_log);
-        g_log = nullptr;
+void CloseSpuLog()
+{
+    SetSpuWriteObserver(nullptr);
+    if (s_log != nullptr)
+    {
+        std::fclose(s_log);
+        s_log = nullptr;
     }
 }
 

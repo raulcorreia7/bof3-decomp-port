@@ -8,13 +8,15 @@
 
 typedef uint16_t DECDCTTAB[34816];
 
-typedef struct {
+typedef struct
+{
     uint8_t iq_y[64];
     uint8_t iq_c[64];
     int16_t dct[64];
 } DECDCTENV;
 
-typedef struct {
+typedef struct
+{
     int16_t* src;
     int16_t* dest;
     int16_t* work;

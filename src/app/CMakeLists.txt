@@ -1,37 +1,81 @@
 set(_app_sources
-    audio_out.cpp
-    diff_capture.cpp
-    disc_prompt.cpp
-    input_state.cpp
-    machine.cpp
-    main.cpp
-    observe.cpp
-    program_loader.cpp
-    sdl_log.cpp
-    spu_log.cpp
-    window_state.cpp
+    frame_clock.cpp
+    keybindings.cpp
+    options.cpp
+    overlay_registry.cpp
 )
 
-set(_app_deps
-    bof3_game_api
-    bof3_sdk
-    bof3_core
-    bof3_disc
-    bof3_os
-    bof3_psx_backend
-    bof3_psx_backend_headers
-    bof3_toml
+set(_app_headers
+    frame_clock.h
+    keybindings.h
+    options.h
+    overlay_registry.h
 )
+
 if(BOF3_DEV)
-    list(APPEND _app_deps bof3_dev)
+    if(WIN32)
+        set(_fault_src fault_windows.cpp)
+    else()
+        set(_fault_src fault_posix.cpp)
+    endif()
+    list(
+        APPEND _app_sources
+        call_redirect.cpp
+        difftest.cpp
+        ${_fault_src}
+        x86_operand.cpp
+    )
+    list(
+        APPEND _app_headers
+        call_redirect.h
+        difftest.h
+        fault.h
+    )
 endif()
 
-add_library(bof3_app OBJECT ${_app_sources})
+if(BOF3_HAS_SDL)
+    list(
+        APPEND _app_sources
+        audio_out.cpp
+        diff_capture.cpp
+        disc_prompt.cpp
+        input_state.cpp
+        machine.cpp
+        observe.cpp
+        program_loader.cpp
+        sdl_log.cpp
+        spu_log.cpp
+        window_state.cpp
+    )
+    list(
+        APPEND _app_headers
+        disc_prompt.h
+    )
+endif()
+
+add_library(bof3_app STATIC ${_app_sources})
+target_sources(
+    bof3_app
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES ${_app_headers}
+)
 target_link_libraries(
     bof3_app
-    PUBLIC ${_app_deps}
-    PRIVATE bof3_port_warnings
+    PUBLIC bof3_psx bof3_base
+    PRIVATE bof3_toml bof3_warnings
 )
+target_include_directories(bof3_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
+if(BOF3_HAS_SDL)
+    target_link_libraries(bof3_app PRIVATE SDL3::SDL3-static)
+
+    add_library(bof3_main OBJECT main.cpp)
+    target_link_libraries(
+        bof3_main
+        PRIVATE bof3_app SDL3::SDL3-static bof3_warnings
+    )
+endif()
 
 if(BOF3_BUILD_GAME)
     set(_resident_objs "")
@@ -51,6 +95,7 @@ if(BOF3_BUILD_GAME)
 
     add_executable(
         bof3
+        $<TARGET_OBJECTS:bof3_main>
         "${BOF3_GAME_PROGRAM_IMAGES_CPP}"
         ${BOF3_GAME_OVERLAY_OBJECTS}
         ${_resident_objs}
@@ -60,8 +105,9 @@ if(BOF3_BUILD_GAME)
         bof3
         PRIVATE
             bof3_app
-            "$<LINK_GROUP:RESCAN,bof3_sdk,bof3_psx_backend>"
-            bof3_port_warnings
+            "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>"
+            SDL3::SDL3-static
+            bof3_warnings
     )
 
     set(_bof3_link_args

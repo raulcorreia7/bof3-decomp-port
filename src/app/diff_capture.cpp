@@ -1,16 +1,18 @@
 #include "diff_capture.h"
 
-#include "core/address_space.h"
-#include "core/call_hooks.h"
-#include "core/log.h"
-#include "core/options.h"
-#include "core/overlay_registry.h"
-#if UINTPTR_MAX == 0xFFFFFFFFu
-#include "dev/difftest.h"
-#include "os/memory.h"
-#endif
+#include "app/options.h"
+#include "app/overlay_registry.h"
+#include "base/log.h"
+#include "base/platform.h"
+#include "game/images.h"
+#include "psx/address_space.h"
+#include "psx/call_hooks.h"
 
 #include "observe.h"
+#if BOF3_PTR32
+#include "app/difftest.h"
+#include "psx/memory.h"
+#endif
 
 #include <array>
 #include <cstdint>
@@ -21,44 +23,53 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3 {
-#if UINTPTR_MAX == 0xFFFFFFFFu
-namespace {
+namespace bof3
+{
+#if BOF3_PTR32
+namespace
+{
 constexpr std::uint32_t kVersion = 1;
 constexpr std::string_view kMagic = "BOF3DIFF";
 
-struct Capture {
+struct Capture
+{
     const Options* options = nullptr;
     const OverlayRegistry* registry = nullptr;
     std::uint32_t address = 0;
-    std::array<std::uint32_t, 4> args{};
+    std::array<std::uint32_t, kDiffArgCount> args{};
 };
 
-Capture g_capture;
+Capture s_capture;
 
-void Put(std::ofstream& out, std::uint32_t word) {
+void Put(std::ofstream& out, std::uint32_t word)
+{
     out.write(reinterpret_cast<const char*>(&word), sizeof(word));
 }
 
-void WriteSnapshot(const char* name, std::uint32_t result) {
+void WriteSnapshot(const char* name, std::uint32_t result)
+{
     std::vector<std::uint8_t> ram(HostPointer(kRamBase), HostPointer(kRamBase) + kRamSize);
-    for (const ProgramImage* image : g_capture.registry->Installed()) {
-        if (image->HasCodeRange()) {
+    for (const ProgramImage* image : s_capture.registry->Installed())
+    {
+        if (image->HasCodeRange())
+        {
             CopyRetailCode(image->code_begin, image->code_end - image->code_begin,
                            ram.data() + (image->code_begin - kRamBase));
             continue;
         }
-        for (const ImageFunction& f : image->functions) {
+        for (const ImageFunction& f : image->functions)
+        {
             CopyRetailCode(f.address, f.size, ram.data() + (f.address - kRamBase));
         }
     }
 
-    const auto path = g_capture.options->out_dir / name;
+    const auto path = s_capture.options->out_dir / name;
     std::ofstream out(path, std::ios::binary);
     out.write(kMagic.data(), static_cast<std::streamsize>(kMagic.size()));
     Put(out, kVersion);
-    Put(out, g_capture.address);
-    for (const std::uint32_t arg : g_capture.args) {
+    Put(out, s_capture.address);
+    for (const std::uint32_t arg : s_capture.args)
+    {
         Put(out, arg);
     }
     Put(out, result);
@@ -67,40 +78,47 @@ void WriteSnapshot(const char* name, std::uint32_t result) {
     Log::Info("game", "saved the diff snapshot \"{}\"", path.string());
 }
 
-void OnEntry(const std::array<std::uint32_t, 4>& args) {
-    g_capture.args = args;
+void OnEntry(const std::array<std::uint32_t, kDiffArgCount>& args)
+{
+    s_capture.args = args;
     WriteSnapshot("diff-before.bin", 0);
 }
 
-void OnReturn(std::uint32_t result) {
+void OnReturn(std::uint32_t result)
+{
     WriteSnapshot("diff-after.bin", result);
-    observe::Finish(observe::kReached, "diff captured");
+    ObserveFinish(kObserveReached, "diff captured");
 }
 
 }
 #endif
 
 bool ArmDiffCapture(const Options& options, std::span<const ProgramImage> images,
-                    const OverlayRegistry& registry) {
-    if (options.diff_function.empty()) {
+                    const OverlayRegistry& registry)
+{
+    if (options.diff_function.empty())
+    {
         return true;
     }
-#if UINTPTR_MAX != 0xFFFFFFFFu
+#if !BOF3_PTR32
     (void)images;
     (void)registry;
     Log::Error("game", "--diff is only supported on 32-bit dev builds");
     return false;
 #else
-    for (const ProgramImage& image : images) {
-        for (const ImageFunction& f : image.functions) {
-            if (f.HasBody() && options.diff_function == f.name) {
-                g_capture = {.options = &options, .registry = &registry, .address = f.address};
+    for (const ProgramImage& image : images)
+    {
+        for (const ImageFunction& f : image.functions)
+        {
+            if (f.HasBody() && options.diff_function == f.name)
+            {
+                s_capture = {.options = &options, .registry = &registry, .address = f.address};
                 std::filesystem::create_directories(options.out_dir);
-                return dev::ArmDiff({.native = f.native,
-                                     .nth = options.diff_nth,
-                                     .set_executable = os::SetExecutable,
-                                     .on_entry = OnEntry,
-                                     .on_return = OnReturn});
+                return ArmDiff({.native = f.native,
+                                .nth = options.diff_nth,
+                                .set_executable = SetExecutable,
+                                .on_entry = OnEntry,
+                                .on_return = OnReturn});
             }
         }
     }

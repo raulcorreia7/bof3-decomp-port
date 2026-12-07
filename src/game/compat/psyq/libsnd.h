@@ -52,7 +52,8 @@
 #define CC_EXTERNAL 10
 #define CC_RESETALL 11
 
-typedef struct VabHdr {
+typedef struct VabHdr
+{
     int32_t form;
     int32_t ver;
     int32_t id;
@@ -68,7 +69,8 @@ typedef struct VabHdr {
     uint32_t reserved1;
 } VabHdr;
 
-typedef struct ProgAtr {
+typedef struct ProgAtr
+{
     uint8_t tones;
     uint8_t mvol;
     uint8_t prior;
@@ -80,7 +82,8 @@ typedef struct ProgAtr {
     uint32_t reserved2;
 } ProgAtr;
 
-typedef struct VagAtr {
+typedef struct VagAtr
+{
     uint8_t prior;
     uint8_t mode;
     uint8_t vol;
@@ -104,14 +107,16 @@ typedef struct VagAtr {
     int16_t reserved[4];
 } VagAtr;
 
-typedef struct {
+typedef struct
+{
     uint16_t left;
     uint16_t right;
 } SndVolume;
 
 typedef void (*SsMarkCallbackProc)(int16_t seq_access_num, int16_t seq_num, int16_t data);
 
-typedef struct {
+typedef struct
+{
     void (*noteon)(int16_t seq_access_num, int16_t seq_num, uint8_t note, uint8_t voll);
     void (*programchange)(int16_t seq_access_num, int16_t seq_num, uint8_t prog);
     void (*pitchbend)(int16_t seq_access_num, int16_t seq_num);

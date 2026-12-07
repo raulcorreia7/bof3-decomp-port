@@ -14,7 +14,7 @@ if(
     AND NOT DEFINED CMAKE_C_COMPILER_LAUNCHER
     AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER
 )
-    find_program(_bof3_ccache ccache)
+    find_program(_bof3_ccache ccache HINTS "$ENV{MSYSTEM_PREFIX}/../mingw64/bin" "C:/msys64/mingw64/bin")
     if(_bof3_ccache)
         set(CMAKE_C_COMPILER_LAUNCHER "${_bof3_ccache}")
         set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_ccache}")
@@ -34,7 +34,7 @@ set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 set(BOF3_PSX_BACKEND "psyz" CACHE STRING "PlayStation SDK backend: psyz, native, or mock")
 set_property(CACHE BOF3_PSX_BACKEND PROPERTY STRINGS psyz native mock)
 
-option(BOF3_DEV "Build 32-bit developer/difftest instrumentation (bof3_dev)" ${BOF3_32BIT})
+option(BOF3_DEV "Build 32-bit developer/difftest instrumentation" ${BOF3_32BIT})
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: ../bof3/decomp)")
 
@@ -108,18 +108,18 @@ else()
     set(BOF3_SYM_PREFIX "")
 endif()
 
-# Shared compiler flags for port C and C++ targets.
-add_library(bof3_port_warnings INTERFACE)
-target_compile_features(bof3_port_warnings INTERFACE cxx_std_20)
+# Shared strict warnings for port C and C++ targets.
+add_library(bof3_warnings INTERFACE)
+target_compile_features(bof3_warnings INTERFACE cxx_std_20)
 if(MSVC)
     target_compile_options(
-        bof3_port_warnings
+        bof3_warnings
         INTERFACE
             $<$<COMPILE_LANGUAGE:C,CXX>:/W4 /WX /permissive->
             $<$<COMPILE_LANGUAGE:CXX>:/EHs-c- /GR->
     )
     target_compile_definitions(
-        bof3_port_warnings
+        bof3_warnings
         INTERFACE
             _HAS_EXCEPTIONS=0
             _CRT_SECURE_NO_WARNINGS
@@ -128,14 +128,20 @@ if(MSVC)
     )
 else()
     target_compile_options(
-        bof3_port_warnings
+        bof3_warnings
         INTERFACE
             $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror>
             $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>
     )
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion>)
+    endif()
 endif()
 
-# Header-only third-party dependencies (SYSTEM so port warnings never trip on vendored code).
+# Vendored dependencies (SYSTEM, header-set verification disabled around third_party).
+set(_bof3_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
+set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
+
 add_library(bof3_toml INTERFACE)
 target_include_directories(
     bof3_toml
@@ -150,7 +156,6 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
 
-# Build static SDL3 directly via add_subdirectory (no nested cmake invocation).
 set(BOF3_HAS_SDL FALSE)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.txt")
     set(BOF3_HAS_SDL TRUE)
@@ -160,30 +165,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.
     set(SDL_TESTS OFF CACHE BOOL "" FORCE)
     set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
     add_subdirectory(third_party/psyz/external/SDL SYSTEM EXCLUDE_FROM_ALL)
+    add_subdirectory(third_party)
 endif()
+
+set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_bof3_saved_verify_headers}")
 
 if(BOF3_BUILD_GAME AND NOT BOF3_HAS_SDL)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz/external/SDL; run tools/bootstrap.sh")
 endif()
 
-add_subdirectory(src/utils)
-add_subdirectory(src/core)
-add_subdirectory(src/disc)
-add_subdirectory(src/os)
-if(BOF3_DEV)
-    add_subdirectory(src/dev)
-endif()
-
-if(BOF3_HAS_SDL)
-    add_subdirectory(third_party)
-    add_subdirectory(src/sdk)
-endif()
-
+# 4 flat layers: base -> psx -> game -> app
+add_subdirectory(src/base)
+add_subdirectory(src/psx)
 add_subdirectory(src/game)
-
-if(BOF3_HAS_SDL)
-    add_subdirectory(src/app)
-endif()
+add_subdirectory(src/app)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

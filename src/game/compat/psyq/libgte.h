@@ -10,38 +10,44 @@
 #define TMPVTXNUM 16
 #define OUTVTXNUM 10
 
-typedef struct {
+typedef struct
+{
     int16_t m[3][3];
     int32_t t[3];
 } MATRIX;
 
-typedef struct {
+typedef struct
+{
     int32_t vx;
     int32_t vy;
     int32_t vz;
     int32_t pad;
 } VECTOR;
 
-typedef struct {
+typedef struct
+{
     int16_t vx;
     int16_t vy;
     int16_t vz;
     int16_t pad;
 } SVECTOR;
 
-typedef struct {
+typedef struct
+{
     uint8_t r;
     uint8_t g;
     uint8_t b;
     uint8_t cd;
 } CVECTOR;
 
-typedef struct {
+typedef struct
+{
     int16_t vx;
     int16_t vy;
 } DVECTOR;
 
-typedef struct {
+typedef struct
+{
     SVECTOR v;
     VECTOR sxyz;
     DVECTOR sxy;
@@ -52,7 +58,8 @@ typedef struct {
     int32_t chy;
 } EVECTOR;
 
-typedef struct {
+typedef struct
+{
     SVECTOR v;
     uint8_t uv[2];
     uint16_t pad;
@@ -61,7 +68,8 @@ typedef struct {
     uint32_t sz;
 } RVECTOR;
 
-typedef struct {
+typedef struct
+{
     SVECTOR* v;
     SVECTOR* n;
     SVECTOR* u;
@@ -69,7 +77,8 @@ typedef struct {
     uint32_t len;
 } TMESH;
 
-typedef struct {
+typedef struct
+{
     SVECTOR* v;
     SVECTOR* n;
     SVECTOR* u;

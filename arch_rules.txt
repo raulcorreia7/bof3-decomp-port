@@ -1,0 +1,27 @@
+# bof3-decomp-port 4-layer architecture rules
+# Strictly downward DAG: app -> {game, psx, base}, game -> base, psx -> base, base -> STL
+
+layer base        = src/base/
+layer psx         = src/psx/
+layer game        = src/game/
+layer app         = src/app/
+layer third_party = third_party/
+
+# base is the foundation: no upward dependencies on any other layer or third_party
+deny base -> psx
+deny base -> game
+deny base -> app
+deny base -> third_party
+
+# psx may depend only on base (plus third_party backends), never game or app
+deny psx -> game
+deny psx -> app
+
+# game may depend only on base, never psx, app, or third_party
+deny game -> psx
+deny game -> app
+deny game -> third_party
+
+# app may depend on base, psx public headers, and game, never private psx headers or third_party psyz
+deny path ^src/app/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
+deny path ^src/app/ -> ^third_party/psyz/

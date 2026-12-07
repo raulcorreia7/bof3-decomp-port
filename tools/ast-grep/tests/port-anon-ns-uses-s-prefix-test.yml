@@ -1,0 +1,10 @@
+id: port-anon-ns-uses-s-prefix
+valid:
+  - |
+    namespace { int s_count = 0; }
+    int g_external = 0;
+invalid:
+  - |
+    namespace { int g_count = 0; }
+  - |
+    namespace { int* g_ptr; }

@@ -1,0 +1,19 @@
+id: port-no-raw-magic-hex
+language: cpp
+severity: error
+message: Raw hexadecimal literal in an expression; bind it to a named constexpr constant.
+ignores:
+  - "src/game/compat/psyq/**"
+  - "src/game/bof3_port.h"
+rule:
+  kind: number_literal
+  regex: '^0[xX][0-9a-fA-F]+[uUlL]*$'
+  not:
+    any:
+      - inside: { kind: declaration, has: { kind: type_qualifier, regex: '^(constexpr|const)$' }, stopBy: end }
+      - inside: { kind: enumerator, stopBy: end }
+      - inside: { kind: static_assert_declaration, stopBy: end }
+      - inside: { kind: preproc_def, stopBy: end }
+      - inside: { kind: preproc_function_def, stopBy: end }
+      - inside: { kind: preproc_if, stopBy: end }
+      - inside: { kind: preproc_elif, stopBy: end }

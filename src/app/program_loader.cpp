@@ -120,6 +120,42 @@ long RunProgram(const bof3::ExecHeader& header) {
     return bof3::PlayLogoMovie(*bof3::AttachedDisc()) ? 1 : 0;
 }
 
+void ResolveOneImage(bof3::OverlayRegistry& registry, bof3::DiscSource& disc,
+                     std::unordered_map<std::string, std::vector<std::uint8_t>>& tocs,
+                     std::size_t index, const bof3::ProgramImage& image) {
+    if (!image.disc_id || image.disc_id[0] == '\0') {
+        return;
+    }
+    const std::string_view disc_id = image.disc_id;
+    const std::size_t hash = disc_id.find('#');
+    if (hash == std::string_view::npos) {
+        const auto file = disc.Find(disc_id);
+        std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
+        if (file && disc.ReadSector(file->lba, raw.data())) {
+            registry.SetIdentity(index, image.destination,
+                                 ReadLe32(raw.data() + kSectorUserOffset));
+        }
+        return;
+    }
+    std::size_t entry = 0;
+    const auto suffix = disc_id.substr(hash + 1);
+    const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), entry);
+    if (ec != std::errc{} || ptr != suffix.data() + suffix.size()) {
+        return;
+    }
+    const std::string archive(disc_id.substr(0, hash));
+    auto [it, inserted] = tocs.emplace(archive, std::vector<std::uint8_t>{});
+    if (inserted) {
+        it->second = ReadEmiToc(disc, archive);
+    }
+    const std::size_t offset = kEmiHeaderSize + (entry * kEmiEntrySize);
+    if (offset + kEmiEntrySize <= it->second.size()) {
+        const std::uint8_t* row = it->second.data() + offset;
+        registry.SetIdentity(index, ReadLe32(row + kEmiLoadArgOffset),
+                             ReadLe32(row + kEmiFirstWordOffset));
+    }
+}
+
 }
 
 namespace bof3 {
@@ -127,41 +163,7 @@ void ResolveDiscImages(OverlayRegistry& registry, DiscSource& disc) {
     std::unordered_map<std::string, std::vector<std::uint8_t>> tocs;
     const auto images = registry.All();
     for (std::size_t i = 0; i < images.size(); ++i) {
-        if (!images[i].disc_id) {
-            continue;
-        }
-        const std::string_view disc_id = images[i].disc_id;
-        if (disc_id.empty()) {
-            continue;
-        }
-        const std::size_t hash = disc_id.find('#');
-        if (hash == std::string_view::npos) {
-            const auto file = disc.Find(disc_id);
-            std::array<std::uint8_t, kRawSectorSize> raw{};
-            if (file && disc.ReadSector(file->lba, raw.data())) {
-                registry.SetIdentity(i, images[i].destination,
-                                     ReadLe32(raw.data() + kSectorUserOffset));
-            }
-            continue;
-        }
-        std::size_t entry = 0;
-        const auto suffix = disc_id.substr(hash + 1);
-        const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), entry);
-        if (ec != std::errc{} || ptr != suffix.data() + suffix.size()) {
-            continue;
-        }
-        const std::string archive(disc_id.substr(0, hash));
-        auto [it, inserted] = tocs.emplace(archive, std::vector<std::uint8_t>{});
-        if (inserted) {
-            it->second = ReadEmiToc(disc, archive);
-        }
-        const std::size_t offset = kEmiHeaderSize + (entry * kEmiEntrySize);
-        if (offset + kEmiEntrySize > it->second.size()) {
-            continue;
-        }
-        const std::uint8_t* row = it->second.data() + offset;
-        registry.SetIdentity(i, ReadLe32(row + kEmiLoadArgOffset),
-                             ReadLe32(row + kEmiFirstWordOffset));
+        ResolveOneImage(registry, disc, tocs, i, images[i]);
     }
 }
 

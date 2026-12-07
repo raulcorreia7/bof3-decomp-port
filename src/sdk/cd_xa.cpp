@@ -22,7 +22,6 @@ constexpr int kSamplesPerBlock = 28;
 constexpr int kHeaderBytes = 16;
 constexpr int kHeaderBlockOffset = 4;
 constexpr int kFramesPerStereoSector = kGroups * (kBlocks / 2) * kSamplesPerBlock;
-constexpr int kFramesPerMonoSector = kGroups * kBlocks * kSamplesPerBlock;
 constexpr std::uint8_t kCodingStereo = 0x01;
 constexpr std::uint8_t kCodingHalfRate = 0x04;
 constexpr std::uint8_t kCodingEightBit = 0x30;
@@ -60,12 +59,13 @@ std::int16_t Clamp16(int value) {
     return static_cast<std::int16_t>(std::clamp(value, -32768, 32767));
 }
 
-std::int16_t DecodeSample(const std::uint8_t* group, int block, int index, History& history) {
+std::int16_t DecodeSample(const std::uint8_t* group, std::size_t block, std::size_t index,
+                          History& history) {
     const std::uint8_t header = group[kHeaderBlockOffset + block];
     const int range = header & 0x0F;
-    const int filter = (header >> 4) & 3;
-    const std::uint8_t byte = group[kHeaderBytes + (index * 4) + (block >> 1)];
-    const int nibble = (block & 1) != 0 ? byte >> 4 : byte & 0x0F;
+    const auto filter = static_cast<std::size_t>((header >> 4) & 3);
+    const std::uint8_t byte = group[kHeaderBytes + (index * 4U) + (block >> 1)];
+    const int nibble = (block & 1U) != 0 ? byte >> 4 : byte & 0x0F;
     const int sample = static_cast<std::int16_t>(nibble << 12) >> range;
     const int predicted =
         ((history.newer * kFilterNewer[filter]) + (history.older * kFilterOlder[filter]) + 32) >> 6;
@@ -87,27 +87,26 @@ void Push(State& state, Frame frame, int repeat) {
 void DecodeStereo(State& state, const std::uint8_t* user, int repeat) {
     std::array<std::int16_t, kFramesPerStereoSector> left{};
     std::array<std::int16_t, kFramesPerStereoSector> right{};
-    for (int g = 0; g < kGroups; ++g) {
+    for (std::size_t g = 0; g < kGroups; ++g) {
         const std::uint8_t* group = user + (g * kGroupBytes);
-        for (int block = 0; block < kBlocks; ++block) {
-            auto& target = (block & 1) != 0 ? right : left;
-            const std::size_t base =
-                (static_cast<std::size_t>(g) * (kBlocks / 2) + (block >> 1)) * kSamplesPerBlock;
-            for (int n = 0; n < kSamplesPerBlock; ++n) {
-                target[base + n] = DecodeSample(group, block, n, state.history[block & 1]);
+        for (std::size_t block = 0; block < kBlocks; ++block) {
+            auto& target = (block & 1U) != 0 ? right : left;
+            const std::size_t base = ((g * (kBlocks / 2)) + (block >> 1)) * kSamplesPerBlock;
+            for (std::size_t n = 0; n < kSamplesPerBlock; ++n) {
+                target[base + n] = DecodeSample(group, block, n, state.history[block & 1U]);
             }
         }
     }
-    for (int i = 0; i < kFramesPerStereoSector; ++i) {
+    for (std::size_t i = 0; i < kFramesPerStereoSector; ++i) {
         Push(state, {left[i], right[i]}, repeat);
     }
 }
 
 void DecodeMono(State& state, const std::uint8_t* user, int repeat) {
-    for (int g = 0; g < kGroups; ++g) {
+    for (std::size_t g = 0; g < kGroups; ++g) {
         const std::uint8_t* group = user + (g * kGroupBytes);
-        for (int block = 0; block < kBlocks; ++block) {
-            for (int n = 0; n < kSamplesPerBlock; ++n) {
+        for (std::size_t block = 0; block < kBlocks; ++block) {
+            for (std::size_t n = 0; n < kSamplesPerBlock; ++n) {
                 const std::int16_t s = DecodeSample(group, block, n, state.history[0]);
                 Push(state, {s, s}, repeat);
             }
@@ -115,7 +114,7 @@ void DecodeMono(State& state, const std::uint8_t* user, int repeat) {
     }
 }
 
-std::int16_t Hermite(const std::array<Frame, 4>& window, int channel, std::uint32_t phase) {
+std::int16_t Hermite(const std::array<Frame, 4>& window, std::size_t channel, std::uint32_t phase) {
     const float t = static_cast<float>(phase) / static_cast<float>(kPhaseOne);
     const float ym1 = window[0][channel];
     const float y0 = window[1][channel];
@@ -124,7 +123,7 @@ std::int16_t Hermite(const std::array<Frame, 4>& window, int channel, std::uint3
     const float c1 = 0.5F * (y1 - ym1);
     const float c2 = ym1 - (2.5F * y0) + (2.0F * y1) - (0.5F * y2);
     const float c3 = (0.5F * (y2 - ym1)) + (1.5F * (y0 - y1));
-    const float v = ((((c3 * t) + c2) * t) + c1) * t + y0;
+    const float v = (((((c3 * t) + c2) * t) + c1) * t) + y0;
     return Clamp16(static_cast<int>(v >= 0 ? v + 0.5F : v - 0.5F));
 }
 
@@ -190,11 +189,11 @@ extern "C" std::size_t Psyz_CdPullSamples(short* out, std::size_t num_frames) {
         const bof3::cd::Volume& v = xa.volume;
         out[written * 2] =
             xa.muted
-                ? 0
+                ? std::int16_t{0}
                 : Clamp16(((left * v.left_to_left) + (right * v.right_to_left)) >> kVolumeShift);
         out[(written * 2) + 1] =
             xa.muted
-                ? 0
+                ? std::int16_t{0}
                 : Clamp16(((left * v.left_to_right) + (right * v.right_to_right)) >> kVolumeShift);
         xa.phase += kPhaseStep;
         ++written;

@@ -82,6 +82,27 @@ struct Frame {
     std::vector<std::uint8_t> bytes;
 };
 
+bool AppendVideoSector(const std::uint8_t* raw, Frame& frame) {
+    const std::uint8_t* user = raw + kUserOffset;
+    std::uint16_t magic = 0;
+    std::uint16_t index = 0;
+    std::uint16_t count = 0;
+    std::uint32_t number = 0;
+    std::memcpy(&magic, user, sizeof(magic));
+    std::memcpy(&index, user + 4, sizeof(index));
+    std::memcpy(&count, user + 6, sizeof(count));
+    std::memcpy(&number, user + 8, sizeof(number));
+    if (magic != kStreamMagic) {
+        return false;
+    }
+    if (index == 0) {
+        frame.bytes.clear();
+        frame.number = number;
+    }
+    frame.bytes.insert(frame.bytes.end(), user + kHeaderBytes, user + kHeaderBytes + kPayloadBytes);
+    return index + 1U == count;
+}
+
 class Stream {
 public:
     Stream(bof3::DiscSource& disc, bof3::DiscFile file) : disc_(disc), next_(file.lba) {
@@ -90,7 +111,12 @@ public:
 
     bool Next(Frame& frame) {
         std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
-        while (next_ < end_ && disc_.ReadSector(next_++, raw.data())) {
+        while (next_ < end_) {
+            const std::uint32_t lba = next_;
+            ++next_;
+            if (!disc_.ReadSector(lba, raw.data())) {
+                return false;
+            }
             const std::uint8_t submode = raw[kSubmodeOffset];
             if ((submode & kSubmodeAudio) != 0) {
                 if (raw[kFileOffset] == kAudioFile && raw[kChannelOffset] == kAudioChannel) {
@@ -98,26 +124,7 @@ public:
                 }
                 continue;
             }
-            if ((submode & kSubmodeVideo) == 0) {
-                continue;
-            }
-            const std::uint8_t* user = raw.data() + kUserOffset;
-            std::uint16_t magic, index, count;
-            std::uint32_t number;
-            std::memcpy(&magic, user, sizeof(magic));
-            std::memcpy(&index, user + 4, sizeof(index));
-            std::memcpy(&count, user + 6, sizeof(count));
-            std::memcpy(&number, user + 8, sizeof(number));
-            if (magic != kStreamMagic) {
-                continue;
-            }
-            if (index == 0) {
-                frame.bytes.clear();
-                frame.number = number;
-            }
-            frame.bytes.insert(frame.bytes.end(), user + kHeaderBytes,
-                               user + kHeaderBytes + kPayloadBytes);
-            if (index + 1U == count) {
+            if ((submode & kSubmodeVideo) != 0 && AppendVideoSector(raw.data(), frame)) {
                 return true;
             }
         }
@@ -129,6 +136,23 @@ private:
     std::uint32_t next_;
     std::uint32_t end_;
 };
+
+void InitMovieDisplay(std::array<DispEnv, 2>& env) {
+    PadInit(0);
+    ResetGraph(0);
+    SetDispMask(0);
+    SetVideoMode(kVideoModeNtsc);
+    SetDefDispEnv(env.data(), 0, 0, kScreenWidth, kScreenHeight);
+    SetDefDispEnv(&env[1], 0, kScreenHeight, kScreenWidth, kScreenHeight);
+    env[0].isrgb24 = 1;
+    env[1].isrgb24 = 1;
+    Rect clear{0, 0, kClearWidth, kClearHeight};
+    ClearImage(&clear, 0, 0, 0);
+    DrawSync(0);
+    VSync(0);
+    PutDispEnv(&env[1]);
+    SetDispMask(1);
+}
 
 void DecodeFrame(std::uint32_t* runlevel, int y) {
     std::vector<std::uint32_t> slice(kSliceWords);
@@ -155,20 +179,7 @@ bool PlayLogoMovie(DiscSource& disc) {
         return false;
     }
     std::array<DispEnv, 2> env{};
-    PadInit(0);
-    ResetGraph(0);
-    SetDispMask(0);
-    SetVideoMode(kVideoModeNtsc);
-    SetDefDispEnv(&env[0], 0, 0, kScreenWidth, kScreenHeight);
-    SetDefDispEnv(&env[1], 0, kScreenHeight, kScreenWidth, kScreenHeight);
-    env[0].isrgb24 = 1;
-    env[1].isrgb24 = 1;
-    Rect clear{0, 0, kClearWidth, kClearHeight};
-    ClearImage(&clear, 0, 0, 0);
-    DrawSync(0);
-    VSync(0);
-    PutDispEnv(&env[1]);
-    SetDispMask(1);
+    InitMovieDisplay(env);
 
     for (int v = 0; v < kStartVSyncs; ++v) {
         VSync(0);
@@ -181,8 +192,8 @@ bool PlayLogoMovie(DiscSource& disc) {
     runlevel[1].resize(kRunLevelBytes / sizeof(std::uint32_t));
     Frame frame;
     std::uint32_t previous = 0;
-    int slot = 0;
-    int page = 0;
+    std::size_t slot = 0;
+    std::size_t page = 0;
     bool primed = false;
     while ((PadRead(0) & kPadStart) == 0 && stream.Next(frame)) {
         const std::uint32_t last = previous;
@@ -190,7 +201,7 @@ bool PlayLogoMovie(DiscSource& disc) {
         if (primed) {
             DecodeFrame(runlevel[slot].data(), page == 0 ? 0 : kScreenHeight);
         }
-        slot ^= 1;
+        slot ^= 1U;
         std::vector<std::uint8_t> padded = frame.bytes;
         padded.resize(padded.size() + sizeof(std::uint32_t));
         DecDCTvlc(reinterpret_cast<std::uint32_t*>(padded.data()), runlevel[slot].data());
@@ -199,7 +210,7 @@ bool PlayLogoMovie(DiscSource& disc) {
             VSync(0);
         }
         PutDispEnv(&env[page]);
-        page ^= 1;
+        page ^= 1U;
         if (last >= kLastFrame) {
             break;
         }

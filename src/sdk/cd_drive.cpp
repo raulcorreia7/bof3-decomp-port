@@ -61,7 +61,6 @@ constexpr std::uint16_t kSpuControlOn = 0xC001U;
 constexpr int kNoIntr = 0;
 constexpr int kDataReady = 1;
 constexpr int kComplete = 2;
-constexpr int kDiskError = 5;
 constexpr int kStatRead = 0x20;
 constexpr int kStatError = 0x01;
 constexpr std::uint8_t kModeSpeed = 0x80;
@@ -166,51 +165,54 @@ void StopReading() {
     CD_status &= ~kStatRead;
 }
 
+void GetLocLResult(std::uint8_t* result) {
+    if (!result) {
+        return;
+    }
+    std::memcpy(result, g_drive.raw.data() + kAddressOffset, 4);
+    result[4] = g_drive.filter_file;
+    result[5] = g_drive.filter_channel;
+    result[6] = 0;
+    result[7] = 0;
+    CacheResult(result, kResultBytes, kComplete);
+}
+
+int ParamCommand(std::uint8_t command, const std::uint8_t* param) {
+    if (!param) {
+        return -2;
+    }
+    if (command == kSetloc) {
+        std::memcpy(&CD_pos, param, sizeof(CD_pos));
+    } else if (command == kSetfilter) {
+        g_drive.filter_file = param[0];
+        g_drive.filter_channel = param[1];
+    } else if (command == kSetmode) {
+        CD_mode = *param;
+    }
+    return 0;
+}
+
 int Command(std::uint8_t command, const std::uint8_t* param, std::uint8_t* result) {
     CD_com = command;
     switch (command) {
         case kSetloc:
-            if (!param) {
-                return -2;
-            }
-            std::memcpy(&CD_pos, param, sizeof(CD_pos));
-            return 0;
+        case kSetfilter:
+        case kSetmode:
+            return ParamCommand(command, param);
         case kReadN:
         case kReadS:
             StartReading();
-            return 0;
-        case kSetfilter:
-            if (!param) {
-                return -2;
-            }
-            g_drive.filter_file = param[0];
-            g_drive.filter_channel = param[1];
-            return 0;
-        case kSetmode:
-            if (!param) {
-                return -2;
-            }
-            CD_mode = *param;
             return 0;
         case kStop:
         case kPause:
             StopReading();
             return 0;
         case kMute:
-            bof3::cd::XaSetMute(true);
-            return 0;
         case kDemute:
-            bof3::cd::XaSetMute(false);
+            bof3::cd::XaSetMute(command == kMute);
             return 0;
         case kGetlocL:
-            if (result) {
-                std::memcpy(result, g_drive.raw.data() + kAddressOffset, 4);
-                result[4] = g_drive.filter_file;
-                result[5] = g_drive.filter_channel;
-                result[6] = 0;
-                result[7] = 0;
-                CacheResult(result, kResultBytes, kComplete);
-            }
+            GetLocLResult(result);
             return 0;
         case kNop:
             StatusResult(result, kComplete);
@@ -288,14 +290,16 @@ void DeliverCdSectors() {
 }
 
 extern "C" {
-int CD_sync(int, std::uint8_t* result) {
+int CD_sync(int mode, std::uint8_t* result) {
+    (void)mode;
     if (result) {
         std::memcpy(result, g_drive.last_result.data(), g_drive.last_result_size);
     }
     return g_drive.last_interrupt;
 }
 
-int CD_ready(int, std::uint8_t* result) {
+int CD_ready(int mode, std::uint8_t* result) {
+    (void)mode;
     if (!g_drive.reading || !g_drive.valid) {
         return kNoIntr;
     }
@@ -305,7 +309,8 @@ int CD_ready(int, std::uint8_t* result) {
     return kDataReady;
 }
 
-int CD_cw(std::uint8_t command, std::uint8_t* param, std::uint8_t* result, std::int32_t) {
+int CD_cw(std::uint8_t command, std::uint8_t* param, std::uint8_t* result, std::int32_t timeout) {
+    (void)timeout;
     const int status = Command(command, param, result);
     Psyz_KernelRaise(kHwCdRom, kEvSpTrap);
     return status;
@@ -329,11 +334,14 @@ int CD_getsector(void* destination, int words) {
     return 0;
 }
 
-int CD_getsector2(void*, int) {
+int CD_getsector2(void* destination, int words) {
+    (void)destination;
+    (void)words;
     return 0;
 }
 
-int CD_datasync(int) {
+int CD_datasync(int mode) {
+    (void)mode;
     return 0;
 }
 
@@ -414,7 +422,8 @@ int CdRead(int sectors, std::uint32_t* buffer, int mode) {
     return 1;
 }
 
-int CdReadSync(int, std::uint8_t* result) {
+int CdReadSync(int mode, std::uint8_t* result) {
+    (void)mode;
     if (result) {
         std::memcpy(result, g_drive.last_result.data(), g_drive.last_result.size());
     }

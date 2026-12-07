@@ -96,6 +96,40 @@ reviewable diff against the pinned decomp, each marked BACKPORT (written to `DEC
 PORT-ONLY with one line of why; both counts go in `status.md`. **Platform lane:** everything in the
 next section.
 
+## Correctness lane: state and next step
+
+Landed (PR #3): static data at PS1 addresses (overlay host statics 357 → 6 const switch tables), low
+reads served for one instruction with the register restored (seed 1001 shows 12 sites, all null
+pointers into kernel RAM), the decomp's SDK members left to PsyZ (renames 42 → 37). The fault
+handler stays installed in release for the low reads alone: the host cannot map the first 64 KB and
+the read value matters (`Area_DrawGridActors` sorts on it); everything else in it is a diagnostic. A
+KUSEG mirror above 64 KB is deferred: 0 sites there on any run so far.
+
+Next, the loader (`port-emi-loader.md`), as worked out:
+
+1. **Table.** `prefix_image.py` adds to each image's JSON its destination (lowest allocated section
+   address), the first word at it (from the ELF bytes) and its code range (functions are one
+   contiguous range). `gen_dispatch.py` emits them beside the function lists.
+1. **Wrapper.** The executable's install puts a port function at `EMI_LoadToRam`'s PS1 address
+   instead of the native body. It reads `g_EmiStep` (0 on an entry's first sector), `g_EmiLoadArg`
+   (destination) and `g_EmiBytesLeft`; on the first sector it forgets every installed image
+   overlapping `[dest, dest + size)` and picks the image by (dest, first word); it calls the native
+   `EMI_LoadToRam`; when `g_EmiBytesLeft` reaches 0 it activates the image (thunks and trap fill, no
+   hash).
+1. **No code bytes.** The sdk CD layer owns `CdGetSector`: while the wrapper names a program entry,
+   bytes falling in its code range go to the retail shadow (`call_hooks.cpp`, the difftest reads it)
+   instead of RAM, and the first word is read from the sector before anything is skipped. Then
+   delete FNV hashing, `RetailBytesInRam`/`CodeInRam`/`HooksIntact`, `Refresh` and its VSync call,
+   the late-install fallback in `call_redirect.cpp`, `Port_EmiArchiveLoaded` and the prelude macro;
+   tell the coordinator so the decomp drops `PORT_EMI_ARCHIVE_LOADED`.
+1. **Strip test.** A dev script copies the extracted disc folder, zeroes the code bytes of every
+   program entry (code ranges from the table, entries from `config/disc.toml` and the EMI TOCs),
+   runs `--dump-vram` on both and compares; a CI job runs it where a disc is available.
+
+Then the route (`--input` scripts, `make diff` per divergence). Research items from the coordinator
+for the route: a UBSan/ASan build of the game over the soak first, the pointer-width audit, exact
+record/replay, the frame clock (VSync(-1), 30/60 logic ticks), GTE RTPS/RTPT bit-exact.
+
 ## Platform lane handoff
 
 - **Build today:** CMake (`CMakeLists.txt` for the port layers and tests, `cmake/game.cmake` for the
@@ -160,9 +194,7 @@ Owner order of 2026-12-07 (coordinator messages):
    `DECOMP-FIXES.md`); a port patch only when the decomp cannot take it, marked "until decomp fix X"
    in the hack table and deleted when it lands. Bump the decomp pin each milestone and prune what it
    made unnecessary (decomp #3598 signatures, #3600 SaveData members are landing).
-1. Task 2(a): the review's three silent bugs (static data at host addresses, the low-read handler
-   rewriting a live register and installed in release, SDK units writing libsnd state PsyZ never
-   reads).
+1. Task 2(a): done (PR #3); see the correctness lane section.
 1. Task 2(b): the approved PsyZ one-word-tag patch (`patches/psyz/0001-psyq-tags.patch`, 32-bit,
    applied to a build copy) with the ABI record test; delete the 36-entry bridge and its renames;
    `docs/psyz-notes.md`.

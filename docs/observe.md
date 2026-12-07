@@ -31,19 +31,20 @@ memory fault.
 
 ## report.json (schema 1)
 
-| key            | value                                                                             |
-| -------------- | --------------------------------------------------------------------------------- |
-| `schema`       | 1                                                                                 |
-| `status`       | the exit status                                                                   |
-| `reason`       | one line: `frames reached`, `hang: no frame for 20 s`, the fault or unserved call |
-| `frames`       | frames run                                                                        |
-| `seed`         | the input seed, 0 for none                                                        |
-| `images`       | `{frame, image}` for each program image installed, in order                       |
-| `counts`       | `no_native`, `low_read_sites`                                                     |
-| `stubs`        | `{name, calls}` for each SDK stub hit                                             |
-| `frame_cpu_ms` | `p50`, `p99` of process CPU time per frame                                        |
-| `stack`        | on a hang: the game thread's pc, then code addresses found on its stack           |
-| `log_tail`     | the last 20 lines of the log                                                      |
-| `artifacts`    | `log`, `vram`, `shots`: paths                                                     |
+| key            | value                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `schema`       | 1                                                                                                |
+| `status`       | the exit status                                                                                  |
+| `reason`       | one line: `frames reached`, `hang: no frame for 20 s`, the fault or unserved call                |
+| `frames`       | frames run                                                                                       |
+| `seed`         | the input seed, 0 for none                                                                       |
+| `images`       | `{frame, image}` for each program image installed, in order                                      |
+| `counts`       | `no_native`, `low_read_sites`                                                                    |
+| `low_reads`    | `{function, host_pc, address, hits}` per instruction that read kernel RAM through a null pointer |
+| `stubs`        | `{name, calls}` for each SDK stub hit                                                            |
+| `frame_cpu_ms` | `p50`, `p99` of process CPU time per frame                                                       |
+| `stack`        | on a hang: the game thread's pc, then code addresses found on its stack                          |
+| `log_tail`     | the last 20 lines of the log                                                                     |
+| `artifacts`    | `log`, `vram`, `shots`: paths                                                                    |
 
 `addr2line -f -i -e build/meson/src/app/bof3 ADDR…` names the `stack` addresses.

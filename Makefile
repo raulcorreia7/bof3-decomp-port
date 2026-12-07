@@ -89,7 +89,7 @@ diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail 
 	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
 		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
-update-decomp: ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
+update-decomp: $(BUILD_DIR)/build.ninja ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
 	tools/decomp_bump.sh $(BOF3_DECOMP_DIR)
 
 decomp-bump: update-decomp ## Alias of update-decomp, kept for a week.

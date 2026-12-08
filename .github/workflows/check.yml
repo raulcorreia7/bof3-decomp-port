@@ -51,7 +51,8 @@ jobs:
       - if: matrix.part == 'lint'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - if: matrix.part != 'lint'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
           key: ccache-linux-${{ matrix.part }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
@@ -61,6 +62,11 @@ jobs:
             ccache-linux-x64-
       - name: linux-${{ matrix.part }} (BOF3_GAME=ON, no disc)
         run: ${{ matrix.run }}
+      - if: matrix.part != 'lint' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   linux:
     if: ${{ !cancelled() }}
@@ -127,7 +133,8 @@ jobs:
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
           key: ccache-win-x64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
@@ -149,6 +156,11 @@ jobs:
           cmake --build --preset windows-x64-mingw
           cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
           ctest --preset windows-x64-mingw --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   windows-x86:
     runs-on: windows-latest
@@ -212,7 +224,8 @@ jobs:
         run: tools/bootstrap.sh
       - name: Install build tools
         run: brew install ninja ccache
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
           key: ccache-macos-arm64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
@@ -231,3 +244,8 @@ jobs:
           cmake --build --preset macos-arm64
           cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
           ctest --preset macos-arm64 --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}

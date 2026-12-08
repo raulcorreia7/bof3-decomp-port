@@ -558,8 +558,8 @@ bool Machine::CanSnapshot() const
 }
 
 template <typename Sink>
-psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overlays, long frame,
-                                        const SnapshotSlotMeta* extra_meta)
+psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overlays,
+                                        std::int64_t frame, const SnapshotSlotMeta* extra_meta)
 {
     const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(overlays.All().size()),
                                          static_cast<std::uint32_t>(frame), extra_meta);
@@ -668,7 +668,7 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     m_overlays.RestoreInstalledImages(records);
     RestoreHardwareChunks(archive);
     m_vsync = archive.Header().vsync_count;
-    m_frame = static_cast<long>(restored_frame);
+    m_frame = static_cast<std::int64_t>(restored_frame);
     ObserveImagesChanged(m_overlays);
     return psx::SnapshotError::Ok;
 }

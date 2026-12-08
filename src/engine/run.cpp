@@ -161,8 +161,8 @@ struct Session
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
     InputScript script;
-    long frame = 0;
-    long vsyncs = 0;
+    std::int64_t frame = 0;
+    std::int64_t vsyncs = 0;
 
     psx::Console console;
     MetricsTracker metrics;
@@ -285,7 +285,7 @@ void ApplyTurboConfirm(const Session& app, Pads& pads)
 
 Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample)
 {
-    app.vsyncs = static_cast<long>(step.vsync);
+    app.vsyncs = static_cast<std::int64_t>(step.vsync);
     app.frame = step.frame;
     app.window.Poll();
     const RouterOutput router = app.input.PollRouter();
@@ -296,7 +296,7 @@ Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample
     if (step.presented)
     {
         app.observer.OnFrame();
-        long& frames_left = app.options.dump_after;
+        std::int64_t& frames_left = app.options.dump_after;
         if (frames_left > 0)
         {
             --frames_left;
@@ -814,8 +814,9 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         const bool uncapped_ff = app.overlay.IsUncappedFastForward();
         const auto sim_start = std::chrono::steady_clock::now();
         StepPlan plan{};
-        const unsigned vblanks =
+        const unsigned planned =
             PlanPacedVBlanks(app, clock, uncapped_ff, sim_start, prev_frame_tp, plan);
+        const unsigned vblanks = (first_frame && planned == 0U) ? 1U : planned;
         const VBlankStep step = StepBatch(machine, app.digest_log, pads, vblanks, false);
         if (!step.running)
         {

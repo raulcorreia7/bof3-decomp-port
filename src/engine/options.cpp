@@ -31,12 +31,12 @@ namespace
 constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
 
-std::vector<long> ParseFrames(std::string_view list)
+std::vector<std::int64_t> ParseFrames(std::string_view list)
 {
-    std::vector<long> frames;
+    std::vector<std::int64_t> frames;
     while (!list.empty())
     {
-        long frame = 0;
+        std::int64_t frame = 0;
         const auto [end, error] = std::from_chars(list.data(), list.data() + list.size(), frame);
         if (error != std::errc{})
         {

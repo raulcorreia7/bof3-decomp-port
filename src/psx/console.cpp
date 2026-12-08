@@ -26,16 +26,16 @@ constexpr std::uint32_t kRCnt3 = kRCntBase | 3U;
 
 constexpr std::uint32_t kEvSpInt = 0x0002U;
 constexpr std::uint32_t kEvSpTrap = 0x1000U;
-constexpr long kEvMdIntr = 0x1000;
-constexpr long kEvMdNoIntr = 0x2000;
-constexpr long kEvStUnused = 0x0000;
-constexpr long kEvStWait = 0x1000;
-constexpr long kEvStActive = 0x2000;
-constexpr long kEvStAlready = 0x4000;
+constexpr std::int32_t kEvMdIntr = 0x1000;
+constexpr std::int32_t kEvMdNoIntr = 0x2000;
+constexpr std::int32_t kEvStUnused = 0x0000;
+constexpr std::int32_t kEvStWait = 0x1000;
+constexpr std::int32_t kEvStActive = 0x2000;
+constexpr std::int32_t kEvStAlready = 0x4000;
 
-constexpr long kRCntMdIntr = 0x1000;
-constexpr long kRCntMdSc = 0x0001;
-constexpr long kModePal = 1;
+constexpr std::int32_t kRCntMdIntr = 0x1000;
+constexpr std::int32_t kRCntMdSc = 0x0001;
+constexpr std::int32_t kModePal = 1;
 
 constexpr std::uint32_t kSystemClockHz = 33868800U;
 constexpr std::uint32_t kSystemClockDiv8 = 8U;
@@ -66,7 +66,7 @@ bool IsDue(std::uint32_t deadline_us, std::uint32_t now_us)
     return static_cast<std::int32_t>(now_us - deadline_us) >= 0;
 }
 
-int CounterLine(long spec)
+int CounterLine(std::int32_t spec)
 {
     const auto index = static_cast<unsigned>(spec) & kEventSlotMask;
     if (index < EventKernel::kCounterCount)
@@ -137,13 +137,13 @@ void EventKernel::SetPadBuffers(char* buf_a, int len_a, char* buf_b, int len_b) 
     m_pad_lens = {len_a, len_b};
 }
 
-EventKernel::EventSlot* EventKernel::EventAt(long event)
+EventKernel::EventSlot* EventKernel::EventAt(std::int32_t event)
 {
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(event) & kEventSlotMask);
     return slot < kEventCount ? &m_events[slot] : nullptr;
 }
 
-long EventKernel::SetEventStatus(long event, long status)
+std::int32_t EventKernel::SetEventStatus(std::int32_t event, std::int32_t status)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -286,7 +286,7 @@ void EventKernel::ServicePending()
     m_in_interrupt = false;
 }
 
-std::uint32_t EventKernel::CounterClock(std::size_t index, long mode) const
+std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) const
 {
     if ((mode & kRCntMdSc) != 0)
     {
@@ -442,7 +442,8 @@ void EventKernel::ExitCriticalSection()
     ServicePending();
 }
 
-long EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, long mode, EventHandlerFn func)
+std::int32_t EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, std::int32_t mode,
+                                    EventHandlerFn func)
 {
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
@@ -454,13 +455,13 @@ long EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, long mode, E
             ev.mode = mode;
             ev.handler = func;
             ev.status = kEvStWait;
-            return static_cast<long>(kDescEv | static_cast<std::uint32_t>(i));
+            return static_cast<std::int32_t>(kDescEv | static_cast<std::uint32_t>(i));
         }
     }
     return -1;
 }
 
-long EventKernel::CloseEvent(long event)
+std::int32_t EventKernel::CloseEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -471,17 +472,17 @@ long EventKernel::CloseEvent(long event)
     return 1;
 }
 
-long EventKernel::EnableEvent(long event)
+std::int32_t EventKernel::EnableEvent(std::int32_t event)
 {
     return SetEventStatus(event, kEvStActive);
 }
 
-long EventKernel::DisableEvent(long event)
+std::int32_t EventKernel::DisableEvent(std::int32_t event)
 {
     return SetEventStatus(event, kEvStWait);
 }
 
-long EventKernel::TestEvent(long event)
+std::int32_t EventKernel::TestEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -502,7 +503,7 @@ long EventKernel::TestEvent(long event)
     return 0;
 }
 
-long EventKernel::WaitEvent(long event)
+std::int32_t EventKernel::WaitEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -524,7 +525,7 @@ long EventKernel::WaitEvent(long event)
         ExitCriticalSection();
     }
     ServiceTimers();
-    const long ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
+    const std::int32_t ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
     if (was_crit)
     {
         EnterCriticalSection();
@@ -548,7 +549,7 @@ void EventKernel::UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
     }
 }
 
-long EventKernel::SetRCnt(long spec, std::uint16_t target, long mode)
+std::int32_t EventKernel::SetRCnt(std::int32_t spec, std::uint16_t target, std::int32_t mode)
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -580,7 +581,7 @@ long EventKernel::SetRCnt(long spec, std::uint16_t target, long mode)
     return 1;
 }
 
-long EventKernel::GetRCnt(long spec) const
+std::int32_t EventKernel::GetRCnt(std::int32_t spec) const
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -594,10 +595,10 @@ long EventKernel::GetRCnt(long spec) const
     }
     const std::uint32_t phase = (NowUs() - c.last_us) % c.period_us;
     const std::uint32_t ticks = (phase * c.ticks_per_us_q15) >> kQ15Shift;
-    return static_cast<long>(std::min(ticks, c.target - 1U));
+    return static_cast<std::int32_t>(std::min(ticks, c.target - 1U));
 }
 
-long EventKernel::ResetRCnt(long spec)
+std::int32_t EventKernel::ResetRCnt(std::int32_t spec)
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -612,7 +613,7 @@ long EventKernel::ResetRCnt(long spec)
     return 1;
 }
 
-long EventKernel::StartRCnt(long spec)
+std::int32_t EventKernel::StartRCnt(std::int32_t spec)
 {
     const int line = CounterLine(spec);
     if (line < 0)
@@ -624,7 +625,7 @@ long EventKernel::StartRCnt(long spec)
     return line != kIrqVBlank ? 1 : 0;
 }
 
-long EventKernel::StopRCnt(long spec)
+std::int32_t EventKernel::StopRCnt(std::int32_t spec)
 {
     const int line = CounterLine(spec);
     if (line < 0)
@@ -635,14 +636,14 @@ long EventKernel::StopRCnt(long spec)
     return 1;
 }
 
-long EventKernel::ChangeClearRCnt(long t, long flag)
+std::int32_t EventKernel::ChangeClearRCnt(std::int32_t t, std::int32_t flag)
 {
     if (t < 0 || std::cmp_greater_equal(t, kAutoAckCount))
     {
         return 0;
     }
     const auto idx = static_cast<std::size_t>(t);
-    const long prev = m_rcnt_auto_ack[idx];
+    const std::int32_t prev = m_rcnt_auto_ack[idx];
     m_rcnt_auto_ack[idx] = flag;
     return prev;
 }

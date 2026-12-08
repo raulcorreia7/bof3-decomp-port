@@ -51,7 +51,7 @@ void InitAudio()
 
 void InitSpu()
 {
-    ActiveConsole()->events.SetVideoModeSource([]() -> long { return GetVideoMode(); });
+    ActiveConsole()->events.SetVideoModeSource([]() -> std::int32_t { return GetVideoMode(); });
     Psyz_SpuInit();
 }
 

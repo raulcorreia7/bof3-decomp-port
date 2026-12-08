@@ -726,7 +726,9 @@ void ApplyDisplayPendingChanges()
     if (!ActiveGpu().window_visible)
     {
         SDL_ShowWindow(ActiveGpu().window);
+        SDL_SyncWindow(ActiveGpu().window);
         ActiveGpu().window_visible = true;
+        PollEvents();
     }
 }
 

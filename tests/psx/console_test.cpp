@@ -104,7 +104,7 @@ void TestIndependentMemoryCards()
     const int fd = mc_a.Open("bu00:SAVE_A", (1 << 16) | kFlagCreat);
     CHECK(fd >= 0);
     const char payload[] = "ALPHA";
-    CHECK(mc_a.Write(fd, payload, sizeof(payload)) == static_cast<long>(sizeof(payload)));
+    CHECK(mc_a.Write(fd, payload, sizeof(payload)) == static_cast<std::int32_t>(sizeof(payload)));
     CHECK(mc_a.Close(fd) == 0);
 
     MemCardDirEntry entry{};
@@ -151,7 +151,7 @@ void TestIndependentEventKernelsAndConsole()
     k1.VBlank();
     CHECK(g_vsync_cb_hits == 1);
 
-    const long ev = k1.OpenEvent(0xF0000001U, 0x1000U, 0x2000, nullptr);
+    const std::int32_t ev = k1.OpenEvent(0xF0000001U, 0x1000U, 0x2000, nullptr);
     CHECK(ev != -1 && k1.EnableEvent(ev) == 1);
     std::vector<std::uint8_t> vs_snap;
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));

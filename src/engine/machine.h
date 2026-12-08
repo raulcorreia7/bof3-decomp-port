@@ -27,7 +27,7 @@ struct Pads
 struct VBlankStep
 {
     std::uint64_t vsync = 0;
-    long frame = 0;
+    std::int64_t frame = 0;
     bool presented = false;
     bool running = false;
 };
@@ -73,7 +73,7 @@ public:
 
     [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 
-    [[nodiscard]] long FrameCount() const { return m_frame; }
+    [[nodiscard]] std::int64_t FrameCount() const { return m_frame; }
 
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
 
@@ -82,7 +82,7 @@ private:
 
     OverlayRegistry m_overlays;
     std::uint64_t m_vsync = 0;
-    long m_frame = 0;
+    std::int64_t m_frame = 0;
     bool m_running = true;
 };
 

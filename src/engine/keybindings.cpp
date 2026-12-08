@@ -466,8 +466,8 @@ bool ParseRouteWord(std::string_view word, RoutePress& out)
         return false;
     }
     std::uint16_t mask = 0;
-    long from = 0;
-    long until = 0;
+    std::int64_t from = 0;
+    std::int64_t until = 0;
     if (!ParseExact(word.substr(0, at), mask, kHexBase) ||
         !ParseExact(word.substr(at + 1, dash - (at + 1)), from, kDecimalBase) ||
         !ParseExact(word.substr(dash + 1), until, kDecimalBase))
@@ -786,9 +786,9 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
     return true;
 }
 
-std::uint16_t SampleInputScript(const InputScript& script, long frame, long vsync)
+std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame, std::int64_t vsync)
 {
-    const long tick = script.clock == RouteClock::VSync ? vsync : frame;
+    const std::int64_t tick = script.clock == RouteClock::VSync ? vsync : frame;
     std::uint16_t buttons = 0;
     for (const RoutePress& press : script.presses)
     {

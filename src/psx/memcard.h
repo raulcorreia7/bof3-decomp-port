@@ -68,10 +68,11 @@ public:
     std::int32_t Format(const char* fs);
 
     int Open(const char* devname, int flag);
-    long Read(int fd, void* buf, std::size_t count, RaiseEventFn fallback_raise = nullptr);
-    long Write(int fd, const void* buf, std::size_t count, RaiseEventFn fallback_raise = nullptr);
+    std::int32_t Read(int fd, void* buf, std::size_t count, RaiseEventFn fallback_raise = nullptr);
+    std::int32_t Write(int fd, const void* buf, std::size_t count,
+                       RaiseEventFn fallback_raise = nullptr);
     int Close(int fd);
-    unsigned long Lseek(int fd, std::uint32_t offset, int flag);
+    std::uint32_t Lseek(int fd, std::uint32_t offset, int flag);
 
     [[nodiscard]] static constexpr std::size_t SnapshotSize() noexcept
     {
@@ -120,8 +121,8 @@ private:
     bool AdvanceSearch(MemCardDirEntry& out_entry);
     int CreateCardFile(CardImage& card, int port, int existing_slot, std::string_view name,
                        int flag);
-    long TransferCardFd(int fd, void* buf, std::size_t count, bool is_write,
-                        RaiseEventFn fallback_raise);
+    std::int32_t TransferCardFd(int fd, void* buf, std::size_t count, bool is_write,
+                                RaiseEventFn fallback_raise);
 
     std::filesystem::path m_save_dir;
     std::array<CardImage, kPortCount> m_cards{};

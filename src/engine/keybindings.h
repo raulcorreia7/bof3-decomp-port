@@ -267,8 +267,8 @@ enum class RouteClock : std::uint8_t
 struct RoutePress
 {
     std::uint16_t mask = 0;
-    long from = 0;
-    long until = 0;
+    std::int64_t from = 0;
+    std::int64_t until = 0;
 };
 
 struct InputScript
@@ -303,6 +303,7 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
 
-[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, long frame, long vsync);
+[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame,
+                                              std::int64_t vsync);
 
 }

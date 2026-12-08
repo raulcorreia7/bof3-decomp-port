@@ -290,7 +290,7 @@ void CheckObserveOptions()
                "image:emi/title/game/01", "--shot", "10,20", "--vram-dump"});
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump);
-    CHECK((observed.shots == std::vector<long>{10, 20}) && observed.internal_res == 1);
+    CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
 }

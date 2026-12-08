@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -37,7 +38,7 @@ struct Sink
     LogLevel last_level = LogLevel::Info;
     std::string last_category;
     std::string last_message;
-    long repeats = 0;
+    std::int64_t repeats = 0;
 };
 
 Sink& Instance()

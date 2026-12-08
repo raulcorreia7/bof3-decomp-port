@@ -42,11 +42,11 @@ public:
 private:
     struct LoadedImage
     {
-        long frame = 0;
+        std::int64_t frame = 0;
         const char* image = nullptr;
     };
 
-    void WriteShot(long frame);
+    void WriteShot(std::int64_t frame);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJson(int status, const char* reason) const;
     static void WatchdogLoop(SessionObserver* self);
@@ -58,7 +58,7 @@ private:
     DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
-    std::atomic<long> m_frame{0};
+    std::atomic<std::int64_t> m_frame{0};
     std::clock_t m_last_clock = 0;
     std::vector<double> m_frame_cpu_ms;
     std::vector<std::string> m_shots;

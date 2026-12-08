@@ -270,7 +270,9 @@ void RenderGpuDialogFrame(GpuDialogContext& ctx)
         return;
     }
     SDL_GPUTexture* swapchain = nullptr;
-    if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ctx.window, &swapchain, nullptr, nullptr) &&
+    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ctx.window);
+    if ((wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U &&
+        SDL_AcquireGPUSwapchainTexture(cmd, ctx.window, &swapchain, nullptr, nullptr) &&
         swapchain != nullptr)
     {
         ImGui_ImplSDLGPU3_PrepareDrawData(dd, cmd);

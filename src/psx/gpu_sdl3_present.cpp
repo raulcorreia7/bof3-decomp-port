@@ -258,6 +258,7 @@ void PresentFrame()
     {
         return;
     }
+    PollEvents();
     if (SDL_GetAtomicInt(&ActiveGpu().in_background) != 0)
     {
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
@@ -269,13 +270,15 @@ void PresentFrame()
     {
         return;
     }
-    if (ActiveGpu().swapchain_ok)
+    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGpu().window);
+    const bool surface_visible =
+        ActiveGpu().window_visible && (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
+    if (ActiveGpu().swapchain_ok && surface_visible)
     {
         SDL_GPUTexture* swapchain = nullptr;
         Uint32 sc_w = 0;
         Uint32 sc_h = 0;
-        if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w,
-                                                  &sc_h) &&
+        if (SDL_AcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h) &&
             swapchain != nullptr)
         {
             PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);

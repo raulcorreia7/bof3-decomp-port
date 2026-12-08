@@ -17,6 +17,7 @@
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
 #include "engine/doctor.h"
+#include "engine/flight_recorder.h"
 #include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
@@ -158,6 +159,7 @@ struct Session
     const Game* game = nullptr;
     Options options;
     Settings settings;
+    std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
@@ -167,6 +169,7 @@ struct Session
     InputScript script;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
+    std::int64_t next_flight_snapshot_frame = 1;
     bool turbo_confirm_phase = false;
 
     psx::Console console;
@@ -176,6 +179,7 @@ struct Session
     AudioRecorder audio_out;
     SpuLogger spu_log;
     DigestLogger digest_log;
+    FlightRecorder flight;
     SessionObserver observer;
     OverlayController overlay;
 };
@@ -186,6 +190,7 @@ void Shutdown(int status, const char* why)
 {
     if (s_session != nullptr)
     {
+        s_session->flight.Stop();
         s_session->overlay.Close();
     }
     psx::ShutdownKernel();
@@ -699,8 +704,22 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
-VBlankStep StepBatch(Machine& machine, DigestLogger& digest_log, const Pads& pads,
-                     unsigned substeps, bool present_last)
+void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    if (!step.presented || step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
+    {
+        return;
+    }
+    auto& buf = app.flight.NextSnapshotBuffer();
+    if (machine.CaptureSnapshotBytes(buf) == psx::SnapshotError::Ok)
+    {
+        app.flight.PublishSnapshot(step.vsync, step.frame);
+        app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
+    }
+}
+
+VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
+                     bool present_last)
 {
     VBlankStep step{.vsync = machine.VSync(),
                     .frame = machine.FrameCount(),
@@ -709,10 +728,12 @@ VBlankStep StepBatch(Machine& machine, DigestLogger& digest_log, const Pads& pad
     bool any_presented = false;
     for (unsigned s = 0; s < substeps; ++s)
     {
+        app.flight.RecordVBlank(machine.VSync(), pads.port1);
         step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), substeps);
-        if (digest_log.IsOpen() && step.running)
+        app.flight.NoteFrame(step.frame);
+        if (app.digest_log.IsOpen() && step.running)
         {
-            digest_log.RecordVBlank(step.vsync);
+            app.digest_log.RecordVBlank(step.vsync);
         }
         any_presented = any_presented || step.presented;
         if (!step.running)
@@ -721,6 +742,10 @@ VBlankStep StepBatch(Machine& machine, DigestLogger& digest_log, const Pads& pad
         }
     }
     step.presented = any_presented;
+    if (step.running)
+    {
+        MaybeCaptureFlightSnapshot(app, machine, step);
+    }
     return step;
 }
 
@@ -744,7 +769,7 @@ void RunGameUncapped(Session& app, Machine& machine, std::chrono::steady_clock::
     while (!psx::QuitRequested())
     {
         const auto sim_start = std::chrono::steady_clock::now();
-        const VBlankStep step = StepBatch(machine, app.digest_log, pads, 1U, true);
+        const VBlankStep step = StepBatch(app, machine, pads, 1U, true);
         if (!step.running)
         {
             break;
@@ -916,9 +941,11 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         }
         if (app.overlay.IsPaused())
         {
+            app.flight.SetPaused(true);
             StepPausedPacedFrame(app, clock, latched_port1, pads, prev_clock_tp, prev_frame_tp);
             continue;
         }
+        app.flight.SetPaused(false);
         clock.SetPaused(false);
         const bool uncapped_ff = IsUncappedPacedMode(app);
         const auto sim_start = std::chrono::steady_clock::now();
@@ -933,7 +960,7 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
             SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
             continue;
         }
-        const VBlankStep step = StepBatch(machine, app.digest_log, pads, vblanks, false);
+        const VBlankStep step = StepBatch(app, machine, pads, vblanks, false);
         if (!step.running)
         {
             break;
@@ -961,6 +988,37 @@ void RunGame(Session& app, Machine& machine, std::chrono::steady_clock::time_poi
     }
 }
 
+std::filesystem::path ResolveCrashRoot(const Session& app)
+{
+    if (!app.options.crash_dir.empty())
+    {
+        return app.options.crash_dir;
+    }
+    if (!app.options.out_dir.empty())
+    {
+        return app.options.out_dir;
+    }
+    if (!app.data_dir.empty())
+    {
+        return app.data_dir / "crashes";
+    }
+    return "crashes";
+}
+
+void StartFlightRecorder(Session& app, const psx::DiscSource& disc)
+{
+    const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
+    app.flight.Start(FlightRecorderConfig{
+        .crash_root = ResolveCrashRoot(app),
+        .executable = app.executable,
+        .disc = disc_path,
+        .record_input_out = app.options.record_input,
+        .hang_timeout_seconds = app.options.hang_timeout,
+        .install_handlers = true,
+        .on_hang_exit = &ObserveFinish,
+    });
+}
+
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
@@ -973,6 +1031,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     {
         return kUsageExitCode;
     }
+    StartFlightRecorder(app, *disc);
     const auto machine = Machine::Boot(*disc, *app.game, Shutdown);
     if (!machine)
     {
@@ -1030,6 +1089,7 @@ int Run(int argc, char** argv, const Game& game)
     const auto started = std::chrono::steady_clock::now();
     auto app = std::make_unique<Session>();
     app->game = &game;
+    app->executable = argc > 0 ? std::filesystem::path(argv[0]) : std::filesystem::path("bof3");
     app->options = ParseOptions(argc, argv);
     if (app->options.help || app->options.help_all)
     {

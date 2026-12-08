@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #if defined(_WIN32)
 #define CORE_PLATFORM_WINDOWS 1
@@ -96,10 +98,32 @@
 namespace core
 {
 
+using CrashHandlerFn = void (*)(const char* reason, std::span<const std::uintptr_t> stack);
+
 bool IsStderrTty();
 
 void RecordObservedThread();
 
 std::span<const std::uintptr_t> SampleObservedThreadStack();
+
+std::size_t CaptureCurrentStack(std::span<std::uintptr_t> out) noexcept;
+
+void InstallCrashHandlers(CrashHandlerFn handler);
+
+void UninstallCrashHandlers();
+
+bool MakeDirectoryRaw(const char* path) noexcept;
+
+int OpenWriteFileRaw(const char* path) noexcept;
+
+void WriteBytesRaw(int fd, std::span<const char> data) noexcept;
+
+void WriteTextRaw(int fd, std::string_view text) noexcept;
+
+void WriteStderrRaw(std::string_view text) noexcept;
+
+void CloseFileRaw(int fd) noexcept;
+
+void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 
 }

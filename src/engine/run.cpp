@@ -28,7 +28,7 @@
 #include "engine/overlay_registry.h"
 #include "engine/save_cli.h"
 #include "engine/save_states.h"
-#include "input_state.h"
+#include "engine/sdl_input.h"
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
@@ -174,7 +174,7 @@ struct Session
 
     psx::Console console;
     MetricsTracker metrics;
-    InputManager input;
+    CSdlInput input;
     WindowController window;
     AudioRecorder audio_out;
     SpuLogger spu_log;

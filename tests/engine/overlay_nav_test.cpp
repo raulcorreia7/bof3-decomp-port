@@ -221,9 +221,9 @@ void CheckVideoMenuNavParity()
     CHECK(dpad.aspect_mode == 1);
     CHECK(stick.aspect_mode == 1);
     CHECK(arrows.aspect_mode == 1);
-    CHECK(dpad.internal_res == 1U);
-    CHECK(stick.internal_res == 1U);
-    CHECK(arrows.internal_res == 1U);
+    CHECK(dpad.internal_res == 2U);
+    CHECK(stick.internal_res == 2U);
+    CHECK(arrows.internal_res == 2U);
 }
 
 struct SaveTrace

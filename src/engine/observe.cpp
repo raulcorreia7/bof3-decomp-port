@@ -1,11 +1,12 @@
 #include "observe.h"
 
-#include "psx/backend.h"
 #include "psx/psyq_ext.h"
+#include "psx/video.h"
 
 #include "audio_out.h"
 #include "core/log.h"
 #include "core/platform.h"
+#include "core/raii.h"
 #include "engine/digest_log.h"
 #include "engine/flight_recorder.h"
 #include "engine/images.h"
@@ -58,29 +59,34 @@ template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& r
     return out;
 }
 
-bool SavePng(const std::filesystem::path& path, unsigned char* rgb, int width, int x, int y, int w,
-             int h)
+struct SurfaceDeleter
 {
-    unsigned char* origin = rgb + ((static_cast<std::ptrdiff_t>(y) * width + x) * kBytesPerPixel);
-    SDL_Surface* surface =
-        SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGB24, origin, width * kBytesPerPixel);
-    const bool ok = surface != nullptr && SDL_SavePNG(surface, path.string().c_str());
-    SDL_DestroySurface(surface);
-    std::free(rgb);
-    return ok;
+    void operator()(SDL_Surface* surface) const noexcept { SDL_DestroySurface(surface); }
+};
+
+using UniqueSurface = core::UniqueHandle<SDL_Surface, SurfaceDeleter>;
+
+bool SavePng(const std::filesystem::path& path, core::UniqueMalloc<unsigned char> rgb, int width,
+             int x, int y, int w, int h)
+{
+    unsigned char* origin =
+        rgb.get() + ((static_cast<std::ptrdiff_t>(y) * width + x) * kBytesPerPixel);
+    const UniqueSurface surface(
+        SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGB24, origin, width * kBytesPerPixel));
+    return surface && SDL_SavePNG(surface.get(), path.string().c_str());
 }
 
 bool WriteVramPng(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocVramDump(width, height);
-    if (rgb == nullptr)
+    core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
+    if (!rgb)
     {
         return false;
     }
     const int scale = std::max(1, width / kVramWidth);
-    return SavePng(path, rgb, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
+    return SavePng(path, std::move(rgb), width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
 }
 
 double Percentile(std::vector<double> samples, double p)
@@ -131,9 +137,9 @@ void SessionObserver::WriteShot(std::int64_t frame)
 {
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocCapturedCompositeFrame(width, height);
+    core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
     const auto path = m_options->out_dir / ("shot-" + std::to_string(frame) + ".png");
-    if (rgb != nullptr && SavePng(path, rgb, width, 0, 0, width, height))
+    if (rgb && SavePng(path, std::move(rgb), width, 0, 0, width, height))
     {
         m_shots.push_back(path.string());
     }

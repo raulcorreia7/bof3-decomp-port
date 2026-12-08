@@ -1,18 +1,22 @@
 #include "psx/host_platform.h"
 
 #include "psx/audio.h"
-#include "psx/backend.h"
 
 #include "core/log.h"
 #include "core/platform.h"
 #include "core/raii.h"
 #include <SDL3/SDL.h>
+#include <psyz/input.h>
 #include <psyz/overlay_sdl3.h>
 #include <psyz/system.h>
 
 #include <array>
+#include <cstdarg>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <span>
 
 namespace psx::gpu_detail
 {
@@ -22,7 +26,16 @@ void ResetGpuState();
 void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
-} // namespace psx::gpu_detail
+}
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    std::intptr_t VSyncCallbacks(int ch, void (*f)());
+    int GetVideoMode(void);
+}
+
+// NOLINTEND(readability-identifier-naming)
 
 namespace psx
 {
@@ -330,7 +343,47 @@ void ShutdownPlatform()
     ShutdownHostPlatform();
 }
 
-} // namespace psx
+void SetWindowTitle(const char* title)
+{
+    if (title == nullptr)
+    {
+        return;
+    }
+    std::strncpy(s_host.title.data(), title, s_host.title.size() - 1U);
+    s_host.title.back() = '\0';
+    if (s_host.window)
+    {
+        SDL_SetWindowTitle(s_host.window.get(), s_host.title.data());
+    }
+}
+
+OverlaySdlEventFn SetOverlaySdlEventCallback(OverlaySdlEventFn callback)
+{
+    return Psyz_OverlayEvent_SDL3(callback);
+}
+
+bool IsPalVideoMode()
+{
+    return GetVideoMode() != 0;
+}
+
+void SetPadBuffer(int port, std::span<const char> buffer)
+{
+    static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));
+    Psyz_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
+}
+
+void SetVSyncHook(void (*callback)())
+{
+    Psyz_SetVSyncCb(callback);
+}
+
+void SetVSyncChannelCallback(int channel, void (*callback)())
+{
+    VSyncCallbacks(channel, callback);
+}
+
+}
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -374,12 +427,7 @@ extern "C"
 
     void Psyz_SetTitle(const char* str)
     {
-        std::strncpy(psx::s_host.title.data(), str, psx::s_host.title.size() - 1U);
-        psx::s_host.title.back() = '\0';
-        if (psx::s_host.window)
-        {
-            SDL_SetWindowTitle(psx::s_host.window.get(), psx::s_host.title.data());
-        }
+        psx::SetWindowTitle(str);
     }
 
     int Psyz_QuitRequested(void)
@@ -392,6 +440,42 @@ extern "C"
         PsyzOverlayEventCB_SDL3 prev = psx::s_host.legacy_event_cb;
         psx::s_host.legacy_event_cb = cb;
         return prev;
+    }
+
+    // NOLINTNEXTLINE(cert-dcl50-cpp)
+    void psyz_log(unsigned int level, const char* file, unsigned int line, const char* func,
+                  const char* fmt, ...)
+    {
+        core::LogLevel mapped = core::LogLevel::Error;
+        if (level == 0U)
+        {
+            mapped = core::LogLevel::Debug;
+        }
+        else if (level == 1U)
+        {
+            mapped = core::LogLevel::Info;
+        }
+        else if (level == 2U)
+        {
+            mapped = core::LogLevel::Warn;
+        }
+        if (mapped > core::Log::GetLevel())
+        {
+            return;
+        }
+        constexpr std::size_t kLogBufSize = 1024U;
+        std::array<char, kLogBufSize> buf{};
+        va_list args;
+        va_start(args, fmt);
+        const int n = std::vsnprintf(buf.data(), buf.size(), fmt, args);
+        va_end(args);
+        if (n < 0)
+        {
+            buf[0] = '\0';
+        }
+        const char* safe_file = file != nullptr ? file : "";
+        const char* safe_func = func != nullptr ? func : "";
+        core::Log::Print(mapped, "psyz", "[{}:{}][{}] {}", safe_file, line, safe_func, buf.data());
     }
 }
 // NOLINTEND(readability-identifier-naming)

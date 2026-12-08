@@ -88,7 +88,7 @@ bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     return ActiveConsole()->events.RestoreVSyncSnapshot(data);
 }
 
-} // namespace psx
+}
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

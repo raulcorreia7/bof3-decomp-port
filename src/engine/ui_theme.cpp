@@ -61,16 +61,13 @@ constexpr float kButtonMinHeight = 36.0F;
 constexpr int kStyledButtonColors = 4;
 constexpr ImVec4 kModalDimColor{0.02F, 0.02F, 0.03F, 0.72F};
 
-ImFont* AddMergedFont(ImGuiIO& io, const CompressedFontData& base_font, float size_px)
+ImFont* AddMergedFont(ImGuiIO& io, const char* base_font_b85, float size_px)
 {
     ImFontConfig base_cfg;
-    base_cfg.FontDataOwnedByAtlas = false;
-    ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(
-        base_font.words.data(), static_cast<int>(base_font.compressed_size), size_px, &base_cfg);
+    ImFont* font =
+        io.Fonts->AddFontFromMemoryCompressedBase85TTF(base_font_b85, size_px, &base_cfg);
 
-    const CompressedFontData icons = FontPromptIcons();
     ImFontConfig icon_cfg;
-    icon_cfg.FontDataOwnedByAtlas = false;
     icon_cfg.MergeMode = true;
     icon_cfg.GlyphOffset = ImVec2(0.0F, kPromptGlyphOffsetY);
     static constexpr std::array<ImWchar, 3> kPromptRanges = {
@@ -78,9 +75,8 @@ ImFont* AddMergedFont(ImGuiIO& io, const CompressedFontData& base_font, float si
         glyphs::kPromptRangeEnd,
         0U,
     };
-    io.Fonts->AddFontFromMemoryCompressedTTF(icons.words.data(),
-                                             static_cast<int>(icons.compressed_size), size_px,
-                                             &icon_cfg, kPromptRanges.data());
+    io.Fonts->AddFontFromMemoryCompressedBase85TTF(FontPromptIconsBase85(), size_px, &icon_cfg,
+                                                   kPromptRanges.data());
     return font;
 }
 
@@ -296,10 +292,10 @@ UiFonts LoadUiFonts(ImGuiIO& io)
 {
     io.Fonts->Clear();
     UiFonts fonts{};
-    fonts.regular = AddMergedFont(io, FontInterRegular(), kRegularFontPx);
-    fonts.semibold = AddMergedFont(io, FontInterSemiBold(), kRegularFontPx);
-    fonts.title = AddMergedFont(io, FontInterSemiBold(), kTitleFontPx);
-    fonts.small = AddMergedFont(io, FontInterRegular(), kSmallFontPx);
+    fonts.regular = AddMergedFont(io, FontInterRegularBase85(), kRegularFontPx);
+    fonts.semibold = AddMergedFont(io, FontInterSemiBoldBase85(), kRegularFontPx);
+    fonts.title = AddMergedFont(io, FontInterSemiBoldBase85(), kTitleFontPx);
+    fonts.small = AddMergedFont(io, FontInterRegularBase85(), kSmallFontPx);
     io.FontDefault = fonts.regular;
     return fonts;
 }

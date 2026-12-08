@@ -596,6 +596,7 @@ void ApplyVisualPreset(Settings& settings, int preset)
     {
         settings.internal_res = kScale4x;
         settings.linear_filter = false;
+        settings.present_shader = 0;
         settings.tex_3d_filter = 0;
         settings.dither_mode = 1;
         settings.color_24bit = true;
@@ -605,6 +606,7 @@ void ApplyVisualPreset(Settings& settings, int preset)
     {
         settings.internal_res = kScale4x;
         settings.linear_filter = true;
+        settings.present_shader = 0;
         settings.tex_3d_filter = 1;
         settings.dither_mode = 1;
         settings.color_24bit = true;
@@ -614,15 +616,17 @@ void ApplyVisualPreset(Settings& settings, int preset)
     {
         settings.internal_res = 2U;
         settings.linear_filter = true;
+        settings.present_shader = kPostCrt;
         settings.tex_3d_filter = 0;
         settings.dither_mode = 0;
         settings.color_24bit = false;
-        settings.post_shader = kPostCrt;
+        settings.post_shader = 0;
     }
     else
     {
         settings.internal_res = 1U;
         settings.linear_filter = false;
+        settings.present_shader = 1;
         settings.tex_3d_filter = 0;
         settings.dither_mode = 0;
         settings.color_24bit = false;
@@ -672,13 +676,9 @@ bool DrawVideoRenderCard(const UiFonts& fonts, Settings& settings)
                                                                      "Fill"};
         changed |= DrawChoiceRow("Aspect Ratio", &settings.aspect_mode, kAspectLabels);
 
-        int filter_idx = settings.linear_filter ? 1 : 0;
-        static constexpr std::array<const char*, 2> kFilterLabels = {"Nearest", "Bilinear"};
-        if (DrawChoiceRow("Display Scaling", &filter_idx, kFilterLabels))
-        {
-            settings.linear_filter = (filter_idx == 1);
-            changed = true;
-        }
+        static constexpr std::array<const char*, 4> kPresentLabels = {"Sharp Bilinear", "Nearest",
+                                                                      "CRT-Scanline", "LCD-Grid"};
+        changed |= DrawChoiceRow("Present Shader", &settings.present_shader, kPresentLabels);
         static constexpr std::array<const char*, 3> kTex3dLabels = {"Nearest (2D+3D)", "Bilinear",
                                                                     "Sharp Bilinear"};
         changed |= DrawChoiceRow("3D Texture Filter", &settings.tex_3d_filter, kTex3dLabels);

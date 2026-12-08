@@ -1,6 +1,6 @@
 #include "psx/movie.h"
 
-#include "psx/backend.h"
+#include "psx/audio.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"

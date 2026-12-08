@@ -1,15 +1,19 @@
 #include "engine/overlay.h"
 
-#include "psx/backend.h"
+#include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/disc_source.h"
 #include "psx/host_platform.h"
 #include "psx/snapshot.h"
+#include "psx/video.h"
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/raii.h"
 #include "core/sys_stats.h"
+#include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
+#include "engine/game.h"
 #include "engine/input_state.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -19,9 +23,11 @@
 #include "engine/ui_fonts.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
-#include "window_state.h"
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_surface.h>
@@ -42,6 +48,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -90,6 +97,24 @@ constexpr float kSystemCardPad = 16.0F;
 constexpr float kSystemCardRounding = 12.0F;
 constexpr float kSectionGap = 6.0F;
 constexpr float kModalGap = 12.0F;
+constexpr std::uint64_t kSettingsDebounceNs = 300000000ULL;
+constexpr std::uint64_t kMetricsRefreshNs = 250000000ULL;
+
+struct SdlSurfaceDeleter
+{
+    void operator()(SDL_Surface* surf) const noexcept
+    {
+        if (surf != nullptr)
+        {
+            SDL_DestroySurface(surf);
+        }
+    }
+};
+
+using UniqueSurface = core::UniqueHandle<SDL_Surface, SdlSurfaceDeleter>;
+using GpuTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using GpuTransferBufferHandle =
+    core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
 
 enum class OverlayTab : std::uint8_t
 {
@@ -128,11 +153,26 @@ enum class OverlayMode : std::uint8_t
     QuickPause,
 };
 
-} // namespace
+struct BootPromptState
+{
+    std::string title;
+    std::string subtitle;
+    std::string message;
+    std::string log_path;
+    std::mutex dialog_mutex;
+    std::filesystem::path pending_path;
+    const DiscCheck* check = nullptr;
+    bool accepted = false;
+    bool dismissed = false;
+};
+
+}
 
 struct OverlayState
 {
     OverlayConfig cfg;
+    BootPhase boot_phase = BootPhase::Running;
+    BootPromptState boot;
     bool installed = false;
     bool gpu_ready = false;
     SDL_Window* window = nullptr;
@@ -156,7 +196,11 @@ struct OverlayState
 
     int active_slot = 1;
     std::array<SaveSlotCard, kSaveStateSlotCount> slots{};
+    std::array<GpuTextureHandle, kSaveStateSlotCount> slot_textures{};
     std::array<bool, kSaveStateSlotCount> slot_dirty{};
+    bool settings_save_dirty = false;
+    std::uint64_t settings_save_deadline_ns = 0U;
+    std::uint64_t last_metrics_refresh_ns = 0U;
 
     Keybindings bindings = DefaultKeybindings();
     RebindState rebind{};
@@ -276,6 +320,20 @@ void ApplyOverlayRuntimeSettings()
     SyncEffectiveFastCdLoad();
 }
 
+void FlushPendingSettingsSave(bool force, std::uint64_t now_ns)
+{
+    if (!Ov().settings_save_dirty || Ov().cfg.settings == nullptr)
+    {
+        return;
+    }
+    if (!force && now_ns < Ov().settings_save_deadline_ns)
+    {
+        return;
+    }
+    Ov().settings_save_dirty = false;
+    (void)SaveSettings(Ov().cfg.settings_file, *Ov().cfg.settings);
+}
+
 void SaveCurrentSettings()
 {
     if (Ov().cfg.settings == nullptr)
@@ -296,7 +354,8 @@ void SaveCurrentSettings()
         Ov().rewind = psx::RewindBuffer(psx::RewindConfig{.max_memory_bytes = want_bytes});
         Ov().metrics.rewind_budget_mb = static_cast<float>(Ov().cfg.settings->rewind_buffer_mb);
     }
-    (void)SaveSettings(Ov().cfg.settings_file, *Ov().cfg.settings);
+    Ov().settings_save_dirty = true;
+    Ov().settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
 }
 
 PadDeviceState ActivePadState()
@@ -315,23 +374,15 @@ void SaveCurrentKeybindings()
 
 void ReleaseSlotTextures()
 {
-    if (Ov().device == nullptr)
+    for (std::size_t i = 0; i < Ov().slots.size(); ++i)
     {
-        return;
-    }
-    for (SaveSlotCard& card : Ov().slots)
-    {
-        if (card.texture != nullptr)
-        {
-            SDL_ReleaseGPUTexture(Ov().device, card.texture);
-            card.texture = nullptr;
-        }
+        Ov().slot_textures[i].Reset();
+        Ov().slots[i].texture = nullptr;
     }
 }
 
 void RefreshSlotSummaries()
 {
-    SharedDiskWorker().Flush();
     for (int i = 0; i < kSaveStateSlotCount; ++i)
     {
         const int slot = i + 1;
@@ -341,13 +392,11 @@ void RefreshSlotSummaries()
     }
 }
 
-void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, SaveSlotCard& card)
+void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, std::size_t idx)
 {
-    if (card.texture != nullptr)
-    {
-        SDL_ReleaseGPUTexture(Ov().device, card.texture);
-        card.texture = nullptr;
-    }
+    SaveSlotCard& card = Ov().slots[idx];
+    Ov().slot_textures[idx].Reset();
+    card.texture = nullptr;
     const SaveSlotSummary& sum = card.summary;
     const std::size_t pixels = static_cast<std::size_t>(sum.thumb_w) * sum.thumb_h;
     if (!sum.occupied || sum.corrupted || pixels == 0U || sum.thumb_rgb.size() < pixels * kRgbBpp)
@@ -362,19 +411,22 @@ void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, SaveSlotCard& card)
     tex_info.height = sum.thumb_h;
     tex_info.layer_count_or_depth = 1;
     tex_info.num_levels = 1;
-    card.texture = SDL_CreateGPUTexture(Ov().device, &tex_info);
+    Ov().slot_textures[idx].Reset(Ov().device, SDL_CreateGPUTexture(Ov().device, &tex_info));
+    card.texture = Ov().slot_textures[idx].Get();
     if (card.texture == nullptr)
     {
         return;
     }
     const SDL_GPUTransferBufferCreateInfo tb_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                                                   static_cast<Uint32>(pixels * kRgbaBpp), 0};
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(Ov().device, &tb_info);
-    if (tb == nullptr)
+    const GpuTransferBufferHandle tb(Ov().device,
+                                     SDL_CreateGPUTransferBuffer(Ov().device, &tb_info));
+    if (!tb)
     {
         return;
     }
-    if (auto* mapped = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(Ov().device, tb, false)))
+    if (auto* mapped =
+            static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(Ov().device, tb.Get(), false)))
     {
         for (std::size_t p = 0; p < pixels; ++p)
         {
@@ -383,14 +435,13 @@ void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, SaveSlotCard& card)
             mapped[(p * kRgbaBpp) + 2U] = sum.thumb_rgb[(p * kRgbBpp) + 2U];
             mapped[(p * kRgbaBpp) + kAlphaChannel] = kOpaqueAlpha;
         }
-        SDL_UnmapGPUTransferBuffer(Ov().device, tb);
+        SDL_UnmapGPUTransferBuffer(Ov().device, tb.Get());
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{tb, 0, sum.thumb_w, sum.thumb_h};
+        const SDL_GPUTextureTransferInfo src{tb.Get(), 0, sum.thumb_w, sum.thumb_h};
         const SDL_GPUTextureRegion dst{card.texture, 0, 0, 0, 0, 0, sum.thumb_w, sum.thumb_h, 1};
         SDL_UploadToGPUTexture(copy, &src, &dst, false);
         SDL_EndGPUCopyPass(copy);
     }
-    SDL_ReleaseGPUTransferBuffer(Ov().device, tb);
 }
 
 void UploadDirtyThumbnails(SDL_GPUCommandBuffer* cmd)
@@ -404,7 +455,7 @@ void UploadDirtyThumbnails(SDL_GPUCommandBuffer* cmd)
         if (Ov().slot_dirty[i])
         {
             Ov().slot_dirty[i] = false;
-            UploadSingleThumbnail(cmd, Ov().slots[i]);
+            UploadSingleThumbnail(cmd, i);
         }
     }
 }
@@ -453,17 +504,14 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 {
     int cap_w = 0;
     int cap_h = 0;
-    unsigned char* raw = psx::AllocCapturedFrame(cap_w, cap_h);
-    if (raw == nullptr)
+    const core::UniqueMalloc<unsigned char> raw(psx::AllocCapturedFrame(cap_w, cap_h));
+    if (!raw)
     {
         return {};
     }
-    const std::span<const std::uint8_t> rgb(raw, static_cast<std::size_t>(cap_w) *
-                                                     static_cast<std::size_t>(cap_h) * kRgbBpp);
-    std::vector<std::uint8_t> thumb =
-        DownscaleRgb24(rgb, cap_w, cap_h, kSaveThumbWidth, kSaveThumbHeight);
-    std::free(raw);
-    return thumb;
+    const std::span<const std::uint8_t> rgb(
+        raw.get(), static_cast<std::size_t>(cap_w) * static_cast<std::size_t>(cap_h) * kRgbBpp);
+    return DownscaleRgb24(rgb, cap_w, cap_h, kSaveThumbWidth, kSaveThumbHeight);
 }
 
 psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
@@ -537,7 +585,6 @@ void DoLoadSlot(int slot)
         PushToast("Cannot load right now (mid-transfer or loading)", theme::kAccent);
         return;
     }
-    SharedDiskWorker().Flush();
     psx::SnapshotArchive archive;
     std::string err;
     const auto path = SaveStatePath(OverlayDataDir(), slot);
@@ -565,7 +612,6 @@ void DoDeleteSlot(int slot)
     {
         return;
     }
-    SharedDiskWorker().Flush();
     const auto path = SaveStatePath(OverlayDataDir(), slot);
     if (DeleteSaveSlotFile(path))
     {
@@ -580,12 +626,11 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
                         std::vector<std::uint8_t> pixels)
 {
     const bool dir_ok = core::EnsureParentDir(path);
-    SDL_Surface* surf =
-        dir_ok ? SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24, pixels.data(),
-                                       width * static_cast<int>(kRgbBpp))
-               : nullptr;
-    const bool ok = surf != nullptr && SDL_SavePNG(surf, path.string().c_str());
-    SDL_DestroySurface(surf);
+    const UniqueSurface surf(dir_ok ? SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24,
+                                                            pixels.data(),
+                                                            width * static_cast<int>(kRgbBpp))
+                                    : nullptr);
+    const bool ok = surf && SDL_SavePNG(surf.get(), path.string().c_str());
     if (ok)
     {
         core::Log::Info("video", "saved screenshot \"{}\"", path.string());
@@ -605,16 +650,15 @@ void DoScreenshot()
     }
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocCapturedCompositeFrame(width, height);
-    if (rgb == nullptr)
+    const core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
+    if (!rgb)
     {
         PushToast("Screenshot capture failed", theme::kDanger);
         return;
     }
     const std::size_t byte_count =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kRgbBpp;
-    std::vector<std::uint8_t> pixels(rgb, rgb + byte_count);
-    std::free(rgb);
+    std::vector<std::uint8_t> pixels(rgb.get(), rgb.get() + byte_count);
     const std::time_t now = std::time(nullptr);
     std::tm tm_val{};
 #ifdef _WIN32
@@ -1491,8 +1535,28 @@ void RefreshMetricsTracker()
     Ov().metrics.summary = Ov().cfg.metrics->ComputeSummary();
 }
 
-void RefreshLiveMetrics()
+bool IsMetricsOverlayVisible()
 {
+    if (Ov().mode == OverlayMode::MainMenu && Ov().tab == OverlayTab::Performance)
+    {
+        return true;
+    }
+    return Ov().cfg.settings != nullptr && Ov().cfg.settings->metrics_hud_mode > 0 &&
+           Ov().mode != OverlayMode::MainMenu;
+}
+
+void RefreshLiveMetrics(std::uint64_t now_ns)
+{
+    if (!IsMetricsOverlayVisible())
+    {
+        return;
+    }
+    if (Ov().last_metrics_refresh_ns != 0U &&
+        (now_ns - Ov().last_metrics_refresh_ns) < kMetricsRefreshNs)
+    {
+        return;
+    }
+    Ov().last_metrics_refresh_ns = now_ns;
     const psx::VideoStats vs = psx::GetVideoStats();
     const psx::DisplayViewport vp = psx::GetDisplayViewport();
     Ov().metrics.audio = psx::GetAudioStats();
@@ -1556,6 +1620,12 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     Ov().fonts = LoadUiFonts(io);
+    if (Ov().cfg.settings != nullptr && Ov().cfg.settings->window_width > 0U &&
+        Ov().cfg.settings->window_height > 0U && !psx::IsFullscreen())
+    {
+        SDL_SetWindowSize(window, static_cast<int>(Ov().cfg.settings->window_width),
+                          static_cast<int>(Ov().cfg.settings->window_height));
+    }
     const float dpi_scale = SDL_GetWindowDisplayScale(window);
     int win_w = 0;
     int win_h = 0;
@@ -1595,6 +1665,13 @@ void HandleWindowFocusOrScale(const SDL_Event& event)
     {
         Ov().applied_ui_scale = 0.0F;
     }
+    else if (event.type == SDL_EVENT_WINDOW_RESIZED && Ov().cfg.settings != nullptr &&
+             !psx::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
+    {
+        Ov().cfg.settings->window_width = static_cast<unsigned>(event.window.data1);
+        Ov().cfg.settings->window_height = static_cast<unsigned>(event.window.data2);
+        SaveCurrentSettings();
+    }
 }
 
 bool IsInteractiveInputEvent(Uint32 type)
@@ -1616,6 +1693,24 @@ void UpdateLastInputDevice(Uint32 type)
     }
 }
 
+void HandleBootSdlEvent(const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr &&
+        Ov().boot_phase == BootPhase::Picker)
+    {
+        const std::scoped_lock lock(Ov().boot.dialog_mutex);
+        Ov().boot.pending_path = event.drop.data;
+    }
+    else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)
+    {
+        Ov().boot.dismissed = true;
+    }
+    if (Ov().gpu_ready)
+    {
+        ImGui_ImplSDL3_ProcessEvent(&event);
+    }
+}
+
 void OnSdlEvent(const SDL_Event* event, [[maybe_unused]] void* userdata)
 {
     if (s_active_ov == nullptr || event == nullptr)
@@ -1624,6 +1719,11 @@ void OnSdlEvent(const SDL_Event* event, [[maybe_unused]] void* userdata)
     }
     HandleWindowFocusOrScale(*event);
     UpdateLastInputDevice(event->type);
+    if (Ov().boot_phase != BootPhase::Running)
+    {
+        HandleBootSdlEvent(*event);
+        return;
+    }
     if (Ov().rebind.active)
     {
         if (Ov().rebind.HandleSdlEvent(event, Ov().bindings))
@@ -1723,23 +1823,106 @@ void DrawRadialMode()
     }
 }
 
-void DrawActiveOverlayLayers(float dt)
+void OnBootDialogResult(void* userdata, const char* const* filelist, int filter)
 {
-    DrawMainMenuShell();
-    UpdateMenuGamepadShortcuts();
+    (void)filter;
+    auto* boot = static_cast<BootPromptState*>(userdata);
+    if (boot == nullptr || filelist == nullptr || filelist[0] == nullptr)
+    {
+        return;
+    }
+    const std::scoped_lock lock(boot->dialog_mutex);
+    boot->pending_path = filelist[0];
+}
 
-    if (Ov().mode == OverlayMode::RewindBar)
+void DrawBootPickerButtons()
+{
+    constexpr float kButtonWidth = 170.0F;
+    constexpr float kButtonHeight = 36.0F;
+    static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {{
+        {"PlayStation disc images", "cue;bin;iso;img"},
+        {"All files", "*"},
+    }};
+    if (ImGui::Button("Choose Disc Image...", ImVec2(kButtonWidth, kButtonHeight)))
     {
-        DrawRewindMode(dt);
+        SDL_ShowOpenFileDialog(OnBootDialogResult, &Ov().boot, Ov().window, kFilters.data(),
+                               static_cast<int>(kFilters.size()), nullptr, false);
     }
-    else if (Ov().mode == OverlayMode::Radial)
+    ImGui::SameLine();
+    if (ImGui::Button("Choose Folder...", ImVec2(kButtonWidth, kButtonHeight)))
     {
-        DrawRadialMode();
+        SDL_ShowOpenFolderDialog(OnBootDialogResult, &Ov().boot, Ov().window, nullptr, false);
     }
-    else if (Ov().mode == OverlayMode::QuickPause)
+    ImGui::SameLine();
+    if (ImGui::Button("Quit", ImVec2(0.0F, kButtonHeight)))
     {
-        DrawPausedPill(Ov().fonts);
+        Ov().boot.dismissed = true;
     }
+}
+
+void DrawBootFatalButtons()
+{
+    constexpr float kButtonWidth = 170.0F;
+    constexpr float kButtonHeight = 36.0F;
+    if (!Ov().boot.log_path.empty())
+    {
+        if (ImGui::Button("Copy Log Path", ImVec2(kButtonWidth, kButtonHeight)))
+        {
+            SDL_SetClipboardText(Ov().boot.log_path.c_str());
+        }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Close", ImVec2(kButtonWidth, kButtonHeight)))
+    {
+        Ov().boot.dismissed = true;
+    }
+}
+
+void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
+                       std::string_view message, bool is_fatal)
+{
+    constexpr float kCardWidth = 540.0F;
+    constexpr float kCardPad = 24.0F;
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                        ImGuiWindowFlags_NoResize |
+                                        ImGuiWindowFlags_AlwaysAutoResize;
+
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(display.x * kHalf, display.y * kHalf), ImGuiCond_Always,
+                            ImVec2(kHalf, kHalf));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(kCardWidth, 0.0F), ImVec2(kCardWidth, display.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kCardPad, kCardPad));
+    if (ImGui::Begin("##boot_card", nullptr, kFlags))
+    {
+        PushUiFont(Ov().fonts.title);
+        ImGui::TextUnformatted(heading.data(), heading.data() + heading.size());
+        PopUiFont(Ov().fonts.title);
+        if (!subtitle.empty())
+        {
+            ImGui::TextDisabled("%.*s", static_cast<int>(subtitle.size()), subtitle.data());
+        }
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(0.0F);
+        ImGui::TextUnformatted(message.data(), message.data() + message.size());
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (is_fatal)
+        {
+            DrawBootFatalButtons();
+        }
+        else
+        {
+            DrawBootPickerButtons();
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+void DrawHudOverlays()
+{
     if (Ov().cfg.settings != nullptr)
     {
         const float flash_damp =
@@ -1760,6 +1943,36 @@ void DrawActiveOverlayLayers(float dt)
         DrawInputDisplayHud(Ov().fonts, Ov().last_game_pad);
     }
     DrawOsdToasts(Ov().fonts, Ov().toasts);
+}
+
+void DrawActiveOverlayLayers(float dt)
+{
+    if (Ov().boot_phase == BootPhase::Picker)
+    {
+        DrawBootCardFrame(Ov().boot.title, Ov().boot.subtitle, Ov().boot.message, false);
+        return;
+    }
+    if (Ov().boot_phase == BootPhase::Fatal)
+    {
+        DrawBootCardFrame(Ov().boot.title, Ov().boot.subtitle, Ov().boot.message, true);
+        return;
+    }
+    DrawMainMenuShell();
+    UpdateMenuGamepadShortcuts();
+
+    if (Ov().mode == OverlayMode::RewindBar)
+    {
+        DrawRewindMode(dt);
+    }
+    else if (Ov().mode == OverlayMode::Radial)
+    {
+        DrawRadialMode();
+    }
+    else if (Ov().mode == OverlayMode::QuickPause)
+    {
+        DrawPausedPill(Ov().fonts);
+    }
+    DrawHudOverlays();
 }
 
 void OnOverlayFrame()
@@ -1783,7 +1996,8 @@ void OnOverlayFrame()
                                       0.0F, kMaxFrameDtSec);
     Ov().last_tick_ns = now_ns;
     TickTimersAndToasts(dt);
-    RefreshLiveMetrics();
+    FlushPendingSettingsSave(false, now_ns);
+    RefreshLiveMetrics(now_ns);
 
     const PadDeviceState pad = ActivePadState();
     if (Ov().rebind.active && Ov().rebind.PollGamepadCapture(pad, Ov().bindings))
@@ -1938,6 +2152,7 @@ void OverlayController::Close()
         return;
     }
     s_active_ov = m_state.get();
+    FlushPendingSettingsSave(true, 0U);
     psx::SetHostEventListener(psx::HostEventPriority::Overlay, nullptr, nullptr);
     if (Ov().gpu_ready)
     {
@@ -1986,10 +2201,6 @@ void OverlayController::StepPaused()
         return;
     }
     s_active_ov = m_state.get();
-    if (Ov().cfg.window != nullptr)
-    {
-        Ov().cfg.window->Poll();
-    }
     const RouterOutput router =
         Ov().cfg.input != nullptr ? Ov().cfg.input->PollRouter() : RouterOutput{};
     HandleHotkeys(router);
@@ -2040,6 +2251,7 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetFullscreen(settings.fullscreen);
     psx::SetAspectMode(settings.aspect_mode);
     psx::SetPresentLinearFilter(settings.linear_filter);
+    psx::SetPresentShader(settings.present_shader);
     psx::SetTexture3DFilter(settings.tex_3d_filter);
     psx::SetDitherMode(settings.dither_mode);
     psx::SetColor24Bit(settings.color_24bit);
@@ -2053,6 +2265,87 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetAudioMuted(settings.muted);
     psx::SetFastCdLoad(settings.fast_cd_load);
     SetGlyphStyleOverride(settings.glyph_style);
+}
+
+bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check)
+{
+    std::unique_ptr<OverlayController> owned;
+    if (s_active_ov == nullptr)
+    {
+        psx::SetHeadlessMode(false);
+        const std::string title(game.title);
+        psx::SetWindowTitle(title.c_str());
+        owned = std::make_unique<OverlayController>();
+        OverlayConfig cfg{};
+        cfg.game = &game;
+        owned->Install(cfg);
+    }
+    auto reset_phase = core::MakeScopeExit([]() { Ov().boot_phase = BootPhase::Running; });
+    Ov().boot_phase = BootPhase::Picker;
+    Ov().boot.title = game.title;
+    Ov().boot.subtitle = std::format("{} ({})", game.region, game.serial);
+    Ov().boot.message =
+        message.empty()
+            ? std::format("Drop your {} ({}, {}) disc image or extracted folder onto this window.",
+                          game.title, game.region, game.serial)
+            : std::string(message);
+    Ov().boot.log_path.clear();
+    Ov().boot.check = &check;
+    Ov().boot.accepted = false;
+    Ov().boot.dismissed = false;
+
+    while (!Ov().boot.accepted && !Ov().boot.dismissed && !psx::QuitRequested())
+    {
+        psx::PollHostEvents();
+        std::filesystem::path candidate;
+        {
+            const std::scoped_lock lock(Ov().boot.dialog_mutex);
+            candidate = std::exchange(Ov().boot.pending_path, {});
+        }
+        if (!candidate.empty() && check)
+        {
+            const std::string err = check(candidate);
+            if (err.empty())
+            {
+                Ov().boot.accepted = true;
+                break;
+            }
+            Ov().boot.message = err;
+        }
+        psx::PresentPausedFrame();
+    }
+    return Ov().boot.accepted;
+}
+
+void RunBootFatal(const Game& game, std::string_view sentence,
+                  const std::filesystem::path& log_path)
+{
+    std::unique_ptr<OverlayController> owned;
+    if (s_active_ov == nullptr)
+    {
+        psx::SetHeadlessMode(false);
+        const std::string title(game.title);
+        psx::SetWindowTitle(title.c_str());
+        owned = std::make_unique<OverlayController>();
+        OverlayConfig cfg{};
+        cfg.game = &game;
+        owned->Install(cfg);
+    }
+    auto reset_phase = core::MakeScopeExit([]() { Ov().boot_phase = BootPhase::Running; });
+    Ov().boot_phase = BootPhase::Fatal;
+    Ov().boot.title = std::format("{} cannot start", game.title);
+    Ov().boot.subtitle = std::format("{} ({})", game.region, game.serial);
+    Ov().boot.message = std::string(sentence);
+    Ov().boot.log_path = log_path.string();
+    Ov().boot.check = nullptr;
+    Ov().boot.accepted = false;
+    Ov().boot.dismissed = false;
+
+    while (!Ov().boot.dismissed && !psx::QuitRequested())
+    {
+        psx::PollHostEvents();
+        psx::PresentPausedFrame();
+    }
 }
 
 }

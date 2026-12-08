@@ -1,6 +1,7 @@
 #pragma once
 
-#include "psx/backend.h"
+#include "psx/audio.h"
+#include "psx/video.h"
 
 #include "engine/keybindings.h"
 #include "engine/metrics.h"

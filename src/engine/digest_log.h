@@ -6,6 +6,7 @@
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/platform.h"
+#include "core/raii.h"
 #include "engine/images.h"
 
 #include <cstddef>
@@ -151,16 +152,16 @@ public:
     void RecordVBlank(std::uint64_t frame);
     void Close();
 
-    [[nodiscard]] bool IsOpen() const noexcept { return m_log != nullptr; }
+    [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_log); }
 
 private:
     static void OnAudioTap(const std::int16_t* samples, int frames, void* userdata);
     void AccumulateAudio(const std::int16_t* samples, int frames) noexcept;
 
-    std::FILE* m_log = nullptr;
+    core::UniqueFile m_log;
     std::span<const StateRegion> m_resident_state{};
     std::vector<std::uint8_t> m_vram_buf;
     std::uint64_t m_audio_hash = core::kFnv1a64OffsetBasis;
 };
 
-} // namespace engine
+}

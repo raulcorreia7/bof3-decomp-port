@@ -1,7 +1,7 @@
 #pragma once
 
-#include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/video.h"
 
 #include "core/raii.h"
 #include <SDL3/SDL.h>
@@ -500,7 +500,7 @@ SDL_GPUTexture* PrepareRgb24();
 void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);
 
-void PresentFrame();
+void PresentFrame(bool flush_pending = true);
 unsigned char* AllocRgb24Region(int x, int y, int w, int h);
 
 }

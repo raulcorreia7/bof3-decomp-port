@@ -1,5 +1,5 @@
-#include "psx/backend.h"
 #include "psx/host_platform.h"
+#include "psx/video.h"
 
 #include "core/log.h"
 #include "core/profile.h"
@@ -202,9 +202,12 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     RenderSwapchainOverlay(cmd, swapchain);
 }
 
-SDL_GPUTexture* PrepareFrameTargets()
+SDL_GPUTexture* PrepareFrameTargets(bool flush_pending)
 {
-    Draw_FlushBuffer();
+    if (flush_pending)
+    {
+        Draw_FlushBuffer();
+    }
     ApplyPendingInternalRes();
     ApplyPendingDisplaySettings();
     if (ActiveGpu().overlay_frame_cb != nullptr)
@@ -319,12 +322,13 @@ void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
-    if (!SDL_AcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
     {
         if (!ActiveGpu().swapchain_acquire_warned)
         {
             ActiveGpu().swapchain_acquire_warned = true;
-            core::Log::Warn("psyz", "SDL_AcquireGPUSwapchainTexture failed: {}", SDL_GetError());
+            core::Log::Warn("psyz", "SDL_WaitAndAcquireGPUSwapchainTexture failed: {}",
+                            SDL_GetError());
         }
         return;
     }
@@ -338,7 +342,7 @@ void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 
 }
 
-void PresentFrame()
+void PresentFrame(bool flush_pending)
 {
     if (!ActiveGpu().device && !InitPlatform())
     {
@@ -349,7 +353,7 @@ void PresentFrame()
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
         return;
     }
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets();
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending);
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr)
     {
@@ -357,9 +361,12 @@ void PresentFrame()
     }
     PresentSwapchainIfVisible(cmd, rgb24);
     UpdateFlashDamping();
-    ActiveGpu().last_batches = ActiveGpu().frame_batches;
-    ActiveGpu().last_triangles = ActiveGpu().frame_triangles;
-    ActiveGpu().last_hazard_flushes = ActiveGpu().frame_hazard_flushes;
+    if (ActiveGpu().frame_batches > 0U || ActiveGpu().frame_triangles > 0U)
+    {
+        ActiveGpu().last_batches = ActiveGpu().frame_batches;
+        ActiveGpu().last_triangles = ActiveGpu().frame_triangles;
+        ActiveGpu().last_hazard_flushes = ActiveGpu().frame_hazard_flushes;
+    }
     ActiveGpu().frame_batches = 0;
     ActiveGpu().frame_triangles = 0;
     ActiveGpu().frame_hazard_flushes = 0;
@@ -376,7 +383,7 @@ constexpr Uint64 kPausedFallbackNs = 16666667ULL;
 
 using namespace gpu_detail;
 
-void PresentDisplay()
+void PresentDisplay(bool flush_pending)
 {
     BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
     if (ConsumeHostTimingReset())
@@ -390,7 +397,7 @@ void PresentDisplay()
         }
     }
     const std::uint64_t draw_start = SDL_GetPerformanceCounter();
-    PresentFrame();
+    PresentFrame(flush_pending);
     if (ActiveGpu().perf_freq == 0)
     {
         return;
@@ -411,7 +418,7 @@ void PresentDisplay()
 
 void PresentPausedFrame()
 {
-    PresentFrame();
+    PresentFrame(false);
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
         SDL_DelayPrecise(kPausedFallbackNs);
@@ -452,6 +459,16 @@ bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& 
     return true;
 }
 
+unsigned char* AllocVramDump(int& width, int& height)
+{
+    return Psyz_VideoAllocVramDump(&width, &height);
+}
+
+unsigned char* AllocCapturedFrame(int& width, int& height)
+{
+    return Psyz_VideoAllocCapturedFrame(&width, &height);
+}
+
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
 {
     if (!ActiveGpu().device || ActiveGpu().overlay_render_cb == nullptr)
@@ -471,7 +488,7 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     {
         return AllocCapturedFrame(width, height);
     }
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets();
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(true);
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr)
     {

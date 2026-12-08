@@ -33,12 +33,25 @@ constexpr double kMaxIntegral = 0.001;
 constexpr float kGainStep = 1.0F / static_cast<float>(AudioRingResampler::kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;
 constexpr float kMaxSample16 = 32767.0F;
+constexpr float kInvSample16Scale = 1.0F / 32768.0F;
 constexpr float kMsPerSecondF = 1000.0F;
 constexpr float kPercentScale = 100.0F;
 
 std::int16_t ClampSample(float v)
 {
     return static_cast<std::int16_t>(std::lround(std::clamp(v, kMinSample16, kMaxSample16)));
+}
+
+void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame)
+{
+    dst[0] = ClampSample(frame[0]);
+    dst[1] = ClampSample(frame[1]);
+}
+
+void WriteStereoFrame(float* dst, const std::array<float, 2>& frame)
+{
+    dst[0] = std::clamp(frame[0] * kInvSample16Scale, -1.0F, 1.0F);
+    dst[1] = std::clamp(frame[1] * kInvSample16Scale, -1.0F, 1.0F);
 }
 
 float CatmullRom(float y0, float y1, float y2, float y3, float t)
@@ -71,7 +84,8 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
 
     m_write_pos.store(0U, std::memory_order_relaxed);
     m_read_pos.store(0U, std::memory_order_relaxed);
-    m_ramp_requested.store(false, std::memory_order_relaxed);
+    m_ramp_epoch.store(0U, std::memory_order_relaxed);
+    m_seen_ramp_epoch = 0U;
     m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
     m_underrun_count.store(0U, std::memory_order_relaxed);
     m_overflow_count.store(0U, std::memory_order_relaxed);
@@ -107,7 +121,7 @@ void AudioRingResampler::SetLatencyTargetMs(int target_ms)
 
 void AudioRingResampler::ArmSmoothRamp()
 {
-    m_ramp_requested.store(true, std::memory_order_release);
+    m_ramp_epoch.fetch_add(1U, std::memory_order_release);
 }
 
 std::uint32_t AudioRingResampler::FillFrames() const
@@ -215,32 +229,31 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
     return m_base_step * (1.0 + skew);
 }
 
-void AudioRingResampler::EmitGainScaled(std::int16_t* dst, float left, float right,
-                                        float target_gain)
+AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float right,
+                                                             float target_gain)
 {
     m_cur_gain += std::clamp(target_gain - m_cur_gain, -kGainStep, kGainStep);
     m_last_sample[0] = left;
     m_last_sample[1] = right;
-    dst[0] = ClampSample(left * m_cur_gain);
-    dst[1] = ClampSample(right * m_cur_gain);
+    return {left * m_cur_gain, right * m_cur_gain};
 }
 
-void AudioRingResampler::EmitUnderrunFrame(std::int16_t* dst, float target_gain)
+AudioRingResampler::Frame AudioRingResampler::NextUnderrunFrame(float target_gain)
 {
     if (m_fade_out_rem > 0U)
     {
         const float factor =
             static_cast<float>(m_fade_out_rem - 1U) / static_cast<float>(kFadeFrames);
         --m_fade_out_rem;
-        EmitGainScaled(dst, m_fade_anchor[0] * factor, m_fade_anchor[1] * factor, target_gain);
-        return;
+        return NextGainScaled(m_fade_anchor[0] * factor, m_fade_anchor[1] * factor, target_gain);
     }
     m_last_sample = {0.0F, 0.0F};
-    EmitGainScaled(dst, 0.0F, 0.0F, target_gain);
+    return NextGainScaled(0.0F, 0.0F, target_gain);
 }
 
-void AudioRingResampler::EmitOverflowCrossfade(std::int16_t* dst, std::uint32_t& r,
-                                               std::uint32_t skip, float target_gain)
+template <typename SampleT>
+void AudioRingResampler::EmitOverflowCrossfade(SampleT* dst, std::uint32_t& r, std::uint32_t skip,
+                                               float target_gain)
 {
     for (std::uint32_t i = 0U; i < kFadeFrames; ++i)
     {
@@ -250,7 +263,8 @@ void AudioRingResampler::EmitOverflowCrossfade(std::int16_t* dst, std::uint32_t&
         const Frame new_f = ReadRingFrame(r + skip + i);
         const float left = (old_f[0] * inv) + (new_f[0] * t);
         const float right = (old_f[1] * inv) + (new_f[1] * t);
-        EmitGainScaled(&dst[static_cast<std::size_t>(i) * kChannels], left, right, target_gain);
+        WriteStereoFrame(&dst[static_cast<std::size_t>(i) * kChannels],
+                         NextGainScaled(left, right, target_gain));
     }
     r += skip + kFadeFrames;
     m_hist_primed = false;
@@ -276,8 +290,9 @@ void AudioRingResampler::EnterUnderrun(bool paused)
     }
 }
 
-void AudioRingResampler::EmitResampledFrame(std::int16_t* dst, std::uint32_t w, std::uint32_t& r,
-                                            bool paused, float target_gain, double step)
+AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w, std::uint32_t& r,
+                                                                 bool paused, float target_gain,
+                                                                 double step)
 {
     const std::uint32_t avail = w - r;
     const bool waiting_refill =
@@ -287,8 +302,7 @@ void AudioRingResampler::EmitResampledFrame(std::int16_t* dst, std::uint32_t w, 
     if (paused || waiting_refill || need_prime || need_step)
     {
         EnterUnderrun(paused);
-        EmitUnderrunFrame(dst, target_gain);
-        return;
+        return NextUnderrunFrame(target_gain);
     }
     if (m_in_underrun)
     {
@@ -326,19 +340,22 @@ void AudioRingResampler::EmitResampledFrame(std::int16_t* dst, std::uint32_t w, 
         right = (m_fade_anchor[1] * inv) + (right * alpha);
         --m_fade_in_rem;
     }
-    EmitGainScaled(dst, left, right, target_gain);
     m_frac += step;
+    return NextGainScaled(left, right, target_gain);
 }
 
-void AudioRingResampler::Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused,
-                              float target_gain)
+template <typename SampleT>
+void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused,
+                                  float target_gain)
 {
     if (out_frames == 0U)
     {
         return;
     }
-    if (m_ramp_requested.exchange(false, std::memory_order_acq_rel))
+    const std::uint32_t epoch = m_ramp_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_ramp_epoch)
     {
+        m_seen_ramp_epoch = epoch;
         m_fade_anchor = m_last_sample;
         m_fade_in_rem = kFadeFrames;
     }
@@ -362,10 +379,22 @@ void AudioRingResampler::Pull(std::int16_t* dst, std::uint32_t out_frames, bool 
     }
     for (; produced < out_frames; ++produced)
     {
-        EmitResampledFrame(&dst[static_cast<std::size_t>(produced) * kChannels], w, r, paused,
-                           target_gain, step);
+        WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
+                         NextResampledFrame(w, r, paused, target_gain, step));
     }
     m_read_pos.store(r, std::memory_order_release);
+}
+
+void AudioRingResampler::Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused,
+                              float target_gain)
+{
+    PullImpl(dst, out_frames, paused, target_gain);
+}
+
+void AudioRingResampler::PullFloat(float* dst, std::uint32_t out_frames, bool paused,
+                                   float target_gain)
+{
+    PullImpl(dst, out_frames, paused, target_gain);
 }
 
 ResamplerStats AudioRingResampler::Stats() const

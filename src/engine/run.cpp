@@ -1,4 +1,4 @@
-#include "psx/backend.h"
+#include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
@@ -8,11 +8,13 @@
 #include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
+#include "psx/video.h"
 
 #include "audio_out.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/profile.h"
+#include "core/raii.h"
 #include "engine/digest_log.h"
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
@@ -33,7 +35,6 @@
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
-#include "window_state.h"
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
@@ -180,7 +181,6 @@ struct Session
     psx::Console console;
     MetricsTracker metrics;
     CSdlInput input;
-    WindowController window;
     AudioRecorder audio_out;
     SpuLogger spu_log;
     DigestLogger digest_log;
@@ -230,7 +230,6 @@ void Shutdown(int status, const char* why)
     SharedDiskWorker().Shutdown();
     if (s_session != nullptr)
     {
-        s_session->window.Flush();
         s_session->audio_out.Close();
         s_session->spu_log.Close();
         s_session->digest_log.Close();
@@ -250,15 +249,16 @@ void Shutdown(int status, const char* why)
     constexpr std::size_t kBytesPerPixel = 3;
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocVramDump(width, height);
+    const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
     const char* path = s_session->options.dump_path.c_str();
-    std::FILE* out = rgb != nullptr ? core::OpenFile(s_session->options.dump_path, "wb") : nullptr;
-    if (out != nullptr)
+    core::UniqueFile out(rgb ? core::OpenFile(s_session->options.dump_path, "wb") : nullptr);
+    const bool ok = static_cast<bool>(out);
+    if (out)
     {
         const auto pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-        std::fprintf(out, "P6\n%d %d\n255\n", width, height);
-        std::fwrite(rgb, kBytesPerPixel, pixels, out);
-        std::fclose(out);
+        std::fprintf(out.get(), "P6\n%d %d\n255\n", width, height);
+        std::fwrite(rgb.get(), kBytesPerPixel, pixels, out.get());
+        out.reset();
         core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, path);
     }
     else
@@ -266,9 +266,8 @@ void Shutdown(int status, const char* why)
         core::Log::Error("video", "cannot write the VRAM image to \"{}\"", path);
     }
 
-    std::free(rgb);
     Shutdown(0, "--dump-vram");
-    std::_Exit(out != nullptr ? 0 : 1);
+    std::_Exit(ok ? 0 : 1);
 }
 
 Pads SoakInput(Session& app)
@@ -338,7 +337,6 @@ Pads AfterVBlank(Session& app, const VBlankStep& step, bool display_presented,
 {
     app.vsyncs = static_cast<std::int64_t>(step.vsync);
     app.frame = step.frame;
-    app.window.Poll();
     const RouterOutput router = app.input.PollRouter();
     app.overlay.AfterVBlank(router, display_presented, sample);
     Pads pads{.port1 = router.game_pad};
@@ -668,8 +666,6 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
                 return SharedDiskWorker().EnqueueAtomicWrite(
                     path, std::vector<std::uint8_t>(data.begin(), data.end()));
             });
-        app.window.Install(app.settings_file, app.settings.window_width,
-                           app.settings.window_height);
         app.input.Install(app.settings_file);
         psx::InitAudio();
         app.overlay.Install(OverlayConfig{
@@ -679,7 +675,6 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
             .settings = &app.settings,
             .metrics = &app.metrics,
             .input = &app.input,
-            .window = &app.window,
             .settings_file = app.settings_file,
             .save_dir = app.save_dir,
             .data_dir = app.data_dir,
@@ -903,11 +898,12 @@ bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPl
 }
 
 FrameSample PresentPacedFrame(FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
-                              unsigned vblanks, std::chrono::steady_clock::time_point sim_start,
+                              unsigned vblanks, bool flush_pending,
+                              std::chrono::steady_clock::time_point sim_start,
                               std::chrono::steady_clock::time_point& prev_frame_tp)
 {
     const auto present_start = std::chrono::steady_clock::now();
-    psx::PresentDisplay();
+    psx::PresentDisplay(flush_pending);
     const auto present_end = std::chrono::steady_clock::now();
     PaceDisplayIfNeeded(clock, plan, uncapped_ff, sim_start);
     const auto after_tp = std::chrono::steady_clock::now();
@@ -1006,7 +1002,6 @@ void FinishPacedVBlank(Session& app, const VBlankStep& step, const RouterOutput&
 Pads PollAndLatchPacedInput(Session& app, std::uint16_t& latched_port1, RouterOutput& router)
 {
     psx::PollHostEvents();
-    app.window.Poll();
     router = app.input.PollRouter();
     const Pads live_pads = ResolveLivePads(app, router);
     latched_port1 = static_cast<std::uint16_t>(latched_port1 | live_pads.port1);
@@ -1058,8 +1053,8 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         }
         latched_port1 = step.presented ? 0U : latched_port1;
         MaybeRestoreSuspendState(app, machine, suspend_restore_pending);
-        const FrameSample sample =
-            PresentPacedFrame(clock, plan, uncapped_ff, vblanks, sim_start, prev_frame_tp);
+        const FrameSample sample = PresentPacedFrame(clock, plan, uncapped_ff, vblanks,
+                                                     step.presented, sim_start, prev_frame_tp);
         FinishPacedVBlank(app, step, router, sample);
         LogFirstFrame(first_frame, step.presented, started);
     }

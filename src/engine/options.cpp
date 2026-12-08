@@ -242,6 +242,8 @@ constexpr std::array<std::string_view, 3> kDitherNames = {"auto", "off", "on"};
 constexpr std::array<std::string_view, 3> kVsyncNames = {"auto", "off", "on"};
 constexpr std::array<std::string_view, 3> kTex3dFilterNames = {"nearest", "bilinear",
                                                                "sharp_bilinear"};
+constexpr std::array<std::string_view, 4> kPresentShaderNames = {"sharp_bilinear", "nearest",
+                                                                 "crt_scanline", "lcd_grid"};
 constexpr std::array<std::string_view, 4> kPostShaderNames = {"off", "scanlines", "crt", "lcd"};
 constexpr std::array<std::string_view, 3> kAudioLatencyNames = {"low", "balanced", "safe"};
 constexpr std::array<std::string_view, 4> kGlyphStyleNames = {"auto", "playstation", "xbox",
@@ -262,6 +264,7 @@ void ReadVideoSettings(const toml::table& table, Settings& out)
     const std::string filter =
         core::LowerAscii(table["video"]["filter"].value_or(std::string{"nearest"}));
     out.linear_filter = (filter == "bilinear" || filter == "linear");
+    out.present_shader = ParseChoice(table["video"]["present_shader"], kPresentShaderNames, 0);
     out.tex_3d_filter = ParseChoice(table["video"]["tex_3d_filter"], kTex3dFilterNames, 0);
     out.dither_mode = ParseChoice(table["video"]["dither"], kDitherNames, 0);
     out.color_24bit = table["video"]["color_24bit"].value_or(false);
@@ -548,10 +551,14 @@ Settings ReadSettings(const std::filesystem::path& file)
         return {};
     }
     const toml::table& table = parsed.table();
+    const auto raw_res = table["video"]["internal_res"].value<std::int64_t>();
+    const unsigned res = raw_res.has_value()
+                             ? std::min(static_cast<unsigned>(std::max<std::int64_t>(0, *raw_res)),
+                                        kMaxInternalResSetting)
+                             : 1U;
     Settings out{
         .disc = table["disc"]["path"].value_or(std::string{}),
-        .internal_res =
-            std::min(PositiveSetting(table["video"]["internal_res"]), kMaxInternalResSetting),
+        .internal_res = res,
         .window_width = PositiveSetting(table["window"]["width"]),
         .window_height = PositiveSetting(table["window"]["height"]),
         .log_level = table["log"]["level"].value_or(std::string{}),
@@ -592,6 +599,8 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
     video.insert_or_assign("fullscreen", settings.fullscreen);
     video.insert_or_assign("aspect", NameOrFirst(kAspectNames, settings.aspect_mode));
     video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
+    video.insert_or_assign("present_shader",
+                           NameOrFirst(kPresentShaderNames, settings.present_shader));
     video.insert_or_assign("tex_3d_filter", NameOrFirst(kTex3dFilterNames, settings.tex_3d_filter));
     video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
     video.insert_or_assign("color_24bit", settings.color_24bit);

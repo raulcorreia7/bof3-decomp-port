@@ -1,5 +1,6 @@
-#include "psx/backend.h"
+#include "psx/audio.h"
 #include "psx/pad_bits.h"
+#include "psx/video.h"
 
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -257,18 +258,18 @@ void DrawFrametimeHeaderRows(ImDrawList* dl, float x0, float x1, float& y, float
                fast_forward ? kStoneAccent : theme::kTextPrimary);
 
     const auto stats_val =
-        FormatStack<96>("{:.1f} ms | 1% {:.1f} | P99 {:.1f}", metrics.summary.avg_ms,
+        FormatStack<96>("{:4.1f} ms | 1% {:4.1f} | P99 {:4.1f}", metrics.summary.avg_ms,
                         metrics.summary.one_pct_low_fps, metrics.summary.p99_ms);
     DrawHudRow(dl, x0, x1, y, line_gap, "TIME / 1% / P99", stats_val.CStr());
 
     const auto sys_val =
-        FormatStack<96>("{:4.1f}% | {:.0f} MB | {:.0f} MB", metrics.process_cpu_pct,
+        FormatStack<96>("{:4.1f}% | {:4.0f} MB | {:3.0f} MB", metrics.process_cpu_pct,
                         metrics.ram_used_mb, metrics.vram_used_mb);
     DrawHudRow(dl, x0, x1, y, line_gap, "CPU / RAM / VRAM", sys_val.CStr());
 
     const float spu_ms = metrics.summary.spu_avg_us / kUsPerMs;
     const auto stage_val =
-        FormatStack<96>("{:.1f} | {:.1f} | {:.2f} | {:.1f} ms", metrics.summary.sim_avg_ms,
+        FormatStack<96>("{:4.1f} | {:4.1f} | {:4.2f} | {:4.1f} ms", metrics.summary.sim_avg_ms,
                         metrics.summary.gpu_avg_ms, spu_ms, metrics.summary.present_avg_ms);
     DrawHudRow(dl, x0, x1, y, line_gap, "SIM/GPU/SPU/PRE", stage_val.CStr());
 }
@@ -276,8 +277,9 @@ void DrawFrametimeHeaderRows(ImDrawList* dl, float x0, float x1, float& y, float
 void DrawCompactMetricsRows(ImDrawList* dl, float x0, float x1, float& y, float line_gap,
                             const RuntimeMetrics& metrics)
 {
-    const auto audio_val = FormatStack<96>("{:.0f} ms | {}/24 v | {}x", metrics.audio.ring_fill_ms,
-                                           metrics.audio.active_voices, metrics.internal_res);
+    const auto audio_val =
+        FormatStack<96>("{:3.0f} ms | {:2}/24 v | {}x", metrics.audio.ring_fill_ms,
+                        metrics.audio.active_voices, metrics.internal_res);
     DrawHudRow(dl, x0, x1, y, line_gap, "AUDIO / RES", audio_val.CStr());
 }
 
@@ -285,25 +287,25 @@ void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y, flo
                                const RuntimeMetrics& metrics)
 {
     const auto pace_val =
-        FormatStack<96>("PAC {:.1f} ms | J {:.1f} ms | {}", metrics.summary.pace_avg_ms,
+        FormatStack<96>("PAC {:4.1f} ms | J {:4.1f} ms | {}", metrics.summary.pace_avg_ms,
                         metrics.summary.jitter_ms, metrics.driver_vsync ? "VSync" : "Pace");
     DrawHudRow(dl, x0, x1, y, line_gap, "PACING / JITTER", pace_val.CStr());
 
     const auto video_val =
-        FormatStack<96>("{}x ({}x{}) {} | {}b {}t {}h", metrics.internal_res,
+        FormatStack<96>("{}x ({}x{}) {} | {:3}b {:4}t {:2}h", metrics.internal_res,
                         metrics.display_w * metrics.internal_res,
                         metrics.display_h * metrics.internal_res, metrics.is_pal ? "PAL" : "NTSC",
                         metrics.gpu_batches, metrics.gpu_triangles, metrics.gpu_hazard_flushes);
     DrawHudRow(dl, x0, x1, y, line_gap, "VIDEO / DRAW", video_val.CStr());
 
     const auto audio_val =
-        FormatStack<96>("{:.0f} ms (HW {:.0f}) | {:.0f} us | {} Hz", metrics.audio.total_latency_ms,
-                        metrics.audio.hardware_period_ms, metrics.summary.spu_avg_us,
-                        metrics.audio.device_sample_rate);
+        FormatStack<96>("{:3.0f} ms (HW {:2.0f}) | {:4.0f} us | {} Hz",
+                        metrics.audio.total_latency_ms, metrics.audio.hardware_period_ms,
+                        metrics.summary.spu_avg_us, metrics.audio.device_sample_rate);
     DrawHudRow(dl, x0, x1, y, line_gap, "AUDIO / SPU", audio_val.CStr());
 
     const auto voice_val =
-        FormatStack<96>("{}/24 v | xrun {}/{} | DRC {:.3f}x", metrics.audio.active_voices,
+        FormatStack<96>("{:2}/24 v | xrun {}/{} | DRC {:.3f}x", metrics.audio.active_voices,
                         metrics.audio.underruns, metrics.audio.overflows, metrics.audio.drc_ratio);
     const ImVec4 xrun_col = (metrics.audio.underruns + metrics.audio.overflows) == 0U
                                 ? theme::kTextPrimary
@@ -314,11 +316,11 @@ void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y, flo
         (metrics.tracker != nullptr && !metrics.tracker->ActiveOverlay().empty())
             ? metrics.tracker->ActiveOverlay()
             : std::string_view("resident");
-    const auto disc_val = FormatStack<96>("{:.0f}% hit | {}", metrics.cd_cache_hit_pct, ov_view);
+    const auto disc_val = FormatStack<96>("{:3.0f}% hit | {}", metrics.cd_cache_hit_pct, ov_view);
     DrawHudRow(dl, x0, x1, y, line_gap, "CD / MODULE", disc_val.CStr());
 
     const auto rewind_val =
-        FormatStack<96>("{:.1f}/{:.0f} MB ({:.0f}s) | {} ({:.0f} us)", metrics.rewind_used_mb,
+        FormatStack<96>("{:4.1f}/{:3.0f} MB ({:2.0f}s) | {} ({:4.0f} us)", metrics.rewind_used_mb,
                         metrics.rewind_budget_mb, metrics.rewind_seconds,
                         metrics.input_gamepad ? "Pad" : "Key", metrics.gamepad_poll_us);
     DrawHudRow(dl, x0, x1, y, line_gap, "REWIND / INPUT", rewind_val.CStr());
@@ -412,7 +414,7 @@ void DrawVerticalMetricsPanel(const UiFonts& fonts, const RuntimeMetrics& metric
     dl->PopClipRect();
     PopUiFont(fonts.small);
 }
-} // namespace
+}
 
 void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker)
 {
@@ -456,7 +458,6 @@ void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const Metri
     dl->AddPolyline(pts.data(), static_cast<int>(n), ImGui::ColorConvertFloat4ToU32(kStoneAccent),
                     kGraphLineWidth, ImDrawFlags_None);
 
-    // Highlight frametime spikes (> 20 ms) in muted amber.
     for (std::size_t i = 1U; i < n; ++i)
     {
         if (tracker.SampleAt(i).total_ms > kSpikeThresholdMs ||
@@ -742,10 +743,13 @@ void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hu
     PushUiFont(fonts.small);
 
     const auto text = FormatHorizontalHudText(metrics, hud_mode, fast_forward, ff_speed);
-    const ImVec2 txt_sz = ImGui::CalcTextSize(text.CStr());
+    const float font_sz = ImGui::GetFontSize();
+    constexpr float kFfOnlyChars = 7.5F;
+    constexpr float kMiniHudChars = 34.0F;
+    const float fixed_w = (hud_mode <= 0 ? kFfOnlyChars : kMiniHudChars) * font_sz;
     const float max_w = std::max(1.0F, display.x - (margin * kDouble));
-    const float w = std::min(txt_sz.x + (pad_x * kDouble), max_w);
-    const float h = txt_sz.y + (pad_y * kDouble);
+    const float w = std::min(fixed_w + (pad_x * kDouble), max_w);
+    const float h = ImGui::GetTextLineHeight() + (pad_y * kDouble);
     const ImVec2 p0(margin, margin);
     const ImVec2 p1(margin + w, margin + h);
     dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), rounding);

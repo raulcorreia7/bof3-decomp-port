@@ -44,7 +44,6 @@ if(BOF3_HAS_SDL)
         spu_log.cpp
         ui_fonts.cpp
         ui_theme.cpp
-        window_state.cpp
     )
     list(
         APPEND _engine_headers

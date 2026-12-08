@@ -1,9 +1,9 @@
-#include "psx/backend.h"
 #include "psx/cd.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libcd.h"
+#include "psx/video.h"
 #include "psx/vsync.h"
 
 #include <algorithm>

@@ -642,6 +642,7 @@ extern "C"
         {
             return nullptr;
         }
+        Draw_FlushBuffer();
         const int video_mode = GetVideoMode();
         Draw_DisplayArea(static_cast<unsigned int>(env->disp.x) & kAreaCoordMask,
                          static_cast<unsigned int>(env->disp.y) & kAreaCoordMask);

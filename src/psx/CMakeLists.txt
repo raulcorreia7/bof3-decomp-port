@@ -43,7 +43,6 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_sources
         audio_stream.cpp
-        backend.cpp
         events.cpp
         gpu.cpp
         gpu_primitives.cpp
@@ -60,11 +59,11 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_headers
         audio.h
-        backend.h
         host_platform.h
         kernel.h
         movie.h
         psyq_ext.h
+        video.h
     )
 endif()
 

@@ -1,6 +1,6 @@
-#include "psx/backend.h"
 #include "psx/host_platform.h"
 #include "psx/shaders/psx_spv.h"
+#include "psx/video.h"
 
 #include "core/log.h"
 #include "gpu_sdl3_internal.h"
@@ -173,7 +173,7 @@ bool CreatePipelines()
     return ActiveGpu().psx_pipe && ActiveGpu().clear_pipe;
 }
 
-bool SetDriverVsync(bool enable)
+bool SetDriverVsync(bool enable, bool allow_immediate)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
     if (dev == nullptr || !ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr)
@@ -187,8 +187,8 @@ bool SetDriverVsync(bool enable)
         {
             mode = SDL_GPU_PRESENTMODE_MAILBOX;
         }
-        else if (SDL_WindowSupportsGPUPresentMode(dev, ActiveGpu().window,
-                                                  SDL_GPU_PRESENTMODE_IMMEDIATE))
+        else if (allow_immediate && SDL_WindowSupportsGPUPresentMode(dev, ActiveGpu().window,
+                                                                     SDL_GPU_PRESENTMODE_IMMEDIATE))
         {
             mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
         }
@@ -380,12 +380,12 @@ void ConfigureVSync(double target_fps)
 {
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_ON)
     {
-        ActiveGpu().use_driver_vsync = SetDriverVsync(true);
+        ActiveGpu().use_driver_vsync = SetDriverVsync(true, false);
         return;
     }
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_OFF || ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
-        SetDriverVsync(false);
+        SetDriverVsync(false, true);
         ActiveGpu().use_driver_vsync = false;
         return;
     }
@@ -401,14 +401,14 @@ void ConfigureVSync(double target_fps)
     const double target_time = 1.0 / target_fps;
     const bool match =
         std::fabs((1.0 / detected) - target_time) < (target_time * kRefreshTolerance);
-    if (match && SetDriverVsync(true))
+    if (match && SetDriverVsync(true, false))
     {
         ActiveGpu().use_driver_vsync = true;
         core::Log::Info("psyz", "detected {:.2f} Hz monitor, use driver VSync", detected);
     }
     else
     {
-        SetDriverVsync(false);
+        SetDriverVsync(false, false);
         ActiveGpu().use_driver_vsync = false;
         core::Log::Info("psyz",
                         "detected {:.2f} Hz monitor but targeting {:.2f}, use frame limiter",
@@ -583,11 +583,46 @@ constexpr int kVsyncLimitlessMode = 3;
 
 using namespace gpu_detail;
 
+OverlayGpuInitFn SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
+{
+    return Psyz_OverlayInit_SDL3GPU(callback);
+}
+
 OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
 {
     const OverlayGpuPrepareFn prev = ActiveGpu().overlay_prepare_cb;
     ActiveGpu().overlay_prepare_cb = callback;
     return prev;
+}
+
+OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback)
+{
+    return Psyz_OverlayRender_SDL3GPU(callback);
+}
+
+OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback)
+{
+    return Psyz_OverlayFrameCB(callback);
+}
+
+OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback)
+{
+    return Psyz_OverlayDestroyCB(callback);
+}
+
+void PresentVBlank()
+{
+    Psyz_VideoVSync(0);
+}
+
+void SetInternalResolution(std::uint32_t scale)
+{
+    Psyz_VideoSetInternalResolution(scale);
+}
+
+std::uint32_t GetInternalResolution()
+{
+    return Psyz_VideoGetInternalResolution();
 }
 
 void SetAspectMode(int mode)
@@ -959,6 +994,10 @@ extern "C"
     {
         PsyzOverlayInitCB_SDL3GPU prev = ActiveGpu().overlay_init_cb;
         ActiveGpu().overlay_init_cb = cb;
+        if (cb != nullptr && ActiveGpu().device && ActiveGpu().window != nullptr)
+        {
+            cb(ActiveGpu().window, ActiveGpu().device.get());
+        }
         return prev;
     }
 

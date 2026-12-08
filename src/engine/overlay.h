@@ -1,12 +1,15 @@
 #pragma once
 
+#include "engine/disc_prompt.h"
 #include "engine/game.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 namespace psx
 {
@@ -17,8 +20,14 @@ namespace engine
 {
 class IInput;
 class Machine;
-class WindowController;
 struct OverlayState;
+
+enum class BootPhase : std::uint8_t
+{
+    Running = 0,
+    Picker = 1,
+    Fatal = 2,
+};
 
 struct OverlayConfig
 {
@@ -28,7 +37,6 @@ struct OverlayConfig
     Settings* settings = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
-    WindowController* window = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
@@ -60,4 +68,8 @@ private:
 
 void ApplyRuntimeSettings(const Settings& settings);
 
-} // namespace engine
+bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check);
+void RunBootFatal(const Game& game, std::string_view sentence,
+                  const std::filesystem::path& log_path);
+
+}

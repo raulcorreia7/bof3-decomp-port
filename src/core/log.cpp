@@ -2,6 +2,7 @@
 
 #include "core/fs.h"
 #include "core/platform.h"
+#include "core/raii.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace core
 {
@@ -52,9 +54,9 @@ struct Sink
 {
     std::mutex lock;
     std::atomic<LogLevel> level = LogLevel::Info;
-    std::FILE* file = nullptr;
+    UniqueFile file;
     std::filesystem::path path;
-    bool to_stderr = true;
+    std::atomic<bool> to_stderr{true};
     LogLevel last_level = LogLevel::Info;
     std::string last_category;
     std::string last_message;
@@ -111,23 +113,30 @@ std::string Line(LogLevel level, std::string_view category, std::string_view mes
     return std::format("{}  {:<5} {:<7} {}", Stamp(), name, category, message);
 }
 
-void Emit(Sink& sink, LogLevel level, std::string_view category, std::string_view message)
+void WriteFormattedLine(Sink& sink, LogLevel level, std::string_view line)
 {
-    const std::string line = Line(level, category, message);
     AppendTailLine(line);
-    if (sink.file != nullptr)
+    if (sink.file)
     {
-        std::fprintf(sink.file, "%s\n", line.c_str());
-        std::fflush(sink.file);
+        (void)std::fwrite(line.data(), 1U, line.size(), sink.file.get());
+        (void)std::fputc('\n', sink.file.get());
+        if (level == LogLevel::Error)
+        {
+            (void)std::fflush(sink.file.get());
+        }
     }
-    if (sink.to_stderr)
+    if (sink.to_stderr.load(std::memory_order_relaxed))
     {
         static const bool s_color = ColorWanted();
         const std::string_view tint = s_color ? kColors[static_cast<std::size_t>(level)] : "";
         const std::string_view reset = s_color && !tint.empty() ? kReset : "";
-        std::fprintf(stderr, "%.*s%s%.*s\n", static_cast<int>(tint.size()), tint.data(),
-                     line.c_str(), static_cast<int>(reset.size()), reset.data());
-        std::fflush(stderr);
+        (void)std::fprintf(stderr, "%.*s%.*s%.*s\n", static_cast<int>(tint.size()), tint.data(),
+                           static_cast<int>(line.size()), line.data(),
+                           static_cast<int>(reset.size()), reset.data());
+        if (level == LogLevel::Error)
+        {
+            (void)std::fflush(stderr);
+        }
     }
 }
 
@@ -135,8 +144,9 @@ void EmitRepeats(Sink& sink)
 {
     if (sink.repeats > 0)
     {
-        Emit(sink, sink.last_level, sink.last_category,
-             std::format("last message repeated {} times", sink.repeats));
+        const std::string line = Line(sink.last_level, sink.last_category,
+                                      std::format("last message repeated {} times", sink.repeats));
+        WriteFormattedLine(sink, sink.last_level, line);
         sink.repeats = 0;
     }
 }
@@ -174,9 +184,7 @@ Log::Level Log::GetLevel()
 
 void Log::SetStderr(bool on)
 {
-    Sink& sink = Instance();
-    const std::scoped_lock guard(sink.lock);
-    sink.to_stderr = on;
+    Instance().to_stderr.store(on, std::memory_order_relaxed);
 }
 
 bool Log::Open(const std::filesystem::path& file)
@@ -193,8 +201,8 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-    std::FILE* opened = OpenFile(file, "w");
-    if (opened == nullptr)
+    UniqueFile opened(OpenFile(file, "w"));
+    if (!opened)
     {
         Warn("log", "cannot write the log file \"{}\"; logging to the terminal only",
              file.string());
@@ -202,12 +210,11 @@ bool Log::Open(const std::filesystem::path& file)
     }
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
-    if (sink.file != nullptr)
+    if (sink.file)
     {
         EmitRepeats(sink);
-        std::fclose(sink.file);
     }
-    sink.file = opened;
+    sink.file = std::move(opened);
     sink.path = file;
     return true;
 }
@@ -216,7 +223,7 @@ std::filesystem::path Log::Path()
 {
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
-    return sink.file != nullptr ? sink.path : std::filesystem::path{};
+    return sink.file ? sink.path : std::filesystem::path{};
 }
 
 void Log::Flush()
@@ -224,6 +231,14 @@ void Log::Flush()
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
     EmitRepeats(sink);
+    if (sink.file)
+    {
+        (void)std::fflush(sink.file.get());
+    }
+    if (sink.to_stderr.load(std::memory_order_relaxed))
+    {
+        (void)std::fflush(stderr);
+    }
 }
 
 void Log::Close()
@@ -231,10 +246,10 @@ void Log::Close()
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.lock);
     EmitRepeats(sink);
-    if (sink.file != nullptr)
+    if (sink.file)
     {
-        std::fclose(sink.file);
-        sink.file = nullptr;
+        (void)std::fflush(sink.file.get());
+        sink.file.reset();
     }
 }
 
@@ -260,10 +275,11 @@ std::size_t Log::CopyTailUnsafe(std::span<char> out) noexcept
 void Log::Write(Level level, std::string_view category, std::string_view message)
 {
     Sink& sink = Instance();
-    if (level > sink.level)
+    if (level > sink.level.load(std::memory_order_relaxed))
     {
         return;
     }
+    const std::string formatted = Line(level, category, message);
     const std::scoped_lock guard(sink.lock);
     if (sink.last_level == level && sink.last_category == category && sink.last_message == message)
     {
@@ -274,7 +290,7 @@ void Log::Write(Level level, std::string_view category, std::string_view message
     sink.last_level = level;
     sink.last_category = category;
     sink.last_message = message;
-    Emit(sink, level, category, message);
+    WriteFormattedLine(sink, level, formatted);
 }
 
 }

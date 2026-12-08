@@ -507,6 +507,16 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
 
 void CheckSettingsFile()
 {
+    const Settings clean{};
+    CHECK(clean.internal_res == 1U);
+    CHECK(!clean.fast_cd_load);
+    CHECK(clean.tex_3d_filter == 0);
+    CHECK(!clean.turbo_confirm);
+    CHECK(!clean.show_fps);
+    CHECK(clean.metrics_hud_mode == 0);
+    CHECK(!clean.mute_output);
+    CHECK(clean.present_shader == 0);
+
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-options-" + std::to_string(stamp));
     fs::create_directories(folder);

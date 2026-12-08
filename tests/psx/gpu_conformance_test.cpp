@@ -1,6 +1,7 @@
-#include "psx/backend.h"
 #include "psx/gfx_arena.h"
+#include "psx/host_platform.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/video.h"
 
 #include <SDL3/SDL_hints.h>
 

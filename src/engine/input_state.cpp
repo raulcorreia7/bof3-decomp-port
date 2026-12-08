@@ -1,4 +1,3 @@
-#include "psx/backend.h"
 #include "psx/host_platform.h"
 
 #include "core/log.h"
@@ -372,11 +371,16 @@ void CSdlInput::AddGamepad(std::uint32_t id)
         return;
     }
     core::Log::Info("input", "gamepad connected: \"{}\"", GamepadNameOrDefault(pad));
-    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad};
+    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = UniqueGamepad(pad)};
     PadDeviceState initial_state{};
     MergeGamepad(pad, initial_state);
     m_router.SuppressCurrentHeld(0U, initial_state);
     RefreshConnectedCount();
+}
+
+void CSdlInput::GamepadDeleter::operator()(SDL_Gamepad* pad) const noexcept
+{
+    SDL_CloseGamepad(pad);
 }
 
 void CSdlInput::RemoveGamepad(std::uint32_t id)
@@ -388,11 +392,10 @@ void CSdlInput::RemoveGamepad(std::uint32_t id)
             continue;
         }
         core::Log::Info("input", "gamepad disconnected: \"{}\"",
-                        GamepadNameOrDefault(m_pads[i].pad));
-        SDL_CloseGamepad(m_pads[i].pad);
+                        GamepadNameOrDefault(m_pads[i].pad.get()));
         for (std::size_t j = i + 1U; j < m_pad_count; ++j)
         {
-            m_pads[j - 1U] = m_pads[j];
+            m_pads[j - 1U] = std::move(m_pads[j]);
         }
         m_pads[--m_pad_count] = ConnectedPad{};
         RefreshConnectedCount();
@@ -405,7 +408,7 @@ void CSdlInput::RefreshConnectedCount() noexcept
     int connected = 0;
     for (std::size_t i = 0; i < m_pad_count; ++i)
     {
-        if (m_pads[i].pad != nullptr && SDL_GamepadConnected(m_pads[i].pad))
+        if (m_pads[i].pad && SDL_GamepadConnected(m_pads[i].pad.get()))
         {
             ++connected;
         }
@@ -495,10 +498,10 @@ PadDeviceState CSdlInput::ReadGamepadState()
     for (std::size_t i = 0; i < m_pad_count; ++i)
     {
         const ConnectedPad& entry = m_pads[i];
-        if (entry.pad != nullptr && SDL_GamepadConnected(entry.pad))
+        if (entry.pad && SDL_GamepadConnected(entry.pad.get()))
         {
             ++connected;
-            MergeGamepad(entry.pad, out);
+            MergeGamepad(entry.pad.get(), out);
         }
     }
     m_connected_pad_count = connected;
@@ -559,10 +562,6 @@ void CSdlInput::Close()
     }
     for (std::size_t i = 0; i < m_pad_count; ++i)
     {
-        if (m_pads[i].pad != nullptr)
-        {
-            SDL_CloseGamepad(m_pads[i].pad);
-        }
         m_pads[i] = ConnectedPad{};
     }
     m_pad_count = 0U;

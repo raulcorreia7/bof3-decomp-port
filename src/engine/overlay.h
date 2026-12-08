@@ -33,6 +33,8 @@ void CloseOverlay();
 
 [[nodiscard]] unsigned OverlayFastForwardSteps();
 
+[[nodiscard]] bool OverlayIsUncappedFastForward();
+
 void StepOverlayPaused();
 
 void OverlayAfterVBlank(const RouterOutput& router, bool presented, float frame_ms, float sim_ms,

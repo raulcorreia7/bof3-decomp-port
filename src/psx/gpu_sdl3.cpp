@@ -3416,6 +3416,38 @@ VideoStats GetVideoStats()
     return out;
 }
 
+void PresentDisplay()
+{
+    if (SDL_GetAtomicInt(&s_gpu.timing_reset) != 0)
+    {
+        SDL_SetAtomicInt(&s_gpu.timing_reset, 0);
+        s_gpu.last_frame_time = SDL_GetPerformanceCounter();
+        s_gpu.frame_deadline = s_gpu.last_frame_time;
+        s_gpu.finish_time = s_gpu.last_frame_time;
+        if (s_gpu.init_ok)
+        {
+            ConfigureVSync(s_gpu.target_fps);
+        }
+    }
+    PresentFrame();
+    PollEvents();
+    if (s_gpu.perf_freq == 0)
+    {
+        return;
+    }
+    const std::uint64_t end = SDL_GetPerformanceCounter();
+    const auto to_us = [](std::uint64_t a, std::uint64_t b)
+    {
+        return static_cast<double>(b - a) * kMicrosPerSecond / static_cast<double>(s_gpu.perf_freq);
+    };
+    s_gpu.stats.last_frame_time_us = to_us(s_gpu.last_frame_time, end);
+    s_gpu.stats.last_draw_time_us = to_us(s_gpu.last_frame_time, s_gpu.finish_time);
+    s_gpu.stats.target_frame_time_us = s_gpu.target_frame_us;
+    ++s_gpu.stats.total_frames;
+    s_gpu.stats.using_driver_vsync = s_gpu.use_driver_vsync;
+    s_gpu.last_frame_time = end;
+}
+
 void PresentPausedFrame()
 {
     PresentFrame();

@@ -21,6 +21,8 @@ void ApplyKeybindings(const Keybindings& bindings);
 
 [[nodiscard]] int ConnectedGamepadCount();
 
+[[nodiscard]] float LastGamepadPollUs();
+
 RouterOutput PollInputRouter();
 
 }

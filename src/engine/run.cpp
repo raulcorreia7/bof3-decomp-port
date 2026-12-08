@@ -9,6 +9,8 @@
 #include "core/log.h"
 #include "diff_capture.h"
 #include "engine/disc_prompt.h"
+#include "engine/disk_worker.h"
+#include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"
@@ -21,6 +23,7 @@
 #include "spu_log.h"
 #include "window_state.h"
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -161,6 +164,8 @@ void Shutdown(int status, const char* why)
     CloseOverlay();
     psx::ShutdownKernel();
     CloseInputState();
+    psx::SetMemCardWriteSink(nullptr);
+    SharedDiskWorker().Shutdown();
     FlushWindowState();
     CloseAudioOut();
     CloseSpuLog();
@@ -472,6 +477,13 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
     }
     if (Windowed(app.options))
     {
+        SharedDiskWorker().Start();
+        psx::SetMemCardWriteSink(
+            [](const std::filesystem::path& path, std::span<const std::uint8_t> data)
+            {
+                return SharedDiskWorker().EnqueueAtomicWrite(
+                    path, std::vector<std::uint8_t>(data.begin(), data.end()));
+            });
         InstallWindowState(app.settings_file, app.settings.window_width,
                            app.settings.window_height);
         InstallInputState(app.settings_file);
@@ -514,13 +526,16 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
-VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps)
+VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps, bool present_last)
 {
-    VBlankStep step{};
+    VBlankStep step{.vsync = machine.VSync(),
+                    .frame = machine.FrameCount(),
+                    .presented = false,
+                    .running = true};
     bool any_presented = false;
     for (unsigned s = 0; s < substeps; ++s)
     {
-        step = machine.StepVBlank(pads, (s + 1U) == substeps);
+        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps));
         any_presented = any_presented || step.presented;
         if (!step.running)
         {
@@ -531,7 +546,19 @@ VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps)
     return step;
 }
 
-void RunGame(Machine& machine, std::chrono::steady_clock::time_point started)
+void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock::time_point started)
+{
+    if (!first_frame || !presented)
+    {
+        return;
+    }
+    first_frame = false;
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    core::Log::Info("game", "ready in {} ms",
+                    std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+}
+
+void RunGameUncapped(Machine& machine, std::chrono::steady_clock::time_point started)
 {
     constexpr float kMsPerSec = 1000.0F;
     Pads pads;
@@ -539,15 +566,8 @@ void RunGame(Machine& machine, std::chrono::steady_clock::time_point started)
     auto prev_frame_tp = std::chrono::steady_clock::now();
     while (!psx::QuitRequested())
     {
-        if (OverlayIsPaused())
-        {
-            StepOverlayPaused();
-            prev_frame_tp = std::chrono::steady_clock::now();
-            continue;
-        }
-        const unsigned substeps = OverlayFastForwardSteps();
         const auto sim_start = std::chrono::steady_clock::now();
-        const VBlankStep step = StepBatch(machine, pads, substeps);
+        const VBlankStep step = StepBatch(machine, pads, 1U, true);
         if (!step.running)
         {
             break;
@@ -561,16 +581,114 @@ void RunGame(Machine& machine, std::chrono::steady_clock::time_point started)
         const auto gpu_ms = static_cast<float>(psx::GetVideoStats().draw_time_ms);
         const float present_ms = std::max(0.0F, total_ms - gpu_ms);
         const float sim_ms = std::max(0.0F, step_ms - present_ms);
-        const float sim_rate =
-            total_ms > 0.0F ? (static_cast<float>(substeps) * kMsPerSec / total_ms) : 0.0F;
+        const float sim_rate = total_ms > 0.0F ? (kMsPerSec / total_ms) : 0.0F;
         pads = AfterVBlank(step, total_ms, sim_ms, gpu_ms, present_ms, sim_rate);
-        if (first_frame && step.presented)
+        LogFirstFrame(first_frame, step.presented, started);
+    }
+}
+
+void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
+                         std::chrono::steady_clock::time_point present_start)
+{
+    if (uncapped_ff || psx::GetVideoStats().driver_vsync)
+    {
+        return;
+    }
+    const auto spent_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              std::chrono::steady_clock::now() - present_start)
+                              .count();
+    const std::int64_t sleep_ns =
+        std::clamp<std::int64_t>(plan.time_to_next_tick_ns - spent_ns, 0, clock.VBlankDurationNs());
+    if (sleep_ns > 0)
+    {
+        SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+    }
+}
+
+unsigned PlanPacedVBlanks(FrameClock& clock, bool uncapped_ff,
+                          std::chrono::steady_clock::time_point sim_start,
+                          std::chrono::steady_clock::time_point prev_frame_tp, StepPlan& plan)
+{
+    clock.SetVideoStandard(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
+    if (uncapped_ff)
+    {
+        clock.Reset();
+        return OverlayFastForwardSteps();
+    }
+    const unsigned ff_speed = OverlayFastForwardSteps();
+    clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
+    const auto dt_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(sim_start - prev_frame_tp).count();
+    plan = clock.Advance(dt_ns);
+    return plan.vblanks;
+}
+
+float SmoothSimRate(float prev, unsigned vblanks, float total_ms)
+{
+    constexpr float kMsPerSec = 1000.0F;
+    constexpr float kSimRateAlpha = 0.2F;
+    const float inst =
+        total_ms > 0.0F ? (static_cast<float>(vblanks) * kMsPerSec / total_ms) : 0.0F;
+    return prev <= 0.0F ? inst : (((1.0F - kSimRateAlpha) * prev) + (kSimRateAlpha * inst));
+}
+
+void RunGamePaced(Machine& machine, std::chrono::steady_clock::time_point started)
+{
+    FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
+    Pads pads;
+    bool first_frame = true;
+    float smooth_sim_rate = 0.0F;
+    auto prev_frame_tp = std::chrono::steady_clock::now();
+    while (!psx::QuitRequested())
+    {
+        if (OverlayIsPaused())
         {
-            first_frame = false;
-            const auto elapsed = std::chrono::steady_clock::now() - started;
-            core::Log::Info("game", "ready in {} ms",
-                            std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+            clock.SetPaused(true);
+            clock.Reset();
+            StepOverlayPaused();
+            prev_frame_tp = std::chrono::steady_clock::now();
+            continue;
         }
+        clock.SetPaused(false);
+        const bool uncapped_ff = OverlayIsUncappedFastForward();
+        const auto sim_start = std::chrono::steady_clock::now();
+        StepPlan plan{};
+        const unsigned vblanks =
+            PlanPacedVBlanks(clock, uncapped_ff, sim_start, prev_frame_tp, plan);
+        const VBlankStep step = StepBatch(machine, pads, vblanks, false);
+        if (!step.running)
+        {
+            break;
+        }
+        const auto present_start = std::chrono::steady_clock::now();
+        psx::PresentDisplay();
+        PaceDisplayIfNeeded(clock, plan, uncapped_ff, present_start);
+        const auto after_tp = std::chrono::steady_clock::now();
+        const auto total_ms = static_cast<float>(
+            std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
+        const auto sim_ms = static_cast<float>(
+            std::chrono::duration<double, std::milli>(present_start - sim_start).count());
+        const auto gpu_ms = static_cast<float>(psx::GetVideoStats().draw_time_ms);
+        const auto present_ms = static_cast<float>(
+            std::chrono::duration<double, std::milli>(after_tp - present_start).count());
+        prev_frame_tp = after_tp;
+        smooth_sim_rate = SmoothSimRate(smooth_sim_rate, vblanks, total_ms);
+        VBlankStep display_step = step;
+        display_step.presented = true;
+        pads = AfterVBlank(display_step, total_ms, sim_ms, gpu_ms, present_ms, smooth_sim_rate);
+        LogFirstFrame(first_frame, step.presented, started);
+    }
+}
+
+void RunGame(Machine& machine, std::chrono::steady_clock::time_point started)
+{
+    if (Windowed(s_session->options))
+    {
+        RunGamePaced(machine, started);
+    }
+    else
+    {
+        RunGameUncapped(machine, started);
     }
 }
 

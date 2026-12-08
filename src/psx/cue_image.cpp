@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -78,12 +79,33 @@ public:
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
+        if (m_cache.Lookup(lba, raw))
+        {
+            return true;
+        }
         const long offset = static_cast<long>(lba) * static_cast<long>(kRawSectorSize);
-        return std::fseek(m_track.get(), offset, SEEK_SET) == 0 &&
-               std::fread(raw, 1, kRawSectorSize, m_track.get()) == kRawSectorSize;
+        if (std::fseek(m_track.get(), offset, SEEK_SET) != 0)
+        {
+            return false;
+        }
+        std::array<std::uint8_t, kSectorReadAheadCount * kRawSectorSize> burst{};
+        const std::size_t got =
+            std::fread(burst.data(), kRawSectorSize, kSectorReadAheadCount, m_track.get());
+        if (got == 0U)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < got; ++i)
+        {
+            m_cache.Store(lba + static_cast<std::uint32_t>(i), burst.data() + (i * kRawSectorSize));
+        }
+        std::memcpy(raw, burst.data(), kRawSectorSize);
+        return true;
     }
 
     [[nodiscard]] std::filesystem::path Cue() const override { return m_cue; }
+
+    [[nodiscard]] DiscCacheStats CacheStats() const override { return m_cache.Stats(); }
 
     [[nodiscard]] std::string Describe() const override { return "disc image " + m_cue.string(); }
 
@@ -112,6 +134,7 @@ private:
 
     std::filesystem::path m_cue;
     File m_track;
+    SectorCache m_cache;
 };
 
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)

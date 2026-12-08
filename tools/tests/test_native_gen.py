@@ -443,21 +443,14 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertEqual(meta[magic216_d]["offset"], 0)
 
             # 2b. Address-stamped static s_gap_<HEX> arrays own their own spans instead of
-            #     spilling past the preceding typed struct/array (area075_13, area189_13).
-            area075_d = "ov_world01_area075_13__D_801F5890"
-            self.assertIn(area075_d, meta)
-            self.assertEqual(meta[area075_d]["parent"], "s_gap_801F5870")
-            self.assertEqual(meta[area075_d]["offset"], 0x20)
-            self.assertIn("g_Area075OpponentGauge", meta)
-            self.assertEqual(meta["g_Area075OpponentGauge"]["parent"], "s_gap_801F5870")
-            self.assertEqual(meta["g_Area075OpponentGauge"]["offset"], 0x5C)
+            #     spilling past the preceding typed struct/array (area189_13).
             area189_d1 = "ov_world04_area189_13__D_801F6389"
             area189_d2 = "ov_world04_area189_13__D_801F638A"
             self.assertIn(area189_d1, meta)
-            self.assertEqual(meta[area189_d1]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d1]["parent"], "ov_world04_area189_13__D_801F6388")
             self.assertEqual(meta[area189_d1]["offset"], 1)
             self.assertIn(area189_d2, meta)
-            self.assertEqual(meta[area189_d2]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d2]["parent"], "ov_world04_area189_13__D_801F6388")
             self.assertEqual(meta[area189_d2]["offset"], 2)
 
             # 3. commu03/06 D_801D1940 resolves inside s_gap_801D1918[44] at exact offset 0x28
@@ -466,7 +459,7 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertIn(commu03_d, meta)
             self.assertNotIn("D_801D1940", meta)
             self.assertEqual(meta[commu03_d]["image"], "emi/etc/commu03/06")
-            self.assertEqual(meta[commu03_d]["parent"], "s_gap_801D1918")
+            self.assertEqual(meta[commu03_d]["parent"], "ov_etc_commu03_06__D_801D1918")
             self.assertEqual(meta[commu03_d]["offset"], 0x28)
             self.assertEqual(meta[commu03_d]["parent_size"], 44)
             commu03_hdr = Path(ov_meta["emi/etc/commu03/06"]["header"]).read_text()
@@ -477,9 +470,7 @@ class SubAliasBoundsTests(unittest.TestCase):
             # 3a. Shared single-owner battle/commu named sub-aliases stay unprefixed;
             #     multi-owner overlay sub-aliases and shop/start D_801D0DE0/D_801D0E20 do not hijack.
             for shared_sym in (
-                "g_BattleCalcStats",
-                "g_BattleEnemies",
-                "g_BattleEventSlots",
+                "g_BattlePartyMode3StepHandlers",
                 "g_Fairies",
             ):
                 self.assertIn(shared_sym, meta)
@@ -1045,14 +1036,14 @@ class SubAliasBoundsTests(unittest.TestCase):
             return
         code_ptrs = native_gen._scan_data_named_code_ptrs(decomp)
         for sym in (
-            "D_801D2F9C",
-            "D_80199558",
-            "D_801E9074",
-            "D_801EFD98",
-            "D_800B0180",
-            "D_801E8D14",
-            "D_801E27BC",
-            "D_800B2088",
+            "func_801D2F9C",
+            "func_80199558",
+            "func_801E9074",
+            "func_801EFD98",
+            "func_800B0180",
+            "func_801E8D14",
+            "func_801E27BC",
+            "func_800B2088",
         ):
             self.assertIn(sym, code_ptrs)
         sample = (

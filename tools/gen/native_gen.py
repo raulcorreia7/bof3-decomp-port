@@ -336,14 +336,8 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x801490A0, 0x30, "g_UIMessageState", "MessageState g_UIMessageState;"),
     (0x8014931C, 0x0C, "g_AreaMap", "AreaMap g_AreaMap;"),
     (0x8018E268, 1376, "D_8018E268", "u8 D_8018E268[SND_SEQ_STATE_SIZE];"),
-    # Battle overlay shared BSS globals
-    (0x801EB4D8, 0x04, "g_BattleActorTurn", "BattleTurn* g_BattleActorTurn;"),
-    (0x801EB4DC, 0x04, "D_801EB4DC", "void* D_801EB4DC;"),
-    (0x801EB4E0, 0x04, "g_BattleEffectBattler", "PartyMember* g_BattleEffectBattler;"),
+    # Battle overlay shared BSS globals not defined in battle/03/battle_data.c
     (0x801EB4E8, 0x04, "g_BattleCurrentEnemy", "EnemyBattler* g_BattleCurrentEnemy;"),
-    (0x801EB500, 16 * 0x118, "g_BattleEnemyBattlers", "EnemyBattler g_BattleEnemyBattlers[16];"),
-    (0x801EC2E0, 0x04, "D_801EC2E0", "BattleEffect* D_801EC2E0;"),
-    (0x801EC330, 32 * 0x78, "g_BattleEffects", "BattleEffect g_BattleEffects[32];"),
 ]
 
 # Exact 64-bit sub-field alias mapping inside grown structs using C offsetof() expressions.
@@ -426,6 +420,7 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x80146380: ("g_Battle", "offsetof(BattleState, action)"),
     0x80146384: ("g_Battle", "offsetof(BattleState, target_selector)"),
     0x8014638C: ("g_Battle", "offsetof(BattleState, selected_actor)"),
+    0x80146390: ("g_Battle", "offsetof(BattleState, active_turn)"),
     0x80146394: ("g_Battle", "offsetof(BattleState, target)"),
     0x801463A0: ("g_Battle", "offsetof(BattleState, target_record)"),
     0x801463A4: ("g_Battle", "offsetof(BattleState, choose_ending_hook)"),
@@ -2058,16 +2053,6 @@ def _grown_globals_for_manifest(manifest: dict | None) -> list[tuple[int, int, s
     for addr, size, cname, decl in GROWN_GLOBALS:
         if cname == "g_ActorPool" and "g_Actors" in names:
             out.append((addr, size, "g_Actors", "Actor g_Actors[34];"))
-            continue
-        if cname == "g_BattleEnemyBattlers" and "g_BattleEventSlots" in names:
-            out.append(
-                (
-                    0x801EB630,
-                    8 * 0x118,
-                    "g_BattleEnemyBattlers",
-                    "EnemyBattler g_BattleEnemyBattlers[8];",
-                )
-            )
             continue
         out.append((addr, size, cname, decl))
     return out

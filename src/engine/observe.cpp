@@ -6,6 +6,7 @@
 #include "audio_out.h"
 #include "core/log.h"
 #include "core/platform.h"
+#include "engine/digest_log.h"
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
@@ -183,12 +184,13 @@ void SessionObserver::WatchdogLoop(SessionObserver* self)
 }
 
 void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
-                            AudioRecorder* audio_out)
+                            AudioRecorder* audio_out, DigestLogger* digest_log)
 {
     s_active_observer = this;
     m_options = &options;
     m_images = images;
     m_audio_out = audio_out;
+    m_digest_log = digest_log;
     m_installed.assign(images.size(), false);
     m_hang_stack.clear();
     core::RecordObservedThread();
@@ -347,6 +349,10 @@ void SessionObserver::Finish(int status, const char* reason)
     if (m_audio_out != nullptr)
     {
         m_audio_out->Close();
+    }
+    if (m_digest_log != nullptr)
+    {
+        m_digest_log->Close();
     }
     std::fflush(nullptr);
     std::_Exit(status);

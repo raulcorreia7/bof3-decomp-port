@@ -16,6 +16,7 @@
 namespace engine
 {
 class AudioRecorder;
+class DigestLogger;
 
 inline constexpr int kObserveReached = 0;
 inline constexpr int kObserveTimeout = 2;
@@ -30,7 +31,7 @@ public:
     SessionObserver& operator=(const SessionObserver&) = delete;
 
     void Start(const Options& options, std::span<const ProgramImage> images,
-               AudioRecorder* audio_out = nullptr);
+               AudioRecorder* audio_out = nullptr, DigestLogger* digest_log = nullptr);
     void OnFrame();
     void OnImagesChanged(const OverlayRegistry& registry);
     [[noreturn]] void Finish(int status, const char* reason);
@@ -57,6 +58,7 @@ private:
     std::span<const ProgramImage> m_images;
     const OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
+    DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<long> m_frame{0};

@@ -46,6 +46,7 @@ if(BOF3_HAS_SDL)
         APPEND _engine_sources
         audio_out.cpp
         diff_capture.cpp
+        digest_log.cpp
         disc_prompt.cpp
         input_state.cpp
         machine.cpp
@@ -61,6 +62,7 @@ if(BOF3_HAS_SDL)
     )
     list(
         APPEND _engine_headers
+        digest_log.h
         disc_prompt.h
         overlay.h
         ui_fonts.h

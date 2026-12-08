@@ -71,7 +71,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 28> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 29> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -91,6 +91,7 @@ constexpr std::array<OptionSpec, 28> kOptionSpecs = {{
     {"--report", 1, SetPath<&Options::report>},
     {"--audio-out", 1, SetPath<&Options::audio_out>},
     {"--spu-log", 1, SetPath<&Options::spu_log>},
+    {"--digest-log", 1, SetPath<&Options::digest_log>},
     {"--log-level", 1, [](Options& o, std::span<const char* const> a) { o.log_level = a[0]; }},
     {"--internal-res", 1,
      [](Options& o, std::span<const char* const> a)
@@ -379,6 +380,8 @@ constexpr HelpLine kHelp[] = {
      "Write the game's sound to this WAV, in step with the frames, instead of a sound device"},
     {"--spu-log FILE", "Developer",
      "Write every SPU register write as FRAME OFFSET VALUE lines (hex), for comparing sound"},
+    {"--digest-log FILE", "Developer",
+     "Write per-VBlank 64-bit state digests (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},

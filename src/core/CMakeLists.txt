@@ -17,6 +17,7 @@ target_sources(
             crc32.h
             endian.h
             fs.h
+            hash.h
             log.h
             platform.h
             strings.h

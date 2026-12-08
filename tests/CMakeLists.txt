@@ -11,6 +11,17 @@ add_test(
         "${PROJECT_SOURCE_DIR}/tools/tests"
 )
 
+add_test(
+    NAME lockstep_test
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        -m
+        unittest
+        discover
+        -s
+        "${PROJECT_SOURCE_DIR}/tools/reference"
+)
+
 add_executable(core_test core/core_test.cpp)
 target_link_libraries(core_test PRIVATE bof3_core bof3_warnings)
 add_test(NAME core_test COMMAND core_test)
@@ -87,6 +98,10 @@ target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME disc_test COMMAND disc_test)
 
 if(BOF3_HAS_SDL)
+    add_executable(digest_log_test engine/digest_log_test.cpp)
+    target_link_libraries(digest_log_test PRIVATE bof3_engine bof3_warnings)
+    add_test(NAME digest_log_test COMMAND digest_log_test)
+
     add_executable(game_test game/game_test.cpp)
     target_link_libraries(game_test PRIVATE bof3_game bof3_warnings)
     add_test(NAME game_test COMMAND game_test)

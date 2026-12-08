@@ -34,6 +34,8 @@ struct AudioStreamState
     SDL_AudioStream* stream = nullptr;
     psx::AudioTapFn tap = nullptr;
     void* tap_userdata = nullptr;
+    psx::AudioTapFn digest_tap = nullptr;
+    void* digest_tap_userdata = nullptr;
     bool initialized = false;
     std::uint64_t rate_remainder = 0;
 
@@ -106,6 +108,12 @@ void SetAudioTap(AudioTapFn tap, void* userdata)
     s_audio.tap_userdata = userdata;
 }
 
+void SetAudioDigestTap(AudioTapFn tap, void* userdata)
+{
+    s_audio.digest_tap = tap;
+    s_audio.digest_tap_userdata = userdata;
+}
+
 void ArmAudioSmoothRamp()
 {
     s_audio.resampler.ArmSmoothRamp();
@@ -115,7 +123,7 @@ void PumpAudioVBlank(unsigned ff_substeps)
 {
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
     const bool live_active = s_audio.stream != nullptr && !paused;
-    if (!live_active && s_audio.tap == nullptr)
+    if (!live_active && s_audio.tap == nullptr && s_audio.digest_tap == nullptr)
     {
         return;
     }
@@ -135,6 +143,10 @@ void PumpAudioVBlank(unsigned ff_substeps)
         if (s_audio.tap != nullptr)
         {
             s_audio.tap(buffer.data(), frames, s_audio.tap_userdata);
+        }
+        if (s_audio.digest_tap != nullptr)
+        {
+            s_audio.digest_tap(buffer.data(), frames, s_audio.digest_tap_userdata);
         }
         if (live_active)
         {

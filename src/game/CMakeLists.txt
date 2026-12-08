@@ -14,6 +14,7 @@ if(BOF3_HAS_SDL)
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES
                 bof3_game.h
+                bof3_sim_setup.h
                 emi_loader.h
                 lz77.h
     )
@@ -236,7 +237,7 @@ target_sources(
 )
 add_dependencies(bof3_code bof3_game_gen)
 
-add_executable(bof3 main.cpp)
+add_executable(bof3 main.cpp bof3_sim_setup.cpp)
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
     OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)

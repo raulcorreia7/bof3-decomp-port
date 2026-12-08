@@ -12,6 +12,7 @@
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
 #include "engine/save_states.h"
+#include "engine/sim_setup.h"
 
 #include <array>
 #include <chrono>
@@ -28,6 +29,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -262,6 +264,10 @@ void CheckObserveOptions()
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
     CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
+    const Options sim = Parse({"bof3", "--load-snapshot", "a.bin", "--save-snapshot", "b.bin",
+                               "--sim-setup", "case.toml"});
+    CHECK(sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
+          sim.sim_setup == "case.toml");
 }
 
 void CheckCommandLine()
@@ -710,6 +716,53 @@ void CheckControlsDocMatchesRegistry()
     }
 }
 
+class CFakeSimSetup final : public ISimSetup
+{
+public:
+    bool Apply(const SimSetup& setup) override
+    {
+        applied = setup;
+        ++calls;
+        return true;
+    }
+
+    SimSetup applied;
+    int calls = 0;
+};
+
+void CheckSimSetupToml()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-sim-" + std::to_string(stamp));
+    fs::create_directories(folder);
+    const fs::path file = folder / "case.toml";
+    std::ofstream(file) << "area = 24\n"
+                        << "scenario = 0\n"
+                        << "battle_group = 1\n"
+                        << "magic = 12\n"
+                        << "menu = 1\n"
+                        << "level = 99\n"
+                        << "zenny = 9999999\n"
+                        << "party = [1, 0, 2]\n"
+                        << "inventory = \"full\"\n"
+                        << "counters = \"max\"\n"
+                        << "video_mode = \"PAL\"\n"
+                        << "rng_seed = 42\n";
+    SimSetup parsed;
+    std::string error;
+    CHECK(LoadSimSetupToml(file, parsed, error) && error.empty() && parsed.Active());
+    CHECK(parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
+          parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 && parsed.zenny == 9999999 &&
+          parsed.inventory == "full" && parsed.counters == "max" && parsed.video_mode == "pal" &&
+          parsed.has_rng_seed && parsed.rng_seed == 42U);
+    CHECK((parsed.party == std::vector<std::uint8_t>{1U, 0U, 2U}));
+    CFakeSimSetup fake;
+    ISimSetup& iface = fake;
+    CHECK(iface.Apply(parsed) && fake.calls == 1 && fake.applied.area == 24);
+    std::error_code ec;
+    fs::remove_all(folder, ec);
+}
+
 }
 
 void TestOptions()
@@ -725,6 +778,7 @@ void TestOptions()
     CheckLog();
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
+    CheckSimSetupToml();
 }
 
 }

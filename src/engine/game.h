@@ -13,6 +13,7 @@ class DiscSource;
 
 namespace engine
 {
+class ISimSetup;
 class OverlayRegistry;
 
 struct Game
@@ -31,6 +32,7 @@ struct Game
     std::span<const StateRegion> resident_state{};
     bool (*on_boot)(psx::DiscSource& disc, OverlayRegistry& overlays) = nullptr;
     void (*main)() = nullptr;
+    ISimSetup* sim_setup = nullptr;
 };
 
 int Run(int argc, char** argv, const Game& game);

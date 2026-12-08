@@ -53,10 +53,10 @@ std::string RecordName(const std::uint8_t* record)
     return NormalizeDiscPath({name, record[kRecordNameLength]});
 }
 
-class CueImage final : public DiscSource
+class CCueImage final : public IDiscSource
 {
 public:
-    CueImage(std::filesystem::path cue, File track, std::uint32_t total_sectors)
+    CCueImage(std::filesystem::path cue, File track, std::uint32_t total_sectors)
         : m_cue(std::move(cue)), m_track(std::move(track)), m_total_sectors(total_sectors)
     {
     }
@@ -188,7 +188,7 @@ std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path&
 
 }
 
-std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue)
+std::unique_ptr<IDiscSource> OpenCueImage(const std::filesystem::path& cue)
 {
     const auto bin = FirstTrackFile(cue);
     if (!bin)
@@ -204,7 +204,7 @@ std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue)
     const auto bytes = std::filesystem::file_size(*bin, ec);
     const std::uint32_t total_sectors =
         ec ? 0U : static_cast<std::uint32_t>(bytes / kRawSectorSize);
-    return std::make_unique<CueImage>(cue, std::move(track), total_sectors);
+    return std::make_unique<CCueImage>(cue, std::move(track), total_sectors);
 }
 
 }

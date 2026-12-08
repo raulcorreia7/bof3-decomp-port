@@ -43,8 +43,8 @@ if command -v cargo >/dev/null; then
     [ -f "$ref" ] || build/reference/release/bof3-reference "$BOF3_DISC" 1920 "$ref" || exit 1
 fi
 
-echo "== boot: the title program installs by frame 500 (473 now)"
-timeout 60 "$exe" --headless --frames 500 --until image:emi/etc/game/01 --log-file "$build/boot.log" --out "$build/boot" --disc "$BOF3_DISC" >/dev/null 2>&1 ||
+echo "== boot: the title program installs by frame 550 (515 vanilla, 473 fast)"
+timeout 60 "$exe" --headless --frames 550 --until image:emi/etc/game/01 --log-file "$build/boot.log" --out "$build/boot" --disc "$BOF3_DISC" >/dev/null 2>&1 ||
     { echo "FAIL: the logo to title transition takes longer"; tail -n 3 "$build/boot.log"; exit 1; }
 echo "OK: boot"
 

@@ -5,7 +5,7 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 
 inline constexpr std::uint32_t kDefaultLogoLastFrame = 0xDCU;
 inline constexpr std::uint8_t kDefaultLogoAudioFile = 1U;
@@ -21,6 +21,6 @@ struct LogoMovieSpec
     std::uint8_t audio_channel = kDefaultLogoAudioChannel;
 };
 
-bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec);
+bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec);
 
 }

@@ -140,10 +140,10 @@ std::vector<std::string> CollectSubfiles(const std::map<std::string, std::filesy
     return subfiles;
 }
 
-class ExtractedTree final : public DiscSource
+class CExtractedTree final : public IDiscSource
 {
 public:
-    ExtractedTree(std::filesystem::path root, std::string_view boot_exe)
+    CExtractedTree(std::filesystem::path root, std::string_view boot_exe)
         : m_root(std::move(root)), m_boot_exe(NormalizeDiscPath(boot_exe)),
           m_index(IndexFiles(m_root))
     {
@@ -331,10 +331,10 @@ bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view bo
     return has_cnf && has_exe;
 }
 
-std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
-                                              std::string_view boot_exe)
+std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
+                                               std::string_view boot_exe)
 {
-    return std::make_unique<ExtractedTree>(root, boot_exe);
+    return std::make_unique<CExtractedTree>(root, boot_exe);
 }
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw)

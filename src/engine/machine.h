@@ -13,7 +13,7 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 }
 
 namespace engine
@@ -46,7 +46,7 @@ class Machine
 public:
     using ExitFn = void (*)(int status, const char* why);
 
-    static std::unique_ptr<Machine> Boot(psx::DiscSource& disc, const Game& game, ExitFn on_exit);
+    static std::unique_ptr<Machine> Boot(psx::IDiscSource& disc, const Game& game, ExitFn on_exit);
 
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -54,7 +54,7 @@ public:
 
     VBlankStep StepVBlank(const Pads& pads, bool present_display = true, unsigned ff_substeps = 1U);
 
-    [[nodiscard]] bool SoftReset(psx::DiscSource& disc);
+    [[nodiscard]] bool SoftReset(psx::IDiscSource& disc);
 
     [[nodiscard]] bool CanSnapshot() const;
     [[nodiscard]] psx::SnapshotError

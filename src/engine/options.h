@@ -23,7 +23,6 @@ inline constexpr int kDefaultHangTimeoutSec = 20;
 struct Options
 {
     std::filesystem::path disc;
-    std::filesystem::path mods_dir;
     std::filesystem::path config;
     std::filesystem::path log_file;
     std::string log_level;

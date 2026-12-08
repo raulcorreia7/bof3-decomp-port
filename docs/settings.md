@@ -126,9 +126,8 @@ holding `right_stick` (`radial`) hides R3 and right-stick camera turns from the 
 | ------------------ | --------------------------------------------------------------------- |
 | `FILE.cue`         | the disc image (the same as `--disc`)                                 |
 | `--disc PATH`      | a `.cue` image or an extracted folder                                 |
-| `--mods PATH`      | loose-file override directory (`OverrideDisc`)                        |
 | `--config PATH`    | another settings file                                                 |
-| `--doctor`         | check disc, mods, saves, audio, and video setup and exit              |
+| `--doctor`         | check disc, saves, audio, and video setup and exit                    |
 | `--internal-res N` | the `[video] internal_res` value; a VRAM dump and headless runs use 1 |
 | `--fast-cd-load`   | accelerate non-streaming CD loads (`[gameplay] fast_cd_load`)         |
 | `--log-level L`    | the `[log] level` value: error, warn, info (default), or debug        |

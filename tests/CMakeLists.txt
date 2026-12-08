@@ -94,10 +94,6 @@ add_executable(disc_test psx/disc_test.cpp)
 target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME disc_test COMMAND disc_test)
 
-add_executable(override_disc_test psx/override_disc_test.cpp)
-target_link_libraries(override_disc_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME override_disc_test COMMAND override_disc_test)
-
 if(BOF3_HAS_SDL)
     add_executable(digest_log_test engine/digest_log_test.cpp)
     target_link_libraries(digest_log_test PRIVATE bof3_engine bof3_warnings)
@@ -107,9 +103,23 @@ if(BOF3_HAS_SDL)
     target_link_libraries(game_test PRIVATE bof3_game bof3_warnings)
     add_test(NAME game_test COMMAND game_test)
 
+    if(
+        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+    )
+        set(_engine_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
+    else()
+        set(_engine_psx_link bof3_psx bof3_psx_backend)
+    endif()
+
     add_executable(engine_test engine/engine_test.cpp)
-    target_link_libraries(engine_test PRIVATE bof3_engine bof3_psx bof3_warnings)
+    target_link_libraries(engine_test PRIVATE bof3_engine ${_engine_psx_link} bof3_warnings)
     add_test(NAME engine_test COMMAND engine_test)
+
+    add_executable(input_hotplug_test engine/input_hotplug_test.cpp)
+    target_link_libraries(input_hotplug_test PRIVATE bof3_engine ${_engine_psx_link} bof3_warnings)
+    add_test(NAME input_hotplug_test COMMAND input_hotplug_test)
 
     add_executable(overlay_nav_test engine/overlay_nav_test.cpp)
     target_link_libraries(overlay_nav_test PRIVATE bof3_engine bof3_imgui bof3_warnings)

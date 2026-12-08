@@ -1055,4 +1055,17 @@ void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, float stick_deadz
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, false, 0.0F);
 }
 
+void SyncGamepadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, bool has_pad, bool active,
+                           float stick_deadzone)
+{
+    if (has_pad)
+    {
+        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    }
+    if (active || has_pad)
+    {
+        FeedPadNavToImGui(io, active ? pad : PadDeviceState{}, stick_deadzone);
+    }
+}
+
 }

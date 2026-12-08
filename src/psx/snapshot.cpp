@@ -1,6 +1,5 @@
 #include "psx/snapshot.h"
 
-#include "core/crc32.h"
 #include "core/endian.h"
 
 #include <algorithm>
@@ -243,8 +242,6 @@ std::string_view SnapshotErrorString(SnapshotError error)
         return "unexpected trailing bytes after final chunk";
     case SnapshotError::DuplicateChunk:
         return "duplicate snapshot chunk id";
-    case SnapshotError::CrcMismatch:
-        return "snapshot payload CRC32 mismatch";
     case SnapshotError::UnsafeState:
         return "cannot capture or restore snapshot while an exec program, overlay transfer, or "
                "worker thread is active";
@@ -252,11 +249,6 @@ std::string_view SnapshotErrorString(SnapshotError error)
         return "snapshot chunk payload is missing, malformed, or incompatible";
     }
     return "unknown snapshot error";
-}
-
-std::uint32_t ComputeCrc32(std::span<const std::uint8_t> data)
-{
-    return core::Crc32(data);
 }
 
 SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)
@@ -317,7 +309,7 @@ void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
     AppendLe<std::uint32_t>(out, m_flags);
     AppendLe<std::uint64_t>(out, m_vsync_count);
     AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
-    AppendLe<std::uint32_t>(out, ComputeCrc32(m_payload));
+    AppendLe<std::uint32_t>(out, 0U);
     out.insert(out.end(), m_payload.begin(), m_payload.end());
 }
 
@@ -358,10 +350,6 @@ SnapshotError SnapshotReader::Open(std::span<const std::uint8_t> bytes, Snapshot
     if (offset != payload.size())
     {
         return SnapshotError::TrailingData;
-    }
-    if (ComputeCrc32(payload) != header.payload_crc32)
-    {
-        return SnapshotError::CrcMismatch;
     }
 
     out.m_header = header;

@@ -20,7 +20,6 @@ set(_psx_sources
     extracted_tree.cpp
     gfx_arena.cpp
     memcard.cpp
-    override_disc.cpp
     snapshot.cpp
     spu.cpp
 )
@@ -36,7 +35,6 @@ set(_psx_headers
     disc_source.h
     gfx_arena.h
     memcard.h
-    override_disc.h
     pad_bits.h
     snapshot.h
     spu.h

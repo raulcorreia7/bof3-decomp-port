@@ -5,17 +5,15 @@
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay_views.h"
+#include "engine/sdl_input.h"
 #include "engine/ui_fonts.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_gpu.h>
-#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
-#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_pixels.h>
@@ -83,7 +81,6 @@ constexpr float kSmallGap = 8.0F;
 constexpr float kMedGap = 16.0F;
 constexpr float kSettingsRailW = 200.0F;
 constexpr float kNavBtnH = 38.0F;
-constexpr float kAxisMax = 32767.0F;
 constexpr float kErrorTintAlpha = 0.18F;
 constexpr float kAccentBarH = 4.0F;
 
@@ -150,39 +147,14 @@ struct GpuDialogContext
 {
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
-    std::vector<SDL_Gamepad*> gamepads;
+    CSdlInput input;
     UiFonts fonts{};
     bool ok = false;
 };
 
-void OpenLauncherGamepads(GpuDialogContext& ctx)
-{
-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD) && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))
-    {
-        return;
-    }
-    int count = 0;
-    if (SDL_JoystickID* ids = SDL_GetGamepads(&count))
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]))
-            {
-                ctx.gamepads.push_back(pad);
-            }
-        }
-        SDL_free(ids);
-    }
-}
-
 void CloseGpuDialog(GpuDialogContext& ctx)
 {
-    for (SDL_Gamepad* pad : ctx.gamepads)
-    {
-        SDL_CloseGamepad(pad);
-    }
-    ctx.gamepads.clear();
+    ctx.input.Close();
     if (ctx.ok)
     {
         SDL_WaitForGPUIdle(ctx.device);
@@ -229,7 +201,8 @@ bool InitGpuDialog(GpuDialogContext& ctx, std::string_view title, int width, int
         CloseGpuDialog(ctx);
         return false;
     }
-    OpenLauncherGamepads(ctx);
+    ctx.input.Install({});
+    ctx.input.SetLayer(InputLayer::Overlay);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -239,6 +212,7 @@ bool InitGpuDialog(GpuDialogContext& ctx, std::string_view title, int width, int
     const float scale = SDL_GetWindowDisplayScale(ctx.window);
     ApplyRpgTheme(scale > 0.0F ? scale : 1.0F);
     ImGui_ImplSDL3_InitForSDLGPU(ctx.window);
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplSDLGPU3_InitInfo info{};
     info.Device = ctx.device;
     info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(ctx.device, ctx.window);
@@ -281,49 +255,6 @@ void RenderGpuDialogFrame(GpuDialogContext& ctx)
         SDL_EndGPURenderPass(pass);
     }
     SDL_SubmitGPUCommandBuffer(cmd);
-}
-
-PadDeviceState SampleLauncherPads(const std::vector<SDL_Gamepad*>& pads)
-{
-    PadDeviceState out{};
-    static constexpr std::array<std::pair<SDL_GamepadButton, PadToken>, 15> kMap = {{
-        {SDL_GAMEPAD_BUTTON_SOUTH, PadToken::South},
-        {SDL_GAMEPAD_BUTTON_EAST, PadToken::East},
-        {SDL_GAMEPAD_BUTTON_WEST, PadToken::West},
-        {SDL_GAMEPAD_BUTTON_NORTH, PadToken::North},
-        {SDL_GAMEPAD_BUTTON_DPAD_UP, PadToken::DpadUp},
-        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PadToken::DpadDown},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PadToken::DpadLeft},
-        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PadToken::DpadRight},
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PadToken::LeftShoulder},
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PadToken::RightShoulder},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, PadToken::LeftStick},
-        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, PadToken::RightStick},
-        {SDL_GAMEPAD_BUTTON_START, PadToken::Start},
-        {SDL_GAMEPAD_BUTTON_BACK, PadToken::Back},
-        {SDL_GAMEPAD_BUTTON_GUIDE, PadToken::Guide},
-    }};
-    for (SDL_Gamepad* pad : pads)
-    {
-        if (pad == nullptr || !SDL_GamepadConnected(pad))
-        {
-            continue;
-        }
-        for (const auto& [src, dst] : kMap)
-        {
-            if (SDL_GetGamepadButton(pad, src))
-            {
-                out.buttons[static_cast<std::size_t>(dst)] = true;
-            }
-        }
-        out.left_x = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX)) / kAxisMax;
-        out.left_y = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)) / kAxisMax;
-        out.left_trigger =
-            static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)) / kAxisMax;
-        out.right_trigger =
-            static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) / kAxisMax;
-    }
-    return out;
 }
 
 enum class LauncherTab : std::uint8_t
@@ -646,6 +577,7 @@ void HandleSingleLauncherEvent(GpuDialogContext& ctx, const SDL_Event& event, La
         const float scale = SDL_GetWindowDisplayScale(ctx.window);
         ApplyRpgTheme(scale > 0.0F ? scale : 1.0F);
     }
+    ctx.input.HandleSdlEvent(&event);
     if (HandleLauncherDropEvent(event, st, candidate))
     {
         return;
@@ -683,6 +615,9 @@ void RenderLauncherFrame(GpuDialogContext& ctx, const Game& game, LauncherState&
 {
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
+    SyncGamepadNavToImGui(ImGui::GetIO(), ctx.input.GamepadState(),
+                          ctx.input.ConnectedGamepadCount() > 0, !st.rebind.active,
+                          st.bindings.sticks.left_deadzone);
     ImGui::NewFrame();
     DrawBackdropVignette(ImGui::GetBackgroundDrawList(), ImGui::GetIO().DisplaySize, 1.0F, true);
     if (st.show_settings)
@@ -716,8 +651,8 @@ GpuAskResult AskForDiscGpu(const Game& game, std::string_view message, const Dis
     {
         std::optional<std::filesystem::path> candidate;
         PumpLauncherGpuEvents(ctx, st, candidate);
-        if (st.rebind.active &&
-            st.rebind.PollGamepadCapture(SampleLauncherPads(ctx.gamepads), st.bindings))
+        (void)ctx.input.PollRouter();
+        if (st.rebind.active && st.rebind.PollGamepadCapture(ctx.input.GamepadState(), st.bindings))
         {
             (void)SaveKeybindingsFile(st.settings_file, st.bindings);
         }

@@ -67,14 +67,11 @@ enum class SnapshotError : std::uint8_t
     TruncatedChunk,
     TrailingData,
     DuplicateChunk,
-    CrcMismatch,
     UnsafeState,
     InvalidPayload,
 };
 
 [[nodiscard]] std::string_view SnapshotErrorString(SnapshotError error);
-
-[[nodiscard]] std::uint32_t ComputeCrc32(std::span<const std::uint8_t> data);
 
 template <typename T>
     requires std::is_trivially_copyable_v<T>

@@ -5,7 +5,7 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 }
 
 namespace engine
@@ -28,7 +28,7 @@ struct EmiLoaderBindings
 class EmiLoader
 {
 public:
-    bool Install(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+    bool Install(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
     void ResetPending();
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
@@ -44,8 +44,8 @@ private:
     const engine::ProgramImage* m_entry_image = nullptr;
 };
 
-void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::DiscSource& disc);
-bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::IDiscSource& disc);
+bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void ResetEmiPending();
 

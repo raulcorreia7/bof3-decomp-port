@@ -36,8 +36,8 @@ std::optional<std::filesystem::path> SingleCueIn(const std::filesystem::path& fo
     return cue;
 }
 
-std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate,
-                                          std::string_view boot_exe)
+std::unique_ptr<IDiscSource> OpenCandidate(const std::filesystem::path& candidate,
+                                           std::string_view boot_exe)
 {
     std::error_code ec;
     if (std::filesystem::is_regular_file(candidate, ec) && candidate.extension() == ".cue")
@@ -59,7 +59,7 @@ std::unique_ptr<DiscSource> OpenCandidate(const std::filesystem::path& candidate
 
 }
 
-std::optional<std::vector<std::uint8_t>> DiscSource::ReadFile(std::string_view path)
+std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view path)
 {
     const auto file = Find(path);
     if (!file)
@@ -81,8 +81,8 @@ std::optional<std::vector<std::uint8_t>> DiscSource::ReadFile(std::string_view p
     return data;
 }
 
-std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                       std::string_view boot_exe)
+std::unique_ptr<IDiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
+                                        std::string_view boot_exe)
 {
     for (const std::filesystem::path& candidate : candidates)
     {

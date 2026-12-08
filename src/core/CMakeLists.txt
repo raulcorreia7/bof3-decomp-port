@@ -1,7 +1,6 @@
 add_library(
     bof3_core
     STATIC
-    crc32.cpp
     fs.cpp
     log.cpp
     platform.cpp
@@ -15,7 +14,6 @@ target_sources(
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             bits.h
-            crc32.h
             endian.h
             fs.h
             hash.h

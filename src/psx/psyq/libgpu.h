@@ -612,8 +612,8 @@ PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, 12);
 #define isendprim(p) (getaddr(p) == 0x00ffffffu)
 #define termPrim(p) setaddr((p), 0x00ffffffu)
 
-#define addPrim(ot, p) (setaddr((p), getaddr(ot)), setaddr((ot), (p)))
-#define addPrims(ot, p0, p1) (setaddr((p1), getaddr(ot)), setaddr((ot), (p0)))
+#define addPrim(ot, p) (((P_TAG*)(p))->addr = getaddr(ot), setaddr((ot), (p)))
+#define addPrims(ot, p0, p1) (((P_TAG*)(p1))->addr = getaddr(ot), setaddr((ot), (p0)))
 #define catPrim(p0, p1) setaddr((p0), (p1))
 
 #define setSemiTrans(p, abe)                                                                       \

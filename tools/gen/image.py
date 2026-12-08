@@ -63,7 +63,9 @@ def cmd_units(args: argparse.Namespace) -> None:
 
     res_set = set(args.image)
     ov_meta = (
-        native_gen.write_overlay_prefix_headers(units, res_set, args.gen, sdk, decomp / "src")
+        native_gen.write_overlay_prefix_headers(
+            units, res_set, args.gen, sdk, decomp / "src", write_files=False
+        )
         if args.overlays
         else {}
     )
@@ -87,6 +89,7 @@ def cmd_units(args: argparse.Namespace) -> None:
         file_overrides,
         args.sym_prefix,
         port_src=ROOT / "src",
+        ov_meta=ov_meta,
     )
 
     groups: dict[tuple, list[str]] = {}

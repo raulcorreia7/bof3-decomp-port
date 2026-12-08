@@ -111,6 +111,10 @@ if(BOF3_HAS_SDL)
     target_link_libraries(engine_test PRIVATE bof3_engine bof3_psx bof3_warnings)
     add_test(NAME engine_test COMMAND engine_test)
 
+    add_executable(overlay_nav_test engine/overlay_nav_test.cpp)
+    target_link_libraries(overlay_nav_test PRIVATE bof3_engine bof3_imgui bof3_warnings)
+    add_test(NAME overlay_nav_test COMMAND overlay_nav_test)
+
     add_executable(memcard_test psx/memcard_test.cpp)
     target_link_libraries(
         memcard_test

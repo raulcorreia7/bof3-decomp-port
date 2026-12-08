@@ -95,6 +95,8 @@ void TestZeroOverheadWhenEmptyOrMissing()
     CHECK(wrapped2.get() == raw2);
     CHECK(count == 0U);
 
+    wrapped1.reset();
+    wrapped2.reset();
     fs::remove_all(root);
 }
 
@@ -148,6 +150,7 @@ void TestOverrideFallbackAndCaseInsensitiveMatch()
 
     CHECK(wrapped->Describe().find("2 overrides") != std::string::npos);
 
+    wrapped.reset();
     fs::remove_all(root);
 }
 

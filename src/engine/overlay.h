@@ -1,6 +1,5 @@
 #pragma once
 
-#include "engine/disc_prompt.h"
 #include "engine/game.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -8,7 +7,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace psx
@@ -67,6 +69,18 @@ private:
 };
 
 void ApplyRuntimeSettings(const Settings& settings);
+
+using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
+
+std::optional<std::string> SerialInSystemCnf(std::string_view text);
+std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
+                              std::string_view reason);
+std::filesystem::path ExecutableDir();
+[[nodiscard]] bool IsPortableMode();
+std::filesystem::path SettingsDir(std::string_view config_name);
+bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,
+                const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
+void ShowFatal(const Game& game, std::string_view sentence);
 
 bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check);
 void RunBootFatal(const Game& game, std::string_view sentence,

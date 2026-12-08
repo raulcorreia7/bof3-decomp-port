@@ -16,7 +16,6 @@
 #include "core/profile.h"
 #include "core/raii.h"
 #include "engine/digest_log.h"
-#include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
 #include "engine/doctor.h"
 #include "engine/flight_recorder.h"

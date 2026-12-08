@@ -29,7 +29,26 @@ set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
+option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" ON)
+option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
+
+if(
+    BOF3_UNITY_BUILD
+    AND NOT CMAKE_CXX_CLANG_TIDY
+    AND NOT CMAKE_C_CLANG_TIDY
+    AND CMAKE_BUILD_TYPE STREQUAL "Release"
+)
+    set(CMAKE_UNITY_BUILD ON)
+endif()
+
+if(BOF3_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _bof3_ipo_supported OUTPUT _bof3_ipo_error)
+    if(_bof3_ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
+endif()
 
 include(CTest)
 

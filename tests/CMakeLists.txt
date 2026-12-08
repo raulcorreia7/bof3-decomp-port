@@ -107,6 +107,18 @@ if(BOF3_HAS_SDL)
     target_link_libraries(engine_test PRIVATE bof3_engine bof3_psx bof3_warnings)
     add_test(NAME engine_test COMMAND engine_test)
 
+    add_executable(input_hotplug_test engine/input_hotplug_test.cpp)
+    if(
+        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+    )
+        set(_input_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
+    else()
+        set(_input_psx_link bof3_psx bof3_psx_backend)
+    endif()
+    target_link_libraries(input_hotplug_test PRIVATE bof3_engine ${_input_psx_link} bof3_warnings)
+    add_test(NAME input_hotplug_test COMMAND input_hotplug_test)
+
     add_executable(memcard_test psx/memcard_test.cpp)
     target_link_libraries(
         memcard_test

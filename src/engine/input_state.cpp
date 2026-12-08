@@ -130,6 +130,12 @@ float NormalizeAxis(Sint16 raw)
     return std::clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
 }
 
+std::string_view GamepadName(SDL_Gamepad* pad)
+{
+    const char* name = SDL_GetGamepadName(pad);
+    return name != nullptr ? name : "Gamepad";
+}
+
 void MergeGamepad(SDL_Gamepad* pad, PadDeviceState& out)
 {
     static constexpr struct
@@ -253,10 +259,8 @@ void InputManager::AddGamepad(std::uint32_t id)
         core::Log::Warn("input", "cannot open gamepad {}", id);
         return;
     }
-    const char* raw_name = SDL_GetGamepadName(pad);
-    std::string name = raw_name != nullptr ? raw_name : "Gamepad";
-    core::Log::Info("input", "gamepad connected: \"{}\"", name);
-    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
+    core::Log::Info("input", "gamepad connected: \"{}\"", GamepadName(pad));
+    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad};
     PadDeviceState initial_state{};
     MergeGamepad(pad, initial_state);
     m_router.SuppressCurrentHeld(0U, initial_state);
@@ -270,11 +274,11 @@ void InputManager::RemoveGamepad(std::uint32_t id)
         {
             continue;
         }
-        core::Log::Info("input", "gamepad disconnected: \"{}\"", m_pads[i].name);
+        core::Log::Info("input", "gamepad disconnected: \"{}\"", GamepadName(m_pads[i].pad));
         SDL_CloseGamepad(m_pads[i].pad);
         for (std::size_t j = i + 1U; j < m_pad_count; ++j)
         {
-            m_pads[j - 1U] = std::move(m_pads[j]);
+            m_pads[j - 1U] = m_pads[j];
         }
         m_pads[--m_pad_count] = ConnectedPad{};
         return;

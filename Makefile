@@ -53,7 +53,7 @@ lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy, cppcheck, arch rules and ast-g
 	@if command -v cppcheck >/dev/null 2>&1; then \
 		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
 			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
-			-i "$(CURDIR)/src/game/compat" -i "$(CURDIR)/src/psx/snd" \
+			-i "$(CURDIR)/src/psx/psyq" -i "$(CURDIR)/src/psx/snd" -i "$(CURDIR)/src/psx/shaders" \
 			--enable=warning,performance,portability --std=c++20 --error-exitcode=1 \
 			--suppress=missingIncludeSystem --suppress=unmatchedSuppression \
 			--suppress=danglingLifetime:src/psx/snapshot.cpp \

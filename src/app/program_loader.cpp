@@ -49,9 +49,29 @@ struct LoaderState
     bof3::OverlayRegistry* registry = nullptr;
     const bof3::GameInterface* game = nullptr;
     const bof3::ProgramImage* entry_image = nullptr;
+    const bof3::ProgramImage* exe_image = nullptr;
+    const bof3::ImageFunction* copy_fn = nullptr;
 };
 
 LoaderState s_loader;
+
+class ScopedExecGuard
+{
+public:
+    ScopedExecGuard(bof3::OverlayRegistry& registry, std::uint32_t image_index)
+        : m_registry(registry)
+    {
+        m_registry.SetActiveExecImage(image_index);
+    }
+
+    ~ScopedExecGuard() { m_registry.SetActiveExecImage(std::nullopt); }
+
+    ScopedExecGuard(const ScopedExecGuard&) = delete;
+    ScopedExecGuard& operator=(const ScopedExecGuard&) = delete;
+
+private:
+    bof3::OverlayRegistry& m_registry;
+};
 
 struct EmiTocRow
 {
@@ -147,6 +167,7 @@ extern "C" void bof3_emi_load_to_ram()
     if (*s_loader.game->emi_step == 0)
     {
         s_loader.entry_image = nullptr;
+        s_loader.registry->SetPendingTransferImage(std::nullopt);
         const std::uint32_t destination = *s_loader.game->emi_load_arg;
         const std::uint32_t bytes = *s_loader.game->emi_bytes_left;
         ForgetClamped(destination, bytes);
@@ -156,6 +177,8 @@ extern "C" void bof3_emi_load_to_ram()
             if (TransferCoversCode(*candidate, destination, bytes))
             {
                 s_loader.entry_image = candidate;
+                s_loader.registry->SetPendingTransferImage(
+                    s_loader.registry->ImageIndex(*candidate));
             }
             else
             {
@@ -179,6 +202,7 @@ extern "C" void bof3_emi_load_to_ram()
     {
         s_loader.registry->Activate(*s_loader.entry_image);
         s_loader.entry_image = nullptr;
+        s_loader.registry->SetPendingTransferImage(std::nullopt);
         bof3::ObserveImagesChanged(*s_loader.registry);
     }
 }
@@ -188,6 +212,7 @@ extern "C" void bof3_emi_load_compressed()
     if (*s_loader.game->emi_step == 0)
     {
         s_loader.entry_image = nullptr;
+        s_loader.registry->SetPendingTransferImage(std::nullopt);
         ForgetClamped(*s_loader.game->emi_load_arg, *s_loader.game->emi_first_word);
     }
     s_loader.game->emi_load_compressed();
@@ -197,7 +222,7 @@ extern "C" void bof3_emi_load_compressed()
 
 namespace
 {
-long RunProgram(const bof3::ExecHeader& header)
+std::int32_t RunProgram(const bof3::ExecHeader& header)
 {
     const bof3::ProgramImage* image = s_loader.registry->FindProgram(header.key[0], header.pc0);
     if (image == nullptr || std::string_view(image->name) != s_loader.game->logo_image_name ||
@@ -207,6 +232,9 @@ long RunProgram(const bof3::ExecHeader& header)
                      header.pc0);
         return 0;
     }
+    const auto image_index =
+        s_loader.registry->ImageIndex(*image).value_or(bof3::OverlayRegistry::kNoExecImage);
+    const ScopedExecGuard exec_guard(*s_loader.registry, image_index);
     const bof3::LogoMovieSpec spec{
         .path = s_loader.game->logo_movie_path,
         .sectors = s_loader.game->logo_movie_sectors,
@@ -345,6 +373,8 @@ bool InstallProgramLoader(OverlayRegistry& registry, const GameInterface& game)
         return false;
     }
 
+    s_loader.exe_image = exe;
+    s_loader.copy_fn = &*handler;
     for (const ImageFunction& f : exe->functions)
     {
         SaveRetailCode(f.address, HostPointer(f.address), f.size);
@@ -354,6 +384,19 @@ bool InstallProgramLoader(OverlayRegistry& registry, const GameInterface& game)
     SetProgramRunner(RunProgram);
     ObserveImagesChanged(registry);
     return true;
+}
+
+void RebindEmiHandlers()
+{
+    if (s_loader.exe_image != nullptr && s_loader.game != nullptr && s_loader.copy_fn != nullptr)
+    {
+        s_loader.entry_image = nullptr;
+        if (s_loader.registry != nullptr)
+        {
+            s_loader.registry->SetPendingTransferImage(std::nullopt);
+        }
+        BindEmiHandlers(*s_loader.exe_image, *s_loader.game, *s_loader.copy_fn);
+    }
 }
 
 }

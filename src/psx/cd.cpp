@@ -3,12 +3,12 @@
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
 #include "psx/disc_source.h"
+#include "psx/psyq/libcd.h"
 
 #include "cd_drive.h"
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -26,8 +26,6 @@ namespace
 {
 constexpr std::uint32_t kSectorWords = 0x200U;
 constexpr std::uint32_t kWordBytes = 4U;
-constexpr std::size_t kCdFileNameBytes = 16;
-constexpr std::size_t kCdFileStructBytes = 24;
 constexpr std::uint32_t kDecimalBase = 10;
 constexpr unsigned kBcdHighShift = 4U;
 constexpr std::uint32_t kLeadInFrames = 150;
@@ -37,15 +35,6 @@ constexpr std::uint32_t kSecondsPerMinute = 60;
 bof3::DiscSource* s_source = nullptr;
 std::uint32_t s_code_begin = 0;
 std::uint32_t s_code_end = 0;
-
-struct CdlFile
-{
-    CdlLOC pos;
-    std::uint32_t size;
-    char name[kCdFileNameBytes];
-};
-
-static_assert(sizeof(CdlFile) == kCdFileStructBytes);
 
 std::uint8_t Bcd(std::uint32_t v)
 {
@@ -89,7 +78,7 @@ extern "C"
             return psyz_CdGetSector(madr, size);
         }
 
-        std::array<std::uint8_t, kSectorWords * kWordBytes> sector{};
+        std::array<std::uint8_t, std::size_t{kSectorWords} * kWordBytes> sector{};
         const int ok = psyz_CdGetSector(sector.data(), size);
         const std::uint32_t code_begin = std::max(begin, s_code_begin);
         const std::uint32_t code_end = std::min(end, s_code_end);
@@ -101,7 +90,7 @@ extern "C"
         return ok;
     }
 
-    CdlFile* CdSearchFile(CdlFile* fp, char* name)
+    CdlFILE* CdSearchFile(CdlFILE* fp, char* name)
     {
         const auto file = s_source != nullptr ? s_source->Find(name) : std::nullopt;
         if (!file)

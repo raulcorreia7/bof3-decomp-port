@@ -1,3 +1,11 @@
+# Clean-room fixed-width PsyQ compatibility headers (header-only INTERFACE target).
+add_library(bof3_psyq_compat INTERFACE)
+target_include_directories(
+    bof3_psyq_compat
+    SYSTEM
+    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/psyq"
+)
+
 if(WIN32)
     set(_mem_src memory_windows.cpp)
 else()
@@ -35,10 +43,12 @@ if(BOF3_HAS_SDL)
         cd_xa.cpp
         gpu.cpp
         gpu_primitives.cpp
+        gpu_sdl3.cpp
         kernel.cpp
         memcard.cpp
         movie.cpp
         psyq_ext.cpp
+        vsync.cpp
     )
     list(
         APPEND _psx_headers
@@ -49,6 +59,7 @@ if(BOF3_HAS_SDL)
         memcard.h
         movie.h
         psyq_ext.h
+        vsync.h
     )
 endif()
 

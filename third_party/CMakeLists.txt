@@ -28,12 +28,10 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
     list(
         APPEND PSYZ_SOURCES
         "${PROJECT_SOURCE_DIR}/src/psx/snd/libsnd.c"
+        "${PROJECT_SOURCE_DIR}/src/psx/snd/spu.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
-        "${PSYZ_ROOT}/src/psyz/psyz_spu.c"
         "${PSYZ_ROOT}/src/platform/sdl3_log.c"
         "${PSYZ_ROOT}/src/platform/sdl3_os.c"
-        "${PSYZ_ROOT}/src/platform/sdl3_gpu.c"
-        "${PSYZ_ROOT}/src/platform/sdl3_software.c"
     )
 
     if(WIN32)
@@ -50,12 +48,17 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS ON
     )
-    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64 GTE_64BIT)
+    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64)
+    if(BOF3_32BIT)
+        target_compile_definitions(psyz PRIVATE GTE_64BIT)
+    endif()
     target_include_directories(psyz SYSTEM PUBLIC "${PSYZ_ROOT}/include")
     target_include_directories(
         psyz
         SYSTEM
-        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/psyz/decomp/src/libsnd"
+        PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/psyz/decomp/src/libsnd"
+            "${PSYZ_ROOT}/src/psyz"
     )
 
     if(MSVC)

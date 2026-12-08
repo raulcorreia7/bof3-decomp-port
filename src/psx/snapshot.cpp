@@ -20,7 +20,7 @@ namespace bof3
 {
 namespace
 {
-constexpr std::size_t kMaxSnapshotPayloadBytes = 256U * 1024U * 1024U;
+constexpr std::size_t kMaxSnapshotPayloadBytes = std::size_t{256U} * 1024U * 1024U;
 
 constexpr std::size_t kHeaderVersionOffset = 8;
 constexpr std::size_t kHeaderFlagsOffset = 12;
@@ -56,7 +56,7 @@ bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
 
 bool HasChunkViewId(std::span<const SnapshotChunkView> chunks, const ChunkId& target)
 {
-    return std::ranges::any_of(chunks, [target](const SnapshotChunkView& chunk)
+    return std::ranges::any_of(chunks, [&target](const SnapshotChunkView& chunk)
                                { return chunk.id == target; });
 }
 
@@ -244,6 +244,11 @@ std::string_view SnapshotErrorString(SnapshotError error)
         return "duplicate snapshot chunk id";
     case SnapshotError::CrcMismatch:
         return "snapshot payload CRC32 mismatch";
+    case SnapshotError::UnsafeState:
+        return "cannot capture or restore snapshot while an exec program, overlay transfer, or "
+               "worker thread is active";
+    case SnapshotError::InvalidPayload:
+        return "snapshot chunk payload is missing, malformed, or incompatible";
     }
     return "unknown snapshot error";
 }

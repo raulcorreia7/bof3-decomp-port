@@ -13,7 +13,7 @@ struct LowRead
 {
     std::uint32_t host_pc;
     std::uint32_t address;
-    unsigned long hits;
+    std::uint64_t hits;
 };
 
 std::span<const LowRead> LowReads();

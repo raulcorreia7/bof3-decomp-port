@@ -10,12 +10,15 @@
 #include <psyz/video.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C"
 {
     int VSyncCallbacks(int ch, void (*f)());
+    int GetVideoMode(void);
+    void Psyz_SpuFlushCdRing(void);
     void __real_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
     void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
 }
@@ -59,12 +62,27 @@ void InitSpu()
     Psyz_SpuInit();
 }
 
-void PullSpuSamples(short* dst, int frames)
+void PullSpuSamples(std::int16_t* dst, int frames)
 {
     Psyz_SpuPullSamples(dst, frames);
 }
 
-void SetInternalResolution(unsigned scale)
+void FlushSpuCdRing()
+{
+    Psyz_SpuFlushCdRing();
+}
+
+bool IsPalVideoMode()
+{
+    return GetVideoMode() != 0;
+}
+
+void PresentVBlank()
+{
+    Psyz_VideoVSync(0);
+}
+
+void SetInternalResolution(std::uint32_t scale)
 {
     Psyz_VideoSetInternalResolution(scale);
 }
@@ -97,6 +115,16 @@ void SetVSyncChannelCallback(int channel, void (*callback)())
 void SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
 {
     Psyz_OverlayInit_SDL3GPU(callback);
+}
+
+OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback)
+{
+    return Psyz_OverlayRender_SDL3GPU(callback);
+}
+
+OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback)
+{
+    return Psyz_OverlayFrameCB(callback);
 }
 
 OverlaySdlEventFn SetOverlaySdlEventCallback(OverlaySdlEventFn callback)

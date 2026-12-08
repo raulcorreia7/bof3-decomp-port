@@ -1,11 +1,3 @@
-# Clean-room fixed-width PsyQ compatibility headers (header-only INTERFACE target).
-add_library(bof3_psyq_compat INTERFACE)
-target_include_directories(
-    bof3_psyq_compat
-    SYSTEM
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/compat/psyq"
-)
-
 # Game <-> port C ABI contract + USA release (SLUS-00422) descriptor.
 add_library(bof3_game OBJECT usa_interface.cpp)
 target_sources(

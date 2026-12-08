@@ -109,4 +109,8 @@ if(BOF3_HAS_SDL)
         PRIVATE bof3_psx bof3_psx_backend_headers bof3_warnings
     )
     add_test(NAME memcard_test COMMAND memcard_test)
+
+    add_executable(audio_cd_vsync_test psx/audio_cd_vsync_test.cpp)
+    target_link_libraries(audio_cd_vsync_test PRIVATE bof3_psx bof3_warnings)
+    add_test(NAME audio_cd_vsync_test COMMAND audio_cd_vsync_test)
 endif()

@@ -27,7 +27,7 @@ explicit `FILE_SET HEADERS` interface, and `arch_rules.txt` enforces the layer b
 | ------ | ------------------------------ | ------------------------------ | ----------- |
 | `base` | C++20 stdlib, thin OS adapters | `psx`, `game`, `app`, SDL/PsyZ | `make test` |
 | `psx`  | `base`, PsyZ, SDL3 audio, OS   | `game`, `app`                  | `make test` |
-| `game` | C89/C11, `compat/psyq/` only   | `base`, `psx`, `app`, SDL/PsyZ | `make test` |
+| `game` | C89/C11, `psx/psyq/` only      | `base`, `psx`, `app`, SDL/PsyZ | `make test` |
 | `app`  | `base`, `psx`, `game`, SDL3    | PsyZ headers directly          | `make test` |
 
 **Memory mapping in `psx`.** SDL3 allocates memory through the C library and has no page protection.
@@ -99,7 +99,7 @@ overlay is open the shell does not call `RunFrame`, so game time stops.
 A game call such as `LoadImage(&rect, pixels)` is a C call to a PsyQ name:
 
 1. **Game C.** The unit is compiled as is with `-DTARGET_PSX=0`, `src/game/bof3_port.h` forced
-   first, and the port's clean-room PsyQ headers (`src/game/compat/psyq`, a system include path).
+   first, and the port's clean-room PsyQ headers (`src/psx/psyq`, a system include path).
 1. **SDK name.** The linker resolves `LoadImage` to PsyZ's libgpu. A name in
    `src/psx/psyz_renames.h` (`ClearOTag`, `SetPolyFT4`, …) resolves to `src/psx/` instead, which
    reads the retail 32-bit packet layout.
@@ -234,6 +234,6 @@ Measured, not planned. Each needs the decomp's help, so they wait for its typed-
 
 ## SDK headers
 
-The game compiles against `src/game/compat/psyq/` (`bof3_psyq_compat`, MIT-licensed clean-room
-fixed-width headers on `-isystem`) and the decomp's `include/types.h`. PsyZ's headers build PsyZ and
-`src/psx` only. See [docs/compat-headers.md](compat-headers.md).
+The game compiles against `src/psx/psyq/` (`bof3_psyq_compat`, MIT-licensed clean-room fixed-width
+headers on `-isystem`) and the decomp's `include/types.h`. PsyZ's headers build PsyZ and `src/psx`
+only. See [docs/compat-headers.md](compat-headers.md).

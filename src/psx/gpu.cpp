@@ -1,4 +1,5 @@
 #include "psx/address_space.h"
+#include "psx/psyq/libgpu.h"
 
 #include "gpu_tag.h"
 
@@ -28,9 +29,8 @@ constexpr std::uint32_t kMaxPackets = 1U << 20U;
 constexpr int kNtscDitherFieldLines = 256;
 constexpr std::uint32_t kPsyzQueueWordsPerFlush = 0x2000U;
 
-constexpr std::size_t kRectBytes = 8;
-constexpr std::size_t kDrawEnvBytes = 92;
-constexpr std::size_t kDrawEnvPacketWords = 16;
+using DrawSyncCbFn = void (*)();
+DrawSyncCbFn s_draw_sync_cb = nullptr;
 
 constexpr std::uint32_t kGp0ClearCache = 0x01000000U;
 constexpr std::uint32_t kGp0FillRect = 0x02000000U;
@@ -67,24 +67,6 @@ constexpr std::size_t kDrawMoveSrcWord = 3;
 constexpr std::size_t kDrawMoveDstWord = 4;
 constexpr std::size_t kDrawMoveSizeWord = 5;
 
-struct Rect
-{
-    std::int16_t x, y, w, h;
-};
-
-struct DrawEnv
-{
-    Rect clip;
-    std::int16_t ofs[2];
-    Rect tw;
-    std::uint16_t tpage;
-    std::uint8_t dtd, dfe, isbg, r0, g0, b0;
-    std::uint32_t dr_env[kDrawEnvPacketWords];
-};
-
-static_assert(sizeof(Rect) == kRectBytes);
-static_assert(sizeof(DrawEnv) == kDrawEnvBytes);
-
 std::uint32_t PackXY(int x, int y)
 {
     return (static_cast<std::uint32_t>(y) << kCoordHighShift) | static_cast<std::uint16_t>(x);
@@ -97,7 +79,7 @@ std::uint32_t DrawModeWord(int dfe, int dtd, int tpage)
            (static_cast<std::uint32_t>(tpage) & kDrawModeTpageMask);
 }
 
-std::uint32_t TexWindowWord(const Rect* tw)
+std::uint32_t TexWindowWord(const RECT* tw)
 {
     if (tw == nullptr)
     {
@@ -204,9 +186,27 @@ extern "C"
         GpuSetAddr(p0, GpuAddr24(p1));
     }
 
-    DrawEnv* PutDrawEnv(DrawEnv* env)
+    int DrawSync(int mode)
     {
-        const Rect& c = env->clip;
+        Psyz_GpuExeque();
+        if (mode == 0 && s_draw_sync_cb != nullptr)
+        {
+            s_draw_sync_cb();
+        }
+        return 0;
+    }
+
+    std::uint32_t DrawSyncCallback(void (*func)())
+    {
+        DrawSyncCbFn prev = s_draw_sync_cb;
+        s_draw_sync_cb = func;
+        const auto prev_addr = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(prev));
+        return prev_addr;
+    }
+
+    DRAWENV* PutDrawEnv(DRAWENV* env)
+    {
+        const RECT& c = env->clip;
         Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaTopLeft, c.x, c.y, kAreaCoordMask, kAreaYShift));
         Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaBottomRight, c.x + c.w - 1, c.y + c.h - 1,
                                        kAreaCoordMask, kAreaYShift));
@@ -225,13 +225,13 @@ extern "C"
         return env;
     }
 
-    void DrawOTagEnv(std::uint32_t* p, DrawEnv* env)
+    void DrawOTagEnv(std::uint32_t* p, DRAWENV* env)
     {
         PutDrawEnv(env);
         DrawOTag(p);
     }
 
-    DrawEnv* SetDefDrawEnv(DrawEnv* env, int x, int y, int w, int h)
+    DRAWENV* SetDefDrawEnv(DRAWENV* env, int x, int y, int w, int h)
     {
         env->clip = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
                      static_cast<std::int16_t>(w), static_cast<std::int16_t>(h)};
@@ -246,21 +246,21 @@ extern "C"
         return env;
     }
 
-    void SetDrawMode(void* p, int dfe, int dtd, int tpage, Rect* tw)
+    void SetDrawMode(DR_MODE* p, int dfe, int dtd, int tpage, RECT* tw)
     {
         GpuSetLen(p, 2);
         GpuWords(p)[1] = DrawModeWord(dfe, dtd, tpage);
         GpuWords(p)[2] = TexWindowWord(tw);
     }
 
-    void SetTexWindow(void* p, Rect* tw)
+    void SetTexWindow(DR_TWIN* p, RECT* tw)
     {
         GpuSetLen(p, 2);
         GpuWords(p)[1] = TexWindowWord(tw);
         GpuWords(p)[2] = 0;
     }
 
-    void SetDrawArea(void* p, Rect* r)
+    void SetDrawArea(DR_AREA* p, RECT* r)
     {
         GpuSetLen(p, 2);
         GpuWords(p)[1] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
@@ -268,7 +268,7 @@ extern "C"
                                        kAreaCoordMask, kAreaYShift);
     }
 
-    void SetDrawMove(void* p, Rect* rect, int x, int y)
+    void SetDrawMove(DR_MOVE* p, RECT* rect, int x, int y)
     {
         if (rect->w == 0 || rect->h == 0)
         {

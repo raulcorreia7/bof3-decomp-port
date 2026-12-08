@@ -13,6 +13,16 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace bof3
 {
 
@@ -30,6 +40,15 @@ void SetError(std::string* error_out, std::string message)
 bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                        std::string* error_out)
 {
+#ifdef _WIN32
+    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
+        0)
+    {
+        SetError(error_out, "cannot rename \"" + from.string() + "\" to \"" + to.string() + "\"");
+        return false;
+    }
+    return true;
+#else
     std::error_code ec;
     std::filesystem::rename(from, to, ec);
     if (ec)
@@ -39,6 +58,7 @@ bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem:
         return false;
     }
     return true;
+#endif
 }
 
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,

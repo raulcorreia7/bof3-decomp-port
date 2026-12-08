@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -16,9 +18,19 @@ class OverlayRegistry
 public:
     using SetExecutableFn = bool (*)(std::uint32_t address, std::uint32_t size, bool executable);
 
+    static constexpr std::uint32_t kNoExecImage = std::numeric_limits<std::uint32_t>::max();
+
+    struct InstalledImageRecord
+    {
+        std::uint32_t index = 0;
+        std::uint32_t first_word = 0;
+    };
+
     OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable);
 
     [[nodiscard]] std::span<const ProgramImage> All() const { return m_images; }
+
+    [[nodiscard]] std::optional<std::uint32_t> ImageIndex(const ProgramImage& image) const;
 
     void SetIdentity(std::size_t index, std::uint32_t destination, std::uint32_t first_word);
     [[nodiscard]] const ProgramImage* Find(std::uint32_t destination,
@@ -28,12 +40,41 @@ public:
     [[nodiscard]] const ProgramImage* Named(const char* name) const;
     void Activate(const ProgramImage& image);
     void ForgetOverlapping(std::uint32_t begin, std::uint32_t end);
+    void ForgetAll();
     [[nodiscard]] const ImageFunction* FunctionAt(std::uint32_t address) const;
     const ImageFunction* InstalledFunctionCovering(std::uint32_t address,
                                                    const ProgramImage** image) const;
     [[nodiscard]] bool IsInstalled(const ProgramImage& image) const;
 
     [[nodiscard]] std::span<const ProgramImage* const> Installed() const { return m_installed; }
+
+    void SetActiveExecImage(std::optional<std::uint32_t> index) { m_active_exec_image = index; }
+
+    [[nodiscard]] std::optional<std::uint32_t> ActiveExecImage() const
+    {
+        return m_active_exec_image;
+    }
+
+    void SetPendingTransferImage(std::optional<std::uint32_t> index)
+    {
+        m_pending_transfer_image = index;
+    }
+
+    [[nodiscard]] std::optional<std::uint32_t> PendingTransferImage() const
+    {
+        return m_pending_transfer_image;
+    }
+
+    [[nodiscard]] bool CanSnapshot() const
+    {
+        return !m_active_exec_image.has_value() && !m_pending_transfer_image.has_value();
+    }
+
+    [[nodiscard]] std::vector<std::uint8_t> SerializeImagesChunk() const;
+    [[nodiscard]] bool ValidateImagesChunk(std::span<const std::uint8_t> data,
+                                           std::vector<InstalledImageRecord>& out_records) const;
+    void RestoreInstalledImages(std::span<const InstalledImageRecord> records,
+                                bool save_retail_code);
 
     [[nodiscard]] std::vector<const ImageFunction*> MissingBodies() const;
 
@@ -58,6 +99,8 @@ private:
     std::vector<const ProgramImage*> m_installed;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> m_by_address;
     std::unordered_map<std::uint32_t, int> m_executable_pages;
+    std::optional<std::uint32_t> m_active_exec_image;
+    std::optional<std::uint32_t> m_pending_transfer_image;
 };
 
 }

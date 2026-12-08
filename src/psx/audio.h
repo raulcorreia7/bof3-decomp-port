@@ -5,6 +5,10 @@
 namespace bof3
 {
 
-void PumpLiveAudio(std::uint64_t vsyncs);
+using AudioTapFn = void (*)(const std::int16_t* samples, int frames, void* userdata);
+
+void SetAudioTap(AudioTapFn tap, void* userdata);
+
+void PumpAudioVBlank();
 
 }

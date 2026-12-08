@@ -65,6 +65,8 @@ enum class SnapshotError : std::uint8_t
     TrailingData,
     DuplicateChunk,
     CrcMismatch,
+    UnsafeState,
+    InvalidPayload,
 };
 
 [[nodiscard]] std::string_view SnapshotErrorString(SnapshotError error);

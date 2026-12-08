@@ -212,7 +212,14 @@ int32_t VectorNormalSS(SVECTOR* v0, SVECTOR* v1);
 
 int32_t rsin(int32_t a);
 int32_t rcos(int32_t a);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
 int32_t csqrt(int32_t a);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 int32_t ratan2(int32_t y, int32_t x);
 
 void LoadAverage12(VECTOR* v0, VECTOR* v1, int32_t p0, int32_t p1, VECTOR* v2);

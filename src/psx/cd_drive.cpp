@@ -2,6 +2,7 @@
 
 #include "psx/cd.h"
 #include "psx/disc_source.h"
+#include "psx/psyq/libcd.h"
 
 #include "cd_xa.h"
 
@@ -16,15 +17,15 @@ namespace
 {
 constexpr std::size_t kCommandNameSlots = 32;
 constexpr std::size_t kInterruptNameSlots = 8;
-constexpr unsigned kHwCdRom = 0xF0000003U;
-constexpr unsigned kEvSpTrap = 0x1000U;
-constexpr unsigned kSpuMainVolumeLeft = 0x180U;
-constexpr unsigned kSpuMainVolumeRight = 0x182U;
-constexpr unsigned kSpuMainVolumeCurrentLeft = 0x184U;
-constexpr unsigned kSpuMainVolumeCurrentRight = 0x186U;
-constexpr unsigned kSpuControl = 0x1AAU;
-constexpr unsigned kSpuCdVolumeLeft = 0x1B0U;
-constexpr unsigned kSpuCdVolumeRight = 0x1B2U;
+constexpr std::uint32_t kHwCdRom = 0xF0000003U;
+constexpr std::uint32_t kEvSpTrap = 0x1000U;
+constexpr std::uint32_t kSpuMainVolumeLeft = 0x180U;
+constexpr std::uint32_t kSpuMainVolumeRight = 0x182U;
+constexpr std::uint32_t kSpuMainVolumeCurrentLeft = 0x184U;
+constexpr std::uint32_t kSpuMainVolumeCurrentRight = 0x186U;
+constexpr std::uint32_t kSpuControl = 0x1AAU;
+constexpr std::uint32_t kSpuCdVolumeLeft = 0x1B0U;
+constexpr std::uint32_t kSpuCdVolumeRight = 0x1B2U;
 constexpr std::uint16_t kSpuUnityVolume = 0x3FFFU;
 constexpr std::uint16_t kSpuControlOn = 0xC001U;
 constexpr int kNoIntr = 0;
@@ -47,11 +48,6 @@ constexpr std::size_t kAddressOffset = 12;
 constexpr std::size_t kUserOffset = 24;
 constexpr std::size_t kHeaderGetSize = 12;
 constexpr std::size_t kStatusResultBytes = 4;
-constexpr std::size_t kLocHeaderBytes = 4;
-constexpr std::size_t kLocFilterFileOffset = 4;
-constexpr std::size_t kLocFilterChannelOffset = 5;
-constexpr std::size_t kLocPad0Offset = 6;
-constexpr std::size_t kLocPad1Offset = 7;
 constexpr std::size_t kWordBytes = 4;
 constexpr std::uint64_t kVSyncRateNum = 60000;
 constexpr std::uint64_t kVSyncRateDen = 1001;
@@ -63,6 +59,15 @@ constexpr std::size_t kSectorRawUserSize = 2328;
 constexpr std::size_t kSectorWholeSize = 2340;
 constexpr std::size_t kResultBytes = 8;
 constexpr std::uint8_t kDefaultAtvVolume = 128;
+constexpr std::uint32_t kLeadInFrames = 150;
+constexpr std::uint32_t kFramesPerSecond = 75;
+constexpr std::uint32_t kSecondsPerMinute = 60;
+constexpr std::uint32_t kDecimalBase = 10;
+constexpr unsigned kBcdHighShift = 4U;
+constexpr std::uint8_t kMode2Form = 2;
+constexpr std::size_t kLocModeOffset = 3;
+constexpr std::size_t kLocSubFileOffset = 4;
+constexpr std::size_t kLocSubChannelOffset = 5;
 
 enum class CdCommand : std::uint8_t
 {
@@ -82,23 +87,23 @@ enum class CdCommand : std::uint8_t
     SeekP = 0x16,
     ReadS = 0x1B,
 };
+
+std::uint8_t ToBcd(std::uint32_t value)
+{
+    return static_cast<std::uint8_t>(((value / kDecimalBase) << kBcdHighShift) |
+                                     (value % kDecimalBase));
+}
+
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    struct CdlATV
-    {
-        std::uint8_t val0, val1, val2, val3;
-    };
-
-    using CdlCB = void (*)(unsigned char, unsigned char*);
-
-    int CdPosToInt(CdlLOC* pos);
     void ResetCallback(void);
     void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
     void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
     unsigned short Psyz_SpuRead(unsigned int reg_offset);
+    void Psyz_SpuFlushCdRing(void);
 
     CdlCB CD_cbsync;
     CdlCB CD_cbready;
@@ -133,6 +138,7 @@ struct CdDrive
     std::uint64_t budget_num = 0;
     bool reading = false;
     bool valid = false;
+    bool has_header = false;
     bool consumed = false;
 
     void CacheResult(const std::uint8_t* result, std::size_t size, int interrupt)
@@ -154,13 +160,13 @@ struct CdDrive
 
     void StatusResult(std::uint8_t* result, int interrupt)
     {
-        if (result == nullptr)
+        std::array<std::uint8_t, kResultBytes> status{};
+        status[0] = static_cast<std::uint8_t>(CD_status);
+        CacheResult(status.data(), kStatusResultBytes, interrupt);
+        if (result != nullptr)
         {
-            return;
+            std::memcpy(result, status.data(), kStatusResultBytes);
         }
-        std::memset(result, 0, kStatusResultBytes);
-        result[0] = static_cast<std::uint8_t>(CD_status);
-        CacheResult(result, kStatusResultBytes, interrupt);
     }
 
     [[nodiscard]] bool IsAdpcm() const
@@ -176,16 +182,23 @@ struct CdDrive
                (raw[kFileOffset] == filter_file && raw[kChannelOffset] == filter_channel);
     }
 
+    static void FlushAudioBuffers()
+    {
+        bof3::XaReset();
+        Psyz_SpuFlushCdRing();
+    }
+
     void StartReading()
     {
         lba = static_cast<std::uint32_t>(CdPosToInt(&CD_pos));
         valid = false;
+        consumed = false;
         getsector_calls = 0;
         reading = true;
         CD_status |= kStatRead;
         if ((CD_mode & kModeRt) != 0)
         {
-            bof3::XaReset();
+            FlushAudioBuffers();
         }
     }
 
@@ -193,21 +206,46 @@ struct CdDrive
     {
         reading = false;
         valid = false;
+        consumed = false;
+        budget_num = 0;
         CD_status &= ~kStatRead;
+        FlushAudioBuffers();
+    }
+
+    void SeekToPosition()
+    {
+        reading = false;
+        valid = false;
+        consumed = false;
+        getsector_calls = 0;
+        budget_num = 0;
+        CD_status &= ~kStatRead;
+        lba = static_cast<std::uint32_t>(CdPosToInt(&CD_pos));
+        has_header = source != nullptr && source->ReadSector(lba, raw.data());
     }
 
     void GetLocLResult(std::uint8_t* result)
     {
-        if (result == nullptr)
+        std::array<std::uint8_t, kResultBytes> loc{};
+        if (has_header)
         {
-            return;
+            std::memcpy(loc.data(), raw.data() + kAddressOffset, kResultBytes);
         }
-        std::memcpy(result, raw.data() + kAddressOffset, kLocHeaderBytes);
-        result[kLocFilterFileOffset] = filter_file;
-        result[kLocFilterChannelOffset] = filter_channel;
-        result[kLocPad0Offset] = 0;
-        result[kLocPad1Offset] = 0;
-        CacheResult(result, kResultBytes, kComplete);
+        else
+        {
+            const std::uint32_t frames = lba + kLeadInFrames;
+            loc[0] = ToBcd(frames / (kSecondsPerMinute * kFramesPerSecond));
+            loc[1] = ToBcd((frames / kFramesPerSecond) % kSecondsPerMinute);
+            loc[2] = ToBcd(frames % kFramesPerSecond);
+            loc[kLocModeOffset] = kMode2Form;
+            loc[kLocSubFileOffset] = filter_file;
+            loc[kLocSubChannelOffset] = filter_channel;
+        }
+        CacheResult(loc.data(), kResultBytes, kComplete);
+        if (result != nullptr)
+        {
+            std::memcpy(result, loc.data(), kResultBytes);
+        }
     }
 
     bool LoadSector()
@@ -217,6 +255,7 @@ struct CdDrive
             return false;
         }
         valid = true;
+        has_header = true;
         consumed = false;
         getsector_calls = 0;
         return true;
@@ -260,7 +299,7 @@ struct CdDrive
 
 CdDrive s_drive;
 
-int ApplyParamCommand(CdCommand command, const std::uint8_t* param)
+int ApplyParamCommand(CdCommand command, const std::uint8_t* param, std::uint8_t* result)
 {
     if (param == nullptr)
     {
@@ -279,6 +318,7 @@ int ApplyParamCommand(CdCommand command, const std::uint8_t* param)
     {
         CD_mode = *param;
     }
+    s_drive.StatusResult(result, kComplete);
     return 0;
 }
 
@@ -291,32 +331,38 @@ int ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param, std::uin
     case CdCommand::SetLoc:
     case CdCommand::SetFilter:
     case CdCommand::SetMode:
-        return ApplyParamCommand(command, param);
+        return ApplyParamCommand(command, param, result);
     case CdCommand::ReadN:
     case CdCommand::ReadS:
         s_drive.StartReading();
+        s_drive.StatusResult(result, kComplete);
         return 0;
     case CdCommand::Stop:
     case CdCommand::Pause:
+    case CdCommand::Reset:
         s_drive.StopReading();
+        s_drive.StatusResult(result, kComplete);
         return 0;
     case CdCommand::Mute:
     case CdCommand::Demute:
         bof3::XaSetMute(command == CdCommand::Mute);
+        s_drive.StatusResult(result, kComplete);
         return 0;
     case CdCommand::GetLocL:
         s_drive.GetLocLResult(result);
         return 0;
-    case CdCommand::Nop:
-        s_drive.StatusResult(result, kComplete);
-        return 0;
-    case CdCommand::Standby:
-    case CdCommand::Reset:
     case CdCommand::SeekL:
     case CdCommand::SeekP:
+        s_drive.SeekToPosition();
+        s_drive.StatusResult(result, kComplete);
+        return 0;
+    case CdCommand::Nop:
+    case CdCommand::Standby:
+        s_drive.StatusResult(result, kComplete);
         return 0;
     }
     std::fprintf(stderr, "bof3: CD command 0x%02X is not served\n", raw_command);
+    s_drive.StatusResult(result, kComplete);
     return 0;
 }
 
@@ -327,6 +373,9 @@ namespace bof3
 void AttachDiscDrive(DiscSource& source)
 {
     s_drive.source = &source;
+    s_drive.has_header = false;
+    s_drive.valid = false;
+    s_drive.reading = false;
 }
 
 void DeliverCdSectors()
@@ -377,6 +426,11 @@ extern "C"
     {
         (void)timeout;
         const int status = ExecuteCommand(command, param, result);
+        if (status == 0 && CD_cbsync != nullptr)
+        {
+            CD_cbsync(static_cast<unsigned char>(s_drive.last_interrupt),
+                      s_drive.last_result.data());
+        }
         Psyz_KernelRaise(kHwCdRom, kEvSpTrap);
         return status;
     }

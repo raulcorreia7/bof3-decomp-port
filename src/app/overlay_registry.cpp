@@ -1,14 +1,17 @@
 #include "app/overlay_registry.h"
 
+#include "base/endian.h"
 #include "base/platform.h"
 #include "game/images.h"
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -19,6 +22,27 @@ namespace bof3
 namespace
 {
 constexpr std::uint32_t kPageSize = 0x1000U;
+constexpr std::size_t kImagesHeaderBytes = 8U;
+constexpr std::size_t kImagesRecordBytes = 8U;
+constexpr std::size_t kImagesExecOffset = 4U;
+
+void AppendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    std::array<std::uint8_t, sizeof(value)> bytes{};
+    WriteInt<std::uint32_t, false>(bytes.data(), value);
+    out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+void SaveImageRetailCode(const ProgramImage& image)
+{
+    for (const ImageFunction& fn : image.functions)
+    {
+        if (InRam(fn.address) && fn.size <= kRamBase + kRamSize - fn.address)
+        {
+            SaveRetailCode(fn.address, HostPointer(fn.address), fn.size);
+        }
+    }
+}
 
 const void* Body(const ImageFunction& f)
 {
@@ -57,6 +81,21 @@ OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images,
         }
     }
     std::ranges::sort(m_by_address, {}, [](const auto& entry) { return entry.first->address; });
+}
+
+std::optional<std::uint32_t> OverlayRegistry::ImageIndex(const ProgramImage& image) const
+{
+    if (m_images.empty())
+    {
+        return std::nullopt;
+    }
+    const ProgramImage* base = m_images.data();
+    const ProgramImage* target = &image;
+    if (target < base || target >= base + m_images.size())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(target - base);
 }
 
 void OverlayRegistry::SetIdentity(std::size_t index, std::uint32_t destination,
@@ -129,6 +168,92 @@ void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
         {
             Forget(*image);
         }
+    }
+}
+
+void OverlayRegistry::ForgetAll()
+{
+    for (const ProgramImage* image : std::vector(m_installed))
+    {
+        Forget(*image);
+    }
+}
+
+std::vector<std::uint8_t> OverlayRegistry::SerializeImagesChunk() const
+{
+    std::vector<std::uint8_t> out;
+    out.reserve(kImagesHeaderBytes + (m_installed.size() * kImagesRecordBytes));
+    AppendLe32(out, static_cast<std::uint32_t>(m_installed.size()));
+    AppendLe32(out, m_active_exec_image.value_or(kNoExecImage));
+    for (const ProgramImage* image : m_installed)
+    {
+        const auto index = ImageIndex(*image);
+        AppendLe32(out, index.value_or(kNoExecImage));
+        AppendLe32(out, image->first_word);
+    }
+    return out;
+}
+
+bool OverlayRegistry::ValidateImagesChunk(std::span<const std::uint8_t> data,
+                                          std::vector<InstalledImageRecord>& out_records) const
+{
+    out_records.clear();
+    if (data.size() < kImagesHeaderBytes)
+    {
+        return false;
+    }
+    const std::uint32_t count = ReadLe32(data.data());
+    const std::uint32_t exec_index = ReadLe32(data.data() + kImagesExecOffset);
+    if (exec_index != kNoExecImage || count > m_images.size())
+    {
+        return false;
+    }
+    if (data.size() != kImagesHeaderBytes + (static_cast<std::size_t>(count) * kImagesRecordBytes))
+    {
+        return false;
+    }
+
+    std::vector<bool> seen(m_images.size(), false);
+    out_records.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        const std::size_t offset =
+            kImagesHeaderBytes + (static_cast<std::size_t>(i) * kImagesRecordBytes);
+        const std::uint32_t index = ReadLe32(data.data() + offset);
+        const std::uint32_t first_word = ReadLe32(data.data() + offset + kImagesExecOffset);
+        if (index >= m_images.size() || seen[index])
+        {
+            out_records.clear();
+            return false;
+        }
+        const std::uint32_t expected_word = m_images[index].first_word;
+        if (expected_word != 0U && first_word != 0U && expected_word != first_word)
+        {
+            out_records.clear();
+            return false;
+        }
+        seen[index] = true;
+        out_records.push_back(InstalledImageRecord{.index = index, .first_word = first_word});
+    }
+    return true;
+}
+
+void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecord> records,
+                                             bool save_retail_code)
+{
+    ForgetAll();
+    for (const InstalledImageRecord& record : records)
+    {
+        if (record.index >= m_images.size())
+        {
+            continue;
+        }
+        const ProgramImage& image = m_images[record.index];
+        if (save_retail_code)
+        {
+            SaveImageRetailCode(image);
+        }
+        Activate(image);
     }
 }
 

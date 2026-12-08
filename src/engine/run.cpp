@@ -32,6 +32,7 @@
 #include "observe.h"
 #include "spu_log.h"
 #include "window_state.h"
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
 
@@ -269,8 +270,15 @@ Pads ScriptInput(const Session& app)
 
 bool Windowed(const Options& options)
 {
-    return !options.headless && options.dump_after <= 0 && options.soak_seed == 0 &&
-           options.input_script.empty() && !options.load_only && !options.list_missing;
+    if (options.headless || options.dump_after > 0 || options.load_only || options.list_missing)
+    {
+        return false;
+    }
+    if (options.offscreen)
+    {
+        return true;
+    }
+    return options.soak_seed == 0 && options.input_script.empty();
 }
 
 void ApplyTurboConfirm(Session& app, Pads& pads)
@@ -608,16 +616,35 @@ bool OpenTelemetryOutputs(Session& app)
     return true;
 }
 
+void ApplyRuntimeCliHints(Session& app)
+{
+    if (app.options.offscreen)
+    {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    }
+    if (app.options.no_audio_output)
+    {
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    }
+    if (app.options.hud_mode >= 0)
+    {
+        constexpr int kMaxHudMode = 4;
+        app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
+        app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
+    }
+}
+
 bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
 {
     (void)machine;
+    ApplyRuntimeCliHints(app);
     if (app.options.internal_res_given)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     psx::SetHeadlessMode(!Windowed(app.options));
     psx::SetWindowTitle(std::string(app.game->title).c_str());
-    if (app.options.headless || app.options.dump_after > 0)
+    if (app.options.headless || app.options.unthrottled || app.options.dump_after > 0)
     {
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
@@ -866,6 +893,11 @@ void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latche
     prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
 }
 
+bool IsUncappedPacedMode(const Session& app)
+{
+    return app.options.unthrottled || app.overlay.IsUncappedFastForward();
+}
+
 void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
@@ -888,7 +920,7 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
             continue;
         }
         clock.SetPaused(false);
-        const bool uncapped_ff = app.overlay.IsUncappedFastForward();
+        const bool uncapped_ff = IsUncappedPacedMode(app);
         const auto sim_start = std::chrono::steady_clock::now();
         const std::int64_t clock_dt_ns =
             PacedClockDeltaNs(first_frame, clock, sim_start, prev_clock_tp);
@@ -932,7 +964,8 @@ void RunGame(Session& app, Machine& machine, std::chrono::steady_clock::time_poi
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
-    app.save_dir = psx::ResolveSaveDir(settings_dir, !Windowed(app.options));
+    app.save_dir =
+        psx::ResolveSaveDir(settings_dir, !Windowed(app.options) || app.options.offscreen);
     app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
     psx::ConfigureMemCards(app.save_dir);
     const auto disc = OpenDisc(app, settings_dir);

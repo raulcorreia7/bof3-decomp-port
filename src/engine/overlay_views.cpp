@@ -716,8 +716,8 @@ bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings)
                                  &settings.fullscreen);
         static constexpr std::array<const char*, 3> kVsyncLabels = {"Auto", "Off", "On"};
         changed |= DrawChoiceRow("VSync", &settings.vsync_mode, kVsyncLabels);
-        static constexpr std::array<const char*, 4> kHudLabels = {
-            "Off", "Compact", "Frametime Graph", "Full Systems"};
+        static constexpr std::array<const char*, 5> kHudLabels = {
+            "Off", "Horizontal Bar", "Compact", "Frametime Graph", "Full Systems"};
         if (DrawChoiceRow("Live Metrics HUD (F8)", &settings.metrics_hud_mode, kHudLabels))
         {
             settings.show_fps = (settings.metrics_hud_mode > 0);

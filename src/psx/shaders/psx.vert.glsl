@@ -10,9 +10,7 @@ layout(location = 5) in ivec4 bounds;
 layout(set = 1, binding = 0) uniform VertexUbo
 {
     vec2 drawOffset;
-    vec2 halfPixel;
     vec2 targetSize;
-    vec2 pad;
 };
 
 layout(location = 0) out vec4 vertexColor;

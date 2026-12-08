@@ -1,3 +1,4 @@
+#include "psx/backend.h"
 #include "psx/host_platform.h"
 #include "psx/psyq/libgpu.h"
 
@@ -207,7 +208,8 @@ SDL_GPUTexture* PrepareFrameTargets()
     return rgb24;
 }
 
-unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h)
+unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h,
+                                 bool swap_rb = false)
 {
     if (ActiveGpu().device == nullptr || tex == nullptr || w <= 0 || h <= 0)
     {
@@ -221,13 +223,57 @@ unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h
         std::free(out);
         return nullptr;
     }
+    const std::size_t r_idx = swap_rb ? 2U : 0U;
+    const std::size_t b_idx = swap_rb ? 0U : 2U;
     for (std::size_t i = 0; i < pixels; ++i)
     {
-        out[i * kRgb24BytesPerPixel] = rgba[i * kRgbaBytesPerPixel];
-        out[(i * kRgb24BytesPerPixel) + 1] = rgba[(i * kRgbaBytesPerPixel) + 1];
-        out[(i * kRgb24BytesPerPixel) + 2] = rgba[(i * kRgbaBytesPerPixel) + 2];
+        const std::size_t src_off = i * kRgbaBytesPerPixel;
+        const std::size_t dst_off = i * kRgb24BytesPerPixel;
+        out[dst_off] = rgba[src_off + r_idx];
+        out[dst_off + 1U] = rgba[src_off + 1U];
+        out[dst_off + 2U] = rgba[src_off + b_idx];
     }
     return out;
+}
+
+bool IsBgraFormat(SDL_GPUTextureFormat format) noexcept
+{
+    return format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+           format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+}
+
+SDL_GPUTexture* EnsureCompositeTexture(unsigned w, unsigned h, SDL_GPUTextureFormat format)
+{
+    if (ActiveGpu().device == nullptr || w == 0U || h == 0U ||
+        format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return nullptr;
+    }
+    if (ActiveGpu().composite_tex != nullptr && ActiveGpu().composite_tex_w == w &&
+        ActiveGpu().composite_tex_h == h && ActiveGpu().composite_tex_format == format)
+    {
+        return ActiveGpu().composite_tex;
+    }
+    if (ActiveGpu().composite_tex != nullptr)
+    {
+        SDL_ReleaseGPUTexture(ActiveGpu().device, ActiveGpu().composite_tex);
+        ActiveGpu().composite_tex = nullptr;
+    }
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = format;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    ActiveGpu().composite_tex = SDL_CreateGPUTexture(ActiveGpu().device, &info);
+    ActiveGpu().composite_tex_w = ActiveGpu().composite_tex != nullptr ? w : 0U;
+    ActiveGpu().composite_tex_h = ActiveGpu().composite_tex != nullptr ? h : 0U;
+    ActiveGpu().composite_tex_format =
+        ActiveGpu().composite_tex != nullptr ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
+    return ActiveGpu().composite_tex;
 }
 
 void UpdateFlashDamping()
@@ -364,6 +410,70 @@ void PresentPausedFrame()
         return;
     }
     PaceOneVBlank();
+}
+
+bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& fmt)
+{
+    cap_w = ActiveGpu().win_w;
+    cap_h = ActiveGpu().win_h;
+    if (ActiveGpu().window != nullptr)
+    {
+        int px_w = 0;
+        int px_h = 0;
+        SDL_GetWindowSizeInPixels(ActiveGpu().window, &px_w, &px_h);
+        if (px_w > 0 && px_h > 0)
+        {
+            cap_w = px_w;
+            cap_h = px_h;
+        }
+    }
+    if (cap_w <= 0 || cap_h <= 0)
+    {
+        return false;
+    }
+    fmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    if (ActiveGpu().swapchain_ok && ActiveGpu().window != nullptr)
+    {
+        const SDL_GPUTextureFormat sc_fmt =
+            SDL_GetGPUSwapchainTextureFormat(ActiveGpu().device, ActiveGpu().window);
+        if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            fmt = sc_fmt;
+        }
+    }
+    return true;
+}
+
+unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
+{
+    if (ActiveGpu().device == nullptr || ActiveGpu().overlay_render_cb == nullptr)
+    {
+        return AllocCapturedFrame(width, height);
+    }
+    int cap_w = 0;
+    int cap_h = 0;
+    SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    if (!ResolveCompositeTargetParams(cap_w, cap_h, fmt))
+    {
+        return AllocCapturedFrame(width, height);
+    }
+    SDL_GPUTexture* target =
+        EnsureCompositeTexture(static_cast<unsigned>(cap_w), static_cast<unsigned>(cap_h), fmt);
+    if (target == nullptr)
+    {
+        return AllocCapturedFrame(width, height);
+    }
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets();
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (cmd == nullptr)
+    {
+        return nullptr;
+    }
+    PresentToSwapchain(cmd, target, static_cast<Uint32>(cap_w), static_cast<Uint32>(cap_h), rgb24);
+    SubmitCmdAndWait();
+    width = cap_w;
+    height = cap_h;
+    return AllocRgb888Region(target, 0, 0, cap_w, cap_h, IsBgraFormat(fmt));
 }
 
 } // namespace psx

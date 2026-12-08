@@ -36,6 +36,9 @@ struct RuntimeMetrics
     bool driver_vsync = false;
     bool is_pal = false;
     float cd_cache_hit_pct = 0.0F;
+    float ram_used_mb = 0.0F;
+    float vram_used_mb = 0.0F;
+    float process_cpu_pct = 0.0F;
     bool input_gamepad = false;
     int connected_gamepads = 0;
     float gamepad_poll_us = 0.0F;

@@ -6,6 +6,7 @@ add_library(
     log.cpp
     platform.cpp
     strings.cpp
+    sys_stats.cpp
 )
 target_sources(
     bof3_core
@@ -22,5 +23,9 @@ target_sources(
             platform.h
             profile.h
             strings.h
+            sys_stats.h
 )
 target_link_libraries(bof3_core PRIVATE bof3_warnings)
+if(WIN32)
+    target_link_libraries(bof3_core PRIVATE psapi)
+endif()

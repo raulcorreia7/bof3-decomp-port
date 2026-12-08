@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <span>
@@ -20,7 +21,7 @@ constexpr float kRegularFontPx = 17.0F;
 constexpr float kTitleFontPx = 26.0F;
 constexpr float kSmallFontPx = 14.0F;
 constexpr float kPromptGlyphOffsetY = 1.0F;
-constexpr float kMinDpiScale = 1.0F;
+constexpr float kMinDpiScale = 0.72F;
 constexpr float kMaxDpiScale = 3.0F;
 
 constexpr float kRoundingSmall = 4.0F;
@@ -281,8 +282,12 @@ float ResponsiveUiScale(ImVec2 display)
 {
     constexpr float kRefWidth = 1280.0F;
     constexpr float kRefHeight = 720.0F;
-    constexpr float kMinScale = 0.75F;
-    constexpr float kMaxScale = 2.0F;
+    constexpr float kMinScale = 0.72F;
+    constexpr float kMaxScale = 2.40F;
+    if (display.x <= 0.0F || display.y <= 0.0F)
+    {
+        return 1.0F;
+    }
     return std::clamp(std::min(display.x / kRefWidth, display.y / kRefHeight), kMinScale,
                       kMaxScale);
 }
@@ -324,6 +329,20 @@ void ApplyRpgTheme(float dpi_scale)
 
     ApplyPaletteColors(style);
     style.ScaleAllSizes(clamped);
+    style.FontScaleMain = clamped;
+}
+
+void SyncResponsiveUiScale(ImVec2 display, float dpi_scale, float& applied_scale)
+{
+    constexpr float kEpsilon = 0.02F;
+    const float dpi = dpi_scale > 0.0F ? dpi_scale : 1.0F;
+    const float target = std::clamp(ResponsiveUiScale(display) * dpi, kMinDpiScale, kMaxDpiScale);
+    if (std::fabs(target - applied_scale) <= kEpsilon)
+    {
+        return;
+    }
+    ApplyRpgTheme(target);
+    applied_scale = target;
 }
 
 void DrawBackdropVignette(ImDrawList* draw_list, ImVec2 size, float alpha, bool opaque_launcher)

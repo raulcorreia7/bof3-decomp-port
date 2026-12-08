@@ -169,12 +169,8 @@ struct VertexUbo
 {
     float draw_offset_x = 0.0F;
     float draw_offset_y = 0.0F;
-    float half_pixel_x = 0.0F;
-    float half_pixel_y = 0.0F;
     float target_width = 0.0F;
     float target_height = 0.0F;
-    float pad0 = 0.0F;
-    float pad1 = 0.0F;
 };
 
 struct FragUbo
@@ -207,7 +203,6 @@ struct GpuContext
 {
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
-    SDL_SharedObject* d3d_compiler = nullptr;
     bool swapchain_ok = false;
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
@@ -234,6 +229,10 @@ struct GpuContext
     SDL_GPUTexture* rgb24_tex = nullptr;
     unsigned rgb24_tex_w = 0;
     unsigned rgb24_tex_h = 0;
+    SDL_GPUTexture* composite_tex = nullptr;
+    unsigned composite_tex_w = 0;
+    unsigned composite_tex_h = 0;
+    SDL_GPUTextureFormat composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;

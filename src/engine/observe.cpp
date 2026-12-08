@@ -115,7 +115,7 @@ void SessionObserver::WriteShot(std::int64_t frame)
 {
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocCapturedFrame(width, height);
+    unsigned char* rgb = psx::AllocCapturedCompositeFrame(width, height);
     const auto path = m_options->out_dir / ("shot-" + std::to_string(frame) + ".png");
     if (rgb != nullptr && SavePng(path, rgb, width, 0, 0, width, height))
     {

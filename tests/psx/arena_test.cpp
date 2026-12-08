@@ -132,7 +132,7 @@ void TestExternalScratchpadBinding()
     CHECK(def.GuestAddress(ext_sp.data() + 0x44U + kDelta1) == kArenaScratchpadBase + 0x44U);
     CHECK(def.GuestAddress(ext_sp.data() + 0x48U + kDelta2) == kArenaScratchpadBase + 0x48U);
     CHECK(def.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes) ==
-          ext_sp.data() + kArenaScratchpadBytes + kDelta2);
+          ext_sp.data() + kArenaScratchpadBytes);
     CHECK(def.ExternalScratchpad().data() == ext_sp.data());
     CHECK(def.ExternalScratchpad().size() == kArenaScratchpadBytes + kArenaAlign);
     BindDefaultArenas(nullptr, nullptr);

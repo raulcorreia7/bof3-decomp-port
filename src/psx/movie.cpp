@@ -288,6 +288,8 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     XaReset();
     FlushSpuCdRing();
     SetDispMask(0);
+    decoder.env[0].isrgb24 = 0;
+    PutDispEnv(decoder.env.data());
     return true;
 }
 

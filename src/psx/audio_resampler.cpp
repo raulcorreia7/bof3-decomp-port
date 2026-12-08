@@ -23,12 +23,12 @@ constexpr std::size_t kDecimateBatchFrames = 256U;
 constexpr std::size_t kHermiteTaps = 4U;
 constexpr std::size_t kHistLast = 3U;
 
-constexpr double kMaxRateSkew = 0.008;
+constexpr double kMaxRateSkew = 0.002;
 constexpr double kRateDeadbandFrames = 180.0;
-constexpr double kAvailEmaAlpha = 0.08;
-constexpr double kPiKp = 0.012;
-constexpr double kPiKi = 0.00015;
-constexpr double kMaxIntegral = 0.004;
+constexpr double kAvailEmaAlpha = 0.01;
+constexpr double kPiKp = 0.0006;
+constexpr double kPiKi = 0.00001;
+constexpr double kMaxIntegral = 0.001;
 
 constexpr float kGainStep = 1.0F / static_cast<float>(AudioRingResampler::kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;

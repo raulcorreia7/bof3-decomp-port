@@ -16,7 +16,7 @@ Corrections against what PsyZ and SDL3 do today:
 Rule for every item: off or neutral by default unless marked DEFAULT; lives in an adapter (never in
 game logic) unless marked PATCH; the 1x faithful comparison always runs with everything off.
 Verdicts: IN = build it; OPT = build, off by default; ASK = changes how the game plays, owner
-decides; LATER = belongs to the modding repo; NO = not for a faithful port.
+decides; LATER = out of scope for initial faithful port; NO = not for a faithful port.
 
 ## Picture
 
@@ -42,7 +42,7 @@ decides; LATER = belongs to the modding repo; NO = not for a faithful port.
 | Master / music / effects volume, mute on focus loss | IN      | mixer at the adapter (SPU output groups)   |
 | Output device choice, latency setting               | IN      | SDL3                                       |
 | Reverb / interpolation quality options              | OPT     | only what PsyZ exposes; default = faithful |
-| Replacement / remastered music packs                | LATER   | modding repo                               |
+| Replacement / remastered music packs                | LATER   | optional asset override                    |
 
 ## Controls
 
@@ -68,7 +68,7 @@ decides; LATER = belongs to the modding repo; NO = not for a faithful port.
 | Save states (several slots), rewind (short buffer)                  | collections, emulators                | OPT         | snapshot of mapped RAM + adapter state; labelled "not a game save"                                                         |
 | Encounter rate off / battle assist / max money                      | FF remaster "boosters"                | ASK         | changes how the game plays; if yes: memory options clearly marked as cheats, never on by default, noted in the save export |
 | Run by default / always-run toggle                                  | remasters                             | OPT         | input adapter holds the run button                                                                                         |
-| Fishing / minigame assists                                          | —                                     | NO          | gameplay change; modding repo                                                                                              |
+| Fishing / minigame assists                                          | —                                     | NO          | gameplay change; out of scope for a faithful port                                                                          |
 
 ## Saves and data
 
@@ -91,6 +91,6 @@ decides; LATER = belongs to the modding repo; NO = not for a faithful port.
 | Language / region: other disc regions (PAL, JP)                                | LATER             | needs those builds matched in the decomp first     |
 | Colour-blind / flashing-effect reduction filters                               | OPT, low priority | post-process; cannot alter game effects faithfully |
 | Speedrun-friendly: frame counter, input display, deterministic RNG seed option | OPT, low priority | overlay only                                       |
-| Achievements                                                                   | LATER             | modding repo                                       |
-| Bestiary / item tracker / missable warnings, new UI                            | LATER             | modding repo                                       |
-| HD textures, new fonts, re-translation, rebalance                              | LATER             | modding repo                                       |
+| Achievements                                                                   | LATER             | optional future extension                          |
+| Bestiary / item tracker / missable warnings, new UI                            | LATER             | optional future extension                          |
+| HD textures, new fonts, re-translation, rebalance                              | LATER             | optional future extension                          |

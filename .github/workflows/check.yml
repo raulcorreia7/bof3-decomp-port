@@ -93,7 +93,7 @@ jobs:
           ctest --preset windows-x64-mingw --output-on-failure
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:

@@ -84,13 +84,43 @@ bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
 class Stream
 {
 public:
+    static constexpr std::size_t kQueueFrames = 2U;
+
     Stream(psx::DiscSource& disc, psx::DiscFile file, const psx::LogoMovieSpec& spec)
         : m_disc(disc), m_next(file.lba), m_end(file.lba + spec.sectors),
           m_audio_file(spec.audio_file), m_audio_channel(spec.audio_channel)
     {
     }
 
+    void Prebuffer()
+    {
+        while (m_count < kQueueFrames)
+        {
+            const std::size_t slot = (m_head + m_count) % kQueueFrames;
+            if (!ReadOneFrame(m_queue[slot]))
+            {
+                break;
+            }
+            ++m_count;
+        }
+    }
+
     bool Next(FrameBuffer& frame)
+    {
+        Prebuffer();
+        if (m_count == 0U)
+        {
+            return false;
+        }
+        frame = m_queue[m_head];
+        m_head = (m_head + 1U) % kQueueFrames;
+        --m_count;
+        Prebuffer();
+        return true;
+    }
+
+private:
+    bool ReadOneFrame(FrameBuffer& frame)
     {
         std::array<std::uint8_t, psx::kRawSectorSize> raw{};
         while (m_next < m_end)
@@ -117,12 +147,14 @@ public:
         return false;
     }
 
-private:
     psx::DiscSource& m_disc;
     std::uint32_t m_next;
     std::uint32_t m_end;
     std::uint8_t m_audio_file;
     std::uint8_t m_audio_channel;
+    std::array<FrameBuffer, kQueueFrames> m_queue{};
+    std::size_t m_head = 0U;
+    std::size_t m_count = 0U;
 };
 
 void WaitVSyncs(int count)

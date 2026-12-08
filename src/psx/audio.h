@@ -9,7 +9,7 @@ using AudioTapFn = void (*)(const std::int16_t* samples, int frames, void* userd
 
 void SetAudioTap(AudioTapFn tap, void* userdata);
 
-void PumpAudioVBlank();
+void PumpAudioVBlank(unsigned ff_substeps = 1U);
 
 void ArmAudioSmoothRamp();
 

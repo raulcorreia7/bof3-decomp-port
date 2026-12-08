@@ -1,5 +1,7 @@
 #include "psx/backend.h"
 
+#include "psx/spu.h"
+
 #include <psyz/audio.h>
 #include <psyz/input.h>
 #include <psyz/overlay.h>
@@ -23,25 +25,6 @@ extern "C"
     std::size_t Psyz_SpuSnapshotSize(void);
     int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size);
     int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size);
-    void __real_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
-    void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
-}
-
-// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
-
-namespace
-{
-psx::SpuWriteObserverFn s_spu_observer = nullptr;
-}
-
-// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
-extern "C" void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value)
-{
-    if (s_spu_observer != nullptr)
-    {
-        s_spu_observer(reg_offset, value);
-    }
-    __real_Psyz_SpuWrite(reg_offset, value);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -165,7 +148,7 @@ OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback)
 
 void SetSpuWriteObserver(SpuWriteObserverFn observer)
 {
-    s_spu_observer = observer;
+    SetGlobalSpuWriteObserver(observer);
 }
 
 }

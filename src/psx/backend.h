@@ -32,6 +32,8 @@ struct AudioStats
 {
     float ring_fill_ms = 0.0F;
     float ring_fill_pct = 0.0F;
+    float hardware_period_ms = 0.0F;
+    float total_latency_ms = 0.0F;
     float drc_ratio = 1.0F;
     std::uint32_t underruns = 0;
     std::uint32_t overflows = 0;

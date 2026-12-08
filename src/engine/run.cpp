@@ -535,7 +535,7 @@ VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps, bool
     bool any_presented = false;
     for (unsigned s = 0; s < substeps; ++s)
     {
-        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps));
+        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), substeps);
         any_presented = any_presented || step.presented;
         if (!step.running)
         {

@@ -52,7 +52,7 @@ public:
     Machine& operator=(const Machine&) = delete;
     ~Machine();
 
-    VBlankStep StepVBlank(const Pads& pads, bool present_display = true);
+    VBlankStep StepVBlank(const Pads& pads, bool present_display = true, unsigned ff_substeps = 1U);
 
     [[nodiscard]] bool SoftReset(psx::DiscSource& disc);
 

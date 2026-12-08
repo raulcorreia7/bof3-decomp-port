@@ -326,7 +326,6 @@ target_link_options(
     INTERFACE
         "-Wl,${_resident_ld}"
         "-Wl,${_overlays_ld}"
-        "-Wl,--wrap=Psyz_SpuWrite"
 )
 
 add_executable(bof3 main.cpp)

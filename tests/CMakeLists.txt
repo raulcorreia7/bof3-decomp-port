@@ -27,6 +27,10 @@ add_executable(snapshot_test psx/snapshot_test.cpp)
 target_link_libraries(snapshot_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME snapshot_test COMMAND snapshot_test)
 
+add_executable(audio_test psx/audio_test.cpp)
+target_link_libraries(audio_test PRIVATE bof3_psx bof3_warnings)
+add_test(NAME audio_test COMMAND audio_test)
+
 add_executable(psyq_compat_c_test compat/compat_headers_test.c)
 set_target_properties(
     psyq_compat_c_test

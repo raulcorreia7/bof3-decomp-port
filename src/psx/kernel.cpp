@@ -6,9 +6,26 @@
 #include <cstddef>
 #include <cstdint>
 
+#if defined(__SANITIZE_ADDRESS__)
+#define PSX_KERNEL_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define PSX_KERNEL_ASAN 1
+#endif
+#endif
+
+#if defined(PSX_KERNEL_ASAN) && defined(__linux__)
+#define PSX_KERNEL_USE_UCONTEXT 1
+#include <memory>
+#include <sanitizer/common_interface_defs.h>
+#include <ucontext.h>
+#include <vector>
+#else
+#define PSX_KERNEL_USE_UCONTEXT 0
 #define MINICORO_IMPL
 #define MCO_NO_MULTITHREAD
 #include <minicoro.h>
+#endif
 
 namespace
 {
@@ -21,11 +38,31 @@ constexpr std::size_t kMainStackSize = std::size_t{8U} * 1024U * 1024U;
 
 using ThreadEntryFn = std::int32_t (*)();
 
+#if PSX_KERNEL_USE_UCONTEXT
+struct Fiber
+{
+    ucontext_t ctx{};
+    ucontext_t caller_ctx{};
+    std::vector<std::byte> stack;
+    void (*fn)(int) = nullptr;
+    int index = 0;
+    bool dead = false;
+    void* caller_fake_stack = nullptr;
+    const void* caller_stack_bottom = nullptr;
+    std::size_t caller_stack_size = 0;
+};
+#endif
+
 struct KernelState
 {
     void (*main_fn)() = nullptr;
     std::array<ThreadEntryFn, kMaxThreads> entry{};
+#if PSX_KERNEL_USE_UCONTEXT
+    std::array<std::unique_ptr<Fiber>, kMaxThreads> coro{};
+    Fiber* active_fiber = nullptr;
+#else
     std::array<mco_coro*, kMaxThreads> coro{};
+#endif
     std::array<bool, kMaxThreads> open{};
     int current = 0;
     int next = 0;
@@ -35,6 +72,129 @@ struct KernelState
 
 KernelState s_kernel;
 
+void RunThreadBody(int index)
+{
+    if (index == 0)
+    {
+        s_kernel.main_fn();
+        return;
+    }
+    const auto self = static_cast<std::size_t>(index);
+    s_kernel.entry[self]();
+    s_kernel.open[self] = false;
+    s_kernel.next = 0;
+}
+
+#if PSX_KERNEL_USE_UCONTEXT
+void FiberTrampoline(int index)
+{
+    Fiber& fiber = *s_kernel.coro[static_cast<std::size_t>(index)];
+    __sanitizer_finish_switch_fiber(nullptr, &fiber.caller_stack_bottom, &fiber.caller_stack_size);
+    fiber.fn(fiber.index);
+    fiber.dead = true;
+    __sanitizer_start_switch_fiber(nullptr, fiber.caller_stack_bottom, fiber.caller_stack_size);
+    setcontext(&fiber.caller_ctx);
+}
+
+bool CreateFiber(int index, std::size_t stack_size)
+{
+    const auto slot = static_cast<std::size_t>(index);
+    auto fiber = std::make_unique<Fiber>();
+    fiber->stack.resize(stack_size);
+    fiber->fn = RunThreadBody;
+    fiber->index = index;
+    if (getcontext(&fiber->ctx) != 0)
+    {
+        return false;
+    }
+    fiber->ctx.uc_stack.ss_sp = fiber->stack.data();
+    fiber->ctx.uc_stack.ss_size = fiber->stack.size();
+    fiber->ctx.uc_link = nullptr;
+    makecontext(&fiber->ctx, reinterpret_cast<void (*)()>(FiberTrampoline), 1, index);
+    s_kernel.coro[slot] = std::move(fiber);
+    return true;
+}
+
+void DestroyFiber(std::size_t slot)
+{
+    s_kernel.coro[slot].reset();
+}
+
+void ResumeActiveFiber(std::size_t slot)
+{
+    Fiber& fiber = *s_kernel.coro[slot];
+    if (fiber.dead)
+    {
+        return;
+    }
+    s_kernel.active_fiber = &fiber;
+    __sanitizer_start_switch_fiber(&fiber.caller_fake_stack, fiber.stack.data(),
+                                   fiber.stack.size());
+    swapcontext(&fiber.caller_ctx, &fiber.ctx);
+    s_kernel.active_fiber = nullptr;
+    __sanitizer_finish_switch_fiber(fiber.caller_fake_stack, nullptr, nullptr);
+}
+
+void YieldCurrentFiber()
+{
+    Fiber& fiber = *s_kernel.active_fiber;
+    void* fiber_fake_stack = nullptr;
+    __sanitizer_start_switch_fiber(&fiber_fake_stack, fiber.caller_stack_bottom,
+                                   fiber.caller_stack_size);
+    swapcontext(&fiber.ctx, &fiber.caller_ctx);
+    __sanitizer_finish_switch_fiber(fiber_fake_stack, &fiber.caller_stack_bottom,
+                                    &fiber.caller_stack_size);
+}
+
+bool IsMainFiberDead()
+{
+    return s_kernel.coro[0] == nullptr || s_kernel.coro[0]->dead;
+}
+#else
+void MinicoroEntry(mco_coro* co)
+{
+    const auto index = static_cast<int>(reinterpret_cast<std::intptr_t>(mco_get_user_data(co)));
+    RunThreadBody(index);
+}
+
+bool CreateFiber(int index, std::size_t stack_size)
+{
+    const auto slot = static_cast<std::size_t>(index);
+    if (s_kernel.coro[slot] != nullptr)
+    {
+        mco_destroy(s_kernel.coro[slot]);
+        s_kernel.coro[slot] = nullptr;
+    }
+    mco_desc desc = mco_desc_init(MinicoroEntry, stack_size);
+    desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
+    return mco_create(&s_kernel.coro[slot], &desc) == MCO_SUCCESS;
+}
+
+void DestroyFiber(std::size_t slot)
+{
+    if (s_kernel.coro[slot] != nullptr)
+    {
+        mco_destroy(s_kernel.coro[slot]);
+        s_kernel.coro[slot] = nullptr;
+    }
+}
+
+void ResumeActiveFiber(std::size_t slot)
+{
+    mco_resume(s_kernel.coro[slot]);
+}
+
+void YieldCurrentFiber()
+{
+    mco_yield(mco_running());
+}
+
+bool IsMainFiberDead()
+{
+    return mco_status(s_kernel.coro[0]) == MCO_DEAD;
+}
+#endif
+
 void SwitchTo(int index)
 {
     if (index == s_kernel.current)
@@ -42,34 +202,7 @@ void SwitchTo(int index)
         return;
     }
     s_kernel.next = index;
-    mco_yield(mco_running());
-}
-
-void MainThread([[maybe_unused]] mco_coro* co)
-{
-    s_kernel.main_fn();
-}
-
-void ThreadMain(mco_coro* co)
-{
-    const auto self =
-        static_cast<std::size_t>(reinterpret_cast<std::intptr_t>(mco_get_user_data(co)));
-    s_kernel.entry[self]();
-    s_kernel.open[self] = false;
-    s_kernel.next = 0;
-}
-
-bool CreateThread(int index)
-{
-    const auto slot = static_cast<std::size_t>(index);
-    if (s_kernel.coro[slot] != nullptr)
-    {
-        mco_destroy(s_kernel.coro[slot]);
-    }
-    s_kernel.coro[slot] = nullptr;
-    mco_desc desc = mco_desc_init(ThreadMain, kStackSize);
-    desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
-    return mco_create(&s_kernel.coro[slot], &desc) == MCO_SUCCESS;
+    YieldCurrentFiber();
 }
 
 }
@@ -85,22 +218,20 @@ bool StartGame(void (*entry)())
 {
     ShutdownKernel();
     s_kernel.main_fn = entry;
-    mco_desc desc = mco_desc_init(MainThread, kMainStackSize);
-    return mco_create(s_kernel.coro.data(), &desc) == MCO_SUCCESS;
+    return CreateFiber(0, kMainStackSize);
 }
 
 void ShutdownKernel()
 {
     for (std::size_t i = 0; i < s_kernel.coro.size(); ++i)
     {
-        if (s_kernel.coro[i] != nullptr)
-        {
-            mco_destroy(s_kernel.coro[i]);
-            s_kernel.coro[i] = nullptr;
-        }
+        DestroyFiber(i);
         s_kernel.open[i] = false;
         s_kernel.entry[i] = nullptr;
     }
+#if PSX_KERNEL_USE_UCONTEXT
+    s_kernel.active_fiber = nullptr;
+#endif
     s_kernel.current = 0;
     s_kernel.next = 0;
     s_kernel.at_vsync = false;
@@ -112,8 +243,8 @@ bool ResumeGame()
     {
         s_kernel.at_vsync = false;
         s_kernel.next = s_kernel.current;
-        mco_resume(s_kernel.coro[static_cast<std::size_t>(s_kernel.current)]);
-        if (mco_status(s_kernel.coro[0]) == MCO_DEAD)
+        ResumeActiveFiber(static_cast<std::size_t>(s_kernel.current));
+        if (IsMainFiberDead())
         {
             return false;
         }
@@ -128,7 +259,7 @@ bool ResumeGame()
 void YieldAtVSync()
 {
     s_kernel.at_vsync = true;
-    mco_yield(mco_running());
+    YieldCurrentFiber();
 }
 
 int ActiveThreadIndex()
@@ -152,7 +283,7 @@ extern "C"
                 continue;
             }
             s_kernel.entry[slot] = func;
-            if (!CreateThread(i))
+            if (!CreateFiber(i, kStackSize))
             {
                 break;
             }

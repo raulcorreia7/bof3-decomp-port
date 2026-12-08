@@ -85,10 +85,11 @@ void CheckTree(bool upper)
     const fs::path root = TempFolder(upper ? "bof3-tree-upper" : "bof3-tree-lower");
     WriteTree(root, upper);
     const std::array candidates = {root / "missing", root};
-    const auto disc = LocateDisc(candidates, "SLUS_004.22");
+    auto disc = LocateDisc(candidates, "SLUS_004.22");
     CHECK(disc != nullptr);
     if (!disc)
     {
+        fs::remove_all(root);
         return;
     }
 
@@ -107,6 +108,7 @@ void CheckTree(bool upper)
     CHECK(raw[15] == 2 && raw[16] == kStreamFill && raw[16 + kXaSectorSize - 1] == kStreamFill);
     CHECK(raw[12] == 0x00 && raw[13] == 0x02 && raw[14] == 0x31);
     CHECK(!disc->ReadSector(kStreamLba - 5, raw.data()));
+    disc.reset();
     fs::remove_all(root);
 }
 
@@ -149,14 +151,16 @@ void CheckCueImage()
     std::ofstream(folder / "game.cue") << "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n";
 
     const std::array candidates = {folder};
-    const auto disc = LocateDisc(candidates, "SLUS_004.22");
+    auto disc = LocateDisc(candidates, "SLUS_004.22");
     CHECK(disc != nullptr && disc->Cue() == folder / "game.cue");
     if (!disc)
     {
+        fs::remove_all(folder);
         return;
     }
     CHECK(disc->ReadFile("system.cnf") == Bytes(kCnf));
     CHECK(!disc->Find("BIN/A.STR"));
+    disc.reset();
     fs::remove_all(folder);
 }
 
@@ -167,7 +171,7 @@ void CheckBindSlotLbasBounds()
     const std::vector<std::uint8_t> extra(kSectorSize, 0x33);
     WriteFile(root / "BIN" / "B.STR", extra);
     WriteFile(root / "BIN" / "C.STR", extra);
-    const auto disc = OpenExtractedTree(root, "SLUS_004.22");
+    auto disc = OpenExtractedTree(root, "SLUS_004.22");
 
     // Fewer than 2 slots: must not underflow or drop existing entries.
     const std::array<std::uint32_t, 1> short_slots = {99};
@@ -187,6 +191,7 @@ void CheckBindSlotLbasBounds()
     CHECK(!disc->Find("BIN/C.STR"));
     CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
     CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
+    disc.reset();
     fs::remove_all(root);
 }
 
@@ -205,7 +210,7 @@ void CheckCustomBootExe()
 
     const std::array candidates = {root};
     CHECK(LocateDisc(candidates, "SLUS_004.22") == nullptr);
-    const auto disc = LocateDisc(candidates, "SLPS_009.90");
+    auto disc = LocateDisc(candidates, "SLPS_009.90");
     CHECK(disc != nullptr);
     if (!disc)
     {
@@ -219,6 +224,7 @@ void CheckCustomBootExe()
     CHECK(exe && exe->lba == kExeLba && exe->size == ExeBytes().size());
     CHECK(disc->ReadFile("SLPS_009.90") == ExeBytes());
     CHECK(!disc->Find("SLUS_004.22"));
+    disc.reset();
     fs::remove_all(root);
 }
 

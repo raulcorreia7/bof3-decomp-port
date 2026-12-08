@@ -45,6 +45,10 @@ struct Options
     std::filesystem::path input_script;
 
     bool headless = false;
+    bool offscreen = false;
+    bool no_audio_output = false;
+    bool unthrottled = false;
+    int hud_mode = -1;
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<std::int64_t> shots;
@@ -78,7 +82,7 @@ struct Settings
     int post_shader = 0; // 0 = Off, 1 = Scanlines, 2 = CRT, 3 = LCD
     bool flash_reduction = false;
     int vsync_mode = 0; // 0 = Auto, 1 = Off, 2 = On
-    int metrics_hud_mode = 0; // 0 = Off, 1 = Compact, 2 = Frametime Graph, 3 = Full Systems
+    int metrics_hud_mode = 0; // 0 = Off, 1 = Horizontal, 2 = Compact, 3 = Graph, 4 = Full Systems
     bool show_fps = false;
     bool debug_vram = false;
 

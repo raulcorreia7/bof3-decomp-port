@@ -387,6 +387,11 @@ void InputManager::Install(std::filesystem::path file)
     if (!SDL_WasInit(SDL_INIT_GAMEPAD))
     {
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+#if defined(__linux__)
+        // Avoid synchronous HIDAPI probe timeouts (~240 ms) on 8BitDo hotplug; Linux evdev opens
+        // the same pad in <0.2 ms. Default priority preserves explicit user env overrides.
+        SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_8BITDO, "0", SDL_HINT_DEFAULT);
+#endif
         if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         {
             core::Log::Warn("input", "cannot start gamepad support; keyboard input stays active");

@@ -61,6 +61,8 @@ UiFonts LoadUiFonts(ImGuiIO& io);
 
 void ApplyRpgTheme(float dpi_scale);
 
+void SyncResponsiveUiScale(ImVec2 display, float dpi_scale, float& applied_scale);
+
 void DrawBackdropVignette(ImDrawList* draw_list, ImVec2 size, float alpha, bool opaque_launcher);
 
 void DrawHairlineDivider(float width = 0.0F);

@@ -13,15 +13,11 @@ namespace psx::gpu_detail
 {
 namespace
 {
-void PushBatchUniforms(SDL_GPUCommandBuffer* cmd, unsigned scale, float grid_x)
+void PushBatchUniforms(SDL_GPUCommandBuffer* cmd, unsigned scale)
 {
-    constexpr float kHalf = 0.5F;
-    const auto rscale = static_cast<float>(scale);
     const VertexUbo vubo{
         .draw_offset_x = static_cast<float>(ActiveGpu().draw_offset_x),
         .draw_offset_y = static_cast<float>(ActiveGpu().draw_offset_y),
-        .half_pixel_x = kHalf / (rscale * grid_x),
-        .half_pixel_y = kHalf / rscale,
         .target_width = static_cast<float>(kVramWidth),
         .target_height = static_cast<float>(kVramHeight),
     };
@@ -75,7 +71,7 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
         {dst_tex, ActiveGpu().sampler},
     }};
     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
-    PushBatchUniforms(cmd, scale, grid_x);
+    PushBatchUniforms(cmd, scale);
     SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(ActiveGpu().index_count), 1, 0, 0, 0);
     SDL_EndGPURenderPass(pass);
 }

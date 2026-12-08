@@ -71,12 +71,17 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 33> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 37> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
     {"--doctor", 0, SetFlag<&Options::doctor>},
     {"--headless", 0, SetFlag<&Options::headless>},
+    {"--offscreen", 0, SetFlag<&Options::offscreen>},
+    {"--no-audio-output", 0, SetFlag<&Options::no_audio_output>},
+    {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
+    {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
+     { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
     {"--load-only", 0, SetFlag<&Options::load_only>},
     {"--list-missing", 0, SetFlag<&Options::list_missing>},
@@ -256,7 +261,7 @@ void ReadVideoSettings(const toml::table& table, Settings& out)
     out.flash_reduction = table["video"]["flash_reduction"].value_or(false);
     out.vsync_mode = ParseChoice(table["video"]["vsync"], kVsyncNames, 0);
     out.show_fps = table["video"]["show_fps"].value_or(false);
-    constexpr std::int64_t kMaxMetricsHudMode = 3;
+    constexpr std::int64_t kMaxMetricsHudMode = 4;
     if (const auto hud_mode = table["video"]["metrics_hud_mode"].value<std::int64_t>())
     {
         out.metrics_hud_mode =
@@ -386,6 +391,12 @@ constexpr HelpLine kHelp[] = {
     {"--internal-res N", "Settings",
      "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)"},
     {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
+    {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
+    {"--no-audio-output", "Developer",
+     "Use the SDL dummy audio driver (silent, no speaker output)"},
+    {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
+    {"--hud-mode N", "Developer",
+     "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
     {"--frames N", "Developer", "Stop after N frames (default: run until closed)"},
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
@@ -564,7 +575,7 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
     video.insert_or_assign("post_shader", NameOrFirst(kPostShaderNames, settings.post_shader));
     video.insert_or_assign("flash_reduction", settings.flash_reduction);
     video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
-    constexpr int kMaxHudMode = 3;
+    constexpr int kMaxHudMode = 4;
     const int hud_mode = (settings.metrics_hud_mode == 0 && settings.show_fps)
                              ? 1
                              : std::clamp(settings.metrics_hud_mode, 0, kMaxHudMode);

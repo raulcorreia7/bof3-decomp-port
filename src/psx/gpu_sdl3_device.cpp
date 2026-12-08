@@ -1,7 +1,5 @@
 #include "psx/backend.h"
 #include "psx/host_platform.h"
-#include "psx/shaders/psx_hlsl.h"
-#include "psx/shaders/psx_msl.h"
 #include "psx/shaders/psx_spv.h"
 
 #include "core/log.h"
@@ -24,121 +22,31 @@ namespace
 {
 GpuContext s_active_gpu;
 
-#ifdef _WIN32
-struct D3dBlobVtbl
-{
-    std::int32_t(__stdcall* query_interface)(void*, const void*, void**);
-    std::uint32_t(__stdcall* add_ref)(void*);
-    std::uint32_t(__stdcall* release)(void*);
-    void*(__stdcall* get_buffer_pointer)(void*);
-    std::size_t(__stdcall* get_buffer_size)(void*);
-};
-
-struct D3dBlob
-{
-    D3dBlobVtbl* vtbl;
-};
-
-using D3dCompileFn = std::int32_t(__stdcall*)(const void*, std::size_t, const char*, const void*,
-                                              void*, const char*, const char*, std::uint32_t,
-                                              std::uint32_t, D3dBlob**, D3dBlob**);
-
-bool CompileHlslDxbc(const char* source, const char* profile, std::vector<std::uint8_t>& out)
-{
-    if (ActiveGpu().d3d_compiler == nullptr)
-    {
-        ActiveGpu().d3d_compiler = SDL_LoadObject("d3dcompiler_47.dll");
-    }
-    SDL_SharedObject* d3d = ActiveGpu().d3d_compiler;
-    if (d3d == nullptr)
-    {
-        core::Log::Error("psyz", "cannot load d3dcompiler_47.dll for D3D12 shaders");
-        return false;
-    }
-    const SDL_FunctionPointer raw_proc = SDL_LoadFunction(d3d, "D3DCompile");
-    D3dCompileFn compile = nullptr;
-    std::memcpy(&compile, &raw_proc, sizeof(compile));
-    if (compile == nullptr)
-    {
-        return false;
-    }
-    D3dBlob* code = nullptr;
-    D3dBlob* errors = nullptr;
-    const std::int32_t hr = compile(source, std::strlen(source), nullptr, nullptr, nullptr, "main",
-                                    profile, 0, 0, &code, &errors);
-    if (errors != nullptr)
-    {
-        if (hr < 0)
-        {
-            core::Log::Error("psyz", "HLSL compile failed: {}",
-                             static_cast<const char*>(errors->vtbl->get_buffer_pointer(errors)));
-        }
-        errors->vtbl->release(errors);
-    }
-    if (hr < 0 || code == nullptr)
-    {
-        return false;
-    }
-    const auto* ptr = static_cast<const std::uint8_t*>(code->vtbl->get_buffer_pointer(code));
-    const std::size_t len = code->vtbl->get_buffer_size(code);
-    out.assign(ptr, ptr + len);
-    code->vtbl->release(code);
-    return true;
-}
-#endif
-
-struct ShaderSourceBundle
+struct SpvShaderDesc
 {
     const std::uint8_t* spv = nullptr;
     std::size_t spv_len = 0;
-    const char* hlsl = nullptr;
-    const char* hlsl_profile = nullptr;
-    const char* msl = nullptr;
     SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
     std::uint32_t samplers = 0;
     std::uint32_t uniform_buffers = 0;
 };
 
-SDL_GPUShader* CreateShaderFromBundle(const ShaderSourceBundle& bundle)
+SDL_GPUShader* CreateSpvShader(const SpvShaderDesc& desc)
 {
     const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(ActiveGpu().device);
-    SDL_GPUShaderCreateInfo info{};
-    info.stage = bundle.stage;
-    info.num_samplers = bundle.samplers;
-    info.num_uniform_buffers = bundle.uniform_buffers;
-    std::vector<std::uint8_t> dxbc;
-    if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) != 0)
+    if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
     {
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-        info.code = bundle.spv;
-        info.code_size = bundle.spv_len;
-        info.entrypoint = "main";
-    }
-#ifdef _WIN32
-    else if ((formats & SDL_GPU_SHADERFORMAT_DXBC) != 0)
-    {
-        if (!CompileHlslDxbc(bundle.hlsl, bundle.hlsl_profile, dxbc))
-        {
-            return nullptr;
-        }
-        info.format = SDL_GPU_SHADERFORMAT_DXBC;
-        info.code = dxbc.data();
-        info.code_size = dxbc.size();
-        info.entrypoint = "main";
-    }
-#endif
-    else if ((formats & SDL_GPU_SHADERFORMAT_MSL) != 0)
-    {
-        info.format = SDL_GPU_SHADERFORMAT_MSL;
-        info.code = reinterpret_cast<const std::uint8_t*>(bundle.msl);
-        info.code_size = std::strlen(bundle.msl);
-        info.entrypoint = "main0";
-    }
-    else
-    {
-        core::Log::Error("psyz", "no supported SDL_GPU shader format available");
+        core::Log::Error("psyz", "SDL_GPU device does not support Vulkan SPIR-V shaders");
         return nullptr;
     }
+    SDL_GPUShaderCreateInfo info{};
+    info.stage = desc.stage;
+    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.code = desc.spv;
+    info.code_size = desc.spv_len;
+    info.entrypoint = "main";
+    info.num_samplers = desc.samplers;
+    info.num_uniform_buffers = desc.uniform_buffers;
     SDL_GPUShader* shader = SDL_CreateGPUShader(ActiveGpu().device, &info);
     if (shader == nullptr)
     {
@@ -222,17 +130,13 @@ SDL_GPUGraphicsPipeline* CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* f
 bool CreatePipelines()
 {
     SDL_GPUShader* psx_vs =
-        CreateShaderFromBundle({psx::kPsxVertSpv, psx::kPsxVertSpvLen, psx::kPsxVertHlsl, "vs_5_1",
-                                psx::kPsxVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    SDL_GPUShader* psx_fs =
-        CreateShaderFromBundle({psx::kPsxFragSpv, psx::kPsxFragSpvLen, psx::kPsxFragHlsl, "ps_5_1",
-                                psx::kPsxFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
-    SDL_GPUShader* clr_vs =
-        CreateShaderFromBundle({psx::kClearVertSpv, psx::kClearVertSpvLen, psx::kClearVertHlsl,
-                                "vs_5_1", psx::kClearVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    SDL_GPUShader* clr_fs =
-        CreateShaderFromBundle({psx::kClearFragSpv, psx::kClearFragSpvLen, psx::kClearFragHlsl,
-                                "ps_5_1", psx::kClearFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+        CreateSpvShader({psx::kPsxVertSpv, psx::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    SDL_GPUShader* psx_fs = CreateSpvShader(
+        {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
+    SDL_GPUShader* clr_vs = CreateSpvShader(
+        {psx::kClearVertSpv, psx::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    SDL_GPUShader* clr_fs = CreateSpvShader(
+        {psx::kClearFragSpv, psx::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (psx_vs != nullptr && psx_fs != nullptr && clr_vs != nullptr && clr_fs != nullptr)
     {
         ActiveGpu().psx_pipe = CreatePsxPipeline(psx_vs, psx_fs);
@@ -317,6 +221,10 @@ void ReleaseGpuResources()
     ReleaseHandle(ActiveGpu().rgb24_tex, SDL_ReleaseGPUTexture);
     ActiveGpu().rgb24_tex_w = 0;
     ActiveGpu().rgb24_tex_h = 0;
+    ReleaseHandle(ActiveGpu().composite_tex, SDL_ReleaseGPUTexture);
+    ActiveGpu().composite_tex_w = 0;
+    ActiveGpu().composite_tex_h = 0;
+    ActiveGpu().composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     ReleaseHandle(ActiveGpu().vram_1x, SDL_ReleaseGPUTexture);
     ReleaseHandle(ActiveGpu().vram_sample, SDL_ReleaseGPUTexture);
     ReleaseScaledTargets();
@@ -335,17 +243,9 @@ void ReleaseGpuResources()
 
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    const SDL_GPUShaderFormat formats =
-#if defined(_WIN32)
-        SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC;
-#elif defined(__APPLE__)
-        SDL_GPU_SHADERFORMAT_MSL;
-#else
-        SDL_GPU_SHADERFORMAT_SPIRV;
-#endif
     const char* debug_env = std::getenv("BOF3_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
-    ActiveGpu().device = SDL_CreateGPUDevice(formats, debug_mode, nullptr);
+    ActiveGpu().device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan");
     if (ActiveGpu().device == nullptr)
     {
         core::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
@@ -534,11 +434,6 @@ void ShutdownGpuDevice()
         ActiveGpu().device = nullptr;
     }
     ActiveGpu().window = nullptr;
-    if (ActiveGpu().d3d_compiler != nullptr)
-    {
-        SDL_UnloadObject(ActiveGpu().d3d_compiler);
-        ActiveGpu().d3d_compiler = nullptr;
-    }
     ActiveGpu().initialized = false;
     ActiveGpu().init_ok = false;
     ActiveGpu().swapchain_acquire_warned = false;
@@ -773,17 +668,74 @@ void SetDebugShowVram(bool show)
     ActiveGpu().debug_show_vram = show;
 }
 
+namespace
+{
+
+std::uint64_t ComputeGpuMemoryBytes() noexcept
+{
+    constexpr std::uint64_t kRgbaBytes = 4ULL;
+    const auto tex_bytes = [](unsigned w, unsigned h) -> std::uint64_t
+    { return static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes; };
+    const auto& gpu = ActiveGpu();
+    std::uint64_t bytes = kCanonicalVramBytes;
+    if (gpu.vram_1x != nullptr)
+    {
+        bytes += tex_bytes(kVramWidth, kVramHeight);
+    }
+    if (gpu.vram_sample != nullptr)
+    {
+        bytes += tex_bytes(kVramWidth, kVramHeight);
+    }
+    if (gpu.display_nx != nullptr)
+    {
+        bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    }
+    if (gpu.dst_nx != nullptr)
+    {
+        bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    }
+    if (gpu.present_tex != nullptr)
+    {
+        bytes += tex_bytes(gpu.present_tex_w, gpu.present_tex_h);
+    }
+    if (gpu.rgb24_tex != nullptr)
+    {
+        bytes += tex_bytes(gpu.rgb24_tex_w, gpu.rgb24_tex_h);
+    }
+    if (gpu.composite_tex != nullptr)
+    {
+        bytes += tex_bytes(gpu.composite_tex_w, gpu.composite_tex_h);
+    }
+    if (gpu.vbuf != nullptr)
+    {
+        bytes += (kMaxVertices * sizeof(GpuVertex)) + (kMaxIndices * sizeof(std::uint16_t));
+    }
+    if (gpu.upload_transfer != nullptr)
+    {
+        bytes += kVramBytes;
+    }
+    if (gpu.download_transfer != nullptr)
+    {
+        bytes += kVramBytes;
+    }
+    return bytes;
+}
+
+} // namespace
+
 VideoStats GetVideoStats()
 {
+    const auto& gpu = ActiveGpu();
     VideoStats out{};
-    out.frame_time_ms = ActiveGpu().stats.last_frame_time_us / kMicrosPerMs;
-    out.draw_time_ms = ActiveGpu().stats.last_draw_time_us / kMicrosPerMs;
+    out.frame_time_ms = gpu.stats.last_frame_time_us / kMicrosPerMs;
+    out.draw_time_ms = gpu.stats.last_draw_time_us / kMicrosPerMs;
     out.fps = out.frame_time_ms > 0.0 ? (kMsPerSecond / out.frame_time_ms) : 0.0;
-    out.internal_res = ActiveGpu().internal_res;
-    out.gpu_batches = ActiveGpu().last_batches;
-    out.gpu_triangles = ActiveGpu().last_triangles;
-    out.gpu_hazard_flushes = ActiveGpu().last_hazard_flushes;
-    out.driver_vsync = ActiveGpu().stats.using_driver_vsync;
+    out.internal_res = gpu.internal_res;
+    out.gpu_batches = gpu.last_batches;
+    out.gpu_triangles = gpu.last_triangles;
+    out.gpu_hazard_flushes = gpu.last_hazard_flushes;
+    out.vram_used_bytes = ComputeGpuMemoryBytes();
+    out.driver_vsync = gpu.stats.using_driver_vsync;
     return out;
 }
 

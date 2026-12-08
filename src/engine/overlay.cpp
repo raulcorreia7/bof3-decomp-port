@@ -7,6 +7,7 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/sys_stats.h"
 #include "engine/disk_worker.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -61,7 +62,7 @@ constexpr float kCompactTopBarHeight = 52.0F;
 constexpr float kCompactTopPadX = 12.0F;
 constexpr float kCompactTopPadY = 8.0F;
 constexpr float kCompactTopBtnH = 34.0F;
-constexpr int kMetricsHudModeCount = 4;
+constexpr int kMetricsHudModeCount = 5;
 constexpr float kNtscVBlanksPerSec = 59.94F;
 constexpr float kBytesPerMb = 1024.0F * 1024.0F;
 constexpr std::size_t kMbBytes = std::size_t{1024U} * 1024U;
@@ -180,6 +181,8 @@ struct OverlayState
     bool prev_start_down = false;
     bool last_input_gamepad = false;
     bool focus_first_item = false;
+    bool pending_screenshot = false;
+    float applied_ui_scale = 0.0F;
     std::uint16_t last_game_pad = 0;
 };
 
@@ -569,7 +572,7 @@ void DoScreenshot()
     }
     int width = 0;
     int height = 0;
-    unsigned char* rgb = psx::AllocCapturedFrame(width, height);
+    unsigned char* rgb = psx::AllocCapturedCompositeFrame(width, height);
     if (rgb == nullptr)
     {
         PushToast("Screenshot capture failed", theme::kDanger);
@@ -748,7 +751,7 @@ void ExecuteRadialSelection(int index)
     case RadialAction::FastForward:
         break;
     case RadialAction::Screenshot:
-        DoScreenshot();
+        Ov().pending_screenshot = true;
         break;
     case RadialAction::VideoSettings:
         OpenMenuOnTab(OverlayTab::Video);
@@ -821,7 +824,7 @@ void HandleSlotAndCaptureHotkeys(std::uint32_t trig)
     }
     if (ActionHit(trig, InputAction::Screenshot))
     {
-        DoScreenshot();
+        Ov().pending_screenshot = true;
     }
     if (ActionHit(trig, InputAction::PrevSlot))
     {
@@ -875,8 +878,8 @@ void CycleMetricsHudMode()
     Ov().cfg.settings->show_fps = (Ov().cfg.settings->metrics_hud_mode > 0);
     SaveCurrentSettings();
     static constexpr std::array<const char*, kMetricsHudModeCount> kNames = {
-        "Metrics HUD: Off", "Metrics HUD: Compact", "Metrics HUD: Frametime Graph",
-        "Metrics HUD: Full Systems"};
+        "Metrics HUD: Off", "Metrics HUD: Horizontal Bar", "Metrics HUD: Compact",
+        "Metrics HUD: Frametime Graph", "Metrics HUD: Full Systems"};
     PushToast(kNames[static_cast<std::size_t>(Ov().cfg.settings->metrics_hud_mode)]);
 }
 
@@ -1063,7 +1066,7 @@ void DrawSystemView()
         ImGui::Dummy(ImVec2(0.0F, kSectionGap));
         if (DrawSecondaryButton("Take PNG Screenshot (F12)"))
         {
-            DoScreenshot();
+            Ov().pending_screenshot = true;
         }
         ImGui::SameLine();
         if (DrawSecondaryButton("Open Rewind Timeline (F4)"))
@@ -1463,6 +1466,10 @@ void RefreshLiveMetrics()
     Ov().metrics.gpu_hazard_flushes = vs.gpu_hazard_flushes;
     Ov().metrics.driver_vsync = vs.driver_vsync;
     Ov().metrics.is_pal = psx::IsPalVideoMode();
+    const core::ProcessSystemStats sys = core::SampleProcessSystemStats();
+    Ov().metrics.ram_used_mb = static_cast<float>(sys.rss_bytes) / kBytesPerMb;
+    Ov().metrics.vram_used_mb = static_cast<float>(vs.vram_used_bytes) / kBytesPerMb;
+    Ov().metrics.process_cpu_pct = sys.cpu_usage_pct;
     Ov().metrics.cd_cache_hit_pct =
         Ov().cfg.disc != nullptr ? static_cast<float>(Ov().cfg.disc->CacheStats().HitRatePct())
                                  : 0.0F;
@@ -1499,10 +1506,10 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     {
         return;
     }
-    const SDL_GPUTextureFormat swapchain_format = SDL_GetGPUSwapchainTextureFormat(device, window);
-    if (swapchain_format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    SDL_GPUTextureFormat target_format = SDL_GetGPUSwapchainTextureFormat(device, window);
+    if (target_format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
-        return;
+        target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     }
     Ov().window = window;
     Ov().device = device;
@@ -1512,13 +1519,17 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     Ov().fonts = LoadUiFonts(io);
-    const float scale = SDL_GetWindowDisplayScale(window);
-    ApplyRpgTheme(scale > 0.0F ? scale : 1.0F);
+    const float dpi_scale = SDL_GetWindowDisplayScale(window);
+    int win_w = 0;
+    int win_h = 0;
+    SDL_GetWindowSize(window, &win_w, &win_h);
+    SyncResponsiveUiScale(ImVec2(static_cast<float>(win_w), static_cast<float>(win_h)), dpi_scale,
+                          Ov().applied_ui_scale);
     ImGui_ImplSDL3_InitForSDLGPU(window);
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplSDLGPU3_InitInfo info{};
     info.Device = device;
-    info.ColorTargetFormat = swapchain_format;
+    info.ColorTargetFormat = target_format;
     info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
     if (ImGui_ImplSDLGPU3_Init(&info))
     {
@@ -1549,8 +1560,7 @@ void HandleWindowFocusOrScale(const SDL_Event& event)
     else if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED && Ov().gpu_ready &&
              Ov().window != nullptr)
     {
-        const float scale = SDL_GetWindowDisplayScale(Ov().window);
-        ApplyRpgTheme(scale > 0.0F ? scale : 1.0F);
+        Ov().applied_ui_scale = 0.0F;
     }
 }
 
@@ -1751,6 +1761,8 @@ void OnOverlayFrame()
 
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
+    const float dpi = Ov().window != nullptr ? SDL_GetWindowDisplayScale(Ov().window) : 1.0F;
+    SyncResponsiveUiScale(ImGui::GetIO().DisplaySize, dpi, Ov().applied_ui_scale);
     ImGui::NewFrame();
     DrawActiveOverlayLayers(dt);
     ImGui::Render();
@@ -1950,6 +1962,11 @@ void OverlayController::StepPaused()
         Ov().cfg.input != nullptr ? Ov().cfg.input->PollRouter() : RouterOutput{};
     HandleHotkeys(router);
     UpdateFastForwardAndRadial(router);
+    if (Ov().pending_screenshot)
+    {
+        Ov().pending_screenshot = false;
+        DoScreenshot();
+    }
 }
 
 void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
@@ -1963,6 +1980,11 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     m_state->last_game_pad = router.game_pad;
     HandleHotkeys(router);
     UpdateFastForwardAndRadial(router);
+    if (Ov().pending_screenshot)
+    {
+        Ov().pending_screenshot = false;
+        DoScreenshot();
+    }
     if (presented)
     {
         if (Ov().cfg.metrics != nullptr)

@@ -215,15 +215,7 @@ bool InitGpuDialog(GpuDialogContext& ctx, std::string_view title, int width, int
     {
         return false;
     }
-    const SDL_GPUShaderFormat formats =
-#if defined(_WIN32)
-        SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC;
-#elif defined(__APPLE__)
-        SDL_GPU_SHADERFORMAT_MSL;
-#else
-        SDL_GPU_SHADERFORMAT_SPIRV;
-#endif
-    ctx.device = SDL_CreateGPUDevice(formats, false, nullptr);
+    ctx.device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
     if (ctx.device == nullptr)
     {
         CloseGpuDialog(ctx);

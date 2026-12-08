@@ -39,6 +39,7 @@ struct VideoStats
     std::uint32_t gpu_batches = 0;
     std::uint32_t gpu_triangles = 0;
     std::uint32_t gpu_hazard_flushes = 0;
+    std::uint64_t vram_used_bytes = 0;
     bool driver_vsync = false;
 };
 
@@ -117,6 +118,7 @@ void ResetGpuForSoftReset();
 [[nodiscard]] bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in);
 unsigned char* AllocVramDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
+unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
 void SetPadBuffer(int port, std::span<const char> buffer);
 void SetVSyncHook(void (*callback)());
 void SetVSyncChannelCallback(int channel, void (*callback)());

@@ -263,7 +263,7 @@ bool CreatePipelines()
 
 bool SetDriverVsync(bool enable)
 {
-    if (ActiveGpu().device == nullptr || !ActiveGpu().swapchain_ok)
+    if (ActiveGpu().device == nullptr || !ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr)
     {
         return false;
     }
@@ -391,20 +391,65 @@ bool CreateDeviceAndWindow()
     }
     core::Log::Info("psyz", "SDL_GPU with driver {}", SDL_GetGPUDeviceDriver(ActiveGpu().device));
 
+    if (ActiveGpu().headless_mode)
+    {
+        ActiveGpu().window = nullptr;
+        ActiveGpu().swapchain_ok = false;
+        ActiveGpu().window_visible = false;
+        return true;
+    }
+
     ActiveGpu().window =
         SDL_CreateWindow(ActiveGpu().title.data(), kDefaultWindowWidth, kDefaultWindowHeight,
-                         SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (ActiveGpu().window == nullptr)
     {
         core::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
         return false;
     }
+    SDL_SyncWindow(ActiveGpu().window);
     ActiveGpu().swapchain_ok = SDL_ClaimWindowForGPUDevice(ActiveGpu().device, ActiveGpu().window);
     if (!ActiveGpu().swapchain_ok)
     {
         core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
     }
+    ActiveGpu().window_visible = true;
     return true;
+}
+
+void HandleSdlEvent(const SDL_Event& event)
+{
+    switch (event.type)
+    {
+    case SDL_EVENT_QUIT:
+        SDL_SetAtomicInt(&ActiveGpu().quit_requested, 1);
+        break;
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        if (ActiveGpu().window != nullptr)
+        {
+            SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
+        }
+        break;
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        if (ActiveGpu().init_ok)
+        {
+            ActiveGpu().vsync_dirty = true;
+        }
+        break;
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        SetWindowSizeInPixels(ActiveGpu().win_w, ActiveGpu().win_h);
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.scancode == SDL_SCANCODE_F6 && !event.key.repeat)
+        {
+            ActiveGpu().debug_show_vram = !ActiveGpu().debug_show_vram;
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 }
@@ -492,7 +537,8 @@ void ConfigureVSync(double target_fps)
         ActiveGpu().use_driver_vsync = false;
         return;
     }
-    SDL_DisplayID display_id = SDL_GetDisplayForWindow(ActiveGpu().window);
+    SDL_DisplayID display_id =
+        ActiveGpu().window != nullptr ? SDL_GetDisplayForWindow(ActiveGpu().window) : 0;
     if (display_id == 0)
     {
         display_id = SDL_GetPrimaryDisplay();
@@ -599,6 +645,7 @@ void QuitPlatform()
     SDL_Quit();
     ActiveGpu().initialized = false;
     ActiveGpu().init_ok = false;
+    ActiveGpu().swapchain_acquire_warned = false;
     ActiveGpu().applied_present_mode = -1;
 }
 
@@ -611,34 +658,7 @@ void PollEvents()
         {
             ActiveGpu().overlay_event_cb(&event);
         }
-        switch (event.type)
-        {
-        case SDL_EVENT_QUIT:
-            SDL_SetAtomicInt(&ActiveGpu().quit_requested, 1);
-            break;
-        case SDL_EVENT_WINDOW_RESIZED:
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-            SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
-            break;
-        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-            if (ActiveGpu().init_ok)
-            {
-                ActiveGpu().vsync_dirty = true;
-            }
-            break;
-        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-            SetWindowSizeInPixels(ActiveGpu().win_w, ActiveGpu().win_h);
-            break;
-        case SDL_EVENT_KEY_DOWN:
-            if (event.key.scancode == SDL_SCANCODE_F6 && !event.key.repeat)
-            {
-                ActiveGpu().debug_show_vram = !ActiveGpu().debug_show_vram;
-            }
-            break;
-        default:
-            break;
-        }
+        HandleSdlEvent(event);
     }
 }
 
@@ -708,22 +728,23 @@ void PaceOneVBlank()
 
 void ApplyDisplayPendingChanges()
 {
-    if (ActiveGpu().window == nullptr && !InitPlatform())
+    if (ActiveGpu().device == nullptr && !InitPlatform())
     {
         return;
     }
     ApplyPendingInternalRes();
     if (ActiveGpu().cur_disp_w != ActiveGpu().disp_w ||
-        ActiveGpu().cur_disp_h != ActiveGpu().disp_h || !ActiveGpu().window_visible)
+        ActiveGpu().cur_disp_h != ActiveGpu().disp_h ||
+        (ActiveGpu().window != nullptr && !ActiveGpu().window_visible))
     {
-        if (!ActiveGpu().window_visible)
+        if (ActiveGpu().window != nullptr && !ActiveGpu().window_visible)
         {
             SetWindowSizeInPixels(kDefaultWindowWidth, kDefaultWindowHeight);
         }
         ActiveGpu().cur_disp_w = ActiveGpu().disp_w;
         ActiveGpu().cur_disp_h = ActiveGpu().disp_h;
     }
-    if (!ActiveGpu().window_visible)
+    if (ActiveGpu().window != nullptr && !ActiveGpu().window_visible)
     {
         SDL_ShowWindow(ActiveGpu().window);
         SDL_SyncWindow(ActiveGpu().window);
@@ -745,6 +766,11 @@ constexpr int kVsyncLimitlessMode = 3;
 }
 
 using namespace gpu_detail;
+
+void SetHeadlessMode(bool headless)
+{
+    ActiveGpu().headless_mode = headless;
+}
 
 OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
 {
@@ -963,7 +989,7 @@ extern "C"
         ActiveGpu().vsync_dirty = false;
         UpdateTargetFramerate(kNtscFps);
         ActiveGpu().init_ok = true;
-        if (ActiveGpu().overlay_init_cb != nullptr)
+        if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
         {
             ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device);
         }
@@ -1052,7 +1078,7 @@ extern "C"
 
     PsyzSize Psyz_VideoGetDisplaySize(void)
     {
-        if (ActiveGpu().window == nullptr)
+        if (ActiveGpu().device == nullptr)
         {
             InitPlatform();
         }

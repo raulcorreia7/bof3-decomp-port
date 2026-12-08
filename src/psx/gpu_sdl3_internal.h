@@ -215,6 +215,8 @@ struct GpuContext
     SDL_GPUDevice* device = nullptr;
     SDL_SharedObject* d3d_compiler = nullptr;
     bool swapchain_ok = false;
+    bool swapchain_acquire_warned = false;
+    bool headless_mode = false;
     bool initialized = false;
     bool init_ok = false;
     bool window_visible = false;

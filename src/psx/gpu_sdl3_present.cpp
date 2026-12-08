@@ -1,5 +1,6 @@
 #include "psx/psyq/libgpu.h"
 
+#include "core/log.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -250,11 +251,40 @@ void UpdateFlashDamping()
     ActiveGpu().frame_flash_peak = 0.0F;
 }
 
+void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
+{
+    if (!ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr || !ActiveGpu().window_visible)
+    {
+        return;
+    }
+    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGpu().window);
+    if ((wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0U)
+    {
+        return;
+    }
+    SDL_GPUTexture* swapchain = nullptr;
+    Uint32 sc_w = 0;
+    Uint32 sc_h = 0;
+    if (!SDL_AcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
+    {
+        if (!ActiveGpu().swapchain_acquire_warned)
+        {
+            ActiveGpu().swapchain_acquire_warned = true;
+            core::Log::Warn("psyz", "SDL_AcquireGPUSwapchainTexture failed: {}", SDL_GetError());
+        }
+        return;
+    }
+    if (swapchain != nullptr)
+    {
+        PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
+    }
+}
+
 }
 
 void PresentFrame()
 {
-    if (ActiveGpu().window == nullptr && !InitPlatform())
+    if (ActiveGpu().device == nullptr && !InitPlatform())
     {
         return;
     }
@@ -270,20 +300,7 @@ void PresentFrame()
     {
         return;
     }
-    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGpu().window);
-    const bool surface_visible =
-        ActiveGpu().window_visible && (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
-    if (ActiveGpu().swapchain_ok && surface_visible)
-    {
-        SDL_GPUTexture* swapchain = nullptr;
-        Uint32 sc_w = 0;
-        Uint32 sc_h = 0;
-        if (SDL_AcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h) &&
-            swapchain != nullptr)
-        {
-            PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
-        }
-    }
+    PresentSwapchainIfVisible(cmd, rgb24);
     UpdateFlashDamping();
     ActiveGpu().last_batches = ActiveGpu().frame_batches;
     ActiveGpu().last_triangles = ActiveGpu().frame_triangles;

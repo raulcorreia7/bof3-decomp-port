@@ -65,6 +65,7 @@ using OverlayDestroyFn = void (*)();
 using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value);
 
 void SetWindowTitle(const char* title);
+void SetHeadlessMode(bool headless);
 void InitAudio();
 void InitSpu();
 void PullSpuSamples(std::int16_t* dst, int frames);

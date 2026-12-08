@@ -605,6 +605,7 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
+    psx::SetHeadlessMode(!Windowed(app.options));
     psx::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.dump_after > 0)
     {

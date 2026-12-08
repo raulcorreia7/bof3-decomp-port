@@ -71,14 +71,15 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 40> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 41> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
     {"--doctor", 0, SetFlag<&Options::doctor>},
     {"--headless", 0, SetFlag<&Options::headless>},
     {"--offscreen", 0, SetFlag<&Options::offscreen>},
-    {"--no-audio-output", 0, SetFlag<&Options::no_audio_output>},
+    {"--mute-audio", 0, SetFlag<&Options::mute_audio>},
+    {"--no-audio-output", 0, SetFlag<&Options::mute_audio>},
     {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
@@ -288,6 +289,7 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
         std::clamp(static_cast<float>(table["audio"]["sfx_volume"].value_or(1.0)), 0.0F, 1.0F);
     out.audio_latency_mode = ParseChoice(table["audio"]["latency"], kAudioLatencyNames, 1);
     out.muted = table["audio"]["muted"].value_or(false);
+    out.mute_output = table["audio"]["mute_output"].value_or(false);
     out.mute_on_focus_loss = table["audio"]["mute_on_focus_loss"].value_or(true);
     out.pause_on_focus_loss = table["audio"]["pause_on_focus_loss"].value_or(false);
 
@@ -394,10 +396,12 @@ constexpr HelpLine kHelp[] = {
      "<name>.previous.log)"},
     {"--internal-res N", "Settings",
      "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)"},
+    {"--mute-audio", "Settings",
+     "Mute system audio output while still running the SPU mixer and --audio-out "
+     "([audio] mute_output)"},
     {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
     {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
-    {"--no-audio-output", "Developer",
-     "Use the SDL dummy audio driver (silent, no speaker output)"},
+    {"--no-audio-output", "Developer", "Alias for --mute-audio"},
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
     {"--hud-mode N", "Developer",
      "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
@@ -600,6 +604,7 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
                            static_cast<double>(std::clamp(settings.sfx_volume, 0.0F, 1.0F)));
     audio.insert_or_assign("latency", NameOrFirst(kAudioLatencyNames, settings.audio_latency_mode));
     audio.insert_or_assign("muted", settings.muted);
+    audio.insert_or_assign("mute_output", settings.mute_output);
     audio.insert_or_assign("mute_on_focus_loss", settings.mute_on_focus_loss);
     audio.insert_or_assign("pause_on_focus_loss", settings.pause_on_focus_loss);
 }

@@ -42,6 +42,7 @@ struct AudioStreamState
 
     std::atomic<float> volume{1.0F};
     std::atomic<bool> muted{false};
+    std::atomic<bool> output_muted{false};
     std::atomic<bool> paused{false};
     std::atomic<float> last_spu_pull_us{0.0F};
 
@@ -70,7 +71,8 @@ void SDLCALL AudioPullCallback([[maybe_unused]] void* userdata, SDL_AudioStream*
     }
     int frames_needed = (additional_amount + kBytesPerFrame - 1) / kBytesPerFrame;
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
-    const bool muted = s_audio.muted.load(std::memory_order_acquire);
+    const bool muted = s_audio.muted.load(std::memory_order_acquire) ||
+                       s_audio.output_muted.load(std::memory_order_acquire);
     const float target_gain =
         (paused || muted) ? 0.0F : s_audio.volume.load(std::memory_order_acquire);
 
@@ -96,6 +98,47 @@ void PushLiveChunk(const std::int16_t* samples, std::uint32_t frames, unsigned f
     {
         s_audio.resampler.Push(samples, frames);
     }
+}
+
+bool OpenLiveAudioStream()
+{
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+    {
+        core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
+        return false;
+    }
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+
+    SDL_AudioSpec dev_spec{};
+    int dev_frames = 0;
+    if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &dev_spec, &dev_frames))
+    {
+        dev_spec.freq = static_cast<int>(kSampleRate);
+        dev_frames = static_cast<int>(kDefaultDevFrames);
+    }
+    const std::uint32_t out_freq =
+        dev_spec.freq > 0 ? static_cast<std::uint32_t>(dev_spec.freq) : psx::kSpuSampleRate;
+    const std::uint32_t out_frames =
+        dev_frames > 0 ? static_cast<std::uint32_t>(dev_frames) : kDefaultDevFrames;
+    s_audio.resampler.Configure(out_freq, out_frames);
+
+    const SDL_AudioSpec spec{
+        .format = SDL_AUDIO_S16,
+        .channels = kChannels,
+        .freq = static_cast<int>(out_freq),
+    };
+    s_audio.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                               AudioPullCallback, &s_audio);
+    if (s_audio.stream == nullptr)
+    {
+        core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
+        return false;
+    }
+    if (!SDL_ResumeAudioStreamDevice(s_audio.stream))
+    {
+        core::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
+    }
+    return true;
 }
 
 }
@@ -203,6 +246,16 @@ void SetAudioMuted(bool muted)
     s_audio.muted.store(muted, std::memory_order_release);
 }
 
+void SetAudioOutputMuted(bool muted)
+{
+    s_audio.output_muted.store(muted, std::memory_order_release);
+}
+
+bool IsAudioOutputMuted()
+{
+    return s_audio.output_muted.load(std::memory_order_acquire);
+}
+
 void SetAudioPaused(bool paused)
 {
     const bool prev = s_audio.paused.exchange(paused, std::memory_order_acq_rel);
@@ -246,41 +299,9 @@ extern "C"
             return 0;
         }
         psx::InitSpu();
-        if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+        if (!s_audio.output_muted.load(std::memory_order_acquire) && !OpenLiveAudioStream())
         {
-            core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
             return -1;
-        }
-        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
-
-        SDL_AudioSpec dev_spec{};
-        int dev_frames = 0;
-        if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &dev_spec, &dev_frames))
-        {
-            dev_spec.freq = static_cast<int>(kSampleRate);
-            dev_frames = static_cast<int>(kDefaultDevFrames);
-        }
-        const std::uint32_t out_freq =
-            dev_spec.freq > 0 ? static_cast<std::uint32_t>(dev_spec.freq) : psx::kSpuSampleRate;
-        const std::uint32_t out_frames =
-            dev_frames > 0 ? static_cast<std::uint32_t>(dev_frames) : kDefaultDevFrames;
-        s_audio.resampler.Configure(out_freq, out_frames);
-
-        const SDL_AudioSpec spec{
-            .format = SDL_AUDIO_S16,
-            .channels = kChannels,
-            .freq = static_cast<int>(out_freq),
-        };
-        s_audio.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
-                                                   AudioPullCallback, &s_audio);
-        if (s_audio.stream == nullptr)
-        {
-            core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
-            return -1;
-        }
-        if (!SDL_ResumeAudioStreamDevice(s_audio.stream))
-        {
-            core::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
         }
         s_audio.rate_remainder = 0;
         s_audio.initialized = true;

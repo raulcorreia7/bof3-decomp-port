@@ -47,7 +47,7 @@ struct Options
 
     bool headless = false;
     bool offscreen = false;
-    bool no_audio_output = false;
+    bool mute_audio = false;
     bool unthrottled = false;
     int hud_mode = -1;
     std::int64_t frames = 0;
@@ -96,6 +96,7 @@ struct Settings
     float sfx_volume = 1.0F;
     int audio_latency_mode = 1; // 0 = Low (25ms), 1 = Balanced (35ms), 2 = Safe (50ms)
     bool muted = false;
+    bool mute_output = false;
     bool mute_on_focus_loss = true;
     bool pause_on_focus_loss = false;
 

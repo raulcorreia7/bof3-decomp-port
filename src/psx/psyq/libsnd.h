@@ -8,6 +8,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define SS_SEQ_TABSIZ 192
+#else
+#define SS_SEQ_TABSIZ 176
+#endif
+
 #define SSPLAY_PAUSE 0
 #define SSPLAY_PLAY 1
 #define SSPLAY_INFINITY 0

@@ -46,10 +46,138 @@ class SubAliasBoundsTests(unittest.TestCase):
                 ],
             )
 
+    def test_manifest_ptr_aliases_emission(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decomp = root / "decomp"
+            (decomp / "src").mkdir(parents=True)
+            (decomp / "include").mkdir(parents=True)
+            res_c = decomp / "src" / "res_table.c"
+            res_c.write_text(
+                "typedef void (*StepFn)(void);\nStepFn g_ResHandlers[4] = {0, 0, 0, 0};\n"
+            )
+            ov_a_c = decomp / "src" / "ov_a.c"
+            ov_a_c.write_text(
+                "typedef void (*StepFn)(void);\n"
+                "StepFn g_SharedHandlers[5] = {0, 0, 0, 0, 0};\n"
+                "StepFn g_UniqueHandlers[3] = {0, 0, 0};\n"
+                "static StepFn s_LocalHandlers[4] = {0, 0, 0, 0};\n"
+            )
+            ov_b_c = decomp / "src" / "ov_b.c"
+            ov_b_c.write_text(
+                "typedef void (*StepFn)(void);\nStepFn g_SharedHandlers[2] = {0, 0};\n"
+            )
+            manifest = {
+                "schema": "test.port-manifest/v1",
+                "sdk_names": [],
+                "images": [
+                    {
+                        "id": "exe/main",
+                        "disc_id": "MAIN.EXE",
+                        "load": 0x80010000,
+                        "code": [0x80010000, 0x80011000],
+                        "funcs": [],
+                        "data": [
+                            [0x80010800, "g_ResHandlers", 16],
+                            [0x80010808, "g_ResSubHandlers", 0],
+                        ],
+                        "imports": [],
+                        "subsegments": [[0x80010800, 0x80010810, ".data", "res_table"]],
+                        "ptr_aliases": [[0x80010808, "g_ResSubHandlers", "g_ResHandlers", 2]],
+                        "units": [{"key": "src/res_table.c", "file": "src/res_table.c"}],
+                    },
+                    {
+                        "id": "emi/zone/stage_a/00",
+                        "disc_id": "ZONE/STAGE_A.EMI#0",
+                        "load": 0x801D0000,
+                        "code": [0x801D0000, 0x801D1000],
+                        "funcs": [],
+                        "data": [
+                            [0x801D0800, "g_SharedHandlers", 20],
+                            [0x801D080C, "g_SharedSubHandlers", 0],
+                            [0x801D0900, "g_UniqueHandlers", 12],
+                            [0x801D0904, "g_UniqueSubHandlers", 0],
+                            [0x801D0A00, "s_LocalHandlers", 16],
+                            [0x801D0A08, "g_LocalSubHandlers", 0],
+                        ],
+                        "imports": [],
+                        "subsegments": [[0x801D0800, 0x801D0A10, ".data", "ov_a"]],
+                        "ptr_aliases": [
+                            [0x801D080C, "g_SharedSubHandlers", "g_SharedHandlers", 3],
+                            [0x801D0904, "g_UniqueSubHandlers", "g_UniqueHandlers", 1],
+                            [0x801D0A08, "g_LocalSubHandlers", "s_LocalHandlers", 2],
+                        ],
+                        "units": [{"key": "src/ov_a.c", "file": "src/ov_a.c"}],
+                    },
+                    {
+                        "id": "emi/zone/stage_b/00",
+                        "disc_id": "ZONE/STAGE_B.EMI#0",
+                        "load": 0x801D0000,
+                        "code": [0x801D0000, 0x801D1000],
+                        "funcs": [],
+                        "data": [[0x801D0800, "g_SharedHandlers", 8]],
+                        "imports": [],
+                        "subsegments": [[0x801D0800, 0x801D0808, ".data", "ov_b"]],
+                        "ptr_aliases": [],
+                        "units": [{"key": "src/ov_b.c", "file": "src/ov_b.c"}],
+                    },
+                ],
+            }
+            (decomp / "exports").mkdir(parents=True)
+            (decomp / "exports" / "port_manifest.json").write_text(json.dumps(manifest))
+
+            gen_dir = root / "gen"
+            all_units = gen_units.load_units(decomp)
+            gen_units.emit_images(decomp, gen_dir / "images")
+            res_set = {"exe/main"}
+            sdk: set[str] = set()
+            ov_meta = native_gen.write_overlay_prefix_headers(
+                all_units, res_set, gen_dir, sdk, decomp / "src"
+            )
+            file_overrides = native_gen.write_static_fn_wrappers(
+                all_units, res_set, gen_dir, ov_meta, sdk, decomp / "src", decomp=decomp
+            )
+            native_gen.write_if_changed(
+                gen_dir / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
+            )
+            meta = native_gen.write_sub_alias_wrappers(
+                decomp, all_units, res_set, gen_dir, sdk, file_overrides
+            )
+
+            self.assertEqual(meta["g_ResSubHandlers"]["parent"], "g_ResHandlers")
+            self.assertEqual(meta["g_ResSubHandlers"]["offset"], 8)
+            self.assertEqual(
+                meta["g_SharedSubHandlers"]["parent"], "ov_zone_stage_a_00__g_SharedHandlers"
+            )
+            self.assertEqual(meta["g_SharedSubHandlers"]["offset"], 12)
+            self.assertEqual(meta["g_UniqueSubHandlers"]["parent"], "g_UniqueHandlers")
+            self.assertEqual(meta["g_UniqueSubHandlers"]["offset"], 4)
+            self.assertEqual(meta["g_LocalSubHandlers"]["parent"], "s_LocalHandlers")
+            self.assertEqual(meta["g_LocalSubHandlers"]["offset"], 8)
+            self.assertTrue(meta["g_LocalSubHandlers"]["static"])
+
+            res_wrap = Path(file_overrides[res_c.as_posix()]).read_text()
+            self.assertIn("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8", res_wrap)
+            self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x10", res_wrap)
+            self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x8", res_wrap)
+            ov_a_wrap = Path(file_overrides[ov_a_c.as_posix()]).read_text()
+            self.assertIn(
+                ".set g_SharedSubHandlers, ov_zone_stage_a_00__g_SharedHandlers + 0x18", ov_a_wrap
+            )
+            self.assertIn(
+                ".set g_SharedSubHandlers, ov_zone_stage_a_00__g_SharedHandlers + 0xC", ov_a_wrap
+            )
+            self.assertIn(".set g_UniqueSubHandlers, g_UniqueHandlers + 0x8", ov_a_wrap)
+            self.assertIn(".set g_UniqueSubHandlers, g_UniqueHandlers + 0x4", ov_a_wrap)
+            self.assertIn("__bof3_keep_s_LocalHandlers", ov_a_wrap)
+            self.assertIn(".set g_LocalSubHandlers, s_LocalHandlers + 0x10", ov_a_wrap)
+            self.assertIn(".set g_LocalSubHandlers, s_LocalHandlers + 0x8", ov_a_wrap)
+
     def test_repo_sub_aliases_bounds_and_wrapper_ordering(self) -> None:
         decomp = ROOT / "third_party" / "bof3-decomp"
-        if not (decomp / "config" / "symbols").is_dir():
-            self.skipTest("third_party/bof3-decomp submodule not initialized")
+        manifest_path = decomp / "exports" / "port_manifest.json"
+        if not manifest_path.is_file():
+            self.skipTest("third_party/bof3-decomp exports/port_manifest.json not present")
 
         with tempfile.TemporaryDirectory() as tmp:
             gen_dir = Path(tmp)
@@ -160,7 +288,25 @@ class SubAliasBoundsTests(unittest.TestCase):
                     f"{wrap.name} should not emit non-global .alt_entry aliases",
                 )
 
-            # 6. Generated resident_bss.c uses BOF3_BSS_SLAB_ATTR + = {0} and Mach-O .alt_entry.
+            # 6. Every manifest ptr_aliases entry across all images is emitted with 64/32-bit strides.
+            manifest = json.loads(manifest_path.read_text())
+            for m_img in manifest.get("images", []):
+                for _addr, sym, _parent, ptr_idx in m_img.get("ptr_aliases", []):
+                    self.assertIn(sym, meta, f"missing manifest ptr_alias {sym}")
+                    self.assertEqual(meta[sym]["image"], m_img["id"])
+                    self.assertEqual(meta[sym]["offset"], ptr_idx * 4)
+                    wrap_text = Path(file_overrides[meta[sym]["file"]]).read_text()
+                    expected_rhs_64 = (
+                        meta[sym]["parent"]
+                        if ptr_idx == 0
+                        else f"{meta[sym]['parent']} + 0x{ptr_idx * 8:X}"
+                    )
+                    self.assertIn(f".set {sym}, {expected_rhs_64}", wrap_text)
+                    if ptr_idx > 0:
+                        expected_rhs_32 = f"{meta[sym]['parent']} + 0x{ptr_idx * 4:X}"
+                        self.assertIn(f".set {sym}, {expected_rhs_32}", wrap_text)
+
+            # 7. Generated resident_bss.c uses BOF3_BSS_SLAB_ATTR + = {0} and Mach-O .alt_entry.
             native_gen.generate_native_sources(
                 decomp,
                 gen_dir,

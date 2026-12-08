@@ -7,6 +7,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 option(BOF3_CCACHE "Use ccache compiler launcher when available" ON)
 if(
@@ -47,22 +50,65 @@ else()
     get_filename_component(_bof3_decomp_resolved "${BOF3_DECOMP_DIR}" ABSOLUTE)
 endif()
 
+set(_bof3_manifest "${_bof3_decomp_resolved}/exports/port_manifest.json")
+if(EXISTS "${_bof3_manifest}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_manifest}")
+endif()
+if(EXISTS "${_bof3_decomp_resolved}/.git")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_decomp_resolved}/.git")
+    if(NOT IS_DIRECTORY "${_bof3_decomp_resolved}/.git")
+        file(READ "${_bof3_decomp_resolved}/.git" _bof3_gitfile)
+        if(_bof3_gitfile MATCHES "gitdir:[ \t]*([^\r\n]+)")
+            get_filename_component(
+                _bof3_gitdir
+                "${CMAKE_MATCH_1}"
+                ABSOLUTE
+                BASE_DIR "${_bof3_decomp_resolved}"
+            )
+            if(EXISTS "${_bof3_gitdir}/HEAD")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_gitdir}/HEAD")
+            endif()
+        endif()
+    elseif(EXISTS "${_bof3_decomp_resolved}/.git/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_decomp_resolved}/.git/HEAD")
+    endif()
+endif()
+
 set(BOF3_HAS_DECOMP FALSE)
-if(EXISTS "${_bof3_decomp_resolved}/tools/emit_images.py")
+if(EXISTS "${_bof3_manifest}")
     set(BOF3_HAS_DECOMP TRUE)
 endif()
 
-if(_bof3_game_mode STREQUAL "ON" AND NOT BOF3_HAS_DECOMP)
-    message(
-        FATAL_ERROR
-        "No decomp at ${_bof3_decomp_resolved}: set -DBOF3_DECOMP_DIR to a checkout holding tools/emit_images.py"
-    )
+set(_bof3_decomp_present FALSE)
+if(EXISTS "${_bof3_decomp_resolved}")
+    file(GLOB _bof3_decomp_entries "${_bof3_decomp_resolved}/*")
+    if(_bof3_decomp_entries)
+        set(_bof3_decomp_present TRUE)
+    endif()
+endif()
+
+if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT BOF3_HAS_DECOMP)
+    if(_bof3_game_mode STREQUAL "ON")
+        message(
+            FATAL_ERROR
+            "No decomp at ${_bof3_decomp_resolved}: set -DBOF3_DECOMP_DIR to a checkout holding exports/port_manifest.json"
+        )
+    elseif(_bof3_decomp_present)
+        message(
+            FATAL_ERROR
+            "Decomp directory ${_bof3_decomp_resolved} exists but lacks exports/port_manifest.json. Run 'make update' or pass -DBOF3_GAME=OFF."
+        )
+    endif()
 endif()
 
 set(BOF3_BUILD_GAME FALSE)
 if(NOT _bof3_game_mode STREQUAL "OFF" AND BOF3_HAS_DECOMP)
     set(BOF3_BUILD_GAME TRUE)
 endif()
+message(
+    STATUS
+    "bof3 game target: ${BOF3_BUILD_GAME} (BOF3_GAME=${_bof3_game_mode}, decomp=${_bof3_decomp_resolved})"
+)
 
 if(APPLE)
     set(BOF3_SYM_PREFIX "_")

@@ -13,12 +13,13 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update debug release build package run test format lint check slice soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice soak doctor clean
 
 help:
 	@echo "Build:"
-	@echo "  setup    Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
-	@echo "  update   Fast-forward repo and update bof3-decomp & submodules to latest upstream."
+	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
+	@echo "  update       Fast-forward repo and sync submodules to their pinned commits."
+	@echo "  decomp-bump  Move third_party/bof3-decomp to latest upstream, rebuild and run check."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
@@ -55,9 +56,13 @@ setup:
 
 update:
 	git pull --ff-only
-	git submodule sync --recursive
-	git submodule update --init --recursive
-	git submodule update --remote third_party/bof3-decomp
+	git submodule sync
+	tools/bootstrap.sh
+
+decomp-bump:
+	git submodule sync
+	git submodule update --init --remote third_party/bof3-decomp
+	$(MAKE) check
 
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
@@ -80,7 +85,7 @@ package: build
 	cpack --config $(BUILD_DIR)/CPackConfig.cmake -B $(BUILD_DIR)/dist
 
 run: build
-	$(BUILD_DIR)/src/game/bof3 $(if $(DISC),--disc "$(DISC)")
+	$(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)")
 
 test: build
 	ctest --preset $(PRESET) --output-on-failure $(if $(JOBS),-j $(JOBS))
@@ -121,7 +126,7 @@ check:
 	$(MAKE) build
 	$(MAKE) lint
 	$(MAKE) test
-	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/src/game/bof3 ]; then $(MAKE) slice; fi
+	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; fi
 
 slice: build
 	BUILD_DIR=$(BUILD_DIR) tools/slice.sh

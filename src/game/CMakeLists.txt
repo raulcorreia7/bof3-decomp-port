@@ -150,6 +150,10 @@ foreach(_line IN LISTS _units_lines)
     endif()
 endforeach()
 
+if(_dep_files)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_dep_files})
+endif()
+
 set(_resident_bss_c "${CMAKE_CURRENT_BINARY_DIR}/resident_bss.c")
 set(_overlay_trampolines_c "${CMAKE_CURRENT_BINARY_DIR}/overlay_trampolines.c")
 set(_overlay_windows_c "${CMAKE_CURRENT_BINARY_DIR}/overlay_windows.c")

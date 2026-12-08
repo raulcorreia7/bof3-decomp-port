@@ -39,7 +39,10 @@ class NativeGenTests(unittest.TestCase):
 
     def test_resolve_bss_target_arenas_and_grown_subfields(self) -> None:
         self.assertEqual(native_gen._resolve_bss_target(0x80010004), ("bof3_psx_arenas", 0x04))
-        self.assertEqual(native_gen._resolve_bss_target(0x1F800044), ("bof3_psx_scratchpad", 0x48))
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x1F800044),
+            ("bof3_psx_scratchpad", "offsetof(ScratchPad, self)"),
+        )
         self.assertEqual(
             native_gen._resolve_bss_target(0x80146250), ("g_Game", "offsetof(GameState, current)")
         )

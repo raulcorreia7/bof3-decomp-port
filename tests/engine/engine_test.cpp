@@ -54,9 +54,6 @@ namespace
 {
 constexpr std::uint32_t kWindow = 0x80100000U;
 constexpr std::uint32_t kFunctionSize = 16;
-#if CORE_PTR32 && !defined(_WIN32)
-constexpr int kUnservedExitStatus = 3;
-#endif
 }
 
 const void* NoBody(std::uint32_t address)
@@ -69,37 +66,6 @@ int CallResolved(std::uint32_t address)
     const void* fn = psx::ResolveNativeFunction(address);
     return fn ? reinterpret_cast<int (*)()>(const_cast<void*>(fn))() : -1;
 }
-
-#if CORE_PTR32
-int CallAt(std::uint32_t address)
-{
-    return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))();
-}
-
-#if CORE_PTR32 && !defined(_WIN32)
-int ExitStatusOfCall(std::uint32_t address)
-{
-    const pid_t child = fork();
-    if (child == 0)
-    {
-        const int null = open("/dev/null", O_WRONLY);
-        if (null >= 0)
-        {
-            dup2(null, STDERR_FILENO);
-            close(null);
-        }
-        CallAt(address);
-        _exit(0);
-    }
-
-    int status = 0;
-    waitpid(child, &status, 0);
-    // NOLINTBEGIN(misc-include-cleaner)
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    // NOLINTEND(misc-include-cleaner)
-}
-#endif
-#endif
 
 namespace
 {

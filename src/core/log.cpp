@@ -7,14 +7,17 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <format>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -27,6 +30,23 @@ constexpr std::array<std::string_view, 4> kNames = {"error", "warn", "info", "de
 constexpr std::array<std::string_view, 4> kColors = {"\x1b[31m", "\x1b[33m", "", "\x1b[90m"};
 constexpr std::string_view kReset = "\x1b[0m";
 constexpr int kMillisecondsPerSecond = 1000;
+constexpr std::size_t kTailRingBytes = std::size_t{64U} * 1024U;
+
+std::array<char, kTailRingBytes> s_tail_ring{};
+std::atomic<std::size_t> s_tail_written{0};
+
+void AppendTailLine(std::string_view line) noexcept
+{
+    std::size_t pos = s_tail_written.load(std::memory_order_relaxed);
+    for (const char ch : line)
+    {
+        s_tail_ring[pos % kTailRingBytes] = ch;
+        ++pos;
+    }
+    s_tail_ring[pos % kTailRingBytes] = '\n';
+    ++pos;
+    s_tail_written.store(pos, std::memory_order_release);
+}
 
 struct Sink
 {
@@ -94,6 +114,7 @@ std::string Line(LogLevel level, std::string_view category, std::string_view mes
 void Emit(Sink& sink, LogLevel level, std::string_view category, std::string_view message)
 {
     const std::string line = Line(level, category, message);
+    AppendTailLine(line);
     if (sink.file != nullptr)
     {
         std::fprintf(sink.file, "%s\n", line.c_str());
@@ -106,6 +127,7 @@ void Emit(Sink& sink, LogLevel level, std::string_view category, std::string_vie
         const std::string_view reset = s_color && !tint.empty() ? kReset : "";
         std::fprintf(stderr, "%.*s%s%.*s\n", static_cast<int>(tint.size()), tint.data(),
                      line.c_str(), static_cast<int>(reset.size()), reset.data());
+        std::fflush(stderr);
     }
 }
 
@@ -214,6 +236,25 @@ void Log::Close()
         std::fclose(sink.file);
         sink.file = nullptr;
     }
+}
+
+std::size_t Log::CopyTailUnsafe(std::span<char> out) noexcept
+{
+    const std::size_t total = s_tail_written.load(std::memory_order_acquire);
+    const std::size_t available = std::min(total, kTailRingBytes);
+    const std::size_t count = std::min(available, out.size());
+    if (count == 0U)
+    {
+        return 0U;
+    }
+    const std::size_t start = (total - count) % kTailRingBytes;
+    const std::size_t first = std::min(count, kTailRingBytes - start);
+    std::memcpy(out.data(), s_tail_ring.data() + start, first);
+    if (count > first)
+    {
+        std::memcpy(out.data() + first, s_tail_ring.data(), count - first);
+    }
+    return count;
 }
 
 void Log::Write(Level level, std::string_view category, std::string_view message)

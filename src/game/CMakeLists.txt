@@ -224,13 +224,21 @@ target_sources(
 add_dependencies(bof3_code bof3_game_gen)
 
 add_executable(bof3 main.cpp)
+if(
+    CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+    OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+)
+    set(_bof3_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
+else()
+    set(_bof3_psx_link bof3_psx bof3_psx_backend)
+endif()
 target_link_libraries(
     bof3
     PRIVATE
         bof3_game
         bof3_code
         bof3_engine
-        "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>"
+        ${_bof3_psx_link}
         SDL3::SDL3-static
         bof3_warnings
 )

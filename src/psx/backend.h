@@ -91,6 +91,7 @@ void SetFullscreen(bool fullscreen);
 [[nodiscard]] bool IsFullscreen();
 void SetAspectMode(int mode);
 void SetPresentLinearFilter(bool linear);
+void SetPresentShader(int preset);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
 void SetTexture3DFilter(int mode);

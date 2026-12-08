@@ -21,26 +21,24 @@ static_assert(sizeof(POLY_FT4) == 40 && sizeof(POLY_FT4::tag) == 4);
 static_assert(sizeof(POLY_F4) == 24 && sizeof(POLY_F4::tag) == 4);
 static_assert(sizeof(DR_MODE) == 12 && sizeof(DR_MODE::tag) == 4);
 
+namespace psx
+{
+using Gp0PacketObserverFn = void (*)(const std::uint32_t* words, std::uint32_t count);
+void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
+}
+
 namespace
 {
 std::vector<std::uint32_t> s_gp0_words;
-} // namespace
 
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C"
+void RecordGp0Packet(const std::uint32_t* words, std::uint32_t count)
 {
-    void Psyz_GpuWriteGP0(unsigned int word)
+    for (std::uint32_t i = 0; i < count; ++i)
     {
-        s_gp0_words.push_back(static_cast<std::uint32_t>(word));
-    }
-
-    int Psyz_GpuExeque(void)
-    {
-        return 0;
+        s_gp0_words.push_back(words[i]);
     }
 }
-
-// NOLINTEND(readability-identifier-naming)
+}
 
 namespace psx::test
 {
@@ -167,10 +165,10 @@ void TestDrawOTagChain()
     AddPrim(&ot[1], &mode);
     AddPrim(ot.data(), tile);
 
+    SetGp0PacketObserver(RecordGp0Packet);
     s_gp0_words.clear();
     DrawOTag(&ot[3]);
 
-    // quad = 9 words, mode = 2 words, tile = 3 words => 14 GP0 words total.
     CHECK(s_gp0_words.size() == 14U);
     if (s_gp0_words.size() == 14U)
     {
@@ -185,6 +183,7 @@ void TestDrawOTagChain()
     s_gp0_words.clear();
     DrawOTag(reinterpret_cast<std::uint32_t*>(quad));
     CHECK(s_gp0_words.size() == 12U);
+    SetGp0PacketObserver(nullptr);
 
     SetActiveConsole(prev);
 }
@@ -211,9 +210,11 @@ void TestPortableMacros()
     CHECK(nextPrim(&macro_ot[1]) == quad);
     CHECK(nextPrim(macro_ot.data()) == &mode);
     CHECK(isendprim(&mode));
+    SetGp0PacketObserver(RecordGp0Packet);
     s_gp0_words.clear();
     DrawOTag(&macro_ot[1]);
     CHECK(s_gp0_words.size() == 11U);
+    SetGp0PacketObserver(nullptr);
 
     catPrim(quad, tile);
     termPrim(tile);

@@ -1,0 +1,23 @@
+id: no-os-headers-outside-platform
+valid:
+  - |
+    #include <cstdint>
+    #include <vector>
+    #include <SDL3/SDL.h>
+invalid:
+  - |
+    #include <unistd.h>
+  - |
+    #include <fcntl.h>
+  - |
+    #include <sys/stat.h>
+  - |
+    #include <sys/prctl.h>
+  - |
+    #include <dlfcn.h>
+  - |
+    #include <windows.h>
+  - |
+    #include <io.h>
+  - |
+    #include <mach/mach.h>

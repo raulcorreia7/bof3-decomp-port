@@ -25,6 +25,11 @@
             "name": "linux-x64",
             "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
             "cacheVariables": {
                 "BOF3_GAME": "AUTO"
             }
@@ -33,6 +38,11 @@
             "name": "linux-x86",
             "displayName": "Linux x86 (32-bit -m32 + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
             "cacheVariables": {
                 "CMAKE_C_FLAGS": "-m32",
                 "CMAKE_CXX_FLAGS": "-m32",
@@ -46,6 +56,11 @@
             "name": "linux-x64-asan",
             "displayName": "Linux x86_64 (ASan + UBSan)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
@@ -59,6 +74,11 @@
             "name": "windows-x64-mingw",
             "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
@@ -69,6 +89,11 @@
             "name": "windows-x86-mingw",
             "displayName": "Windows x86 (MSYS2 MinGW32 32-bit full game + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
@@ -80,6 +105,11 @@
             "displayName": "Windows x64 (MSVC port layers + tests)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
             "architecture": {
                 "value": "x64",
                 "strategy": "external"
@@ -101,6 +131,11 @@
             "name": "macos-arm64",
             "displayName": "macOS arm64 (Apple Silicon full game + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            },
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "arm64",
                 "BOF3_GAME": "AUTO"
@@ -110,6 +145,11 @@
             "name": "macos-x64",
             "displayName": "macOS x86_64 (Intel full game + tests)",
             "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            },
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "x86_64",
                 "BOF3_GAME": "AUTO"

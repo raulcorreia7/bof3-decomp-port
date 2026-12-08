@@ -63,18 +63,18 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
     color_target.store_op = SDL_GPU_STOREOP_STORE;
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, ActiveGpu().psx_pipe);
+    SDL_BindGPUGraphicsPipeline(pass, ActiveGpu().psx_pipe.Get());
     SDL_SetGPUViewport(pass, &viewport);
     SDL_SetGPUScissor(pass, &scissor);
 
-    const SDL_GPUBufferBinding vb{ActiveGpu().vbuf, 0};
-    const SDL_GPUBufferBinding ib{ActiveGpu().ibuf, 0};
+    const SDL_GPUBufferBinding vb{ActiveGpu().vbuf.Get(), 0};
+    const SDL_GPUBufferBinding ib{ActiveGpu().ibuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 
     const std::array<SDL_GPUTextureSamplerBinding, 2> samplers = {{
-        {ActiveGpu().vram_sample, ActiveGpu().sampler},
-        {dst_tex, ActiveGpu().sampler},
+        {ActiveGpu().vram_sample.Get(), ActiveGpu().sampler.Get()},
+        {dst_tex, ActiveGpu().sampler.Get()},
     }};
     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
     PushBatchUniforms(cmd, scale);
@@ -680,7 +680,7 @@ void UpdateScissor()
     {
         return;
     }
-    if (ActiveGpu().device == nullptr && !InitPlatform())
+    if (!ActiveGpu().device && !InitPlatform())
     {
         return;
     }
@@ -690,8 +690,9 @@ void UpdateScissor()
 
 bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
 {
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
     auto* mapped = static_cast<std::uint8_t*>(
-        SDL_MapGPUTransferBuffer(ActiveGpu().device, ActiveGpu().vtx_transfer, true));
+        SDL_MapGPUTransferBuffer(dev, ActiveGpu().vtx_transfer.Get(), true));
     if (mapped == nullptr)
     {
         return false;
@@ -701,7 +702,7 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     const auto idx_off = static_cast<Uint32>(kMaxVertices * sizeof(GpuVertex));
     std::memcpy(mapped, ActiveGpu().vertices.data(), vtx_bytes);
     std::memcpy(mapped + idx_off, ActiveGpu().indices.data(), idx_bytes);
-    SDL_UnmapGPUTransferBuffer(ActiveGpu().device, ActiveGpu().vtx_transfer);
+    SDL_UnmapGPUTransferBuffer(dev, ActiveGpu().vtx_transfer.Get());
 
     SDL_Rect copy_1x =
         ActiveGpu().batch_has_texture ? ActiveGpu().vram_dirty : SDL_Rect{0, 0, 0, 0};
@@ -712,21 +713,20 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     }
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTransferBufferLocation vsrc{ActiveGpu().vtx_transfer, 0};
-    const SDL_GPUBufferRegion vdst{ActiveGpu().vbuf, 0, vtx_bytes};
+    const SDL_GPUTransferBufferLocation vsrc{ActiveGpu().vtx_transfer.Get(), 0};
+    const SDL_GPUBufferRegion vdst{ActiveGpu().vbuf.Get(), 0, vtx_bytes};
     SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, true);
-    const SDL_GPUTransferBufferLocation isrc{ActiveGpu().vtx_transfer, idx_off};
-    const SDL_GPUBufferRegion idst{ActiveGpu().ibuf, 0, idx_bytes};
+    const SDL_GPUTransferBufferLocation isrc{ActiveGpu().vtx_transfer.Get(), idx_off};
+    const SDL_GPUBufferRegion idst{ActiveGpu().ibuf.Get(), 0, idx_bytes};
     SDL_UploadToGPUBuffer(copy, &isrc, &idst, true);
-    CopyTextureRegion(copy, ActiveGpu().vram_1x, ActiveGpu().vram_sample, copy_1x);
+    CopyTextureRegion(copy, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), copy_1x);
     if (copy_1x.w > 0 && copy_1x.h > 0 && ActiveGpu().batch_has_texture)
     {
         ActiveGpu().vram_dirty = {0, 0, 0, 0};
     }
-    if (needs_dst && ActiveGpu().internal_res > 1U && ActiveGpu().display_nx != nullptr &&
-        ActiveGpu().dst_nx != nullptr)
+    if (needs_dst && ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
     {
-        CopyTextureRegion(copy, ActiveGpu().display_nx, ActiveGpu().dst_nx,
+        CopyTextureRegion(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(),
                           ScaleRect(dst_box, ActiveGpu().internal_res));
     }
     SDL_EndGPUCopyPass(copy);
@@ -734,7 +734,7 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
 }
 
 }
-} // namespace psx::gpu_detail
+}
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -908,7 +908,7 @@ extern "C"
         ActiveGpu().pending_box = {0, 0, 0, 0};
     }
 
-    int Draw_PushPrim(GpuPacketWord* packets, int max_len)
+    int Draw_PushPrim(const GpuPacketWord* packets, int max_len)
     {
         if (packets == nullptr || max_len <= 0)
         {
@@ -937,7 +937,7 @@ extern "C"
             return;
         }
         BOF3_ZONE_SCOPED_N("GPU::FlushBatch");
-        if (ActiveGpu().device == nullptr && !InitPlatform())
+        if (!ActiveGpu().device && !InitPlatform())
         {
             Draw_ResetBuffer();
             return;
@@ -949,18 +949,16 @@ extern "C"
             return;
         }
 
-        DrawBatchToTarget(cmd, ActiveGpu().vram_1x, ActiveGpu().vram_sample, 1U);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx != nullptr &&
-            ActiveGpu().dst_nx != nullptr)
+        DrawBatchToTarget(cmd, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), 1U);
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
         {
-            DrawBatchToTarget(cmd, ActiveGpu().display_nx,
-                              needs_dst ? ActiveGpu().dst_nx : ActiveGpu().vram_sample,
+            DrawBatchToTarget(cmd, ActiveGpu().display_nx.Get(),
+                              needs_dst ? ActiveGpu().dst_nx.Get() : ActiveGpu().vram_sample.Get(),
                               ActiveGpu().internal_res);
         }
         ++ActiveGpu().frame_batches;
         ActiveGpu().frame_triangles +=
             static_cast<std::uint32_t>(ActiveGpu().index_count / kTriIndices);
-        ActiveGpu().rgb24_shadow_valid = false;
         MarkVramDirty(ClampToVram(ActiveGpu().pending_box));
         Draw_ResetBuffer();
     }

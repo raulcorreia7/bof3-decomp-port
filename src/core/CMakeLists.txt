@@ -20,8 +20,11 @@ target_sources(
             log.h
             platform.h
             profile.h
+            raii.h
+            spsc_ring.h
             strings.h
             sys_stats.h
+            triple_buffer.h
 )
 target_link_libraries(bof3_core PRIVATE bof3_warnings)
 if(WIN32)

@@ -31,13 +31,14 @@ struct SpvShaderDesc
     std::uint32_t uniform_buffers = 0;
 };
 
-SDL_GPUShader* CreateSpvShader(const SpvShaderDesc& desc)
+GpuShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 {
-    const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(ActiveGpu().device);
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(dev);
     if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
     {
         core::Log::Error("psyz", "SDL_GPU device does not support Vulkan SPIR-V shaders");
-        return nullptr;
+        return {};
     }
     SDL_GPUShaderCreateInfo info{};
     info.stage = desc.stage;
@@ -47,16 +48,18 @@ SDL_GPUShader* CreateSpvShader(const SpvShaderDesc& desc)
     info.entrypoint = "main";
     info.num_samplers = desc.samplers;
     info.num_uniform_buffers = desc.uniform_buffers;
-    SDL_GPUShader* shader = SDL_CreateGPUShader(ActiveGpu().device, &info);
+    SDL_GPUShader* shader = SDL_CreateGPUShader(dev, &info);
     if (shader == nullptr)
     {
         core::Log::Error("psyz", "SDL_CreateGPUShader: {}", SDL_GetError());
+        return {};
     }
-    return shader;
+    return {dev, shader};
 }
 
-SDL_GPUGraphicsPipeline* CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
 {
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
     const SDL_GPUVertexBufferDescription vb_desc{
         .slot = 0,
         .pitch = sizeof(GpuVertex),
@@ -85,16 +88,18 @@ SDL_GPUGraphicsPipeline* CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(ActiveGpu().device, &info);
+    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
     if (pipe == nullptr)
     {
         core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline: {}", SDL_GetError());
+        return {};
     }
-    return pipe;
+    return {dev, pipe};
 }
 
-SDL_GPUGraphicsPipeline* CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+GpuPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
 {
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
     const SDL_GPUVertexBufferDescription vb_desc{
         .slot = 0,
         .pitch = sizeof(ClearVertex),
@@ -119,63 +124,70 @@ SDL_GPUGraphicsPipeline* CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* f
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(ActiveGpu().device, &info);
+    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
     if (pipe == nullptr)
     {
         core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (clear): {}", SDL_GetError());
+        return {};
     }
-    return pipe;
+    return {dev, pipe};
+}
+
+GpuPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
+                                        SDL_GPUTextureFormat format)
+{
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    SDL_GPUColorTargetDescription target{};
+    target.format = format;
+    SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.vertex_shader = vs;
+    info.fragment_shader = fs;
+    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    info.target_info.color_target_descriptions = &target;
+    info.target_info.num_color_targets = 1;
+    info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
+    if (pipe == nullptr)
+    {
+        core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (present): {}", SDL_GetError());
+        return {};
+    }
+    return {dev, pipe};
 }
 
 bool CreatePipelines()
 {
-    SDL_GPUShader* psx_vs =
+    const GpuShaderHandle psx_vs =
         CreateSpvShader({psx::kPsxVertSpv, psx::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    SDL_GPUShader* psx_fs = CreateSpvShader(
+    const GpuShaderHandle psx_fs = CreateSpvShader(
         {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
-    SDL_GPUShader* clr_vs = CreateSpvShader(
+    const GpuShaderHandle clr_vs = CreateSpvShader(
         {psx::kClearVertSpv, psx::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    SDL_GPUShader* clr_fs = CreateSpvShader(
+    const GpuShaderHandle clr_fs = CreateSpvShader(
         {psx::kClearFragSpv, psx::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
-    if (psx_vs != nullptr && psx_fs != nullptr && clr_vs != nullptr && clr_fs != nullptr)
+    if (psx_vs && psx_fs && clr_vs && clr_fs)
     {
-        ActiveGpu().psx_pipe = CreatePsxPipeline(psx_vs, psx_fs);
-        ActiveGpu().clear_pipe = CreateClearPipeline(clr_vs, clr_fs);
+        ActiveGpu().psx_pipe = CreatePsxPipeline(psx_vs.Get(), psx_fs.Get());
+        ActiveGpu().clear_pipe = CreateClearPipeline(clr_vs.Get(), clr_fs.Get());
     }
-    if (psx_vs != nullptr)
-    {
-        SDL_ReleaseGPUShader(ActiveGpu().device, psx_vs);
-    }
-    if (psx_fs != nullptr)
-    {
-        SDL_ReleaseGPUShader(ActiveGpu().device, psx_fs);
-    }
-    if (clr_vs != nullptr)
-    {
-        SDL_ReleaseGPUShader(ActiveGpu().device, clr_vs);
-    }
-    if (clr_fs != nullptr)
-    {
-        SDL_ReleaseGPUShader(ActiveGpu().device, clr_fs);
-    }
-    return ActiveGpu().psx_pipe != nullptr && ActiveGpu().clear_pipe != nullptr;
+    return ActiveGpu().psx_pipe && ActiveGpu().clear_pipe;
 }
 
 bool SetDriverVsync(bool enable)
 {
-    if (ActiveGpu().device == nullptr || !ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr)
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    if (dev == nullptr || !ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr)
     {
         return false;
     }
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
     if (!enable)
     {
-        if (SDL_WindowSupportsGPUPresentMode(ActiveGpu().device, ActiveGpu().window,
-                                             SDL_GPU_PRESENTMODE_MAILBOX))
+        if (SDL_WindowSupportsGPUPresentMode(dev, ActiveGpu().window, SDL_GPU_PRESENTMODE_MAILBOX))
         {
             mode = SDL_GPU_PRESENTMODE_MAILBOX;
         }
-        else if (SDL_WindowSupportsGPUPresentMode(ActiveGpu().device, ActiveGpu().window,
+        else if (SDL_WindowSupportsGPUPresentMode(dev, ActiveGpu().window,
                                                   SDL_GPU_PRESENTMODE_IMMEDIATE))
         {
             mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
@@ -185,8 +197,8 @@ bool SetDriverVsync(bool enable)
     {
         return enable;
     }
-    if (!SDL_SetGPUSwapchainParameters(ActiveGpu().device, ActiveGpu().window,
-                                       SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+    if (!SDL_SetGPUSwapchainParameters(dev, ActiveGpu().window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                       mode))
     {
         return false;
     }
@@ -194,47 +206,41 @@ bool SetDriverVsync(bool enable)
     return enable;
 }
 
-template <typename T, typename ReleaseFn> void ReleaseHandle(T*& handle, ReleaseFn release)
-{
-    if (handle != nullptr)
-    {
-        release(ActiveGpu().device, handle);
-        handle = nullptr;
-    }
-}
-
 void ReleaseGpuResources()
 {
-    SDL_WaitForGPUIdle(ActiveGpu().device);
-    for (SDL_GPUFence*& fence : ActiveGpu().frame_fences)
+    SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    for (GpuFenceHandle& fence : ActiveGpu().frame_fences)
     {
-        ReleaseHandle(fence, SDL_ReleaseGPUFence);
+        fence.Reset();
     }
-    ReleaseHandle(ActiveGpu().readback_fence, SDL_ReleaseGPUFence);
+    ActiveGpu().readback_fence.Reset();
     ActiveGpu().readback_count = 0;
     ActiveGpu().readback_used = 0;
-    ReleaseHandle(ActiveGpu().psx_pipe, SDL_ReleaseGPUGraphicsPipeline);
-    ReleaseHandle(ActiveGpu().clear_pipe, SDL_ReleaseGPUGraphicsPipeline);
-    ReleaseHandle(ActiveGpu().present_tex, SDL_ReleaseGPUTexture);
+    ActiveGpu().psx_pipe.Reset();
+    ActiveGpu().clear_pipe.Reset();
+    ActiveGpu().present_pipe.Reset();
+    ActiveGpu().present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    ActiveGpu().present_tex.Reset();
     ActiveGpu().present_tex_w = 0;
     ActiveGpu().present_tex_h = 0;
-    ReleaseHandle(ActiveGpu().rgb24_tex, SDL_ReleaseGPUTexture);
+    ActiveGpu().rgb24_tex.Reset();
     ActiveGpu().rgb24_tex_w = 0;
     ActiveGpu().rgb24_tex_h = 0;
-    ReleaseHandle(ActiveGpu().composite_tex, SDL_ReleaseGPUTexture);
+    ActiveGpu().composite_tex.Reset();
     ActiveGpu().composite_tex_w = 0;
     ActiveGpu().composite_tex_h = 0;
     ActiveGpu().composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    ReleaseHandle(ActiveGpu().vram_1x, SDL_ReleaseGPUTexture);
-    ReleaseHandle(ActiveGpu().vram_sample, SDL_ReleaseGPUTexture);
+    ActiveGpu().vram_1x.Reset();
+    ActiveGpu().vram_sample.Reset();
     ReleaseScaledTargets();
-    ReleaseHandle(ActiveGpu().sampler, SDL_ReleaseGPUSampler);
-    ReleaseHandle(ActiveGpu().vbuf, SDL_ReleaseGPUBuffer);
-    ReleaseHandle(ActiveGpu().ibuf, SDL_ReleaseGPUBuffer);
-    ReleaseHandle(ActiveGpu().clear_vbuf, SDL_ReleaseGPUBuffer);
-    ReleaseHandle(ActiveGpu().vtx_transfer, SDL_ReleaseGPUTransferBuffer);
-    ReleaseHandle(ActiveGpu().upload_transfer, SDL_ReleaseGPUTransferBuffer);
-    ReleaseHandle(ActiveGpu().download_transfer, SDL_ReleaseGPUTransferBuffer);
+    ActiveGpu().sampler.Reset();
+    ActiveGpu().linear_sampler.Reset();
+    ActiveGpu().vbuf.Reset();
+    ActiveGpu().ibuf.Reset();
+    ActiveGpu().clear_vbuf.Reset();
+    ActiveGpu().vtx_transfer.Reset();
+    ActiveGpu().upload_transfer.Reset();
+    ActiveGpu().download_transfer.Reset();
     ActiveGpu().upload_used = 0;
     ActiveGpu().upload_needs_cycle = true;
     ActiveGpu().rgb24_shadow.clear();
@@ -245,13 +251,14 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
     const char* debug_env = std::getenv("BOF3_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
-    ActiveGpu().device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan");
-    if (ActiveGpu().device == nullptr)
+    ActiveGpu().device.reset(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
+    if (!ActiveGpu().device)
     {
         core::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
         return false;
     }
-    core::Log::Info("psyz", "SDL_GPU with driver {}", SDL_GetGPUDeviceDriver(ActiveGpu().device));
+    core::Log::Info("psyz", "SDL_GPU with driver {}",
+                    SDL_GetGPUDeviceDriver(ActiveGpu().device.get()));
 
     ActiveGpu().headless_mode = headless;
     ActiveGpu().window = headless ? nullptr : window;
@@ -261,7 +268,8 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
         return true;
     }
 
-    ActiveGpu().swapchain_ok = SDL_ClaimWindowForGPUDevice(ActiveGpu().device, ActiveGpu().window);
+    ActiveGpu().swapchain_ok =
+        SDL_ClaimWindowForGPUDevice(ActiveGpu().device.get(), ActiveGpu().window);
     if (!ActiveGpu().swapchain_ok)
     {
         core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
@@ -278,9 +286,9 @@ GpuContext& ActiveGpu()
 
 SDL_GPUCommandBuffer* AcquireCmd()
 {
-    if (ActiveGpu().cmd == nullptr && ActiveGpu().device != nullptr)
+    if (ActiveGpu().cmd == nullptr && ActiveGpu().device)
     {
-        ActiveGpu().cmd = SDL_AcquireGPUCommandBuffer(ActiveGpu().device);
+        ActiveGpu().cmd = SDL_AcquireGPUCommandBuffer(ActiveGpu().device.get());
         if (ActiveGpu().cmd == nullptr)
         {
             core::Log::Error("psyz", "SDL_AcquireGPUCommandBuffer: {}", SDL_GetError());
@@ -306,14 +314,15 @@ void SubmitCmdAndWait()
     {
         return;
     }
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd);
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    const GpuFenceHandle fence(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
     ActiveGpu().cmd = nullptr;
     ActiveGpu().upload_used = 0;
     ActiveGpu().upload_needs_cycle = true;
-    if (fence != nullptr)
+    if (fence)
     {
-        SDL_WaitForGPUFences(ActiveGpu().device, true, &fence, 1);
-        SDL_ReleaseGPUFence(ActiveGpu().device, fence);
+        SDL_GPUFence* raw = fence.Get();
+        SDL_WaitForGPUFences(dev, true, &raw, 1);
     }
 }
 
@@ -328,17 +337,43 @@ void SubmitFrame()
         SubmitCmd();
         return;
     }
-    SDL_GPUFence*& fence = ActiveGpu().frame_fences[ActiveGpu().frame_fence_idx];
-    if (fence != nullptr)
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    GpuFenceHandle& fence = ActiveGpu().frame_fences[ActiveGpu().frame_fence_idx];
+    if (fence)
     {
-        SDL_WaitForGPUFences(ActiveGpu().device, true, &fence, 1);
-        SDL_ReleaseGPUFence(ActiveGpu().device, fence);
+        SDL_GPUFence* raw = fence.Get();
+        SDL_WaitForGPUFences(dev, true, &raw, 1);
+        fence.Reset();
     }
-    fence = SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd);
+    fence.Reset(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
     ActiveGpu().cmd = nullptr;
     ActiveGpu().upload_used = 0;
     ActiveGpu().upload_needs_cycle = true;
     ActiveGpu().frame_fence_idx = (ActiveGpu().frame_fence_idx + 1) % kMaxFramesInFlight;
+}
+
+SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
+{
+    if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return nullptr;
+    }
+    if (ActiveGpu().present_pipe && ActiveGpu().present_pipe_format == format)
+    {
+        return ActiveGpu().present_pipe.Get();
+    }
+    const GpuShaderHandle vs = CreateSpvShader(
+        {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle fs = CreateSpvShader(
+        {psx::kPresentFragSpv, psx::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+    if (!vs || !fs)
+    {
+        return nullptr;
+    }
+    ActiveGpu().present_pipe = CreatePresentPipeline(vs.Get(), fs.Get(), format);
+    ActiveGpu().present_pipe_format =
+        ActiveGpu().present_pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
+    return ActiveGpu().present_pipe.Get();
 }
 
 void ConfigureVSync(double target_fps)
@@ -411,7 +446,7 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     ActiveGpu().init_ok = true;
     if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
     {
-        ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device);
+        ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device.get());
     }
     return true;
 }
@@ -422,16 +457,15 @@ void ShutdownGpuDevice()
     {
         ActiveGpu().overlay_destroy_cb();
     }
-    if (ActiveGpu().device != nullptr)
+    if (ActiveGpu().device)
     {
         ReleaseGpuResources();
         if (ActiveGpu().swapchain_ok && ActiveGpu().window != nullptr)
         {
-            SDL_ReleaseWindowFromGPUDevice(ActiveGpu().device, ActiveGpu().window);
+            SDL_ReleaseWindowFromGPUDevice(ActiveGpu().device.get(), ActiveGpu().window);
             ActiveGpu().swapchain_ok = false;
         }
-        SDL_DestroyGPUDevice(ActiveGpu().device);
-        ActiveGpu().device = nullptr;
+        ActiveGpu().device.reset();
     }
     ActiveGpu().window = nullptr;
     ActiveGpu().initialized = false;
@@ -463,19 +497,19 @@ void GpuNotifyDisplayChanged()
 
 void GpuPrepareForSurfaceChange()
 {
-    if (ActiveGpu().device == nullptr || !ActiveGpu().init_ok)
+    if (!ActiveGpu().device || !ActiveGpu().init_ok)
     {
         return;
     }
     Draw_FlushBuffer();
     SubmitCmdAndWait();
-    SDL_WaitForGPUIdle(ActiveGpu().device);
+    SDL_WaitForGPUIdle(ActiveGpu().device.get());
 }
 
 void ApplyPendingDisplaySettings()
 {
     ApplyPendingHostFullscreen();
-    if (ActiveGpu().device == nullptr || !ActiveGpu().init_ok || !ActiveGpu().vsync_dirty)
+    if (!ActiveGpu().device || !ActiveGpu().init_ok || !ActiveGpu().vsync_dirty)
     {
         return;
     }
@@ -522,7 +556,7 @@ void PaceOneVBlank()
 
 void ApplyDisplayPendingChanges()
 {
-    if (ActiveGpu().device == nullptr && !InitPlatform())
+    if (!ActiveGpu().device && !InitPlatform())
     {
         return;
     }
@@ -535,7 +569,7 @@ void ApplyDisplayPendingChanges()
     }
 }
 
-} // namespace gpu_detail
+}
 
 namespace
 {
@@ -565,6 +599,11 @@ void SetAspectMode(int mode)
 void SetPresentLinearFilter(bool linear)
 {
     ActiveGpu().present_linear = linear;
+}
+
+void SetPresentShader(int preset)
+{
+    ActiveGpu().present_shader = std::clamp(preset, 0, kPresentShaderMax);
 }
 
 void SetDitherMode(int mode)
@@ -632,11 +671,11 @@ DisplayViewport GetDisplayViewport()
 
 const char* GetGpuDriverName()
 {
-    if (ActiveGpu().device == nullptr)
+    if (!ActiveGpu().device)
     {
         return "none";
     }
-    const char* name = SDL_GetGPUDeviceDriver(ActiveGpu().device);
+    const char* name = SDL_GetGPUDeviceDriver(ActiveGpu().device.get());
     return name != nullptr ? name : "unknown";
 }
 
@@ -675,50 +714,50 @@ std::uint64_t ComputeGpuMemoryBytes() noexcept
     { return static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes; };
     const auto& gpu = ActiveGpu();
     std::uint64_t bytes = kCanonicalVramBytes;
-    if (gpu.vram_1x != nullptr)
+    if (gpu.vram_1x)
     {
         bytes += tex_bytes(kVramWidth, kVramHeight);
     }
-    if (gpu.vram_sample != nullptr)
+    if (gpu.vram_sample)
     {
         bytes += tex_bytes(kVramWidth, kVramHeight);
     }
-    if (gpu.display_nx != nullptr)
+    if (gpu.display_nx)
     {
         bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
     }
-    if (gpu.dst_nx != nullptr)
+    if (gpu.dst_nx)
     {
         bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
     }
-    if (gpu.present_tex != nullptr)
+    if (gpu.present_tex)
     {
         bytes += tex_bytes(gpu.present_tex_w, gpu.present_tex_h);
     }
-    if (gpu.rgb24_tex != nullptr)
+    if (gpu.rgb24_tex)
     {
         bytes += tex_bytes(gpu.rgb24_tex_w, gpu.rgb24_tex_h);
     }
-    if (gpu.composite_tex != nullptr)
+    if (gpu.composite_tex)
     {
         bytes += tex_bytes(gpu.composite_tex_w, gpu.composite_tex_h);
     }
-    if (gpu.vbuf != nullptr)
+    if (gpu.vbuf)
     {
         bytes += (kMaxVertices * sizeof(GpuVertex)) + (kMaxIndices * sizeof(std::uint16_t));
     }
-    if (gpu.upload_transfer != nullptr)
+    if (gpu.upload_transfer)
     {
         bytes += kVramBytes;
     }
-    if (gpu.download_transfer != nullptr)
+    if (gpu.download_transfer)
     {
         bytes += kVramBytes;
     }
     return bytes;
 }
 
-} // namespace
+}
 
 VideoStats GetVideoStats()
 {
@@ -750,21 +789,21 @@ void ResetGpuForSoftReset()
     ActiveGpu().area_end_x = kVramWidth - 1;
     ActiveGpu().area_end_y = kVramHeight - 1;
     ActiveGpu().scissor = {0, 0, kVramWidth, kVramHeight};
-    if (ActiveGpu().init_ok && ActiveGpu().vram_1x != nullptr)
+    if (ActiveGpu().init_ok && ActiveGpu().vram_1x)
     {
         const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
-        FillTargetRect(ActiveGpu().vram_1x, kVramWidth, kVramHeight, full, 0, 0, 0);
+        FillTargetRect(ActiveGpu().vram_1x.Get(), kVramWidth, kVramHeight, full, 0, 0, 0);
         MarkVramDirty(full);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx != nullptr)
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx)
         {
-            FillTargetRect(ActiveGpu().display_nx, kVramWidth * ActiveGpu().internal_res,
+            FillTargetRect(ActiveGpu().display_nx.Get(), kVramWidth * ActiveGpu().internal_res,
                            kVramHeight * ActiveGpu().internal_res,
                            ScaleRect(full, ActiveGpu().internal_res), 0, 0, 0);
         }
     }
 }
 
-} // namespace psx
+}
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -823,7 +862,7 @@ extern "C"
 
     PsyzSize Psyz_VideoGetDisplaySize(void)
     {
-        if (ActiveGpu().device == nullptr)
+        if (!ActiveGpu().device)
         {
             InitPlatform();
         }

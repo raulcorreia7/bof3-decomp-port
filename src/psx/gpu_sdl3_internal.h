@@ -3,6 +3,7 @@
 #include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
 
+#include "core/raii.h"
 #include <SDL3/SDL.h>
 #include <psyz/overlay.h>
 #include <psyz/overlay_sdl3_gpu.h>
@@ -16,8 +17,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    // PsyZ defines u_long as pointer-sized (unsigned long long on _WIN64, unsigned long elsewhere).
-    using GpuPacketWord = std::uintptr_t;
+    using GpuPacketWord = std::uint32_t;
 
     struct ParamDrawTexpageMode
     {
@@ -45,6 +45,24 @@ extern "C"
     };
 
     void Draw_Reset(void);
+    void Draw_DisplayEnable(unsigned int on);
+    void Draw_DisplayArea(unsigned int x, unsigned int y);
+    void Draw_DisplayHorizontalRange(unsigned int start, unsigned int end);
+    void Draw_DisplayVerticalRange(unsigned int start, unsigned int end);
+    void Draw_SetDisplayMode(DisplayMode* mode);
+    void Draw_SetTexpageMode(ParamDrawTexpageMode* p);
+    void Draw_SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
+                               unsigned int off_y);
+    void Draw_SetAreaStart(int x, int y);
+    void Draw_SetAreaEnd(int x, int y);
+    void Draw_SetOffset(int x, int y);
+    int Draw_SetHorizontalGrid(unsigned int source_width, unsigned int target_width);
+    void Draw_SetMask(int set_mask, int check_mask);
+    void Draw_ClearImage(RECT* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b);
+    void Draw_LoadImage(RECT* rect, const GpuPacketWord* p);
+    void Draw_StoreImage(RECT* rect, GpuPacketWord* p);
+    void Draw_MoveImage(RECT* rect, unsigned int x, unsigned int y);
+    int Draw_PushPrim(const GpuPacketWord* packets, int max_len);
     void Draw_FlushBuffer(void);
     void Draw_ResetBuffer(void);
     int Draw_ExequeSync(void);
@@ -57,6 +75,29 @@ namespace psx
 {
 namespace gpu_detail
 {
+
+struct GpuDeviceDeleter
+{
+    void operator()(SDL_GPUDevice* dev) const noexcept
+    {
+        if (dev != nullptr)
+        {
+            SDL_DestroyGPUDevice(dev);
+        }
+    }
+};
+
+using GpuDeviceHandle = core::UniqueHandle<SDL_GPUDevice, GpuDeviceDeleter>;
+using GpuTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using GpuBufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+using GpuTransferBufferHandle =
+    core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+using GpuPipelineHandle =
+    core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
+using GpuShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
+using GpuSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+using GpuFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
+
 inline constexpr int kVramWidth = 1024;
 inline constexpr int kVramHeight = 512;
 inline constexpr std::uint32_t kVramBytes =
@@ -111,6 +152,7 @@ inline constexpr std::size_t kQuadVertices = 4U;
 inline constexpr std::size_t kTriIndices = 3U;
 inline constexpr std::size_t kQuadIndices = 6U;
 inline constexpr Uint32 kClearQuadVertices = 4U;
+inline constexpr Uint32 kPresentTriangleVertices = 3U;
 inline constexpr std::uint32_t kHalfWordMask = 0xFFFFU;
 inline constexpr unsigned kHalfWordShift = 16U;
 inline constexpr std::uint32_t kByteMask = 0xFFU;
@@ -135,6 +177,7 @@ inline constexpr std::uint32_t kWidth384 = 384;
 inline constexpr std::uint32_t kWidth512 = 512;
 inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
+inline constexpr int kPresentShaderMax = 3;
 
 struct GpuVertex
 {
@@ -193,6 +236,22 @@ struct ClearUbo
     float pad1 = 0.0F;
 };
 
+struct PresentUbo
+{
+    float src_x = 0.0F;
+    float src_y = 0.0F;
+    float src_w = 0.0F;
+    float src_h = 0.0F;
+    float tex_w = 0.0F;
+    float tex_h = 0.0F;
+    float dst_w = 0.0F;
+    float dst_h = 0.0F;
+    float preset = 0.0F;
+    float disp_h = 0.0F;
+    float disp_w = 0.0F;
+    float pad = 0.0F;
+};
+
 struct ReadbackEntry
 {
     std::uint32_t offset = 0;
@@ -201,12 +260,12 @@ struct ReadbackEntry
     GpuPacketWord* dst = nullptr;
 };
 
-} // namespace gpu_detail
+}
 
 struct GpuContext
 {
     SDL_Window* window = nullptr;
-    SDL_GPUDevice* device = nullptr;
+    gpu_detail::GpuDeviceHandle device;
     bool swapchain_ok = false;
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
@@ -214,6 +273,7 @@ struct GpuContext
     bool init_ok = false;
     bool debug_show_vram = false;
     bool present_linear = false;
+    int present_shader = 0;
     bool aspect_fill = false;
     bool dither_force_on = false;
     bool color_24bit = false;
@@ -223,42 +283,45 @@ struct GpuContext
     float flash_damp_alpha = 0.0F;
     SDL_Rect last_dst_rect{0, 0, 0, 0};
 
-    SDL_GPUTexture* vram_1x = nullptr;
-    SDL_GPUTexture* vram_sample = nullptr;
-    SDL_GPUTexture* display_nx = nullptr;
-    SDL_GPUTexture* dst_nx = nullptr;
-    SDL_GPUTexture* present_tex = nullptr;
+    gpu_detail::GpuTextureHandle vram_1x;
+    gpu_detail::GpuTextureHandle vram_sample;
+    gpu_detail::GpuTextureHandle display_nx;
+    gpu_detail::GpuTextureHandle dst_nx;
+    gpu_detail::GpuTextureHandle present_tex;
     unsigned present_tex_w = 0;
     unsigned present_tex_h = 0;
-    SDL_GPUTexture* rgb24_tex = nullptr;
+    gpu_detail::GpuTextureHandle rgb24_tex;
     unsigned rgb24_tex_w = 0;
     unsigned rgb24_tex_h = 0;
-    SDL_GPUTexture* composite_tex = nullptr;
+    gpu_detail::GpuTextureHandle composite_tex;
     unsigned composite_tex_w = 0;
     unsigned composite_tex_h = 0;
     SDL_GPUTextureFormat composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
-    SDL_GPUSampler* sampler = nullptr;
-    SDL_GPUBuffer* vbuf = nullptr;
-    SDL_GPUBuffer* ibuf = nullptr;
-    SDL_GPUBuffer* clear_vbuf = nullptr;
-    SDL_GPUTransferBuffer* vtx_transfer = nullptr;
-    SDL_GPUTransferBuffer* upload_transfer = nullptr;
-    SDL_GPUTransferBuffer* download_transfer = nullptr;
+    gpu_detail::GpuSamplerHandle sampler;
+    gpu_detail::GpuSamplerHandle linear_sampler;
+    gpu_detail::GpuBufferHandle vbuf;
+    gpu_detail::GpuBufferHandle ibuf;
+    gpu_detail::GpuBufferHandle clear_vbuf;
+    gpu_detail::GpuTransferBufferHandle vtx_transfer;
+    gpu_detail::GpuTransferBufferHandle upload_transfer;
+    gpu_detail::GpuTransferBufferHandle download_transfer;
     std::uint32_t upload_used = 0;
     bool upload_needs_cycle = true;
-    SDL_GPUGraphicsPipeline* psx_pipe = nullptr;
-    SDL_GPUGraphicsPipeline* clear_pipe = nullptr;
+    gpu_detail::GpuPipelineHandle psx_pipe;
+    gpu_detail::GpuPipelineHandle clear_pipe;
+    gpu_detail::GpuPipelineHandle present_pipe;
+    SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUCommandBuffer* cmd = nullptr;
-    std::array<SDL_GPUFence*, gpu_detail::kMaxFramesInFlight> frame_fences{};
+    std::array<gpu_detail::GpuFenceHandle, gpu_detail::kMaxFramesInFlight> frame_fences{};
     std::size_t frame_fence_idx = 0;
 
     std::array<gpu_detail::ReadbackEntry, gpu_detail::kMaxPendingStores> readbacks{};
     std::size_t readback_count = 0;
     std::uint32_t readback_used = 0;
-    SDL_GPUFence* readback_fence = nullptr;
+    gpu_detail::GpuFenceHandle readback_fence;
 
     std::array<gpu_detail::GpuVertex, gpu_detail::kMaxVertices> vertices{};
     std::array<std::uint16_t, gpu_detail::kMaxIndices> indices{};
@@ -337,7 +400,6 @@ namespace gpu_detail
 {
 GpuContext& ActiveGpu();
 
-// Geometry / color helpers (inline)
 inline std::int16_t Sign11(std::int16_t value)
 {
     return static_cast<std::int16_t>(((value & kCoordMask11) ^ kCoordSign11) - kCoordSign11);
@@ -398,11 +460,11 @@ inline SDL_Rect ScaleRect(const SDL_Rect& r, unsigned scale)
     return {r.x * n, r.y * n, r.w * n, r.h * n};
 }
 
-// Device / command-buffer functions (gpu_sdl3_device.cpp)
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
 void SubmitCmdAndWait();
 void SubmitFrame();
+SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
@@ -415,7 +477,6 @@ void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
 
-// VRAM / staging / readback / RGB24 functions (gpu_sdl3_vram.cpp)
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
@@ -439,9 +500,8 @@ SDL_GPUTexture* PrepareRgb24();
 void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);
 
-// Present / capture functions (gpu_sdl3_present.cpp)
 void PresentFrame();
 unsigned char* AllocRgb24Region(int x, int y, int w, int h);
 
-} // namespace gpu_detail
-} // namespace psx
+}
+}

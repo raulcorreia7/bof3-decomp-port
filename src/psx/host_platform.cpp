@@ -4,6 +4,8 @@
 #include "psx/backend.h"
 
 #include "core/log.h"
+#include "core/platform.h"
+#include "core/raii.h"
 #include <SDL3/SDL.h>
 #include <psyz/overlay_sdl3.h>
 #include <psyz/system.h>
@@ -11,11 +13,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-
-#ifdef __linux__
-#include <linux/prctl.h>
-#include <sys/prctl.h>
-#endif
 
 namespace psx::gpu_detail
 {
@@ -42,9 +39,22 @@ struct EventSlot
     void* userdata = nullptr;
 };
 
+struct SdlWindowDeleter
+{
+    void operator()(SDL_Window* win) const noexcept
+    {
+        if (win != nullptr)
+        {
+            SDL_DestroyWindow(win);
+        }
+    }
+};
+
+using UniqueWindow = core::UniqueHandle<SDL_Window, SdlWindowDeleter>;
+
 struct HostPlatformState
 {
-    SDL_Window* window = nullptr;
+    UniqueWindow window;
     bool initialized = false;
     bool init_ok = false;
     bool headless_mode = false;
@@ -71,17 +81,17 @@ HostPlatformState s_host;
 void ApplyFullscreenState(bool fullscreen)
 {
     s_host.fullscreen = fullscreen;
-    if (s_host.window == nullptr)
+    if (!s_host.window)
     {
         return;
     }
-    if (!SDL_SetWindowFullscreen(s_host.window, s_host.fullscreen))
+    if (!SDL_SetWindowFullscreen(s_host.window.get(), s_host.fullscreen))
     {
         s_host.fullscreen = !s_host.fullscreen;
         return;
     }
-    SDL_SyncWindow(s_host.window);
-    SDL_GetWindowSizeInPixels(s_host.window, &s_host.win_w, &s_host.win_h);
+    SDL_SyncWindow(s_host.window.get());
+    SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
     gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
 }
 
@@ -123,9 +133,9 @@ void HandleSystemEvent(const SDL_Event& event)
         break;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        if (s_host.window != nullptr)
+        if (s_host.window)
         {
-            SDL_GetWindowSizeInPixels(s_host.window, &s_host.win_w, &s_host.win_h);
+            SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
             gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
         }
         break;
@@ -180,24 +190,23 @@ bool InitHostVideo(bool headless)
         core::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
         return false;
     }
-#ifdef __linux__
-    prctl(PR_SET_TIMERSLACK, 1);
-#endif
+    core::SetHighResolutionTimerSlack();
     if (headless)
     {
-        s_host.window = nullptr;
+        s_host.window.reset();
         s_host.window_visible = false;
         return true;
     }
-    s_host.window = SDL_CreateWindow(s_host.title.data(), kDefaultWindowWidth, kDefaultWindowHeight,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (s_host.window == nullptr)
+    s_host.window.reset(SDL_CreateWindow(s_host.title.data(), kDefaultWindowWidth,
+                                         kDefaultWindowHeight,
+                                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    if (!s_host.window)
     {
         core::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
         return false;
     }
-    SDL_SyncWindow(s_host.window);
-    SDL_GetWindowSizeInPixels(s_host.window, &s_host.win_w, &s_host.win_h);
+    SDL_SyncWindow(s_host.window.get());
+    SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
     s_host.window_visible = true;
     return true;
 }
@@ -210,12 +219,8 @@ void ShutdownHostPlatform()
         s_host.event_watch_installed = false;
     }
     gpu_detail::ShutdownGpuDevice();
-    if (s_host.window != nullptr)
-    {
-        SDL_DestroyWindow(s_host.window);
-        s_host.window = nullptr;
-        s_host.window_visible = false;
-    }
+    s_host.window.reset();
+    s_host.window_visible = false;
     ShutdownAudio();
     SDL_Quit();
     s_host.initialized = false;
@@ -229,7 +234,7 @@ bool IsHeadlessMode() noexcept
 
 SDL_Window* HostWindow() noexcept
 {
-    return s_host.window;
+    return s_host.window.get();
 }
 
 bool IsHostWindowVisible() noexcept
@@ -264,18 +269,18 @@ void ApplyPendingHostFullscreen()
 
 void SetHostWindowSizeInPixels(int width, int height)
 {
-    if (s_host.window == nullptr)
+    if (!s_host.window)
     {
         return;
     }
     s_host.win_w = width;
     s_host.win_h = height;
-    float density = SDL_GetWindowPixelDensity(s_host.window);
+    float density = SDL_GetWindowPixelDensity(s_host.window.get());
     if (density <= 0.0F)
     {
         density = 1.0F;
     }
-    SDL_SetWindowSize(s_host.window,
+    SDL_SetWindowSize(s_host.window.get(),
                       static_cast<int>((static_cast<float>(width) / density) + kRoundHalf),
                       static_cast<int>((static_cast<float>(height) / density) + kRoundHalf));
     gpu_detail::GpuNotifyWindowResized(width, height);
@@ -303,11 +308,11 @@ bool IsFullscreen()
 
 bool IsWindowFocused()
 {
-    if (s_host.window == nullptr)
+    if (!s_host.window)
     {
         return true;
     }
-    return (SDL_GetWindowFlags(s_host.window) & SDL_WINDOW_INPUT_FOCUS) != 0U;
+    return (SDL_GetWindowFlags(s_host.window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0U;
 }
 
 bool QuitRequested()
@@ -341,15 +346,16 @@ extern "C"
         {
             return false;
         }
-        if (!psx::gpu_detail::InitGpuDevice(psx::s_host.window, psx::s_host.headless_mode))
+        if (!psx::gpu_detail::InitGpuDevice(psx::s_host.window.get(), psx::s_host.headless_mode))
         {
             return false;
         }
         psx::s_host.event_watch_installed = SDL_AddEventWatch(psx::OnAppEvent, nullptr);
         psx::s_host.init_ok = true;
-        if (psx::s_host.window != nullptr)
+        if (psx::s_host.window)
         {
-            SDL_GetWindowSizeInPixels(psx::s_host.window, &psx::s_host.win_w, &psx::s_host.win_h);
+            SDL_GetWindowSizeInPixels(psx::s_host.window.get(), &psx::s_host.win_w,
+                                      &psx::s_host.win_h);
             psx::gpu_detail::GpuNotifyWindowResized(psx::s_host.win_w, psx::s_host.win_h);
         }
         if (psx::s_host.pending_fullscreen || psx::s_host.fullscreen)
@@ -370,9 +376,9 @@ extern "C"
     {
         std::strncpy(psx::s_host.title.data(), str, psx::s_host.title.size() - 1U);
         psx::s_host.title.back() = '\0';
-        if (psx::s_host.window != nullptr)
+        if (psx::s_host.window)
         {
-            SDL_SetWindowTitle(psx::s_host.window, psx::s_host.title.data());
+            SDL_SetWindowTitle(psx::s_host.window.get(), psx::s_host.title.data());
         }
     }
 

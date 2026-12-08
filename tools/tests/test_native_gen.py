@@ -1055,16 +1055,22 @@ class SubAliasBoundsTests(unittest.TestCase):
             "D_800B2088",
         ):
             self.assertIn(sym, code_ptrs)
-        mut = native_gen._scan_tu_mutable_vars(
+        sample = (
             "const int kConst = 1;\n"
-            "BattleSelection g_BattleSelections[2] = {0};\n"
+            "PORT(const) BattleSelection g_BattleSelections[2] = {0};\n"
+            "static PORT(const) u8 s_PortConst[4] = {0};\n"
             "int g_MutableCounter = 0;\n"
             "static int s_MutableFlag = 0;\n"
         )
+        ext_vars, static_vars = native_gen._scan_tu_c_vars(sample)
+        self.assertIn("g_BattleSelections", ext_vars)
+        self.assertIn("s_PortConst", static_vars)
+        mut = native_gen._scan_tu_mutable_vars(sample)
         self.assertIn("g_MutableCounter", mut)
         self.assertIn("s_MutableFlag", mut)
         self.assertNotIn("kConst", mut)
         self.assertNotIn("g_BattleSelections", mut)
+        self.assertNotIn("s_PortConst", mut)
 
 
 if __name__ == "__main__":

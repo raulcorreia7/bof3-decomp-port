@@ -14,7 +14,7 @@ from units import load_manifest
 COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 INC_C_RE = re.compile(r'^\s*#\s*include\s*"([^"]+\.c)"', re.M)
 VAR_DEF_RE = re.compile(
-    r"^(?![ \t#}])([A-Za-z_][^\n;{}()]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\]\s*)*(?:(?:ALIGNED|PACKED)\s*(?:\([^)]*\))?\s*)*(?:=|;))",
+    r"^(?![ \t#}])((?:PORT\s*\([^)]*\)\s*)?[A-Za-z_](?:PORT\s*\([^)]*\)|[^\n;{}()])*?\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\]\s*)*(?:(?:ALIGNED|PACKED)\s*(?:\([^)]*\))?\s*)*(?:=|;))",
     re.M,
 )
 FN_PTR_VAR_RE = re.compile(
@@ -34,7 +34,6 @@ UNDEF_RE = re.compile(r"^\s*#\s*undef\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 _NON_DEF_VAR_RE = re.compile(
     r"\b(?:extern|typedef|return|if|else|for|while|switch|goto|case|default)\b"
 )
-_READONLY_MUTABLE_EXCLUDE: frozenset[str] = frozenset({"g_BattleSelections"})
 EXTENDED_D_RE = re.compile(r"\b((?:[A-Z][A-Z0-9]*_)*D_([0-9A-F]{8})(?:_[A-Za-z0-9]+)?)\b")
 PROTO_RE = re.compile(
     r"^\s*(?:extern\s+)?([A-Za-z_][A-Za-z0-9_*\s]+?)\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}]*)\)\s*;",
@@ -531,13 +530,9 @@ def _scan_tu_mutable_vars(txt: str) -> set[str]:
             prefix_part = head[: head.rfind(name)]
             if _NON_DEF_VAR_RE.search(prefix_part):
                 continue
-            if re.search(r"\bconst\b", prefix_part):
+            if re.search(r"\bconst\b|PORT\s*\(\s*const\s*\)", prefix_part):
                 continue
-            if (
-                name in _READONLY_MUTABLE_EXCLUDE
-                or name.startswith(("jtbl_", "s_gap_"))
-                or re.search(r"\bAreaLoad\b", prefix_part)
-            ):
+            if name.startswith(("jtbl_", "s_gap_")) or re.search(r"\bAreaLoad\b", prefix_part):
                 continue
             mutable.add(name)
     return mutable

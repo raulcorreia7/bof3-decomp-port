@@ -82,12 +82,14 @@
 #define SPU_REV_DELAYTIME (1u << 3)
 #define SPU_REV_FEEDBACK (1u << 4)
 
-typedef struct {
+typedef struct
+{
     int16_t left;
     int16_t right;
 } SpuVolume;
 
-typedef struct {
+typedef struct
+{
     uint32_t voice;
     uint32_t mask;
     SpuVolume volume;
@@ -111,7 +113,8 @@ typedef struct {
     uint16_t adsr2;
 } SpuVoiceAttr;
 
-typedef struct {
+typedef struct
+{
     uint32_t mask;
     int32_t mode;
     SpuVolume depth;
@@ -119,13 +122,15 @@ typedef struct {
     int32_t feedback;
 } SpuReverbAttr;
 
-typedef struct {
+typedef struct
+{
     SpuVolume volume;
     int32_t reverb;
     int32_t mix;
 } SpuExtAttr;
 
-typedef struct {
+typedef struct
+{
     uint32_t mask;
     SpuVolume mvol;
     SpuVolume mvolmode;
@@ -134,12 +139,14 @@ typedef struct {
     SpuExtAttr ext;
 } SpuCommonAttr;
 
-typedef struct {
+typedef struct
+{
     uint32_t mask;
     uint32_t queueing;
 } SpuEnv;
 
-typedef struct {
+typedef struct
+{
     int8_t status;
     int8_t pad1;
     int8_t pad2;
@@ -149,7 +156,8 @@ typedef struct {
     uint32_t data_addr;
 } SpuStVoiceAttr;
 
-typedef struct {
+typedef struct
+{
     int32_t size;
     int32_t low_priority;
     SpuStVoiceAttr voice[24];

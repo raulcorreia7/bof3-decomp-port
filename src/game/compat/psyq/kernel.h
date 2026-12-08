@@ -47,24 +47,28 @@
 #define CAUSE_EXCMASK 0x0000003cu
 #define CAUSE_EXCSHIFT 2
 
-struct ToT {
+struct ToT
+{
     void* head;
     int32_t size;
 };
 
-struct TCB {
+struct TCB
+{
     int32_t status;
     int32_t mode;
     uint32_t reg[40];
     int32_t system[6];
 };
 
-struct TCBH {
+struct TCBH
+{
     struct TCB* entry;
     int32_t flag;
 };
 
-struct EvCB {
+struct EvCB
+{
     uint32_t desc;
     int32_t status;
     int32_t spec;
@@ -73,7 +77,8 @@ struct EvCB {
     int32_t system[2];
 };
 
-struct EXEC {
+struct EXEC
+{
     uint32_t pc0;
     uint32_t gp0;
     uint32_t t_addr;
@@ -91,7 +96,8 @@ struct EXEC {
     uint32_t base;
 };
 
-struct XF_HDR {
+struct XF_HDR
+{
     char key[8];
     uint32_t text;
     uint32_t data;
@@ -99,7 +105,8 @@ struct XF_HDR {
     char title[60];
 };
 
-struct DIRENTRY {
+struct DIRENTRY
+{
     char name[20];
     int32_t attr;
     int32_t size;

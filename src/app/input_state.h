@@ -1,11 +1,12 @@
 #pragma once
 
-#include "core/keybindings.h"
+#include "app/keybindings.h"
 
 #include <cstdint>
 #include <filesystem>
 
-namespace bof3 {
+namespace bof3
+{
 void InstallInputState(std::filesystem::path file);
 
 void CloseInputState();

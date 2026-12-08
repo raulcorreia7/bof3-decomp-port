@@ -1,0 +1,14 @@
+id: port-no-raw-uintptr-max
+language: cpp
+severity: error
+message: Raw UINTPTR_MAX check; use BOF3_PTR32 from base/platform.h.
+ignores:
+  - "src/base/platform.h"
+  - "src/game/bof3_port.h"
+  - "src/game/compat/psyq/**"
+rule:
+  any:
+    - kind: preproc_if
+      regex: 'UINTPTR_MAX\s*[!=]=\s*0x[fF]{8}[uU]?'
+    - kind: preproc_elif
+      regex: 'UINTPTR_MAX\s*[!=]=\s*0x[fF]{8}[uU]?'

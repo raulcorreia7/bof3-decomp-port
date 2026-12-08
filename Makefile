@@ -1,8 +1,6 @@
-# The port's make verbs; `make` lists them. BOF3_DECOMP_DIR is a configured, built decomp
-# checkout; without one, build and check cover the port's layers and tests only.
-TOOLCHAIN ?= cross/i686-linux.cmake
-BUILD_DIR ?= build/linux-i686
-BUILD_TYPE ?= RelWithDebInfo
+# Port build, check and run targets driven by CMakePresets.json.
+PRESET ?= linux-i686
+BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath ../bof3/decomp)
 CMAKE_ARGS ?=
 JOBS ?=
@@ -11,55 +9,33 @@ CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.
 PY_SOURCES = tools
 MD_SOURCES = README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8
-RUFF = uvx --quiet ruff@0.8.6
+RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: update-decomp help setup build debug release run test check slice format lint missing soak diff decomp-bump doctor clean
+.PHONY: help setup build run test format lint check slice soak diff doctor clean
 
-help: ## List the verbs.
+help: ## List targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
-	@echo "Variables: DISC=<.cue or extracted folder> BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) CHECK=1 (format: verify only)"
+	@echo "Variables: PRESET=$(PRESET) DISC=<path> BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) CHECK=1"
 
 setup: ## Fetch PsyZ, SDL3, toml++ and minicoro at their pinned commits.
 	tools/bootstrap.sh
 
 $(BUILD_DIR)/build.ninja:
-	cmake -S . -B $(BUILD_DIR) -G Ninja \
-		$(if $(TOOLCHAIN),-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN)) \
-		-DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
-		-DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) \
-		$(CMAKE_ARGS)
+	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
-build: $(BUILD_DIR)/build.ninja ## Build the port (and the game when the decomp is built).
-	@have=$$(git -C $(BOF3_DECOMP_DIR) rev-parse --short=10 HEAD 2>/dev/null); [ -z "$$have" ] || [ "$$have" = "$$(cut -c1-10 decomp.rev)" ] || echo "make: the port is proven against decomp $$(cut -c1-10 decomp.rev), $(BOF3_DECOMP_DIR) is at $$have: run 'make update-decomp' or 'git -C $(BOF3_DECOMP_DIR) checkout $$(cut -c1-10 decomp.rev)'"
-	cmake --build $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
+build: $(BUILD_DIR)/build.ninja ## Build the preset and verify public header sets.
+	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
+	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
 
-debug: ## Build build/debug: optimised with debug info, for gdb and addr2line.
-	$(MAKE) build BUILD_DIR=build/debug BUILD_TYPE=RelWithDebInfo
-
-release: ## Build build/release: -O3, stripped, symbols in bof3.debug, libstdc++ and libgcc linked in.
-	$(MAKE) build BUILD_DIR=build/release BUILD_TYPE=Release CMAKE_ARGS="-DCMAKE_C_FLAGS_RELEASE='-O3 -g -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O3 -g -DNDEBUG'"
-	cd build/release/src/app && objcopy --only-keep-debug bof3 bof3.debug && strip --strip-unneeded bof3 && objcopy --add-gnu-debuglink=bof3.debug bof3
-
-run: build ## Run the game: DISC=<.cue or extracted folder> (else beside bof3, the folder, bof3.toml).
+run: build ## Run the game: DISC=<.cue or extracted folder>.
 	$(BUILD_DIR)/src/app/bof3 $(if $(DISC),--disc "$(DISC)")
 
 test: build ## Run the tests that need no game data.
-	ctest --test-dir $(BUILD_DIR) --output-on-failure $(if $(JOBS),-j $(JOBS))
+	ctest --preset $(PRESET) --output-on-failure $(if $(JOBS),-j $(JOBS))
 
-check: ## The gate: format, build, lint, tests, and the slice when BOF3_DISC is set.
-	$(MAKE) format CHECK=1
-	$(MAKE) build
-	$(MAKE) lint
-	$(MAKE) test
-	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/src/app/bof3 ]; then $(MAKE) slice; \
-	else echo "check: slice skipped (needs a built game and BOF3_DISC=<your .cue>)"; fi
-
-slice: build ## Boot to the title on your disc (BOF3_DISC=.cue, BOF3_TREE=folder) and compare it.
-	BUILD_DIR=$(BUILD_DIR) tools/slice.sh
-
-format: ## Format C++, Python and Markdown; CHECK=1 verifies and lints instead.
+format: ## Format C++, Python and Markdown; CHECK=1 verifies instead.
 ifeq ($(CHECK),1)
 	$(CLANG_FORMAT) --dry-run --Werror $(CPP_SOURCES)
 	$(RUFF) format --check $(PY_SOURCES)
@@ -72,28 +48,45 @@ else
 	$(MDFORMAT) --wrap 100 $(MD_SOURCES)
 endif
 
-lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs a configured build).
+lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy, cppcheck, arch rules and ast-grep.
 	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
+	@if command -v cppcheck >/dev/null 2>&1; then \
+		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
+			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
+			-i "$(CURDIR)/src/game/compat" -i "$(CURDIR)/src/psx/snd" \
+			--enable=warning,performance,portability --std=c++20 --error-exitcode=1 \
+			--suppress=missingIncludeSystem --suppress=unmatchedSuppression \
+			--suppress=danglingLifetime:src/psx/snapshot.cpp \
+			--suppress=CastAddressToIntegerAtReturn:src/psx/address_space.h \
+			--quiet; \
+	fi
+	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
+	@if command -v ast-grep >/dev/null 2>&1; then \
+		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
+		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
+	fi
 
-missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
-	$(BUILD_DIR)/src/app/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
+check: ## Run format, build, lint, tests, and slice when BOF3_DISC is set.
+	$(MAKE) format CHECK=1
+	$(MAKE) build
+	$(MAKE) lint
+	$(MAKE) test
+	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/src/app/bof3 ]; then $(MAKE) slice; fi
 
-soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
+slice: build ## Boot to the title on your disc (BOF3_DISC=.cue, BOF3_TREE=folder).
+	BUILD_DIR=$(BUILD_DIR) tools/slice.sh
+
+soak: build ## Run random input headless (DISC=..., SEED=1, FRAMES=6000).
 	BUILD_DIR=$(BUILD_DIR) tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)
 
-diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail MIPS from one state.
+diff: build ## Compare native vs retail MIPS for one function (FUNC=Name, DISC=...).
 	cargo build -q --release --manifest-path tools/reference/Cargo.toml --target-dir build/reference
 	$(BUILD_DIR)/src/app/bof3 --disc "$(DISC)" --headless --out build/observe/diff-$(FUNC) \
 		--diff $(FUNC):$(or $(N),1) $(if $(SEED),--seed $(SEED)) --frames $(or $(FRAMES),6000); \
 	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
 		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
-update-decomp: $(BUILD_DIR)/build.ninja ## Follow the decomp's public main: pin, rebuild, check, soak, then PR (needs BOF3_DISC).
-	BUILD_DIR=$(BUILD_DIR) tools/decomp_bump.sh $(BOF3_DECOMP_DIR)
-
-decomp-bump: update-decomp ## Alias of update-decomp, kept for a week.
-
-doctor: ## Report the host tools, the decomp and the disc.
+doctor: ## Report host tools, decomp and disc status.
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"
 
 clean: ## Remove the build folder.

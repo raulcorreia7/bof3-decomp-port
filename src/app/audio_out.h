@@ -3,7 +3,8 @@
 #include <cstdint>
 #include <filesystem>
 
-namespace bof3 {
+namespace bof3
+{
 
 bool OpenAudioOut(const std::filesystem::path& wav);
 

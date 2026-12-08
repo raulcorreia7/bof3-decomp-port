@@ -1,8 +1,10 @@
 # The port's C++ and C glue. The game's C is the decomp's and is never formatted here.
-BasedOnStyle: Google
+BasedOnStyle: LLVM
+BreakBeforeBraces: Allman
 IndentWidth: 4
 ColumnLimit: 100
 AccessModifierOffset: -4
+EmptyLineBeforeAccessModifier: LogicalBlock
 AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
@@ -17,11 +19,11 @@ SeparateDefinitionBlocks: Always
 InsertBraces: true
 MaxEmptyLinesToKeep: 1
 KeepEmptyLinesAtTheStartOfBlocks: false
-# Own header first, then the port's headers, third-party, the standard library.
+# Own header first, then the port's 4 layers, third-party, and the standard library.
 IncludeBlocks: Regroup
 IncludeIsMainRegex: "(_posix|_windows)?$"
 IncludeCategories:
-  - Regex: '^"(core|disc|os|sdk|game|dev|app)/'
+  - Regex: '^"(base|psx|game|app)/'
     Priority: 2
   - Regex: '^<(SDL3|psyz|toml\+\+|minicoro)'
     Priority: 3

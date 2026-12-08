@@ -1,0 +1,8 @@
+name: pr
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  pr:
+    uses: raulcorreia7/bof3/.github/workflows/pr.yml@132d3e9b511c9c8fbf371f9edb2efac3d0f07f27 # main

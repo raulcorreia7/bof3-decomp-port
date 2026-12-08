@@ -9,8 +9,6 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
     endif()
     string(REGEX MATCHALL "[^ \t\r\n]+" _psyz_raw_sources "${CMAKE_MATCH_1}")
 
-    # Excluded in favour of the port's own CD, memcard, SND, and audio implementations,
-    # and without the unused HTTP debug server.
     set(_psyz_excluded
         "src/psyz/libcd.c"
         "src/psyz/libcard.c"
@@ -29,7 +27,7 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
 
     list(
         APPEND PSYZ_SOURCES
-        "${PROJECT_SOURCE_DIR}/src/sdk/snd/libsnd.c"
+        "${PROJECT_SOURCE_DIR}/src/psx/snd/libsnd.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
         "${PSYZ_ROOT}/src/psyz/psyz_spu.c"
         "${PSYZ_ROOT}/src/platform/sdl3_log.c"
@@ -52,16 +50,21 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS ON
     )
-    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64)
+    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64 GTE_64BIT)
     target_include_directories(psyz SYSTEM PUBLIC "${PSYZ_ROOT}/include")
+    target_include_directories(
+        psyz
+        SYSTEM
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/psyz/decomp/src/libsnd"
+    )
 
     if(MSVC)
-        target_compile_options(psyz PRIVATE "/FI${PROJECT_SOURCE_DIR}/src/sdk/psyz_renames.h")
+        target_compile_options(psyz PRIVATE "/FI${PROJECT_SOURCE_DIR}/src/psx/psyz_renames.h")
     else()
         target_compile_options(
             psyz
             PRIVATE
-                "SHELL:-include \"${PROJECT_SOURCE_DIR}/src/sdk/psyz_renames.h\""
+                "SHELL:-include \"${PROJECT_SOURCE_DIR}/src/psx/psyz_renames.h\""
                 "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/third_party/psyz/="
         )
     endif()

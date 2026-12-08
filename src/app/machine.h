@@ -1,24 +1,29 @@
 #pragma once
 
-#include "core/overlay_registry.h"
+#include "app/overlay_registry.h"
+#include "game/images.h"
 
 #include <cstdint>
 #include <memory>
 #include <span>
 
-namespace bof3 {
+namespace bof3
+{
 class DiscSource;
 
-struct Pads {
+struct Pads
+{
     std::uint16_t port1 = 0;
 };
 
-struct Frame {
+struct Frame
+{
     long number;
     bool running;
 };
 
-class Machine {
+class Machine
+{
 public:
     using ExitFn = void (*)(int status, const char* why);
 
@@ -35,14 +40,14 @@ public:
 
     [[nodiscard]] static std::span<const ProgramImage> Functions();
 
-    [[nodiscard]] const OverlayRegistry& Images() const { return overlays_; }
+    [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 
 private:
     Machine();
 
-    OverlayRegistry overlays_;
-    long frame_ = 0;
-    bool running_ = true;
+    OverlayRegistry m_overlays;
+    long m_frame = 0;
+    bool m_running = true;
 };
 
 }

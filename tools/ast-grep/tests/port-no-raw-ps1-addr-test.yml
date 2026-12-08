@@ -1,0 +1,10 @@
+id: port-no-raw-ps1-addr
+valid:
+  - |
+    constexpr unsigned kRamBase = 0x80000000U;
+    void f() { unsigned x = kRamBase; }
+invalid:
+  - |
+    void f() { unsigned x = 0x80010000U; }
+  - |
+    void f() { unsigned x = 0x1F800000U; }

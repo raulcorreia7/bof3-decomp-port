@@ -6,20 +6,18 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/compat/psyq"
 )
 
-# Game <-> port C ABI contract headers (bof3_game_api_t / bof3::GameInterface).
-add_library(bof3_game_api INTERFACE)
-target_include_directories(
-    bof3_game_api
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+# Game <-> port C ABI contract + USA release (SLUS-00422) descriptor.
+add_library(bof3_game OBJECT usa_interface.cpp)
+target_sources(
+    bof3_game
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            images.h
+            interface.h
 )
-
-# USA release (SLUS-00422) bof3_game_api_t implementation.
-add_library(bof3_usa_interface OBJECT usa_interface.cpp)
-target_link_libraries(
-    bof3_usa_interface
-    PUBLIC bof3_game_api
-    PRIVATE bof3_port_warnings
-)
+target_link_libraries(bof3_game PRIVATE bof3_warnings)
 
 if(NOT BOF3_BUILD_GAME)
     return()
@@ -98,7 +96,7 @@ string(REPLACE "\n" ";" _units_lines "${_units_escaped}")
 
 set(_dep_files "")
 set(_overlay_names "")
-set(_resident_targets "bof3_usa_interface")
+set(_resident_targets "bof3_game")
 
 foreach(_line IN LISTS _units_lines)
     if(_line STREQUAL "")

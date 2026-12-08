@@ -1,0 +1,9 @@
+id: port-no-raw-magic-hex
+valid:
+  - |
+    constexpr unsigned kMask = 0xFFU;
+    enum class Cmd : unsigned { Nop = 0x01 };
+    unsigned f(unsigned x) { return x & kMask; }
+invalid:
+  - |
+    unsigned f(unsigned x) { return x & 0xFFU; }

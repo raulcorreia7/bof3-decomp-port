@@ -2,7 +2,8 @@
 
 #include "game/interface.h"
 
-namespace bof3 {
+namespace bof3
+{
 class DiscSource;
 class OverlayRegistry;
 

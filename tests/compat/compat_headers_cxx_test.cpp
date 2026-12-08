@@ -48,14 +48,16 @@ static_assert(sizeof(SpuVolume) == 4 && sizeof(SpuVoiceAttr) == 64 &&
 static_assert(sizeof(VabHdr) == 32 && sizeof(ProgAtr) == 16 && sizeof(VagAtr) == 32);
 static_assert(sizeof(DECDCTENV) == 256 && sizeof(EXEC) == 60);
 
-int main() {
+int main()
+{
     POLY_FT4 quad{};
     setPolyFT4(&quad);
     setaddr(&quad, 0x00abcdefU);
 
     std::uint32_t raw_tag = 0;
     std::memcpy(&raw_tag, &quad.tag, sizeof(raw_tag));
-    if (raw_tag != 0x09abcdefU || getcode(&quad) != 0x2cU) {
+    if (raw_tag != 0x09abcdefU || getcode(&quad) != 0x2cU)
+    {
         return 1;
     }
 

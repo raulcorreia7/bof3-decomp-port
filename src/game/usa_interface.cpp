@@ -3,22 +3,27 @@
 #include <cstddef>
 #include <cstdint>
 
-extern "C" {
-extern std::uint32_t g_SysStartupReturn;
-extern std::uint32_t D_80190C60;
-extern const std::uint32_t g_EmiSlotLbas[];
-void SYS_Main(void);
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    extern std::uint32_t g_SysStartupReturn;
+    extern std::uint32_t D_80190C60;
+    extern const std::uint32_t g_EmiSlotLbas[];
+    void SYS_Main(void);
 
-extern volatile std::uint32_t g_EmiBytesLeft;
-extern volatile std::uint32_t g_EmiLoadArg;
-extern volatile std::uint32_t g_EmiFirstWord;
-extern std::uint32_t g_EmiStep;
-extern std::uint32_t g_EmiEntryTypes[];
-void EMI_LoadToRam(void);
-void EMI_LoadCompressed(void);
+    extern volatile std::uint32_t g_EmiBytesLeft;
+    extern volatile std::uint32_t g_EmiLoadArg;
+    extern volatile std::uint32_t g_EmiFirstWord;
+    extern std::uint32_t g_EmiStep;
+    extern std::uint32_t g_EmiEntryTypes[];
+    void EMI_LoadToRam(void);
+    void EMI_LoadCompressed(void);
 }
 
-namespace {
+// NOLINTEND(readability-identifier-naming)
+
+namespace
+{
 constexpr std::size_t kUsaEmiSlotCount = 887;
 constexpr std::uint32_t kUsaLogoMovieSectors = 1155;
 
@@ -48,6 +53,10 @@ const bof3_game_api_t kUsaApi = {
 };
 }
 
-extern "C" const bof3_game_api_t* bof3_game_api(void) {
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C" const bof3_game_api_t* bof3_game_api(void)
+{
     return &kUsaApi;
 }
+
+// NOLINTEND(readability-identifier-naming)

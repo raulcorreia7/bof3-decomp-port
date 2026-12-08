@@ -13,18 +13,72 @@ Checks: >
   -modernize-use-designated-initializers,
   readability-*,
   -readability-identifier-length,
-  -readability-magic-numbers,
   -readability-implicit-bool-conversion,
   -readability-braces-around-statements,
   -readability-uppercase-literal-suffix,
   misc-include-cleaner
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/.*"
+HeaderFilterRegex: "src/(base|psx|app)/.*|src/game/[^/]+\\.h$"
 CheckOptions:
-  # Umbrella headers stay umbrella headers; libc's internal headers are not includes.
   - key: misc-include-cleaner.IgnoreHeaders
     value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;bits/.*;sys/ucontext.h;signal.h"
   - key: readability-function-size.LineThreshold
     value: 50
   - key: readability-function-cognitive-complexity.Threshold
-    value: 15
+    value: 12
+  - key: readability-magic-numbers.IgnoredIntegerValues
+    value: "0;1;2;-1"
+  - key: readability-magic-numbers.IgnoreBitFieldsWidths
+    value: "true"
+  - key: readability-magic-numbers.IgnoreAllFloatingPointValues
+    value: "false"
+  - key: readability-identifier-naming.IgnoreMainLikeFunctions
+    value: "true"
+  - key: readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  - key: readability-identifier-naming.ScopedEnumConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: CamelCase
+  - key: readability-identifier-naming.MethodCase
+    value: CamelCase
+  - key: readability-identifier-naming.PrivateMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.ProtectedMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.ProtectedMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.PublicMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.LocalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.ConstexprVariableCase
+    value: CamelCase
+  - key: readability-identifier-naming.ConstexprVariablePrefix
+    value: k
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.GlobalConstantPrefix
+    value: k
+  - key: readability-identifier-naming.GlobalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalVariablePrefix
+    value: g_
+  - key: readability-identifier-naming.GlobalVariableIgnoredRegexp
+    value: "^s_[a-z][a-z0-9_]*$"
+  - key: readability-identifier-naming.StaticVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.StaticVariablePrefix
+    value: s_
+  - key: readability-identifier-naming.MacroDefinitionCase
+    value: UPPER_CASE

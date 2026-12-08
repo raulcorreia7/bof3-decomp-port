@@ -1,0 +1,286 @@
+#include "psx/address_space.h"
+
+#include "gpu_tag.h"
+
+#include <cstddef>
+#include <cstdint>
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    void Psyz_GpuWriteGP0(unsigned int word);
+    int Psyz_GpuExeque(void);
+}
+
+// NOLINTEND(readability-identifier-naming)
+
+namespace
+{
+using bof3::GpuAddr24;
+using bof3::GpuSetAddr;
+using bof3::GpuSetLen;
+using bof3::GpuWords;
+using bof3::kGpuLenShift;
+using bof3::kGpuTermAddr;
+
+constexpr std::uint32_t kRamKseg0 = 0x80000000U;
+constexpr std::uint32_t kMaxPackets = 1U << 20U;
+constexpr int kNtscDitherFieldLines = 256;
+constexpr std::uint32_t kPsyzQueueWordsPerFlush = 0x2000U;
+
+constexpr std::size_t kRectBytes = 8;
+constexpr std::size_t kDrawEnvBytes = 92;
+constexpr std::size_t kDrawEnvPacketWords = 16;
+
+constexpr std::uint32_t kGp0ClearCache = 0x01000000U;
+constexpr std::uint32_t kGp0FillRect = 0x02000000U;
+constexpr std::uint32_t kGp0VramCopy = 0x80000000U;
+constexpr std::uint32_t kGp0DrawMode = 0xE1000000U;
+constexpr std::uint32_t kGp0TexWindow = 0xE2000000U;
+constexpr std::uint32_t kGp0AreaTopLeft = 0xE3000000U;
+constexpr std::uint32_t kGp0AreaBottomRight = 0xE4000000U;
+constexpr std::uint32_t kGp0DrawOffset = 0xE5000000U;
+constexpr std::uint32_t kGp0MaskBit = 0xE6000000U;
+
+constexpr std::uint32_t kDrawModeDitherBit = 0x0200U;
+constexpr std::uint32_t kDrawModeDisplayAreaBit = 0x0400U;
+constexpr std::uint32_t kDrawModeTpageMask = 0x09FFU;
+constexpr std::uint16_t kDefaultTpage = 0x000AU;
+
+constexpr std::uint32_t kTexWindowByteMask = 0xFFU;
+constexpr unsigned kTexWindowStepShift = 3U;
+constexpr unsigned kTexWindowMaskYShift = 5U;
+constexpr unsigned kTexWindowOffXShift = 10U;
+constexpr unsigned kTexWindowOffYShift = 15U;
+
+constexpr std::uint32_t kAreaCoordMask = 0x3FFU;
+constexpr unsigned kAreaYShift = 10U;
+constexpr std::uint32_t kOffsetCoordMask = 0x7FFU;
+constexpr unsigned kOffsetYShift = 11U;
+
+constexpr unsigned kColorGreenShift = 8U;
+constexpr unsigned kColorBlueShift = 16U;
+constexpr unsigned kCoordHighShift = 16U;
+
+constexpr std::uint32_t kDrawMoveWords = 5U;
+constexpr std::size_t kDrawMoveSrcWord = 3;
+constexpr std::size_t kDrawMoveDstWord = 4;
+constexpr std::size_t kDrawMoveSizeWord = 5;
+
+struct Rect
+{
+    std::int16_t x, y, w, h;
+};
+
+struct DrawEnv
+{
+    Rect clip;
+    std::int16_t ofs[2];
+    Rect tw;
+    std::uint16_t tpage;
+    std::uint8_t dtd, dfe, isbg, r0, g0, b0;
+    std::uint32_t dr_env[kDrawEnvPacketWords];
+};
+
+static_assert(sizeof(Rect) == kRectBytes);
+static_assert(sizeof(DrawEnv) == kDrawEnvBytes);
+
+std::uint32_t PackXY(int x, int y)
+{
+    return (static_cast<std::uint32_t>(y) << kCoordHighShift) | static_cast<std::uint16_t>(x);
+}
+
+std::uint32_t DrawModeWord(int dfe, int dtd, int tpage)
+{
+    return kGp0DrawMode | (dtd != 0 ? kDrawModeDitherBit : 0U) |
+           (dfe != 0 ? kDrawModeDisplayAreaBit : 0U) |
+           (static_cast<std::uint32_t>(tpage) & kDrawModeTpageMask);
+}
+
+std::uint32_t TexWindowWord(const Rect* tw)
+{
+    if (tw == nullptr)
+    {
+        return 0;
+    }
+    const std::uint32_t mask_x =
+        (static_cast<std::uint32_t>(-tw->w) & kTexWindowByteMask) >> kTexWindowStepShift;
+    const std::uint32_t mask_y =
+        (static_cast<std::uint32_t>(-tw->h) & kTexWindowByteMask) >> kTexWindowStepShift;
+    const std::uint32_t off_x =
+        (static_cast<std::uint32_t>(tw->x) & kTexWindowByteMask) >> kTexWindowStepShift;
+    const std::uint32_t off_y =
+        (static_cast<std::uint32_t>(tw->y) & kTexWindowByteMask) >> kTexWindowStepShift;
+    return kGp0TexWindow | (off_y << kTexWindowOffYShift) | (off_x << kTexWindowOffXShift) |
+           (mask_y << kTexWindowMaskYShift) | mask_x;
+}
+
+std::uint32_t CoordPairWord(std::uint32_t opcode, int x, int y, std::uint32_t mask, unsigned shift)
+{
+    return opcode | ((static_cast<std::uint32_t>(y) & mask) << shift) |
+           (static_cast<std::uint32_t>(x) & mask);
+}
+
+std::uint32_t* ClearOrderingTable(std::uint32_t* ot, int n, bool reverse)
+{
+    if (n <= 0)
+    {
+        return ot;
+    }
+    if (reverse)
+    {
+        for (int i = n - 1; i > 0; --i)
+        {
+            ot[i] = GpuAddr24(&ot[i - 1]);
+        }
+        ot[0] = kGpuTermAddr;
+    }
+    else
+    {
+        for (int i = 0; i + 1 < n; ++i)
+        {
+            ot[i] = GpuAddr24(&ot[i + 1]);
+        }
+        ot[n - 1] = kGpuTermAddr;
+    }
+    return ot;
+}
+
+}
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    std::uint32_t* ClearOTag(std::uint32_t* ot, int n)
+    {
+        return ClearOrderingTable(ot, n, false);
+    }
+
+    std::uint32_t* ClearOTagR(std::uint32_t* ot, int n)
+    {
+        return ClearOrderingTable(ot, n, true);
+    }
+
+    void DrawOTag(std::uint32_t* p)
+    {
+        std::uint32_t queued = 0;
+        for (std::uint32_t n = 0; p != nullptr && n < kMaxPackets; ++n)
+        {
+            const std::uint32_t tag = p[0];
+            const std::uint32_t len = tag >> kGpuLenShift;
+            queued += len;
+            if (queued > kPsyzQueueWordsPerFlush)
+            {
+                Psyz_GpuExeque();
+                queued = len;
+            }
+            for (std::uint32_t i = 1; i <= len; ++i)
+            {
+                Psyz_GpuWriteGP0(p[i]);
+            }
+            const std::uint32_t next = tag & kGpuTermAddr;
+            if (next == kGpuTermAddr)
+            {
+                break;
+            }
+            p = reinterpret_cast<std::uint32_t*>(bof3::HostPointer(kRamKseg0 | next));
+        }
+    }
+
+    void AddPrim(void* ot, void* p)
+    {
+        GpuSetAddr(p, GpuWords(ot)[0]);
+        GpuSetAddr(ot, GpuAddr24(p));
+    }
+
+    void AddPrims(void* ot, void* p0, void* p1)
+    {
+        GpuSetAddr(p1, GpuWords(ot)[0]);
+        GpuSetAddr(ot, GpuAddr24(p0));
+    }
+
+    void CatPrim(void* p0, void* p1)
+    {
+        GpuSetAddr(p0, GpuAddr24(p1));
+    }
+
+    DrawEnv* PutDrawEnv(DrawEnv* env)
+    {
+        const Rect& c = env->clip;
+        Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaTopLeft, c.x, c.y, kAreaCoordMask, kAreaYShift));
+        Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaBottomRight, c.x + c.w - 1, c.y + c.h - 1,
+                                       kAreaCoordMask, kAreaYShift));
+        Psyz_GpuWriteGP0(CoordPairWord(kGp0DrawOffset, env->ofs[0], env->ofs[1], kOffsetCoordMask,
+                                       kOffsetYShift));
+        Psyz_GpuWriteGP0(DrawModeWord(env->dfe, env->dtd, env->tpage));
+        Psyz_GpuWriteGP0(TexWindowWord(&env->tw));
+        Psyz_GpuWriteGP0(kGp0MaskBit);
+        if (env->isbg != 0)
+        {
+            Psyz_GpuWriteGP0(kGp0FillRect | (std::uint32_t{env->b0} << kColorBlueShift) |
+                             (std::uint32_t{env->g0} << kColorGreenShift) | env->r0);
+            Psyz_GpuWriteGP0(PackXY(c.x, c.y));
+            Psyz_GpuWriteGP0(PackXY(c.w, c.h));
+        }
+        return env;
+    }
+
+    void DrawOTagEnv(std::uint32_t* p, DrawEnv* env)
+    {
+        PutDrawEnv(env);
+        DrawOTag(p);
+    }
+
+    DrawEnv* SetDefDrawEnv(DrawEnv* env, int x, int y, int w, int h)
+    {
+        env->clip = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+                     static_cast<std::int16_t>(w), static_cast<std::int16_t>(h)};
+        env->ofs[0] = static_cast<std::int16_t>(x);
+        env->ofs[1] = static_cast<std::int16_t>(y);
+        env->tw = {};
+        env->tpage = kDefaultTpage;
+        env->dtd = 1;
+        env->dfe = h <= kNtscDitherFieldLines ? 1 : 0;
+        env->isbg = 0;
+        env->r0 = env->g0 = env->b0 = 0;
+        return env;
+    }
+
+    void SetDrawMode(void* p, int dfe, int dtd, int tpage, Rect* tw)
+    {
+        GpuSetLen(p, 2);
+        GpuWords(p)[1] = DrawModeWord(dfe, dtd, tpage);
+        GpuWords(p)[2] = TexWindowWord(tw);
+    }
+
+    void SetTexWindow(void* p, Rect* tw)
+    {
+        GpuSetLen(p, 2);
+        GpuWords(p)[1] = TexWindowWord(tw);
+        GpuWords(p)[2] = 0;
+    }
+
+    void SetDrawArea(void* p, Rect* r)
+    {
+        GpuSetLen(p, 2);
+        GpuWords(p)[1] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
+        GpuWords(p)[2] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
+                                       kAreaCoordMask, kAreaYShift);
+    }
+
+    void SetDrawMove(void* p, Rect* rect, int x, int y)
+    {
+        if (rect->w == 0 || rect->h == 0)
+        {
+            GpuSetLen(p, 0);
+            return;
+        }
+        GpuSetLen(p, kDrawMoveWords);
+        GpuWords(p)[1] = kGp0ClearCache;
+        GpuWords(p)[2] = kGp0VramCopy;
+        GpuWords(p)[kDrawMoveSrcWord] = PackXY(rect->x, rect->y);
+        GpuWords(p)[kDrawMoveDstWord] = PackXY(x, y);
+        GpuWords(p)[kDrawMoveSizeWord] = PackXY(rect->w, rect->h);
+    }
+}
+// NOLINTEND(readability-identifier-naming)

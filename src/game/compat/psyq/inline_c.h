@@ -16,22 +16,22 @@ BOF3_PSYQ_EXTERN_C_END
 
 #define BOF3_PSYQ_GTE_WORD(p, i) (((const uint32_t*)(p))[i])
 
-#define gte_ldv0(r0)                                  \
-    (Psyz_GteDataWrite(0, BOF3_PSYQ_GTE_WORD(r0, 0)), \
+#define gte_ldv0(r0)                                                                               \
+    (Psyz_GteDataWrite(0, BOF3_PSYQ_GTE_WORD(r0, 0)),                                              \
      Psyz_GteDataWrite(1, BOF3_PSYQ_GTE_WORD(r0, 1)))
-#define gte_ldv1(r0)                                  \
-    (Psyz_GteDataWrite(2, BOF3_PSYQ_GTE_WORD(r0, 0)), \
+#define gte_ldv1(r0)                                                                               \
+    (Psyz_GteDataWrite(2, BOF3_PSYQ_GTE_WORD(r0, 0)),                                              \
      Psyz_GteDataWrite(3, BOF3_PSYQ_GTE_WORD(r0, 1)))
-#define gte_ldv2(r0)                                  \
-    (Psyz_GteDataWrite(4, BOF3_PSYQ_GTE_WORD(r0, 0)), \
+#define gte_ldv2(r0)                                                                               \
+    (Psyz_GteDataWrite(4, BOF3_PSYQ_GTE_WORD(r0, 0)),                                              \
      Psyz_GteDataWrite(5, BOF3_PSYQ_GTE_WORD(r0, 1)))
 #define gte_ldv3(r0, r1, r2) (gte_ldv0(r0), gte_ldv1(r1), gte_ldv2(r2))
-#define gte_ldv3c(r0)                                 \
-    (Psyz_GteDataWrite(0, BOF3_PSYQ_GTE_WORD(r0, 0)), \
-     Psyz_GteDataWrite(1, BOF3_PSYQ_GTE_WORD(r0, 1)), \
-     Psyz_GteDataWrite(2, BOF3_PSYQ_GTE_WORD(r0, 2)), \
-     Psyz_GteDataWrite(3, BOF3_PSYQ_GTE_WORD(r0, 3)), \
-     Psyz_GteDataWrite(4, BOF3_PSYQ_GTE_WORD(r0, 4)), \
+#define gte_ldv3c(r0)                                                                              \
+    (Psyz_GteDataWrite(0, BOF3_PSYQ_GTE_WORD(r0, 0)),                                              \
+     Psyz_GteDataWrite(1, BOF3_PSYQ_GTE_WORD(r0, 1)),                                              \
+     Psyz_GteDataWrite(2, BOF3_PSYQ_GTE_WORD(r0, 2)),                                              \
+     Psyz_GteDataWrite(3, BOF3_PSYQ_GTE_WORD(r0, 3)),                                              \
+     Psyz_GteDataWrite(4, BOF3_PSYQ_GTE_WORD(r0, 4)),                                              \
      Psyz_GteDataWrite(5, BOF3_PSYQ_GTE_WORD(r0, 5)))
 
 #define gte_rtps() Psyz_GteCommand(0x0180001u)
@@ -44,8 +44,8 @@ BOF3_PSYQ_EXTERN_C_END
 #define gte_stsxy1(r0) (*(uint32_t*)(r0) = Psyz_GteDataRead(13))
 #define gte_stsxy2(r0) (*(uint32_t*)(r0) = Psyz_GteDataRead(14))
 #define gte_stsxy(r0) (*(uint32_t*)(r0) = Psyz_GteDataRead(14))
-#define gte_stsxy3(r0, r1, r2)                                                         \
-    (*(uint32_t*)(r0) = Psyz_GteDataRead(12), *(uint32_t*)(r1) = Psyz_GteDataRead(13), \
+#define gte_stsxy3(r0, r1, r2)                                                                     \
+    (*(uint32_t*)(r0) = Psyz_GteDataRead(12), *(uint32_t*)(r1) = Psyz_GteDataRead(13),             \
      *(uint32_t*)(r2) = Psyz_GteDataRead(14))
 #define gte_stsz(r0) (*(int32_t*)(r0) = (int32_t)Psyz_GteDataRead(19))
 #define gte_stszotz(r0) (*(int32_t*)(r0) = (int32_t)Psyz_GteDataRead(19) >> 2)

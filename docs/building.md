@@ -9,22 +9,22 @@ From a clean clone, with [bof3](https://github.com/raulcorreia7/bof3) checked ou
 ```sh
 make setup                                  # PsyZ, SDL3, toml++ and minicoro at their pinned commits
 (cd ../bof3/decomp && make setup build)     # needs your disc; builds the ELFs the port compiles from
-make build                                  # build/linux-i686/src/app/bof3; BOF3_DECOMP_DIR=<decomp> if it is elsewhere
+make build                                  # build/linux-i686/src/app/bof3; BOF3_DECOMP_DIR=<decomp> if elsewhere
 ```
 
 Without a built decomp, `make build` builds the port's layers and tests only.
-`build/linux-i686/src/app/bof3` runs your disc ([README](../README.md#run)). `make release` builds
-an optimised, stripped `build/release`; `make debug` builds `build/debug`. For native 64-bit port
-layers and tests, use `cmake --preset linux-native64` (or `win64-msvc` / `macos-arm64`). Windows
-32-bit uses `cmake --preset windows-mingw32` or `make build TOOLCHAIN=cross/i686-mingw.cmake`
-(MinGW-w64).
+`build/linux-i686/src/app/bof3` runs your disc ([README](../README.md#run)). Select any preset from
+`CMakePresets.json` with `PRESET=...` (for example `make test PRESET=linux-native64`,
+`make test PRESET=linux-native64-asan`, `cmake --preset windows-mingw32`, `win64-msvc`, or
+`macos-arm64`).
 
 ## Check
 
 | command                                              | what it runs                                                      |
 | ---------------------------------------------------- | ----------------------------------------------------------------- |
 | `make test`                                          | the tests that need no game data                                  |
+| `make lint`                                          | `clang-tidy`, `cppcheck`, `ripwire --arch`, and `ast-grep`        |
 | `make check`                                         | format, build, lint, tests; the slice too when `BOF3_DISC` is set |
 | `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | boot to the title on your disc and compare it                     |
 
-`make help` lists the other verbs (`soak`, `diff`, `missing`, `shims`).
+`make help` lists the other targets (`run`, `format`, `soak`, `diff`, `doctor`, `clean`).

@@ -1,0 +1,30 @@
+id: port-anon-ns-uses-s-prefix
+language: cpp
+severity: error
+message: File-local variables in an anonymous namespace must use the s_ prefix, not g_.
+ignores:
+  - "src/game/compat/psyq/**"
+rule:
+  kind: declaration
+  inside:
+    kind: namespace_definition
+    not:
+      has:
+        kind: namespace_identifier
+    stopBy: end
+  has:
+    any:
+      - kind: identifier
+        regex: '^g_[a-z0-9_]+$'
+      - kind: init_declarator
+        has:
+          kind: identifier
+          regex: '^g_[a-z0-9_]+$'
+      - kind: pointer_declarator
+        has:
+          kind: identifier
+          regex: '^g_[a-z0-9_]+$'
+      - kind: array_declarator
+        has:
+          kind: identifier
+          regex: '^g_[a-z0-9_]+$'

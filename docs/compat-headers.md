@@ -50,5 +50,5 @@ VAB audio header, MDEC table, and kernel execution record uses explicit fixed-wi
 `src/game/CMakeLists.txt` wires `bof3_psyq_compat` (`-isystem src/game/compat/psyq`) onto every game
 translation unit with `-DTARGET_PSX=0`, replacing `decomp/include/psyq` and the legacy
 `src/game/compat/inline_c.h` shim and `#ifdef _WIN32 #define _WCHAR_T #endif` workaround. Remaining
-`third_party/psyz/include/` references in `src/sdk` will retire as the SDK layer migrates to the
-fixed-width surface.
+`third_party/psyz/include/` references in `src/psx` will retire as the PSX layer migrates to the
+fixed-width headers.

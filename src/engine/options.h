@@ -18,6 +18,7 @@ inline constexpr unsigned kMaxFastForwardSpeed = 8U;
 inline constexpr unsigned kDefaultRewindBufferMb = 64U;
 inline constexpr unsigned kMinRewindBufferMb = 32U;
 inline constexpr unsigned kMaxRewindBufferMb = 128U;
+inline constexpr int kDefaultHangTimeoutSec = 20;
 
 struct Options
 {
@@ -58,6 +59,9 @@ struct Options
     std::filesystem::path audio_out;
     std::filesystem::path spu_log;
     std::filesystem::path digest_log;
+    std::filesystem::path crash_dir;
+    std::filesystem::path record_input;
+    int hang_timeout = kDefaultHangTimeoutSec;
 };
 
 std::string HelpText(bool all, const Game& game);

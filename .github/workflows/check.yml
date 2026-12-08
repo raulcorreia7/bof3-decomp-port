@@ -83,12 +83,10 @@ jobs:
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Install 32-bit multilib toolchain and headers
+      - name: Install 32-bit multilib toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake gcc-multilib g++-multilib python3-yaml \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+          sudo apt-get install -y ninja-build ccache cmake gcc-multilib g++-multilib python3-yaml
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -98,7 +96,7 @@ jobs:
             ccache-linux-x86-
       - name: Configure, build and test (linux-x86, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x86 -DBOF3_GAME=ON
+          cmake --preset linux-x86 -DBOF3_GAME=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
           cmake --build --preset linux-x86
           cmake --build --preset linux-x86 --target all_verify_interface_header_sets
           SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x86 --output-on-failure
@@ -152,8 +150,6 @@ jobs:
 
   windows-x86:
     runs-on: windows-latest
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
       run:
         shell: msys2 {0}
@@ -168,30 +164,17 @@ jobs:
           install: >-
             git mingw-w64-i686-gcc mingw-w64-i686-ninja
             mingw-w64-i686-cmake mingw-w64-i686-python
-            mingw-w64-i686-ccache
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ccache
-          key: ccache-win-x86-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-win-x86-${{ steps.pin.outputs.rev }}-
-            ccache-win-x86-
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
           build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Configure, build and test (windows-x86-mingw, BOF3_GAME=ON)
         run: |
-          CCACHE_BIN="$(cygpath -am /mingw32/bin/ccache.exe)"
           cmake --preset windows-x86-mingw \
             -DBOF3_GAME=ON \
-            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
-            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DBOF3_CCACHE=OFF \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
           cmake --build --preset windows-x86-mingw
           cmake --build --preset windows-x86-mingw --target all_verify_interface_header_sets

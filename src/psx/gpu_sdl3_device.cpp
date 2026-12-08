@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -378,40 +377,25 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 
 void ConfigureVSync(double target_fps)
 {
-    if (ActiveGpu().vsync_mode == PSYZ_VSYNC_ON)
-    {
-        ActiveGpu().use_driver_vsync = SetDriverVsync(true, false);
-        return;
-    }
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_OFF || ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
         SetDriverVsync(false, true);
         ActiveGpu().use_driver_vsync = false;
         return;
     }
-    SDL_DisplayID display_id =
-        ActiveGpu().window != nullptr ? SDL_GetDisplayForWindow(ActiveGpu().window) : 0;
-    if (display_id == 0)
+    ActiveGpu().use_driver_vsync = SetDriverVsync(true, false);
+    if (ActiveGpu().use_driver_vsync)
     {
-        display_id = SDL_GetPrimaryDisplay();
-    }
-    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
-    const double detected =
-        (mode != nullptr && mode->refresh_rate > 0.0F) ? mode->refresh_rate : kDefaultMonitorHz;
-    const double target_time = 1.0 / target_fps;
-    const bool match =
-        std::fabs((1.0 / detected) - target_time) < (target_time * kRefreshTolerance);
-    if (match && SetDriverVsync(true, false))
-    {
-        ActiveGpu().use_driver_vsync = true;
-        core::Log::Info("psyz", "detected {:.2f} Hz monitor, use driver VSync", detected);
-    }
-    else
-    {
-        SetDriverVsync(false, false);
-        ActiveGpu().use_driver_vsync = false;
-        core::Log::Info("psyz",
-                        "detected {:.2f} Hz monitor but targeting {:.2f}, use frame limiter",
+        SDL_DisplayID display_id =
+            ActiveGpu().window != nullptr ? SDL_GetDisplayForWindow(ActiveGpu().window) : 0;
+        if (display_id == 0)
+        {
+            display_id = SDL_GetPrimaryDisplay();
+        }
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
+        const double detected =
+            (mode != nullptr && mode->refresh_rate > 0.0F) ? mode->refresh_rate : kDefaultMonitorHz;
+        core::Log::Info("psyz", "using native {:.2f} Hz driver VSync (sim target {:.2f} Hz)",
                         detected, target_fps);
     }
 }

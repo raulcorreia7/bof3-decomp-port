@@ -5,9 +5,11 @@
 #include "core/endian.h"
 #include "core/log.h"
 #include "engine/disc_prompt.h"
+#include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
 #include "engine/save_states.h"
@@ -957,6 +959,44 @@ void CheckSimSetupToml()
     fs::remove_all(folder, ec);
 }
 
+void CheckDecoupledHostLoopMetrics()
+{
+    FrameClock clock(VideoStandard::Ntsc);
+    MetricsTracker tracker;
+    constexpr std::int64_t kHostStepNs = 6'944'444;
+    constexpr float kHostStepMs = 6.944444F;
+    constexpr float kSimCostMs = 1.5F;
+    std::size_t host_only_frames = 0U;
+    std::size_t sim_frames = 0U;
+
+    for (std::size_t i = 0U; i < MetricsTracker::kHistorySize; ++i)
+    {
+        const StepPlan plan = clock.Advance(kHostStepNs);
+        if (plan.vblanks == 0U)
+        {
+            ++host_only_frames;
+        }
+        else
+        {
+            ++sim_frames;
+        }
+        tracker.PushSample(FrameSample{
+            .total_ms = kHostStepMs,
+            .sim_ms = plan.vblanks > 0U ? kSimCostMs : 0.0F,
+            .gpu_ms = 0.5F,
+            .present_ms = 0.2F,
+            .vblanks = plan.vblanks,
+        });
+    }
+    CHECK(host_only_frames > 0U && sim_frames > 0U);
+    const MetricsSummary s = tracker.ComputeSummary();
+    CHECK(std::fabs(s.display_fps - 144.0F) < 0.5F);
+    CHECK(std::fabs(s.sim_hz - 59.94F) < 0.6F);
+    CHECK(std::fabs(s.one_pct_low_fps - 144.0F) < 0.5F);
+    CHECK(s.jitter_ms < 0.05F);
+    CHECK(std::fabs(s.sim_avg_ms - kSimCostMs) < 0.05F);
+}
+
 }
 
 void TestOptions()
@@ -973,6 +1013,7 @@ void TestOptions()
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
     CheckSimSetupToml();
+    CheckDecoupledHostLoopMetrics();
 }
 
 }

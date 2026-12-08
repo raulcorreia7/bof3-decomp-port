@@ -26,7 +26,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    int GetVideoMode(void);
+    long GetVideoMode(void);
     void Psyz_SpuFlushCdRing(void);
     std::size_t Psyz_SpuSnapshotSize(void);
     int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size);
@@ -204,7 +204,8 @@ void InitAudio()
 
 void InitSpu()
 {
-    ActiveConsole()->events.SetVideoModeSource([]() -> std::int32_t { return GetVideoMode(); });
+    ActiveConsole()->events.SetVideoModeSource(
+        []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
     Psyz_SpuInit();
 }
 

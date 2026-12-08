@@ -1,6 +1,7 @@
 #include "psx/console.h"
 #include "psx/gfx_arena.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/psyq/libgte.h"
 
 #include <array>
 #include <cstddef>
@@ -226,8 +227,31 @@ void TestPortableMacros()
 #endif
 }
 
-} // namespace
-} // namespace psx::test
+void TestGteLp64Abi()
+{
+    InitGeom();
+    CHECK(ratan2(-148, 85) == -684);
+    CHECK(ratan2(148, 85) == 684);
+    CHECK(ratan2(-148, -85) == -1364);
+    CHECK(ratan2(148, -85) == 1364);
+    CHECK(SquareRoot0(144) == 12);
+    CHECK(SquareRoot0(0) == 0);
+    SetGeomScreen(512);
+    CHECK(ReadGeomScreen() == 512);
+    CHECK(AverageZ3(120, 240, 360) == 59);
+    CHECK(AverageZ4(100, 200, 300, 400) == 62);
+    MATRIX mat{};
+    mat.m[0][0] = ONE;
+    mat.m[1][1] = ONE;
+    mat.m[2][2] = ONE;
+    (void)RotMatrixY(-1024, &mat);
+    CHECK(mat.m[0][0] == 0);
+    CHECK(mat.m[0][2] == -4096);
+    CHECK(mat.m[2][0] == 4096);
+}
+
+}
+}
 
 int main()
 {
@@ -235,6 +259,7 @@ int main()
     psx::test::TestFallbackTable();
     psx::test::TestDrawOTagChain();
     psx::test::TestPortableMacros();
+    psx::test::TestGteLp64Abi();
     if (psx::test::g_failures != 0)
     {
         std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", psx::test::g_failures);

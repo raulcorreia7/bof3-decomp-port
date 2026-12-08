@@ -148,16 +148,16 @@ int32_t LoadExec(char* name, uint32_t s_addr, uint32_t s_size);
 uint32_t SetSp(uint32_t sp);
 uint32_t GetSp(void);
 void FlushCache(void);
-void ChangeClearPAD(int32_t val);
+void ChangeClearPAD(long val);
 
-void InitCARD(int32_t val);
-int32_t StartCARD(void);
-int32_t StopCARD(void);
+void InitCARD(long val);
+long StartCARD(void);
+long StopCARD(void);
 void _bu_init(void);
 int32_t _card_info(int32_t chan);
 int32_t _card_load(int32_t chan);
 int32_t _card_auto(int32_t val);
-int32_t _card_clear(int32_t chan);
+long _card_clear(long chan);
 int32_t _card_read(int32_t chan, int32_t block, uint8_t* buf);
 int32_t _card_write(int32_t chan, int32_t block, uint8_t* buf);
 int32_t _card_status(int32_t drv);
@@ -187,8 +187,8 @@ unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
 #define write psyz_write
 #define lseek psyz_lseek
 #endif
-int32_t format(char* fs);
-int32_t erase(char* name);
+long format(char* fs);
+long erase(char* name);
 struct DIRENTRY* firstfile(char* name, struct DIRENTRY* dir);
 struct DIRENTRY* nextfile(struct DIRENTRY* dir);
 int32_t cd(char* name);

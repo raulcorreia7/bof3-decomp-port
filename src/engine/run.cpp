@@ -954,7 +954,8 @@ void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latche
 
 bool IsUncappedPacedMode(const Session& app)
 {
-    return app.options.unthrottled || app.overlay.IsUncappedFastForward();
+    return app.options.unthrottled || app.overlay.IsUncappedFastForward() ||
+           app.settings.vsync_mode == psx::kVsyncLimitless;
 }
 
 Pads ResolveLivePads(Session& app, const RouterOutput& router)
@@ -1008,14 +1009,58 @@ Pads PollAndLatchPacedInput(Session& app, std::uint16_t& latched_port1, RouterOu
     return Pads{.port1 = latched_port1};
 }
 
-void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
+struct PacedLoopState
 {
-    FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
+    FrameClock clock;
     std::uint16_t latched_port1 = 0U;
     bool first_frame = true;
     bool suspend_restore_pending = true;
-    auto prev_clock_tp = std::chrono::steady_clock::now();
-    auto prev_frame_tp = prev_clock_tp;
+    std::chrono::steady_clock::time_point prev_clock_tp = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point prev_frame_tp = prev_clock_tp;
+};
+
+bool StepAndPresentPacedHostFrame(Session& app, Machine& machine, PacedLoopState& state,
+                                  const StepPlan& plan, bool uncapped_ff, unsigned vblanks,
+                                  std::chrono::steady_clock::time_point sim_start,
+                                  std::chrono::steady_clock::time_point started)
+{
+    RouterOutput router{};
+    const Pads step_pads = PollAndLatchPacedInput(app, state.latched_port1, router);
+    VBlankStep step{
+        .vsync = static_cast<std::uint64_t>(app.vsyncs),
+        .frame = app.frame,
+        .presented = false,
+        .running = true,
+    };
+    if (vblanks > 0U)
+    {
+        step = StepBatch(app, machine, step_pads, vblanks, false);
+        if (!step.running)
+        {
+            return false;
+        }
+        state.latched_port1 = step.presented ? 0U : state.latched_port1;
+        MaybeRestoreSuspendState(app, machine, state.suspend_restore_pending);
+    }
+    const FrameSample sample = PresentPacedFrame(state.clock, plan, uncapped_ff, vblanks,
+                                                 step.presented, sim_start, state.prev_frame_tp);
+    if (vblanks > 0U)
+    {
+        FinishPacedVBlank(app, step, router, sample);
+        LogFirstFrame(state.first_frame, step.presented, started);
+    }
+    else
+    {
+        app.overlay.AfterVBlank(router, true, sample);
+    }
+    return true;
+}
+
+void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
+{
+    PacedLoopState state{
+        .clock = FrameClock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc),
+    };
     while (!psx::QuitRequested())
     {
         psx::PollHostEvents();
@@ -1026,37 +1071,30 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         if (app.overlay.IsPaused())
         {
             app.flight.SetPaused(true);
-            StepPausedPacedFrame(app, clock, latched_port1, prev_clock_tp, prev_frame_tp);
+            StepPausedPacedFrame(app, state.clock, state.latched_port1, state.prev_clock_tp,
+                                 state.prev_frame_tp);
             continue;
         }
         app.flight.SetPaused(false);
-        clock.SetPaused(false);
+        state.clock.SetPaused(false);
         const bool uncapped_ff = IsUncappedPacedMode(app);
         const auto sim_start = std::chrono::steady_clock::now();
         const std::int64_t clock_dt_ns =
-            PacedClockDeltaNs(first_frame, clock, sim_start, prev_clock_tp);
+            PacedClockDeltaNs(state.first_frame, state.clock, sim_start, state.prev_clock_tp);
         StepPlan plan{};
-        const unsigned vblanks = PlanPacedVBlanks(app, clock, uncapped_ff, clock_dt_ns, plan);
+        const unsigned vblanks = PlanPacedVBlanks(app, state.clock, uncapped_ff, clock_dt_ns, plan);
         if (ShouldSleepBeforePacedStep(vblanks, uncapped_ff, plan))
         {
-            const std::int64_t sleep_ns =
-                std::clamp<std::int64_t>(plan.time_to_next_tick_ns, 0, clock.VBlankDurationNs());
+            const std::int64_t sleep_ns = std::clamp<std::int64_t>(plan.time_to_next_tick_ns, 0,
+                                                                   state.clock.VBlankDurationNs());
             SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
             continue;
         }
-        RouterOutput router{};
-        const Pads step_pads = PollAndLatchPacedInput(app, latched_port1, router);
-        const VBlankStep step = StepBatch(app, machine, step_pads, vblanks, false);
-        if (!step.running)
+        if (!StepAndPresentPacedHostFrame(app, machine, state, plan, uncapped_ff, vblanks,
+                                          sim_start, started))
         {
             break;
         }
-        latched_port1 = step.presented ? 0U : latched_port1;
-        MaybeRestoreSuspendState(app, machine, suspend_restore_pending);
-        const FrameSample sample = PresentPacedFrame(clock, plan, uncapped_ff, vblanks,
-                                                     step.presented, sim_start, prev_frame_tp);
-        FinishPacedVBlank(app, step, router, sample);
-        LogFirstFrame(first_frame, step.presented, started);
     }
 }
 

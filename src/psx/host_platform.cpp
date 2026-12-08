@@ -32,7 +32,7 @@ void GpuPrepareForSurfaceChange();
 extern "C"
 {
     std::intptr_t VSyncCallbacks(int ch, void (*f)());
-    int GetVideoMode(void);
+    long GetVideoMode(void);
 }
 
 // NOLINTEND(readability-identifier-naming)

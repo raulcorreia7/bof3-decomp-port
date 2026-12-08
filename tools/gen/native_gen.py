@@ -43,6 +43,124 @@ D_ADDR_RE = re.compile(r"^D_([0-9A-F]{8})$")
 GAP_ADDR_RE = re.compile(r"^s_gap_([0-9A-Fa-f]{8})$")
 FUNC_ADDR_RE = re.compile(r"^func_([0-9A-F]{8})$")
 
+# Resident decomp functions replaced by native port implementations in src/game/.
+PORT_RESIDENT_FUNCS: frozenset[str] = frozenset({"LZ77_DecodeBegin", "LZ77_DecodeStep"})
+
+# Upstream resident C units that cast a raw PS1 address macro directly to a pointer
+# instead of using MEM_PTR(). Wrapped cleanly until upstreamed to bof3-decomp.
+RESIDENT_ADDR_MACRO_WRAPS: dict[str, tuple[str, str, str]] = {
+    "src/engine/area/map/area_scene_record.c": (
+        "engine/slus/slus.h",
+        "SCENE_TABLE_BASE",
+        "MEM_PTR(u8, PSX_ARENA_SCENES)",
+    ),
+    "src/engine/ui/message/ui_message_get_text.c": (
+        "engine/slus/slus.h",
+        "RESOURCE_TABLE_BASE",
+        "MEM_PTR(u8, 0x8001A000u)",
+    ),
+}
+
+# Upstream resident C units with 32-bit pointer-stride arithmetic on grown 64-bit structs.
+# Replaced cleanly until upstreamed to bof3-decomp.
+RESIDENT_PORTABLE_OVERRIDES: dict[str, str] = {
+    "src/engine/area/map/area_cell_reset_packet_lists.c": (
+        '#include "engine/slus/slus.h"\n'
+        "\n"
+        "void Area_CellResetPacketLists(void) {\n"
+        "    u32 level;\n"
+        "    s32 row;\n"
+        "\n"
+        "    level = g_GfxBufferIndex & BYTE_MASK;\n"
+        "    for (row = 0; row < AREA_CELL_GRID_ROWS; ++row) {\n"
+        "        g_AreaCellPacketLists[row][level].head     = NULL;\n"
+        "        g_AreaCellPacketLists[row][level].tail     = (P_TAG*)&g_AreaCellPacketLists[row][level];\n"
+        "        g_AreaCellPacketLists[row][level + 2].head = NULL;\n"
+        "        g_AreaCellPacketLists[row][level + 2].tail = (P_TAG*)&g_AreaCellPacketLists[row][level + 2];\n"
+        "    }\n"
+        "}\n"
+    ),
+}
+
+
+# Upstream resident C units with hardcoded 32-bit Actor struct offsets/strides.
+# Patched into build/resident_wrappers/ until upstreamed to bof3-decomp.
+RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {
+    "src/engine/actor/motion/actor_turn.c": [
+        (
+            "Area_MoveActorRoute((ScriptState*)((u8*)entity + 0x74),",
+            "Area_MoveActorRoute((ScriptState*)&entity->interaction_flags,",
+        ),
+    ],
+    "src/engine/area/map/area_move_route.c": [
+        (
+            "slot  = (-((u32)((u8*)g_CurrentActor - (u8*)g_PartyActors) * 0xD79435E5u)) >> 3;",
+            "slot  = (u32)(g_CurrentActor - g_PartyActors);",
+        ),
+    ],
+    "src/engine/area/map/area_cell_draw_ring.c": [
+        (
+            "#define SCRATCH_AT(type, off) ((type*)((u8*)&g_ScratchPad + (off)))",
+            "#define SCRATCH_AT(type, off) SP_PTR(type, off)",
+        ),
+    ],
+    "src/engine/area/map/area_scene_draw.c": [
+        (
+            "D_80147D0C[panel].depth     = *(s32*)(obj + 0x60) | WORD_SIGN_BIT;",
+            "*(s32*)&D_80147D08[panel].z = ((Actor*)obj)->screen_depth | WORD_SIGN_BIT;",
+        ),
+        (
+            "MATH_SwapVectors((Vec3S32*)&D_80147D08[other], (Vec3S32*)&D_80147D08[other - 1]);",
+            "{ PanelSortItem tmp_ = D_80147D08[other]; D_80147D08[other] = D_80147D08[other - 1]; D_80147D08[other - 1] = tmp_; }",
+        ),
+        (
+            "if (D_80147D0C[row].depth < 0) {",
+            "if ((*(s32*)&D_80147D08[row].z) < 0) {",
+        ),
+    ],
+}
+
+
+def write_resident_addr_wrappers(
+    units: list[dict], gen_dir: Path, file_overrides: dict[str, str]
+) -> None:
+    """Wrap resident units that cast raw PS1 address macros or assume 32-bit struct strides."""
+    wrap_dir = gen_dir / "resident_wrappers"
+    wrap_dir.mkdir(parents=True, exist_ok=True)
+    for u in units:
+        stem = Path(u["key"]).stem
+        override_body = RESIDENT_PORTABLE_OVERRIDES.get(u["key"])
+        if override_body is not None:
+            wrap_path = wrap_dir / f"res_{stem}.c"
+            write_if_changed(wrap_path, override_body)
+            file_overrides[u["file"]] = wrap_path.as_posix()
+            continue
+        patches = RESIDENT_SOURCE_PATCHES.get(u["key"])
+        if patches is not None:
+            src_text = Path(file_overrides.get(u["file"], u["file"])).read_text()
+            for old, new in patches:
+                assert old in src_text, f"Missing expected patch target in {u['key']}: {old}"
+                src_text = src_text.replace(old, new)
+            wrap_path = wrap_dir / f"res_{stem}.c"
+            write_if_changed(wrap_path, src_text)
+            file_overrides[u["file"]] = wrap_path.as_posix()
+            continue
+        spec = RESIDENT_ADDR_MACRO_WRAPS.get(u["key"])
+        if spec is None:
+            continue
+        hdr, macro, repl = spec
+        include_target = file_overrides.get(u["file"], u["file"])
+        wrap_path = wrap_dir / f"res_{stem}.c"
+        body = (
+            f'#include "{hdr}"\n'
+            f"#undef {macro}\n"
+            f"#define {macro} {repl}\n"
+            f'#include "{include_target}"\n'
+        )
+        write_if_changed(wrap_path, body)
+        file_overrides[u["file"]] = wrap_path.as_posix()
+
+
 # Pointer-bearing / grown-struct resident & battle BSS globals:
 # (ps1_base, ps1_size_32bit, c_name, c_decl)
 GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
@@ -55,8 +173,9 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x80143B40, 4 * 0x80, "g_SysThreads", "Thread g_SysThreads[SYS_THREAD_COUNT];"),
     (0x80143D40, 0x04, "g_SysCurrentThread", "Thread* g_SysCurrentThread;"),
     (0x80143E68, 0x04, "g_GfxCurrentBuffer", "GfxFrame* g_GfxCurrentBuffer;"),
+    (0x80143F48, 0x80, "g_ScrollActor", "ScrollActor g_ScrollActor;"),
     (0x8014598C, 0x04, "g_GfxPrimCursor", "u8* g_GfxPrimCursor;"),
-    (0x801459D0, 6 * 0x04, "g_GfxOTHeads", "u32* g_GfxOTHeads[GFX_LAYER_COUNT];"),
+    (0x801459D0, 8 * 0x04, "g_GfxOTHeads", "u32* g_GfxOTHeads[GFX_LAYER_COUNT];"),
     (0x801459F4, 0x04, "g_SceneActorDefs", "u8* g_SceneActorDefs;"),
     (0x801459F8, 0x04, "g_SysSectorBuffer", "void* g_SysSectorBuffer;"),
     (0x80145BD4, 16 * 0x0C, "g_PaletteFades", "PaletteFade g_PaletteFades[PALETTE_FADE_COUNT];"),
@@ -72,6 +191,7 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x8014686C, 0x04, "g_SceneFlags", "u32* g_SceneFlags;"),
     (0x80146884, 0x04, "g_CurrentActor", "Actor* g_CurrentActor;"),
     (0x80146888, 34 * 0x98, "g_ActorPool", "ActorPool g_ActorPool;"),
+    (0x80147CFC, 108 * 0x0C, "D_80147CFC", "PanelSortItem D_80147CFC[108];"),
     (0x80148208, 0x04, "g_ScriptWorkRecord", "Actor* g_ScriptWorkRecord;"),
     (0x80148210, 0x04, "g_ScriptState", "ScriptState* g_ScriptState;"),
     (0x80148214, 30 * 0x04, "g_AreaDrawActors", "Actor* g_AreaDrawActors[30];"),
@@ -114,6 +234,20 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x80143C33: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x2B"),
     0x80143C40: ("g_SysThreads", "2 * sizeof(Thread)"),
     0x80143C90: ("g_SysThreads", "2 * sizeof(Thread) + offsetof(Thread, tail) + 0x08"),
+    # ScrollActor (g_ScrollActor at 0x80143F48; prefix < 0x4C handled in _resolve_bss_target)
+    0x80143FBC: ("g_ScrollActor", "offsetof(ScrollActor, script_state)"),
+    0x80143FBD: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 1"),
+    0x80143FBE: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 2"),
+    0x80143FBF: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 3"),
+    0x80143FC0: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 4"),
+    0x80143FC1: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 5"),
+    0x80143FC2: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 6"),
+    0x80143FC3: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 7"),
+    0x80143FC4: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 8"),
+    0x80143FC6: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 0x0A"),
+    # GfxOTHeads[8] (0x801459D0..0x801459EF)
+    0x801459D0: ("g_GfxOTHeads", "0"),
+    0x801459E8: ("g_GfxOTHeads", "6 * sizeof(u32*)"),
     # GameState (g_Game at 0x80145E90)
     0x80145E90: ("g_Game", "0"),
     0x80145E91: ("g_Game", "1"),
@@ -169,15 +303,21 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x801463D8: ("g_Battle", "offsetof(BattleState, pending_status)"),
     # ActorPool (g_ActorPool at 0x80146888)
     0x80146888: ("g_ActorPool", "0"),
+    0x801468C0: ("g_ActorPool", "offsetof(Actor, pos.y)"),
+    0x801468E4: ("g_ActorPool", "offsetof(Actor, tint)"),
     0x80146900: ("g_ActorPool", "offsetof(Actor, move_mode)"),
     0x80146904: ("g_ActorPool", "offsetof(Actor, message_id)"),
     0x80146908: ("g_ActorPool", "offsetof(Actor, walk_dest_x)"),
     0x8014690C: ("g_ActorPool", "offsetof(Actor, walk_dest_y)"),
     0x80146910: ("g_ActorPool", "offsetof(Actor, best_dist_sq)"),
-    0x8014691C: ("g_ActorPool", "offsetof(Actor, best_dist_sq) + 0x0C"),
+    0x80146914: ("g_ActorPool", "offsetof(Actor, ext)"),
+    0x80146918: ("g_ActorPool", "offsetof(Actor, ext) + 4"),
+    0x8014691C: ("g_ActorPool", "offsetof(Actor, action_index)"),
     0x80147A58: ("g_ActorPool", "offsetof(ActorPool, split.party)"),
     0x80147A8C: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.x)"),
     0x80147A90: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.y)"),
+    # PanelSortItem[108] (D_80147CFC at 0x80147CFC)
+    0x80147D08: ("D_80147CFC", "sizeof(PanelSortItem)"),
     # MenuPanelTask[22]
     0x80148334: ("g_UIPanelTasks", "0x04"),
     0x8014833A: ("g_UIPanelTasks", "0x0A"),
@@ -295,6 +435,7 @@ def write_overlay_prefix_headers(
     # Also check resident variable names so we never collide with resident
     res_files = [Path(u["file"]) for u in units if u["image"] in resident_images]
     res_funcs, res_vars, _ = scan_c_definitions(res_files, sdk, decomp_src)
+    res_funcs |= PORT_RESIDENT_FUNCS
     res_all = res_funcs | res_vars | {c for _, _, c, _ in GROWN_GLOBALS}
 
     # Keep single-owner overlay data unprefixed if it's NOT g_AreaLoad / D_801Fxxxx
@@ -333,6 +474,256 @@ def write_overlay_prefix_headers(
     return meta
 
 
+_AREA_IMG_RE = re.compile(r"^emi/world\d+/area(\d+)/")
+_SCENA_IMG_RE = re.compile(r"^emi/scenario/scena(\d{2})/00$")
+_PTR_TABLE_TYPE_RE = re.compile(r"\b(?:Callback|SceneActorCallback|ScenarioCallbacks)\b|\*\s*$")
+
+
+def _scan_area_load_slots(decomp: Path) -> dict[int, tuple[str, int]]:
+    """Parse g_AreaLoads[area_id] -> (D_xxxxxxxx, addr) from actor_owner_run_data_2.c."""
+    path = decomp / "src/engine/slus/actor_owner_run_data_2.c"
+    if not path.is_file():
+        return {}
+    txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
+    m = re.search(r"\bg_AreaLoads\[\d+\]\s*=\s*\{(.*?)\};", txt, re.S)
+    if not m:
+        return {}
+    out: dict[int, tuple[str, int]] = {}
+    for aid, entry in enumerate(x.strip() for x in m.group(1).split(",") if x.strip()):
+        dm = re.search(r"\bD_(801[CEFD][0-9A-F]{4})\b", entry)
+        if dm:
+            addr = int(dm.group(1), 16)
+            if addr >= 0x801CE400:
+                out[aid] = (f"D_{dm.group(1)}", addr)
+    return out
+
+
+def _scan_scenario_table_slots(decomp: Path) -> dict[int, list[tuple[str, int]]]:
+    """Parse D_801CD4C0[20] and D_801CD510[20] per-scenario window slots from game/00/data.c."""
+    path = decomp / "src/engine/game/00/data.c"
+    if not path.is_file():
+        return {}
+    txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
+    out: dict[int, list[tuple[str, int]]] = defaultdict(list)
+    seen: dict[int, set[str]] = defaultdict(set)
+    for tbl in ("D_801CD4C0", "D_801CD510"):
+        m = re.search(rf"\b{tbl}\[20\]\s*=\s*\{{(.*?)\}};", txt, re.S)
+        if not m:
+            continue
+        for sid, entry in enumerate(x.strip() for x in m.group(1).split(",") if x.strip()):
+            dm = re.search(r"\bD_(801[CEFD][0-9A-F]{4})\b", entry)
+            if not dm:
+                continue
+            sym = f"D_{dm.group(1)}"
+            addr = int(dm.group(1), 16)
+            if addr >= 0x801CE400 and sym not in seen[sid]:
+                seen[sid].add(sym)
+                out[sid].append((sym, addr))
+    return out
+
+
+def _is_pointer_table_decl(raw_no_comments: str, var_name: str) -> bool:
+    """Return True when var_name is declared as a pointer-array / callback-table at file scope."""
+    for m in FN_PTR_VAR_RE.finditer(raw_no_comments):
+        if m.group(2) == var_name:
+            return True
+    for m in VAR_DEF_RE.finditer(raw_no_comments):
+        if m.group(2) != var_name:
+            continue
+        head = m.group(1)
+        prefix = head[: head.rfind(var_name)].strip()
+        if _PTR_TABLE_TYPE_RE.search(prefix):
+            return True
+    return False
+
+
+_NON_DEF_VAR_RE = re.compile(
+    r"\b(?:extern|typedef|return|if|else|for|while|switch|goto|case|default)\b"
+)
+
+
+def _collect_scena_interior_targets(
+    img: str,
+    h: image_headers.ImageHeader,
+    func_names: set[str],
+    exact_addrs: set[int],
+    scena_table_slots: dict[int, list[tuple[str, int]]],
+    sdk: set[str],
+) -> list[tuple[str, str, int]]:
+    sm = _SCENA_IMG_RE.match(img)
+    if not sm:
+        return []
+    sid = int(sm.group(1))
+    sorted_data = [
+        (a, n)
+        for a, n in sorted(h.data)
+        if not n.startswith("jtbl_") and n not in func_names and n not in sdk
+    ]
+    out: list[tuple[str, str, int]] = []
+    for slot_sym, slot_addr in scena_table_slots.get(sid, []):
+        if slot_addr in exact_addrs:
+            continue
+        prev = [(a, n) for a, n in sorted_data if a < slot_addr]
+        if not prev:
+            continue
+        pa, pn = prev[-1]
+        diff = slot_addr - pa
+        if diff > 0 and (diff % 4) == 0:
+            out.append((slot_sym, pn, diff // 4))
+    return out
+
+
+def _collect_overlay_wrapper_targets(
+    img_dir: Path, ov_meta: dict[str, dict], sdk: set[str], decomp: Path | None
+) -> tuple[
+    dict[str, set[str]],
+    dict[str, list[tuple[str, str]]],
+    dict[str, tuple[str, int]],
+    dict[str, list[tuple[str, str, int]]],
+]:
+    window_slot_syms = _scan_window_slot_syms(decomp) if decomp is not None else {}
+    addr_to_win_slot = {addr: sym for sym, addr in window_slot_syms.items()}
+    area_load_slots = _scan_area_load_slots(decomp) if decomp is not None else {}
+    scena_table_slots = _scan_scenario_table_slots(decomp) if decomp is not None else {}
+
+    wanted_by_img: dict[str, set[str]] = {}
+    exact_data_by_img: dict[str, list[tuple[str, str]]] = {}
+    area_slot_by_img: dict[str, tuple[str, int]] = {}
+    scena_interior_by_img: dict[str, list[tuple[str, str, int]]] = {}
+    for img, info in ov_meta.items():
+        h = image_headers.load(img_dir, img)
+        ext = set(info["funcs"]) | set(info.get("unprefixed_funcs", []))
+        func_names = {n for _, _, n in h.funcs}
+        wanted_by_img[img] = {n for _, _, n in h.funcs if n not in ext and n not in sdk}
+        exact_list = [
+            (addr_to_win_slot[a], n)
+            for a, n in sorted(h.data)
+            if a in addr_to_win_slot
+            and not n.startswith("jtbl_")
+            and n not in func_names
+            and n not in sdk
+        ]
+        exact_data_by_img[img] = exact_list
+        exact_addrs = {a for a, n in h.data if a in addr_to_win_slot and n not in func_names}
+
+        am = _AREA_IMG_RE.match(img)
+        if am and int(am.group(1)) in area_load_slots:
+            area_slot_by_img[img] = area_load_slots[int(am.group(1))]
+
+        interior = _collect_scena_interior_targets(
+            img, h, func_names, exact_addrs, scena_table_slots, sdk
+        )
+        if interior:
+            scena_interior_by_img[img] = interior
+
+        info["static_fn_slots"] = {}
+        info["window_bindings"] = []
+    return wanted_by_img, exact_data_by_img, area_slot_by_img, scena_interior_by_img
+
+
+def _find_tu_defined_vars(txt: str) -> set[str]:
+    defined_vars: set[str] = set()
+    for rx in (VAR_DEF_RE, FN_PTR_VAR_RE):
+        for m in rx.finditer(txt):
+            head = m.group(1)
+            vname = m.group(2)
+            if not _NON_DEF_VAR_RE.search(head[: head.rfind(vname)]):
+                defined_vars.add(vname)
+    return defined_vars
+
+
+def _find_tu_static_funcs(txt: str, wanted: set[str], exported: set[str]) -> list[str]:
+    if not wanted:
+        return []
+    static_fwds = {m.group(1) for m in STATIC_FWD_RE.finditer(txt)}
+    found: list[str] = []
+    seen: set[str] = set()
+    for m in FN_DEF_RE.finditer(txt):
+        head, name = m.group(1), m.group(2)
+        if name not in wanted or name in exported or name in seen:
+            continue
+        if STATIC_OR_EXTERN_RE.search(head[: head.rfind(name)]) or name in static_fwds:
+            seen.add(name)
+            found.append(name)
+    return found
+
+
+def _find_tu_window_bindings(
+    txt: str,
+    exact_targets: list[tuple[str, str]],
+    area_target: tuple[str, int] | None,
+    scena_targets: list[tuple[str, str, int]],
+    bound: set[str],
+) -> list[tuple[str, str, int]]:
+    if not exact_targets and area_target is None and not scena_targets:
+        return []
+    defined_vars = _find_tu_defined_vars(txt)
+    bindings: list[tuple[str, str, int]] = []
+    for slot_sym, var_name in exact_targets:
+        if var_name in defined_vars and slot_sym not in bound:
+            bound.add(slot_sym)
+            bindings.append((slot_sym, var_name, 0))
+    if area_target is not None and area_target[0] not in bound:
+        slot_sym = area_target[0]
+        if "g_AreaLoad" in defined_vars and re.search(r"\bAreaLoad\s+g_AreaLoad\b", txt):
+            bound.add(slot_sym)
+            bindings.append((slot_sym, "g_AreaLoad", 0))
+        elif slot_sym in defined_vars:
+            bound.add(slot_sym)
+            bindings.append((slot_sym, slot_sym, 0))
+    for slot_sym, parent_name, ptr_idx in scena_targets:
+        if (
+            slot_sym not in bound
+            and parent_name in defined_vars
+            and _is_pointer_table_decl(txt, parent_name)
+        ):
+            bound.add(slot_sym)
+            bindings.append((slot_sym, parent_name, ptr_idx))
+    return bindings
+
+
+def _emit_static_wrapper_file(
+    wrap_path: Path,
+    src_path: Path,
+    pref: str,
+    found_static: list[str],
+    found_bindings: list[tuple[str, str, int]],
+    meta_entry: dict,
+    exported: set[str],
+) -> None:
+    lines = [
+        "/* Generated by tools/gen.py; never edit. Exports static overlay entry points and window data. */",
+    ]
+    if found_bindings:
+        lines.append("#include <stddef.h>")
+    lines.append(f'#include "{src_path.as_posix()}"')
+    for fn in found_static:
+        slot_sym = f"{pref}slot_{fn}"
+        meta_entry["static_fn_slots"][fn] = slot_sym
+        exported.add(fn)
+        lines.append(f"const void* const {slot_sym} = (const void*)&{fn};")
+    for slot_sym, var_name, ptr_idx in found_bindings:
+        dptr_sym = f"{pref}dptr_{slot_sym}"
+        dsz_sym = f"{pref}dsz_{slot_sym}"
+        meta_entry["window_bindings"].append([slot_sym, dptr_sym, dsz_sym])
+        if ptr_idx == 0:
+            lines.append(f"const void* const {dptr_sym} = (const void*)&{var_name};")
+            lines.append(
+                f"const size_t {dsz_sym} = sizeof({var_name}) <= 0x200u ? sizeof({var_name}) : 0x200u;"
+            )
+        else:
+            off = f"({ptr_idx}u * sizeof(void*))"
+            lines.append(
+                f"const void* const {dptr_sym} = (const void*)((const char*)&{var_name} + {off});"
+            )
+            lines.append(
+                f"const size_t {dsz_sym} = sizeof({var_name}) > {off} "
+                f"? ((sizeof({var_name}) - {off}) <= 0x200u ? (sizeof({var_name}) - {off}) : 0x200u) "
+                f": 0u;"
+            )
+    write_if_changed(wrap_path, "\n".join(lines) + "\n")
+
+
 def write_static_fn_wrappers(
     units: list[dict],
     res_set: set[str],
@@ -340,58 +731,48 @@ def write_static_fn_wrappers(
     ov_meta: dict[str, dict],
     sdk: set[str],
     decomp_src: Path | None = None,
+    decomp: Path | None = None,
 ) -> dict[str, str]:
-    """Generate thin .c wrappers for overlay TUs that define static functions listed in symbols."""
-    img_dir = gen_dir / "images"
+    """Generate thin .c wrappers for overlay TUs exporting static functions and window data slots."""
     wrap_dir = gen_dir / "static_wrappers"
     wrap_dir.mkdir(parents=True, exist_ok=True)
     file_overrides: dict[str, str] = {}
 
-    wanted_by_img: dict[str, set[str]] = {}
-    for img, info in ov_meta.items():
-        h = image_headers.load(img_dir, img)
-        ext = set(info["funcs"]) | set(info.get("unprefixed_funcs", []))
-        wanted_by_img[img] = {n for _, _, n in h.funcs if n not in ext and n not in sdk}
-        info["static_fn_slots"] = {}
-
+    wanted_by_img, exact_data_by_img, area_slot_by_img, scena_interior_by_img = (
+        _collect_overlay_wrapper_targets(gen_dir / "images", ov_meta, sdk, decomp)
+    )
     exported_by_img: dict[str, set[str]] = defaultdict(set)
+    bound_slots_by_img: dict[str, set[str]] = defaultdict(set)
     for idx, u in enumerate(units):
         img = u["image"]
         if img in res_set or img not in ov_meta:
             continue
-        wanted = wanted_by_img.get(img)
-        if not wanted:
+        wanted = wanted_by_img.get(img, set())
+        exact_targets = exact_data_by_img.get(img, [])
+        area_target = area_slot_by_img.get(img)
+        scena_targets = scena_interior_by_img.get(img, [])
+        if not wanted and not exact_targets and area_target is None and not scena_targets:
             continue
         src_path = Path(u["file"])
-        src_root = decomp_src or src_path.parent
-        raw = _read_with_inc_c(src_path, src_root, set())
+        raw = _read_with_inc_c(src_path, decomp_src or src_path.parent, set())
         txt = COMMENT_RE.sub(" ", raw)
-        static_fwds = {m.group(1) for m in STATIC_FWD_RE.finditer(txt)}
-        found_static: list[str] = []
-        seen_local: set[str] = set()
-        for m in FN_DEF_RE.finditer(txt):
-            head = m.group(1)
-            name = m.group(2)
-            if name not in wanted or name in exported_by_img[img] or name in seen_local:
-                continue
-            prefix_part = head[: head.rfind(name)]
-            if STATIC_OR_EXTERN_RE.search(prefix_part) or name in static_fwds:
-                seen_local.add(name)
-                found_static.append(name)
-        if not found_static:
+        found_static = _find_tu_static_funcs(txt, wanted, exported_by_img[img])
+        found_bindings = _find_tu_window_bindings(
+            txt, exact_targets, area_target, scena_targets, bound_slots_by_img[img]
+        )
+        if not found_static and not found_bindings:
             continue
         pref = ov_meta[img]["prefix"]
-        lines = [
-            "/* Generated by tools/gen.py; never edit. Exports static overlay entry points. */",
-            f'#include "{src_path.as_posix()}"',
-        ]
-        for fn in found_static:
-            slot_sym = f"{pref}slot_{fn}"
-            ov_meta[img]["static_fn_slots"][fn] = slot_sym
-            exported_by_img[img].add(fn)
-            lines.append(f"const void* const {slot_sym} = (const void*)&{fn};")
         wrap_path = wrap_dir / f"{pref}{idx}_{src_path.stem}.c"
-        write_if_changed(wrap_path, "\n".join(lines) + "\n")
+        _emit_static_wrapper_file(
+            wrap_path,
+            src_path,
+            pref,
+            found_static,
+            found_bindings,
+            ov_meta[img],
+            exported_by_img[img],
+        )
         file_overrides[u["file"]] = wrap_path.as_posix()
 
     return file_overrides
@@ -975,6 +1356,9 @@ def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
     """Map a PS1 BSS/arena address to (base_symbol, offset)."""
     if addr in GROWN_SUBFIELD_MAP:
         return GROWN_SUBFIELD_MAP[addr]
+    # Check if addr falls inside ScrollActor before 0x80143F94 (all offsets < 0x4C are identical!)
+    if 0x80143F48 <= addr < 0x80143F94:
+        return ("g_ScrollActor", addr - 0x80143F48)
     # Check if addr falls inside BattleState before 0x8014637C (all offsets < 0x9C are identical!)
     if 0x801462E0 <= addr < 0x8014637C:
         return ("g_Battle", addr - 0x801462E0)
@@ -1054,6 +1438,7 @@ def _emit_resident_bss_c(
         '#include "common.h"',
         '#include "area/area.h"',
         '#include "area/map.h"',
+        '#include "engine/area/map/map.h"',
         '#include "battle/records.h"',
         '#include "game/game.h"',
         '#include "game/state.h"',
@@ -1096,7 +1481,7 @@ def _emit_resident_bss_c(
     aliased_bases = {base for _, base, _ in alias_entries}
     for _, _, cname, decl in GROWN_GLOBALS:
         if cname in aliased_bases:
-            init = "0" if "*" in decl else "{0}"
+            init = "0" if ("*" in decl and "[" not in decl) else "{0}"
             lines.append(f"{decl.rstrip(';')} BOF3_BSS_SLAB_ATTR = {init};")
         else:
             lines.append(decl)
@@ -1365,6 +1750,7 @@ def generate_native_sources(
 
     res_c_files = [Path(u["file"]) for u in units if u["image"] in res_set]
     res_def_funcs, res_def_vars, _ = scan_c_definitions(res_c_files, sdk, decomp / "src")
+    res_def_funcs |= PORT_RESIDENT_FUNCS
     res_defined = res_def_funcs | res_def_vars
     ov_unprefixed_vars = {v for info in ov_meta.values() for v in info.get("unprefixed_vars", [])}
     ov_unprefixed_funcs = {f for info in ov_meta.values() for f in info.get("unprefixed_funcs", [])}
@@ -1612,6 +1998,7 @@ def _collect_program_image_entries(
         def_funcs = set(info["funcs"])
         unpref_funcs = set(info.get("unprefixed_funcs", []))
         static_slots: dict[str, str] = info.get("static_fn_slots", {})
+        window_bindings: list[list[str]] = info.get("window_bindings", [])
         def_vars = set(info["vars"])
         fns: list[tuple[int, int, str, str | None, str | None]] = []
         for a, sz, n in sorted(h.funcs):
@@ -1625,15 +2012,26 @@ def _collect_program_image_entries(
                 fns.append((a, sz, pref + n, None, static_slots[n]))
         sorted_addrs = sorted({a for a, _ in h.data} | {a for a, _, _ in h.funcs} | {h.code[1]})
         addr_index = {a: i for i, a in enumerate(sorted_addrs)}
-        bindings = [
-            (
-                addr_to_win_slot[a],
-                pref + n,
-                _binding_copy_size(a, n, sorted_addrs, addr_index),
-            )
-            for a, n in sorted(h.data)
-            if n in def_vars and a in addr_to_win_slot
-        ]
+        bindings: list[tuple[str, str | None, int, str | None, str | None]] = []
+        bound_win_slots: set[str] = set()
+        for slot_sym, dptr_sym, dsz_sym in window_bindings:
+            bound_win_slots.add(slot_sym)
+            bindings.append((slot_sym, None, 0, dptr_sym, dsz_sym))
+        for a, n in sorted(h.data):
+            if a not in addr_to_win_slot:
+                continue
+            slot_sym = addr_to_win_slot[a]
+            if slot_sym not in bound_win_slots and n in def_vars:
+                bound_win_slots.add(slot_sym)
+                bindings.append(
+                    (
+                        slot_sym,
+                        pref + n,
+                        _binding_copy_size(a, n, sorted_addrs, addr_index),
+                        None,
+                        None,
+                    )
+                )
         begin, end = h.code
         images_out.append(
             {
@@ -1662,15 +2060,26 @@ def _emit_program_images_cpp(
     )
 
     fn_decls = sorted({sym for img in images_out for _, _, _, sym, _ in img["funcs"] if sym})
-    slot_decls = sorted({slot for img in images_out for _, _, _, _, slot in img["funcs"] if slot})
+    slot_decls = sorted(
+        {slot for img in images_out for _, _, _, _, slot in img["funcs"] if slot}
+        | {dptr for img in images_out for _, _, _, dptr, _ in img["bindings"] if dptr}
+    )
+    dsz_decls = sorted({dsz for img in images_out for _, _, _, _, dsz in img["bindings"] if dsz})
     var_decls = sorted(
-        {sym for img in images_out for dest, src, _ in img["bindings"] for sym in (dest, src)}
+        {
+            sym
+            for img in images_out
+            for dest, src, _, _, _ in img["bindings"]
+            for sym in (dest, src)
+            if sym
+        }
     )
 
     lines = [
         "// Generated by tools/gen.py; never edit.",
         '#include "engine/images.h"',
         "",
+        "#include <cstddef>",
         "#include <cstdint>",
         "",
         'extern "C" {',
@@ -1679,6 +2088,8 @@ def _emit_program_images_cpp(
         lines.append(f"void {fn}(void);")
     for slot in slot_decls:
         lines.append(f"extern const void* const {slot};")
+    for dsz in dsz_decls:
+        lines.append(f"extern const std::size_t {dsz};")
     for var in var_decls:
         lines.append(f"extern std::uint8_t {var}[];")
     lines += ["}", "", "namespace bof3::generated {", "", "namespace {", ""]
@@ -1697,8 +2108,11 @@ def _emit_program_images_cpp(
             lines += ["};", ""]
         if img["bindings"]:
             lines.append(f"const engine::OverlayDataBinding kImageBinds{idx}[] = {{")
-            for dest, src, sz in img["bindings"]:
-                lines.append(f"    {{{dest}, {src}, 0x{sz:X}u}},")
+            for dest, src, sz, dptr, dsz in img["bindings"]:
+                if dptr is not None and dsz is not None:
+                    lines.append(f"    {{{dest}, nullptr, 0u, &{dptr}, &{dsz}}},")
+                else:
+                    lines.append(f"    {{{dest}, {src}, 0x{sz:X}u, nullptr, nullptr}},")
             lines += ["};", ""]
 
     lines.append("const engine::ProgramImage kImages[] = {")

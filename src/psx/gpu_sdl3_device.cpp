@@ -734,22 +734,10 @@ void ApplyDisplayPendingChanges()
     }
     ApplyPendingInternalRes();
     if (ActiveGpu().cur_disp_w != ActiveGpu().disp_w ||
-        ActiveGpu().cur_disp_h != ActiveGpu().disp_h ||
-        (ActiveGpu().window != nullptr && !ActiveGpu().window_visible))
+        ActiveGpu().cur_disp_h != ActiveGpu().disp_h)
     {
-        if (ActiveGpu().window != nullptr && !ActiveGpu().window_visible)
-        {
-            SetWindowSizeInPixels(kDefaultWindowWidth, kDefaultWindowHeight);
-        }
         ActiveGpu().cur_disp_w = ActiveGpu().disp_w;
         ActiveGpu().cur_disp_h = ActiveGpu().disp_h;
-    }
-    if (ActiveGpu().window != nullptr && !ActiveGpu().window_visible)
-    {
-        SDL_ShowWindow(ActiveGpu().window);
-        SDL_SyncWindow(ActiveGpu().window);
-        ActiveGpu().window_visible = true;
-        PollEvents();
     }
 }
 
@@ -992,6 +980,7 @@ extern "C"
         if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
         {
             ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device);
+            SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
         }
         if (ActiveGpu().pending_fullscreen || ActiveGpu().fullscreen)
         {

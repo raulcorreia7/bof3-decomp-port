@@ -64,8 +64,6 @@ void TestIndependentCdDrives()
     CdDrive drive_b;
     drive_a.AttachDisc(disc_a);
     drive_b.AttachDisc(disc_b);
-    drive_a.SetFastCdLoad(true);
-    drive_b.SetFastCdLoad(false);
 
     const CdLocation loc_a{.minute = 0x00U, .second = 0x02U, .sector = 0x03U, .track = 0U};
     const CdLocation loc_b{.minute = 0x00U, .second = 0x02U, .sector = 0x09U, .track = 0U};
@@ -81,7 +79,6 @@ void TestIndependentCdDrives()
 
     CHECK(res_a[2] == 0x03U && res_a[4] == 0x11U);
     CHECK(res_b[2] == 0x09U && res_b[4] == 0x22U);
-    CHECK(drive_a.FastCdLoadEnabled() && !drive_b.FastCdLoadEnabled());
 
     // Zero-alloc snapshot buffer reuse check
     std::vector<std::uint8_t> snap;

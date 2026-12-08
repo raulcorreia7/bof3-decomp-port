@@ -72,6 +72,7 @@ public:
     MemoryArenas();
 
     void Reset() noexcept;
+    void BindExternal(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
 
     [[nodiscard]] std::span<std::uint8_t> Region(ArenaId id) noexcept;
     [[nodiscard]] std::span<const std::uint8_t> Region(ArenaId id) const noexcept;

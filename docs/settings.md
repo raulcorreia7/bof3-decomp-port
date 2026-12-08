@@ -39,7 +39,6 @@ fast_forward_mode = "hold" # hold or toggle
 mute_fast_forward = true
 rewind_enabled = true
 rewind_buffer_mb = 64   # 32, 64, or 128
-fast_cd_load = true     # accelerate non-XA disc data reads in normal play
 glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
 turbo_confirm = false   # rapid-fire confirm button while held
 input_display = false   # on-screen controller input overlay

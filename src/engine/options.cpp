@@ -298,7 +298,6 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     const unsigned raw_rewind = PositiveSetting(table["gameplay"]["rewind_buffer_mb"]);
     out.rewind_buffer_mb =
         raw_rewind == 0U ? kDefaultRewindBufferMb : NormalizeRewindMb(raw_rewind);
-    out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(true);
     out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
     out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
     out.input_display = table["gameplay"]["input_display"].value_or(false);
@@ -597,7 +596,6 @@ void WriteGameplayTable(toml::table& table, const Settings& settings)
     gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
     gameplay.insert_or_assign("rewind_buffer_mb", static_cast<std::int64_t>(NormalizeRewindMb(
                                                       settings.rewind_buffer_mb)));
-    gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
     gameplay.insert_or_assign("glyph_style", NameOrFirst(kGlyphStyleNames, settings.glyph_style));
     gameplay.insert_or_assign("turbo_confirm", settings.turbo_confirm);
     gameplay.insert_or_assign("input_display", settings.input_display);

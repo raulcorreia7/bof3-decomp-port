@@ -283,13 +283,14 @@ void ApplyTurboConfirm(const Session& app, Pads& pads)
     }
 }
 
-Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample)
+Pads AfterVBlank(Session& app, const VBlankStep& step, bool display_presented,
+                 const FrameSample& sample)
 {
     app.vsyncs = static_cast<std::int64_t>(step.vsync);
     app.frame = step.frame;
     app.window.Poll();
     const RouterOutput router = app.input.PollRouter();
-    app.overlay.AfterVBlank(router, step.presented, sample);
+    app.overlay.AfterVBlank(router, display_presented, sample);
     Pads pads{.port1 = router.game_pad};
     ApplyTurboConfirm(app, pads);
     app.spu_log.Advance();
@@ -735,20 +736,20 @@ void RunGameUncapped(Session& app, Machine& machine, std::chrono::steady_clock::
             .gpu_tris = vs.gpu_triangles,
             .gpu_hazards = vs.gpu_hazard_flushes,
         };
-        pads = AfterVBlank(app, step, sample);
+        pads = AfterVBlank(app, step, step.presented, sample);
         LogFirstFrame(first_frame, step.presented, started);
     }
 }
 
 void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
-                         std::chrono::steady_clock::time_point present_start)
+                         std::chrono::steady_clock::time_point frame_start)
 {
     if (uncapped_ff || psx::GetVideoStats().driver_vsync)
     {
         return;
     }
     const auto spent_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                              std::chrono::steady_clock::now() - present_start)
+                              std::chrono::steady_clock::now() - frame_start)
                               .count();
     const std::int64_t sleep_ns =
         std::clamp<std::int64_t>(plan.time_to_next_tick_ns - spent_ns, 0, clock.VBlankDurationNs());
@@ -759,8 +760,7 @@ void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool unc
 }
 
 unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
-                          std::chrono::steady_clock::time_point sim_start,
-                          std::chrono::steady_clock::time_point prev_frame_tp, StepPlan& plan)
+                          std::int64_t dt_ns, StepPlan& plan)
 {
     clock.SetVideoStandard(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     if (uncapped_ff)
@@ -770,8 +770,6 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
     }
     const unsigned ff_speed = app.overlay.FastForwardSteps();
     clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
-    const auto dt_ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(sim_start - prev_frame_tp).count();
     plan = clock.Advance(dt_ns);
     return plan.vblanks;
 }
@@ -794,13 +792,59 @@ FrameSample CaptureFrameSample(float total_ms, float sim_ms, float present_ms, u
     };
 }
 
+bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPlan& plan)
+{
+    return vblanks == 0U && !uncapped_ff && !psx::GetVideoStats().driver_vsync &&
+           plan.time_to_next_tick_ns > 0;
+}
+
+FrameSample PresentPacedFrame(FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
+                              unsigned vblanks, std::chrono::steady_clock::time_point sim_start,
+                              std::chrono::steady_clock::time_point& prev_frame_tp)
+{
+    const auto present_start = std::chrono::steady_clock::now();
+    psx::PresentDisplay();
+    PaceDisplayIfNeeded(clock, plan, uncapped_ff, sim_start);
+    const auto after_tp = std::chrono::steady_clock::now();
+    const auto total_ms = static_cast<float>(
+        std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
+    const auto sim_ms = static_cast<float>(
+        std::chrono::duration<double, std::milli>(present_start - sim_start).count());
+    const auto present_ms = static_cast<float>(
+        std::chrono::duration<double, std::milli>(after_tp - present_start).count());
+    prev_frame_tp = after_tp;
+    return CaptureFrameSample(total_ms, sim_ms, present_ms, vblanks);
+}
+
+std::int64_t PacedClockDeltaNs(bool first_frame, const FrameClock& clock,
+                               std::chrono::steady_clock::time_point sim_start,
+                               std::chrono::steady_clock::time_point& prev_clock_tp)
+{
+    const std::int64_t dt_ns =
+        first_frame
+            ? clock.VBlankDurationNs()
+            : std::chrono::duration_cast<std::chrono::nanoseconds>(sim_start - prev_clock_tp)
+                  .count();
+    prev_clock_tp = sim_start;
+    return dt_ns;
+}
+
+void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_restore_pending)
+{
+    if (suspend_restore_pending && machine.CanSnapshot())
+    {
+        suspend_restore_pending = !TryRestoreSuspendState(app, machine);
+    }
+}
+
 void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     Pads pads;
     bool first_frame = true;
     bool suspend_restore_pending = true;
-    auto prev_frame_tp = std::chrono::steady_clock::now();
+    auto prev_clock_tp = std::chrono::steady_clock::now();
+    auto prev_frame_tp = prev_clock_tp;
     while (!psx::QuitRequested())
     {
         if (app.overlay.IsPaused())
@@ -808,40 +852,32 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
             clock.SetPaused(true);
             clock.Reset();
             app.overlay.StepPaused();
-            prev_frame_tp = std::chrono::steady_clock::now();
+            prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
             continue;
         }
         clock.SetPaused(false);
         const bool uncapped_ff = app.overlay.IsUncappedFastForward();
         const auto sim_start = std::chrono::steady_clock::now();
+        const std::int64_t clock_dt_ns =
+            PacedClockDeltaNs(first_frame, clock, sim_start, prev_clock_tp);
         StepPlan plan{};
-        const unsigned planned =
-            PlanPacedVBlanks(app, clock, uncapped_ff, sim_start, prev_frame_tp, plan);
-        const unsigned vblanks = (first_frame && planned == 0U) ? 1U : planned;
+        const unsigned vblanks = PlanPacedVBlanks(app, clock, uncapped_ff, clock_dt_ns, plan);
+        if (ShouldSleepBeforePacedStep(vblanks, uncapped_ff, plan))
+        {
+            const std::int64_t sleep_ns =
+                std::clamp<std::int64_t>(plan.time_to_next_tick_ns, 0, clock.VBlankDurationNs());
+            SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+            continue;
+        }
         const VBlankStep step = StepBatch(machine, app.digest_log, pads, vblanks, false);
         if (!step.running)
         {
             break;
         }
-        if (suspend_restore_pending && machine.CanSnapshot())
-        {
-            suspend_restore_pending = !TryRestoreSuspendState(app, machine);
-        }
-        const auto present_start = std::chrono::steady_clock::now();
-        psx::PresentDisplay();
-        PaceDisplayIfNeeded(clock, plan, uncapped_ff, present_start);
-        const auto after_tp = std::chrono::steady_clock::now();
-        const auto total_ms = static_cast<float>(
-            std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
-        const auto sim_ms = static_cast<float>(
-            std::chrono::duration<double, std::milli>(present_start - sim_start).count());
-        const auto present_ms = static_cast<float>(
-            std::chrono::duration<double, std::milli>(after_tp - present_start).count());
-        prev_frame_tp = after_tp;
-        VBlankStep display_step = step;
-        display_step.presented = true;
-        pads = AfterVBlank(app, display_step,
-                           CaptureFrameSample(total_ms, sim_ms, present_ms, vblanks));
+        MaybeRestoreSuspendState(app, machine, suspend_restore_pending);
+        const FrameSample sample =
+            PresentPacedFrame(clock, plan, uncapped_ff, vblanks, sim_start, prev_frame_tp);
+        pads = AfterVBlank(app, step, true, sample);
         LogFirstFrame(first_frame, step.presented, started);
     }
 }

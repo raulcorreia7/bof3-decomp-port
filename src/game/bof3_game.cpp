@@ -1,6 +1,7 @@
 #include "game/bof3_game.h"
 
 #include "game/emi_loader.h"
+#include "game/lz77.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
@@ -11,7 +12,14 @@
 #include <cstdint>
 #include <span>
 
+constexpr std::uint32_t kSlusBss1Ps1Base = 0x80140000U;
 constexpr std::size_t kSlusBss1Size = 0x9C00U;
+constexpr std::uint32_t kSlusBss2Ps1Base = 0x80183B78U;
+constexpr std::size_t kSlusBss2Size = 0x11C88U;
+constexpr std::uint32_t kGameBssPs1Base = 0x80195800U;
+constexpr std::size_t kGameBssSize = 0x38C00U;
+constexpr std::uint32_t kOverlayBssPs1Base = 0x801CE400U;
+constexpr std::size_t kOverlayBssSize = 0x30C00U;
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -21,6 +29,9 @@ extern "C"
     extern std::uint8_t bof3_psx_arenas[];
     extern std::uint8_t bof3_psx_scratchpad[];
     extern std::uint8_t bof3_slus_bss_1[kSlusBss1Size];
+    extern std::uint8_t bof3_slus_bss_2[kSlusBss2Size];
+    extern std::uint8_t bof3_game_bss[kGameBssSize];
+    extern std::uint8_t bof3_overlay_bss[kOverlayBssSize];
     extern const engine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
     void bof3_zero_resident_bss(void);
@@ -44,7 +55,13 @@ constexpr std::uint32_t kLogoMovieSectors = 1155;
 bool OnBoot(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
 {
     psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
-    psx::RegisterBssSlab(bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
+    psx::ActiveArenas()->Reset();
+    ResetLz77Decoder();
+    psx::ClearBssSlabs();
+    psx::RegisterBssSlab(kSlusBss1Ps1Base, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
+    psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));
+    psx::RegisterBssSlab(kGameBssPs1Base, bof3_game_bss, sizeof(bof3_game_bss));
+    psx::RegisterBssSlab(kOverlayBssPs1Base, bof3_overlay_bss, sizeof(bof3_overlay_bss));
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,

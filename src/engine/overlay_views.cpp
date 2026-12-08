@@ -823,9 +823,6 @@ bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
         changed |= DrawToggleRow("Mute During Fast-Forward",
                                  "Silence audio while speeding through battles or cutscenes",
                                  &settings.mute_fast_forward);
-        changed |= DrawToggleRow("Fast CD Loading",
-                                 "Accelerate non-audio disc reads for near-instant area/boot loads",
-                                 &settings.fast_cd_load);
         changed |= DrawToggleRow("Enable Rewind History",
                                  "Record delta snapshots for the F4 visual rewind bar",
                                  &settings.rewind_enabled);

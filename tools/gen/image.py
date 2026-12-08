@@ -15,6 +15,12 @@ from units import emit_images, load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK_UNITS = "src/engine/sdk/"
+PORT_REPLACED_UNITS = frozenset(
+    {
+        "src/engine/cd/lz77/lz77_decode_begin.c",
+        "src/engine/cd/lz77/lz77_decode_step.c",
+    }
+)
 SDK_SOURCE = re.compile(r"\bLIB(API|C|C2|CARD|CD|ETC|GPU|GTE|GS|MATH|PRESS|SND|SPU)\b")
 
 
@@ -40,7 +46,13 @@ def sdk_names(decomp: Path) -> set[str]:
 def cmd_units(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
-    units = [u for u in units if not u["key"].startswith(SDK_UNITS) and u["image"] != "exe/logo"]
+    units = [
+        u
+        for u in units
+        if not u["key"].startswith(SDK_UNITS)
+        and u["image"] != "exe/logo"
+        and u["key"] not in PORT_REPLACED_UNITS
+    ]
     folder = args.gen / "images"
     emit_images(decomp, folder)
     sdk = sdk_names(decomp)
@@ -52,13 +64,16 @@ def cmd_units(args: argparse.Namespace) -> None:
         else {}
     )
     file_overrides = (
-        native_gen.write_static_fn_wrappers(units, res_set, args.gen, ov_meta, sdk, decomp / "src")
+        native_gen.write_static_fn_wrappers(
+            units, res_set, args.gen, ov_meta, sdk, decomp / "src", decomp=decomp
+        )
         if args.overlays
         else {}
     )
     native_gen.write_if_changed(
         args.gen / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
     )
+    native_gen.write_resident_addr_wrappers(units, args.gen, file_overrides)
     native_gen.write_sub_alias_wrappers(
         decomp,
         units,
@@ -102,7 +117,13 @@ def cmd_units(args: argparse.Namespace) -> None:
 def cmd_native(args: argparse.Namespace) -> None:
     decomp = args.decomp.resolve()
     units = load_units(decomp)
-    units = [u for u in units if not u["key"].startswith(SDK_UNITS) and u["image"] != "exe/logo"]
+    units = [
+        u
+        for u in units
+        if not u["key"].startswith(SDK_UNITS)
+        and u["image"] != "exe/logo"
+        and u["key"] not in PORT_REPLACED_UNITS
+    ]
     emit_images(decomp, args.gen / "images")
     sdk = sdk_names(decomp)
     native_gen.generate_native_sources(decomp, args.gen, args.image, sdk, units, args.sym_prefix)

@@ -7,10 +7,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -48,6 +47,13 @@ std::uint8_t Bcd(std::uint32_t value)
     return static_cast<std::uint8_t>(((value / kDecimalBase) << kBcdHighShift) |
                                      (value % kDecimalBase));
 }
+
+struct FileCloser
+{
+    void operator()(std::FILE* file) const { std::fclose(file); }
+};
+
+using FileHandle = std::unique_ptr<std::FILE, FileCloser>;
 
 struct TreeFile
 {
@@ -250,22 +256,35 @@ private:
 
     bool ReadPayload(const TreeFile& file, std::uint64_t offset, std::span<std::uint8_t> out)
     {
-        const auto found = m_index.find(file.path);
-        if (found == m_index.end())
+        if (m_cached_path != file.path || !m_cached_file)
+        {
+            const auto found = m_index.find(file.path);
+            if (found == m_index.end())
+            {
+                return false;
+            }
+            m_cached_file.reset(std::fopen(found->second.string().c_str(), "rb"));
+            if (!m_cached_file)
+            {
+                m_cached_path.clear();
+                return false;
+            }
+            m_cached_path = file.path;
+        }
+        if (std::fseek(m_cached_file.get(), static_cast<long>(offset), SEEK_SET) != 0)
         {
             return false;
         }
-
-        std::ifstream in(found->second, std::ios::binary);
-        in.seekg(static_cast<std::streamoff>(offset));
-        in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-        return static_cast<bool>(in) || in.eof();
+        const std::size_t got = std::fread(out.data(), 1, out.size(), m_cached_file.get());
+        return got > 0 || std::feof(m_cached_file.get()) != 0;
     }
 
     std::filesystem::path m_root;
     std::string m_boot_exe;
     std::map<std::string, std::filesystem::path> m_index;
     std::vector<TreeFile> m_files;
+    std::string m_cached_path;
+    FileHandle m_cached_file;
 };
 
 }

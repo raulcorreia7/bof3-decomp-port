@@ -1,3 +1,4 @@
+#include "psx/cd.h"
 #include "psx/cd_drive.h"
 #include "psx/cd_xa.h"
 #include "psx/disc_source.h"
@@ -88,7 +89,9 @@ extern "C"
     int CD_cw(std::uint8_t command, std::uint8_t* param, std::uint8_t* result,
               std::int32_t timeout);
     int CD_sync(int mode, std::uint8_t* result);
+    int CD_getsector(void* destination, int words);
     extern CdlCB CD_cbsync;
+    extern CdlCB CD_cbready;
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -290,6 +293,51 @@ void TestCdSeekGetlocLAndFlush()
     CD_cbsync = nullptr;
 }
 
+int s_fast_ready_calls = 0;
+int s_fast_consume_limit = 0;
+
+void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] unsigned char* result)
+{
+    ++s_fast_ready_calls;
+    if (s_fast_ready_calls <= s_fast_consume_limit)
+    {
+        std::array<std::uint32_t, 3> hdr{};
+        std::array<std::uint32_t, 512> user{};
+        (void)CD_getsector(hdr.data(), 3);
+        (void)CD_getsector(user.data(), 512);
+    }
+}
+
+void TestFastCdBurstCapAndBackpressure()
+{
+    MemoryDiscSource disc(64);
+    AttachDiscDrive(disc);
+    SetFastCdLoad(true);
+    CD_cbready = OnFastReadyConsume;
+
+    std::uint8_t mode = 0x80U; // double-speed, non-realtime
+    CHECK(CD_cw(0x0EU, &mode, nullptr, 0) == 0);
+    CdlLOC loc = {0x00U, 0x02U, 0x00U, 0x00U};
+    CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
+    CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0); // CdlReadN
+
+    // Unbounded consumer: burst must stay safely below BOF3's 23-slot EMI ring (<= 20).
+    s_fast_ready_calls = 0;
+    s_fast_consume_limit = 100;
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == 20);
+
+    // Backpressure: if callback does not consume sector 5, burst stops immediately on sector 5.
+    s_fast_ready_calls = 0;
+    s_fast_consume_limit = 4;
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == 5);
+
+    CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    SetFastCdLoad(false);
+    CD_cbready = nullptr;
+}
+
 void TestDeterministicVSync()
 {
     ResetVSyncState();
@@ -320,6 +368,7 @@ int main()
     bof3::test::TestXaRangeClampAndEightBit();
     bof3::test::TestXaHalfRateResampler();
     bof3::test::TestCdSeekGetlocLAndFlush();
+    bof3::test::TestFastCdBurstCapAndBackpressure();
     bof3::test::TestDeterministicVSync();
     if (bof3::test::s_failures != 0)
     {

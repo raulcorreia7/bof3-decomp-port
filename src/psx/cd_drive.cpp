@@ -56,7 +56,7 @@ constexpr std::uint64_t kVSyncRateDen = 1001;
 constexpr std::uint64_t kSingleSpeedSectors = 75;
 constexpr std::uint64_t kDoubleSpeedSectors = 150;
 constexpr std::uint64_t kMaxBudgetNum = 16 * kVSyncRateNum;
-constexpr std::size_t kFastLoadSectorsPerVBlank = 64U;
+constexpr std::size_t kFastLoadSectorsPerVBlank = 20U;
 constexpr std::size_t kSectorUserSize = 2048;
 constexpr std::size_t kSectorRawUserSize = 2328;
 constexpr std::size_t kSectorWholeSize = 2340;
@@ -292,11 +292,12 @@ struct CdDrive
         std::array<std::uint8_t, kResultBytes> result{};
         result[0] = static_cast<std::uint8_t>(CD_status);
         CD_cbready(static_cast<unsigned char>(kDataReady), result.data());
-        if (consumed)
+        if (!consumed)
         {
-            valid = false;
-            ++lba;
+            return false;
         }
+        valid = false;
+        ++lba;
         return true;
     }
 };

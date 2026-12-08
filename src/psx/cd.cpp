@@ -226,11 +226,13 @@ void CdDrive::Reset()
     XaDecoder* saved_xa = m_xa;
     const RaiseEventFn saved_raise = m_raise_event;
     const FlushSpuFn saved_flush = m_flush_spu;
+    const bool saved_fast = m_fast_load;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
     m_raise_event = saved_raise;
     m_flush_spu = saved_flush;
+    m_fast_load = saved_fast;
 }
 
 void CdDrive::AttachDisc(IDiscSource& source)
@@ -609,7 +611,7 @@ void CdDrive::DeliverFastSectors(std::size_t fast_cap)
 
 void CdDrive::DeliverSectors(std::size_t fast_cap)
 {
-    if (m_reading && (m_mode & kModeRt) == 0U)
+    if (m_fast_load && m_reading && (m_mode & kModeRt) == 0U)
     {
         DeliverFastSectors(fast_cap);
         return;
@@ -712,9 +714,21 @@ void DeliverCdSectors()
     CdDrive& drive = ActiveCd();
     SyncFromPsyqGlobals(drive);
     const std::size_t fast_cap =
-        ActiveConsole()->events.PendingVBlanks() <= 1 ? CdDrive::kFastLoadSectorsPerFrame : 0U;
+        (drive.FastLoadEnabled() && ActiveConsole()->events.PendingVBlanks() <= 1)
+            ? CdDrive::kFastLoadSectorsPerFrame
+            : 0U;
     drive.DeliverSectors(fast_cap);
     SyncToPsyqGlobals(drive);
+}
+
+void SetFastCdLoad(bool enabled)
+{
+    ActiveCd().SetFastLoad(enabled);
+}
+
+bool IsFastCdLoadEnabled()
+{
+    return ActiveCd().FastLoadEnabled();
 }
 
 bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)

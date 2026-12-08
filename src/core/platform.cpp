@@ -200,25 +200,25 @@ std::uintptr_t ContextPc(void* context) noexcept
     return 0U;
 }
 
-std::uintptr_t ContextSp(void* context) noexcept
+#if CORE_PLATFORM_LINUX
+std::uintptr_t ContextSp([[maybe_unused]] void* context) noexcept
 {
-#if CORE_PLATFORM_LINUX && CORE_ARCH_X64
+#if CORE_ARCH_X64
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_RSP]);
     }
-#elif CORE_PLATFORM_LINUX && CORE_ARCH_X86
+#elif CORE_ARCH_X86
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_ESP]);
     }
-#else
-    (void)context;
 #endif
     return 0U;
 }
+#endif
 
 void CrashSignalEntry(int sig, [[maybe_unused]] siginfo_t* info, void* context)
 {

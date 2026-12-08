@@ -272,8 +272,8 @@ bool StepKeyRight()
 
 bool ConfirmKeyPressed()
 {
-    return ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space) ||
-           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown);
+    return ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) ||
+           ImGui::IsKeyPressed(ImGuiKey_Space) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown);
 }
 
 }
@@ -395,7 +395,8 @@ bool DrawRailItem(const char* label, bool active, float height)
     ImGui::PushID(label);
     const float w = ImGui::GetContentRegionAvail().x;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##rail_btn", ImVec2(w, height));
+    const bool clicked =
+        ImGui::InvisibleButton("##rail_btn", ImVec2(w, height), ImGuiButtonFlags_EnableNav);
     const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsItemFocused();
     const bool hit = clicked || (focused && ConfirmKeyPressed());
@@ -483,9 +484,17 @@ bool DrawToggleRow(const char* label, const char* hint, bool* value)
     const float w = ImGui::GetContentRegionAvail().x;
     const float h = has_hint ? kRowWithHintHeight : kRowHeight;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##toggle_row", ImVec2(w, h));
+    const bool clicked =
+        ImGui::InvisibleButton("##toggle_row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsItemFocused();
+    if (focused)
+    {
+        ImGui::SetItemKeyOwner(ImGuiKey_LeftArrow);
+        ImGui::SetItemKeyOwner(ImGuiKey_RightArrow);
+        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadLeft);
+        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadRight);
+    }
     const bool toggled =
         clicked || (focused && (ConfirmKeyPressed() || StepKeyLeft() || StepKeyRight()));
     if (toggled)
@@ -529,9 +538,17 @@ bool DrawChoiceRow(const char* label, int* value, std::span<const char* const> o
 
     const float w = ImGui::GetContentRegionAvail().x;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##choice_row", ImVec2(w, kRowHeight));
+    const bool clicked =
+        ImGui::InvisibleButton("##choice_row", ImVec2(w, kRowHeight), ImGuiButtonFlags_EnableNav);
     const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsItemFocused();
+    if (focused)
+    {
+        ImGui::SetItemKeyOwner(ImGuiKey_LeftArrow);
+        ImGui::SetItemKeyOwner(ImGuiKey_RightArrow);
+        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadLeft);
+        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadRight);
+    }
 
     const int delta = ComputeChoiceDelta(focused, clicked, pos, w);
     if (delta != 0)

@@ -1024,12 +1024,14 @@ void UpdateRewindScrubInput(float dt_sec)
         return;
     }
     const PadDeviceState pad = CurrentGamepadState();
-    const bool go_left = ImGui::IsKeyDown(ImGuiKey_LeftArrow) ||
-                         pad.buttons[static_cast<std::size_t>(PadToken::DpadLeft)] ||
-                         pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)];
-    const bool go_right = ImGui::IsKeyDown(ImGuiKey_RightArrow) ||
-                          pad.buttons[static_cast<std::size_t>(PadToken::DpadRight)] ||
-                          pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)];
+    const OverlayKeyNav keys{
+        .left = ImGui::IsKeyDown(ImGuiKey_LeftArrow),
+        .right = ImGui::IsKeyDown(ImGuiKey_RightArrow),
+    };
+    const OverlayNavInput nav = ResolveOverlayNav(pad, keys, Ov().bindings.sticks.left_deadzone);
+    const bool go_left = nav.left || pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)];
+    const bool go_right =
+        nav.right || pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)];
     const int dir = (go_right ? 1 : 0) - (go_left ? 1 : 0);
     if (ComputeScrubStep(dir, dt_sec))
     {
@@ -1058,7 +1060,8 @@ void DrawSystemView()
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kSystemCardPad, kSystemCardPad));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, kSystemCardRounding);
     if (ImGui::BeginChild("##sys_actions", ImVec2(0.0F, 0.0F),
-                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                              ImGuiChildFlags_NavFlattened))
     {
         PushUiFont(Ov().fonts.semibold);
         ImGui::TextColored(theme::kAccent, "SESSION ACTIONS");
@@ -1116,7 +1119,8 @@ void DrawResetConfirmModal()
             ExecuteSoftReset();
         }
         ImGui::SameLine();
-        if (DrawSecondaryButton("Cancel"))
+        if (DrawSecondaryButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))
         {
             Ov().confirm_reset_open = false;
             ImGui::CloseCurrentPopup();
@@ -1158,7 +1162,7 @@ void DrawCompactTopTabs(float scale)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                         ImVec2(kCompactTopPadX * scale, kCompactTopPadY * scale));
     if (ImGui::BeginChild("##top_tabs", ImVec2(0.0F, kCompactTopBarHeight * scale),
-                          ImGuiChildFlags_Borders))
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened))
     {
         for (std::size_t i = 0; i < kTabNames.size(); ++i)
         {
@@ -1186,7 +1190,8 @@ void DrawSidebarRail(float scale)
 {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::kRail);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kRailPadX * scale, kRailPadY * scale));
-    if (ImGui::BeginChild("##rail", ImVec2(kRailWidth * scale, 0.0F), ImGuiChildFlags_Borders))
+    if (ImGui::BeginChild("##rail", ImVec2(kRailWidth * scale, 0.0F),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened))
     {
         const std::string_view short_name =
             (Ov().cfg.game != nullptr && !Ov().cfg.game->short_name.empty())
@@ -1288,7 +1293,7 @@ void DrawActiveTabContent(float scale)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                         ImVec2(kContentPadX * scale, kContentPadY * scale));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-    if (ImGui::BeginChild("##content", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None))
+    if (ImGui::BeginChild("##content", ImVec2(0.0F, 0.0F), ImGuiChildFlags_NavFlattened))
     {
         const float avail_w = ImGui::GetContentRegionAvail().x;
         const float col_w = std::min(avail_w, kMaxContentWidth * scale);
@@ -1666,15 +1671,27 @@ void DrawRewindMode(float dt_sec)
 void DrawRadialMode()
 {
     const PadDeviceState pad = CurrentGamepadState();
-    const bool use_right = ((pad.right_x * pad.right_x) + (pad.right_y * pad.right_y)) >
-                           ((pad.left_x * pad.left_x) + (pad.left_y * pad.left_y));
-    const float sx = use_right ? pad.right_x : pad.left_x;
-    const float sy = use_right ? pad.right_y : pad.left_y;
+    const OverlayKeyNav keys{
+        .up = ImGui::IsKeyDown(ImGuiKey_UpArrow),
+        .down = ImGui::IsKeyDown(ImGuiKey_DownArrow),
+        .left = ImGui::IsKeyDown(ImGuiKey_LeftArrow),
+        .right = ImGui::IsKeyDown(ImGuiKey_RightArrow),
+    };
+    const OverlayNavInput nav = ResolveOverlayNav(pad, keys, Ov().bindings.sticks.left_deadzone);
     bool clicked = false;
-    DrawRadialQuickMenu(Ov().fonts, Ov().radial, sx, sy, clicked);
-    if (clicked)
+    DrawRadialQuickMenu(Ov().fonts, Ov().radial, nav.dir_x, nav.dir_y, clicked);
+    const bool confirmed = ImGui::IsKeyPressed(ImGuiKey_Enter) ||
+                           ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) ||
+                           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown);
+    const bool cancelled =
+        ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight);
+    if (clicked || (confirmed && Ov().radial.hovered >= 0))
     {
         ExecuteRadialSelection(Ov().radial.hovered);
+    }
+    else if (cancelled)
+    {
+        CloseAllMenus();
     }
 }
 
@@ -1717,6 +1734,20 @@ void DrawActiveOverlayLayers(float dt)
     DrawOsdToasts(Ov().fonts, Ov().toasts);
 }
 
+void SyncImGuiGamepadInput()
+{
+    if (IsInteractiveMode(Ov().mode) && Ov().cfg.input != nullptr)
+    {
+        std::array<SDL_Gamepad*, InputManager::kMaxGamepads> handles{};
+        const std::size_t count = Ov().cfg.input->CopyGamepadHandles(handles);
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual,
+                                      count > 0U ? handles.data() : nullptr,
+                                      static_cast<int>(count));
+        return;
+    }
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
+}
+
 void OnOverlayFrame()
 {
     if (s_active_ov == nullptr)
@@ -1746,21 +1777,14 @@ void OnOverlayFrame()
         PushToast("Gamepad binding updated", theme::kAccent);
     }
 
-    if (IsInteractiveMode(Ov().mode) && Ov().cfg.input != nullptr)
-    {
-        std::array<SDL_Gamepad*, InputManager::kMaxGamepads> handles{};
-        const std::size_t count = Ov().cfg.input->CopyGamepadHandles(handles);
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual,
-                                      count > 0U ? handles.data() : nullptr,
-                                      static_cast<int>(count));
-    }
-    else
-    {
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-    }
-
+    SyncImGuiGamepadInput();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
+    if (IsInteractiveMode(Ov().mode) && !Ov().rebind.active)
+    {
+        FeedPadNavToImGui(ImGui::GetIO(), CurrentGamepadState(),
+                          Ov().bindings.sticks.left_deadzone);
+    }
     const float dpi = Ov().window != nullptr ? SDL_GetWindowDisplayScale(Ov().window) : 1.0F;
     SyncResponsiveUiScale(ImGui::GetIO().DisplaySize, dpi, Ov().applied_ui_scale);
     ImGui::NewFrame();
@@ -1953,7 +1977,6 @@ void OverlayController::StepPaused()
         return;
     }
     s_active_ov = m_state.get();
-    psx::PresentPausedFrame();
     if (Ov().cfg.window != nullptr)
     {
         Ov().cfg.window->Poll();
@@ -1966,6 +1989,10 @@ void OverlayController::StepPaused()
     {
         Ov().pending_screenshot = false;
         DoScreenshot();
+    }
+    if (OverlayIsPaused())
+    {
+        psx::PresentPausedFrame();
     }
 }
 

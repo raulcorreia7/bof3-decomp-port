@@ -578,6 +578,25 @@ class SubAliasBoundsTests(unittest.TestCase):
             )
             self.assertIn(".set _D_801D0DE0, _bof3_overlay_bss + 0x29E0", rbss)
             self.assertIn(".set _D_801D0E20, _bof3_overlay_bss + 0x2A20", rbss)
+            self.assertIn(
+                '.set _D_80147D08, _D_80147CFC + %c0\\n" :: "i"(sizeof(PanelSortItem))',
+                rbss,
+            )
+            self.assertIn(
+                '.set _D_80147D0C, _D_80147CFC + %c0\\n" :: "i"(sizeof(PanelSortItem) + offsetof(PanelSortItem, z))',
+                rbss,
+            )
+            self.assertNotIn("_D_80147D0C, _bof3_slus_bss_1", rbss)
+
+    def test_panel_sort_depth_alias_uses_grown_subfield(self) -> None:
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80147D08),
+            ("D_80147CFC", "sizeof(PanelSortItem)"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80147D0C),
+            ("D_80147CFC", "sizeof(PanelSortItem) + offsetof(PanelSortItem, z)"),
+        )
 
     def test_direct_area_worldmap_and_scenario_binding_synthetic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

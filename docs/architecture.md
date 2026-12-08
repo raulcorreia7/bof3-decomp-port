@@ -13,8 +13,8 @@ under `src/psx/psyq/`. Each library declares an explicit CMake `FILE_SET HEADERS
 ```mermaid
 flowchart TD
     game["game (bof3 C units, EMI loader, entry)"]
-    engine["engine (Machine, FrameClock, overlay, save CLI, mods)"]
-    psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, OverrideDisc)"]
+    engine["engine (Machine, FrameClock, overlay, save CLI)"]
+    psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, IDiscSource)"]
     psyq["psx/psyq (clean-room C ABI headers)"]
     core["core (logging, fs, endian, crc32, platform)"]
 
@@ -50,10 +50,9 @@ flowchart TD
   drawing, internal resolution scaling, 3D texture filtering, and post-processing display shaders
   (`Off`, `Scanlines`, `CRT`, `LCD`) on SDL3 GPU. `src/psx/spu.cpp` and `src/psx/cd_xa.cpp` run a
   hardware-exact C++20 SPU with zero-rotate XA-ADPCM decoding and Hermite resampling.
-- **Disc abstraction and `OverrideDisc`.** `psx::DiscSource` supports both `.cue`/`.bin` images
-  (`cue_image.cpp`) and extracted disc folders (`extracted_tree.cpp`). `psx::OverrideDisc`
-  (`override_disc.cpp`) wraps any base disc source with loose replacement files from a `mods/`
-  directory without repacking the retail image.
+- **Disc abstraction.** `psx::IDiscSource` provides the disc seam and supports both `.cue`/`.bin`
+  images (`cue_image.cpp`, `psx::CCueImage`) and extracted disc folders (`extracted_tree.cpp`,
+  `psx::CExtractedTree`).
 - **Deterministic `engine::Machine`.** `Machine::RunFrame(Pads)` advances the game's `minicoro`
   coroutine by exactly one VBlank. `Snapshot()` and `Restore()` serialize PS1 RAM, scratchpad, GPU,
   SPU, CD, and coroutine state for save states (`slot_1.b3s` to `slot_10.b3s`) and rewind (`F4`).

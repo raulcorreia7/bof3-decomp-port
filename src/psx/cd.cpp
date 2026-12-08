@@ -222,7 +222,7 @@ std::uint32_t CdDrive::PosToLba(const CdLocation& pos) noexcept
 
 void CdDrive::Reset()
 {
-    DiscSource* saved_source = m_source;
+    IDiscSource* saved_source = m_source;
     XaDecoder* saved_xa = m_xa;
     const RaiseEventFn saved_raise = m_raise_event;
     const FlushSpuFn saved_flush = m_flush_spu;
@@ -233,7 +233,7 @@ void CdDrive::Reset()
     m_flush_spu = saved_flush;
 }
 
-void CdDrive::AttachDisc(DiscSource& source)
+void CdDrive::AttachDisc(IDiscSource& source)
 {
     m_source = &source;
     m_has_header = false;
@@ -693,7 +693,7 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
     return true;
 }
 
-bool AttachDisc(DiscSource& source)
+bool AttachDisc(IDiscSource& source)
 {
     CdDrive& drive = ActiveCd();
     drive.SetEventSink(&RaiseCdKernelEvent);
@@ -702,7 +702,7 @@ bool AttachDisc(DiscSource& source)
     return true;
 }
 
-DiscSource* AttachedDisc()
+IDiscSource* AttachedDisc()
 {
     return ActiveCd().AttachedDisc();
 }
@@ -748,7 +748,7 @@ extern "C"
 
     CdlFILE* CdSearchFile(CdlFILE* fp, char* name)
     {
-        psx::DiscSource* source = psx::AttachedDisc();
+        psx::IDiscSource* source = psx::AttachedDisc();
         const auto file = source != nullptr ? source->Find(name) : std::nullopt;
         if (!file)
         {

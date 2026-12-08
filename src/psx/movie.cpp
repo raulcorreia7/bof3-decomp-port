@@ -84,7 +84,7 @@ class Stream
 public:
     static constexpr std::size_t kQueueFrames = 2U;
 
-    Stream(psx::DiscSource& disc, psx::DiscFile file, const psx::LogoMovieSpec& spec)
+    Stream(psx::IDiscSource& disc, psx::DiscFile file, const psx::LogoMovieSpec& spec)
         : m_disc(disc), m_next(file.lba), m_end(file.lba + spec.sectors),
           m_audio_file(spec.audio_file), m_audio_channel(spec.audio_channel)
     {
@@ -145,7 +145,7 @@ private:
         return false;
     }
 
-    psx::DiscSource& m_disc;
+    psx::IDiscSource& m_disc;
     std::uint32_t m_next;
     std::uint32_t m_end;
     std::uint8_t m_audio_file;
@@ -247,7 +247,7 @@ struct MovieDecoder
 
 namespace psx
 {
-bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec)
+bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
 {
     const auto file = disc.Find(spec.path);
     if (!file)

@@ -31,10 +31,10 @@ void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-class DummyDisc final : public DiscSource
+class CFakeDisc final : public IDiscSource
 {
 public:
-    explicit DummyDisc(std::uint8_t tag) : m_tag(tag) {}
+    explicit CFakeDisc(std::uint8_t tag) : m_tag(tag) {}
 
     std::optional<DiscFile> Find(std::string_view /*path*/) override { return std::nullopt; }
 
@@ -57,8 +57,8 @@ private:
 
 void TestIndependentCdDrives()
 {
-    DummyDisc disc_a(0x11U);
-    DummyDisc disc_b(0x22U);
+    CFakeDisc disc_a(0x11U);
+    CFakeDisc disc_b(0x22U);
 
     CdDrive drive_a;
     CdDrive drive_b;

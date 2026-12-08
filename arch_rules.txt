@@ -28,7 +28,7 @@ deny psx -> game
 
 # GPU must only do GPU work (VRAM, GP0/GP1/OT/primitives, display present):
 # never depend on audio, CD, input/pads, kernel/scheduler, memcard, movie, snapshot, or overlay/UI.
-deny path ^src/psx/gpu -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|override_disc|pad_bits|snapshot|spu|vsync)
+deny path ^src/psx/gpu -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|pad_bits|snapshot|spu|vsync)
 deny path ^src/psx/gpu -> ^src/(engine|game)/
 deny path ^src/psx/gpu -> ^third_party/imgui/
 

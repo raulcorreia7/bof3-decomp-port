@@ -45,6 +45,8 @@ typedef struct {
     unsigned char lsb;
     unsigned char has_msb;
     unsigned char has_lsb;
+    unsigned char loop_count;
+    unsigned char has_loop_count;
 } SeqNrpnState;
 
 static SeqNrpnState s_nrpn[32][16];
@@ -166,6 +168,8 @@ void _SsInit(void) {
             s_nrpn[j][i].lsb = 0;
             s_nrpn[j][i].has_msb = 0;
             s_nrpn[j][i].has_lsb = 0;
+            s_nrpn[j][i].loop_count = 0;
+            s_nrpn[j][i].has_loop_count = 0;
             s_damper_mask[j][i] = 0;
         }
     }
@@ -434,8 +438,27 @@ void _SsContNrpn1(short access, short seq, unsigned char value) {
     if (value == NRPN_LOOP_START) {
         score->loop_pos = score->seq_ptr;
         score->unk21 = 0;
+        if (access >= 0 && access < 32 && seq >= 0 && seq < 16) {
+            s_nrpn[access][seq].has_loop_count = 0;
+        }
     } else if (value == NRPN_LOOP_END) {
-        Rewind(score);
+        if (access >= 0 && access < 32 && seq >= 0 && seq < 16 &&
+            s_nrpn[access][seq].has_loop_count) {
+            unsigned char count = s_nrpn[access][seq].loop_count;
+            if (count == 0) {
+                return;
+            }
+            if (count < 127) {
+                count--;
+                s_nrpn[access][seq].loop_count = count;
+                if (count == 0) {
+                    return;
+                }
+            }
+            score->seq_ptr = score->loop_pos;
+        } else {
+            Rewind(score);
+        }
     }
 }
 
@@ -458,10 +481,11 @@ void _SsContDamper(short access, short seq, unsigned char value) {
     }
     if (value >= 64) {
         s_damper_mask[access][seq] |= (unsigned short)(1u << channel);
-        _svm_damper = 1;
+        _svm_damper = 2;
         return;
     }
     s_damper_mask[access][seq] &= (unsigned short)~(1u << channel);
+    _svm_damper = 0;
     for (i = 0; i < _SsVmMaxVoice; i++) {
         if (!s_voice_damper_deferred[i]) {
             continue;
@@ -489,7 +513,8 @@ void _SsContDataEntry(short access, short seq, unsigned char value) {
     st = &s_nrpn[access][seq];
     if (st->has_msb) {
         if (st->msb == NRPN_LOOP_START) {
-            score->l_count = value;
+            st->loop_count = value;
+            st->has_loop_count = 1;
             score->unk21 = 0;
         } else if (st->msb == NRPN_MARK_CALLBACK) {
             if (_SsMarkCallback[access][seq] != NULL) {
@@ -682,6 +707,45 @@ void _SsVmGetSeqVol(short sep, short* voll, short* volr) {
     struct SeqStruct* score = Score(sep & 0xFF, (sep >> 8) & 0xFF);
     *voll = (short)score->voll;
     *volr = (short)score->volr;
+}
+
+short _SsVmSetSeqVol(short seq_sep_no, u16 voll, u16 volr, short arg3) {
+    struct SeqStruct* score = Score(seq_sep_no & 0xFF, (seq_sep_no >> 8) & 0xFF);
+    int i;
+
+    _svm_cur.seq_sep_no = seq_sep_no;
+    if (voll == 0) {
+        voll = 1;
+    }
+    if (volr == 0) {
+        volr = 1;
+    }
+    score->voll = voll > 127 ? 127 : voll;
+    score->volr = volr > 127 ? 127 : volr;
+    if (arg3 == 1) {
+        for (i = 0; i < _SsVmMaxVoice; i++) {
+            if ((u16)_svm_voice[i].seq_sep_no == (u16)seq_sep_no) {
+                int channel = _svm_voice[i].pad4[0];
+                if (channel < 0 || channel >= 16) {
+                    channel = score->channel_idx;
+                }
+                ApplyLevels(i, _svm_voice[i].voll1 * score->vol[channel] / 127,
+                            score->panpot[channel]);
+            }
+        }
+    }
+    return _svm_cur.seq_sep_no;
+}
+
+void _SsVmSeqKeyOff(s16 seq_sep_num) {
+    int i;
+
+    for (i = 0; i < _SsVmMaxVoice; i++) {
+        if (_svm_voice[i].seq_sep_no == seq_sep_num) {
+            _svm_cur.voice = (u8)i;
+            _SsVmKeyOffNow(0);
+        }
+    }
 }
 
 static void SetSeqVol(short access, short seq, int left, int right) {

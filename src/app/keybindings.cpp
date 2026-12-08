@@ -1,5 +1,7 @@
 #include "app/keybindings.h"
 
+#include "base/fs.h"
+#include "base/log.h"
 #include "base/strings.h"
 
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #define TOML_EXCEPTIONS 0
@@ -58,6 +61,17 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
      false},
     {InputAction::Help, "help", "F1", "guide+start", "Desktop / RetroArch", false},
     {InputAction::Radial, "radial", "", "right_stick", "Controller quick menu", false},
+    {InputAction::FastForward, "fast_forward", "Tab", "", "Fast-forward speed toggle/hold", false},
+    {InputAction::QuickSave, "quick_save", "F5", "", "Quick save active state slot", false},
+    {InputAction::QuickLoad, "quick_load", "F7", "", "Quick load active state slot", false},
+    {InputAction::PrevSlot, "prev_slot", "F2", "", "Previous save state slot", false},
+    {InputAction::NextSlot, "next_slot", "F3", "", "Next save state slot", false},
+    {InputAction::Rewind, "rewind", "F4", "", "Open rewind timeline bar", false},
+    {InputAction::Fullscreen, "fullscreen", "F11, Alt+Return", "", "Toggle fullscreen display",
+     false},
+    {InputAction::Screenshot, "screenshot", "F12", "", "Save PNG screenshot", false},
+    {InputAction::Pause, "pause", "P", "", "Toggle quick pause", false},
+    {InputAction::SoftReset, "soft_reset", "Ctrl+R", "", "Soft reset game", false},
 }};
 
 constexpr std::array<InputSettingSpec, 4> kInputSettingSpecs = {{
@@ -516,6 +530,7 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
         return RouterOutput{
             .game_pad = 0,
             .overlay_actions = static_cast<std::uint32_t>(raw_game) | shell_active,
+            .shell_active = shell_active,
             .shell_triggers = shell_triggers,
             .radial_held = radial_held,
         };
@@ -528,6 +543,7 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
     return RouterOutput{
         .game_pad = ps1_pad,
         .overlay_actions = 0,
+        .shell_active = shell_active,
         .shell_triggers = shell_triggers,
         .radial_held = radial_held,
     };
@@ -583,6 +599,18 @@ PadToken ParsePadToken(std::string_view name)
         }
     }
     return PadToken::None;
+}
+
+std::string_view PadTokenName(PadToken token)
+{
+    for (const TokenEntry& entry : kPadTokens)
+    {
+        if (entry.token == token)
+        {
+            return entry.name;
+        }
+    }
+    return {};
 }
 
 bool ParsePadChord(std::string_view spec, PadChord& out)
@@ -656,6 +684,78 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
         return false;
     }
     return ParseKeybindings(text, out, error);
+}
+
+namespace
+{
+toml::table& EnsureSubTable(toml::table& parent, std::string_view name)
+{
+    if (!parent[name].is_table())
+    {
+        parent.insert_or_assign(name, toml::table{});
+    }
+    return *parent[name].as_table();
+}
+
+void WriteBindingList(toml::table& dst, std::string_view key, const std::vector<std::string>& list)
+{
+    if (list.size() == 1U)
+    {
+        dst.insert_or_assign(key, list[0]);
+        return;
+    }
+    toml::array arr;
+    for (const std::string& item : list)
+    {
+        arr.push_back(item);
+    }
+    dst.insert_or_assign(key, std::move(arr));
+}
+}
+
+bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& bindings)
+{
+    if (file.empty())
+    {
+        return false;
+    }
+    toml::table root;
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec))
+    {
+        toml::parse_result parsed = toml::parse_file(file.string());
+        if (!parsed)
+        {
+            Log::Warn("input", "\"{}\" is malformed; keybindings were not saved", file.string());
+            return false;
+        }
+        root = std::move(parsed).table();
+    }
+    toml::table& input = EnsureSubTable(root, "input");
+    input.insert_or_assign("left_deadzone", static_cast<double>(bindings.sticks.left_deadzone));
+    input.insert_or_assign("left_diagonal", static_cast<double>(bindings.sticks.left_diagonal));
+    input.insert_or_assign("right_deadzone", static_cast<double>(bindings.sticks.right_deadzone));
+    input.insert_or_assign("trigger_threshold",
+                           static_cast<double>(bindings.sticks.trigger_threshold));
+
+    toml::table keys_tbl;
+    toml::table pad_tbl;
+    for (const ActionSpec& spec : kActionSpecs)
+    {
+        const auto idx = static_cast<std::size_t>(spec.action);
+        WriteBindingList(keys_tbl, spec.name, bindings.keys[idx]);
+        WriteBindingList(pad_tbl, spec.name, bindings.pad[idx]);
+    }
+    input.insert_or_assign("keys", std::move(keys_tbl));
+    input.insert_or_assign("pad", std::move(pad_tbl));
+
+    std::ostringstream out;
+    out << root << '\n';
+    const std::string text = out.str();
+    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                              text.size());
+    std::string error;
+    return WriteFileAtomic(file, bytes, &error);
 }
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error)

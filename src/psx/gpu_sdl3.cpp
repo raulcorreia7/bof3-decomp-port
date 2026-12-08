@@ -1,11 +1,11 @@
 #include "base/log.h"
+#include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/shaders/psx_hlsl.h"
 #include "psx/shaders/psx_msl.h"
 #include "psx/shaders/psx_spv.h"
 
 #include <SDL3/SDL.h>
-#include <psyz/input.h>
 #include <psyz/overlay.h>
 #include <psyz/overlay_sdl3.h>
 #include <psyz/overlay_sdl3_gpu.h>
@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -129,15 +130,15 @@ constexpr std::uint32_t kByteMask = 0xFFU;
 constexpr unsigned kByteShift = 8U;
 constexpr unsigned kTopByteShift = 24U;
 constexpr unsigned kTwoBitMask = 3U;
-constexpr std::uint32_t kPadL2Bit = 0x0001U;
-constexpr std::uint32_t kPadR2Bit = 0x0002U;
-constexpr std::size_t kPadLowByteIndex = 3U;
-constexpr std::size_t kPadAxisByteIndex = 4U;
+constexpr std::uint32_t kTileWidthMask = 0x3FFU;
+constexpr std::uint32_t kTileHeightMask = 0x1FFU;
+constexpr std::size_t kVramPixels = static_cast<std::size_t>(kVramWidth) * kVramHeight;
+constexpr std::size_t kVramRgb5551Bytes = kVramPixels * sizeof(std::uint16_t);
+constexpr double kMsPerSecond = 1000.0;
+constexpr double kMicrosPerMs = 1000.0;
 constexpr std::uint16_t kStpMask = 0x8000U;
 constexpr std::uint8_t kAlphaThreshold = 0x80U;
 constexpr std::size_t kTitleCapacity = 256;
-constexpr std::size_t kMaxGamepads = 16;
-constexpr std::int16_t kTriggerThreshold = 8000;
 constexpr int kRgb24BytesPerPixel = 3;
 constexpr int kRgbaBytesPerPixel = 4;
 constexpr std::uint32_t kDefaultDisplayWidth = 256;
@@ -147,8 +148,6 @@ constexpr std::uint32_t kWidth384 = 384;
 constexpr std::uint32_t kWidth512 = 512;
 constexpr std::uint32_t kWidth640 = 640;
 constexpr std::uint32_t kHeight480 = 480;
-constexpr std::uint8_t kPadDisconnectedByte = 0xFFU;
-constexpr std::uint8_t kPadCenterAxis = 0x80U;
 
 struct GpuVertex
 {
@@ -215,13 +214,6 @@ struct ReadbackEntry
     GpuPacketWord* dst = nullptr;
 };
 
-struct GamepadSlot
-{
-    SDL_JoystickID id = 0;
-    SDL_Gamepad* dev = nullptr;
-    const char* name = nullptr;
-};
-
 struct GpuState
 {
     SDL_Window* window = nullptr;
@@ -232,6 +224,9 @@ struct GpuState
     bool window_visible = false;
     bool fullscreen = false;
     bool debug_show_vram = false;
+    bool present_linear = false;
+    bool aspect_fill = false;
+    bool dither_force_on = false;
     bool event_watch_installed = false;
 
     SDL_AtomicInt quit_requested{0};
@@ -318,17 +313,22 @@ struct GpuState
     std::uint64_t finish_time = 0;
     std::uint64_t frame_deadline = 0;
     PsyzVideoStats stats{};
+    std::uint32_t frame_batches = 0;
+    std::uint32_t frame_triangles = 0;
+    std::uint32_t frame_hazard_flushes = 0;
+    std::uint32_t last_batches = 0;
+    std::uint32_t last_triangles = 0;
+    std::uint32_t last_hazard_flushes = 0;
+    std::vector<std::uint8_t> vram_rgba_scratch;
 
     std::array<char, kTitleCapacity> title{"PSY-Z"};
 
     PsyzOverlayInitCB_SDL3GPU overlay_init_cb = nullptr;
+    bof3::OverlayGpuPrepareFn overlay_prepare_cb = nullptr;
     PsyzOverlayRenderCB_SDL3GPU overlay_render_cb = nullptr;
     PsyzOverlayEventCB_SDL3 overlay_event_cb = nullptr;
     PsyzOverlayFrameCB overlay_frame_cb = nullptr;
     PsyzOverlayDestroyCB overlay_destroy_cb = nullptr;
-
-    bool pads_init = false;
-    std::array<GamepadSlot, kMaxGamepads> gamepads{};
 };
 
 GpuState s_gpu;
@@ -840,7 +840,7 @@ unsigned ClampInternalRes(unsigned requested)
 }
 
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
-                 bool clear)
+                 bool clear, bool linear = false)
 {
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr || s.w <= 0 || s.h <= 0 || d.w <= 0 || d.h <= 0)
@@ -864,7 +864,7 @@ void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, co
                         static_cast<Uint32>(d.h)};
     blit.load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
     blit.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
-    blit.filter = SDL_GPU_FILTER_NEAREST;
+    blit.filter = linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(cmd, &blit);
 }
 
@@ -1042,6 +1042,10 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
 
 bool ShouldDither()
 {
+    if (s_gpu.dither_force_on)
+    {
+        return true;
+    }
     return s_gpu.dither_mode != PSYZ_DITHER_OFF && s_gpu.dither_flag;
 }
 
@@ -1114,6 +1118,10 @@ void FlushForHazard(bool is_textured, bool is_semi, std::uint16_t tpage, std::ui
         (is_semi || s_gpu.check_mask) && RectsIntersect(box, s_gpu.pending_box);
     if (overflow || tex_hazard || blend_hazard)
     {
+        if (tex_hazard || blend_hazard)
+        {
+            ++s_gpu.frame_hazard_flushes;
+        }
         Draw_FlushBuffer();
     }
 }
@@ -1238,6 +1246,13 @@ void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std:
     }
 }
 
+bool ValidTriangleSpan(const GpuVertex& a, const GpuVertex& b, const GpuVertex& c)
+{
+    const int dx = std::max({a.x, b.x, c.x}) - std::min({a.x, b.x, c.x});
+    const int dy = std::max({a.y, b.y, c.y}) - std::min({a.y, b.y, c.y});
+    return dx < kVramWidth && dy < kVramHeight;
+}
+
 int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
 {
     const PolygonFlags flags{
@@ -1254,11 +1269,29 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     const int at = ParsePolygonVertices(packets, max_len, flags, n_verts, verts, clut, tpage);
     FinalizePolygonAttributes(verts, n_verts, flags, clut, tpage);
 
+    std::array<std::uint16_t, kQuadIndices> indices{};
+    std::size_t n_idx = 0;
+    if (ValidTriangleSpan(verts[0], verts[1], verts[2]))
+    {
+        indices[n_idx++] = 0;
+        indices[n_idx++] = 1;
+        indices[n_idx++] = 2;
+    }
+    constexpr std::size_t kQuadV3 = 3U;
+    constexpr std::uint16_t kQuadI3 = 3U;
+    if (flags.quad && ValidTriangleSpan(verts[1], verts[kQuadV3], verts[2]))
+    {
+        indices[n_idx++] = 1;
+        indices[n_idx++] = kQuadI3;
+        indices[n_idx++] = 2;
+    }
+    if (n_idx == 0U)
+    {
+        return at;
+    }
     const SDL_Rect box = VerticesBounds(verts.data(), n_verts);
-    const std::size_t n_idx = flags.quad ? kQuadIndices : kTriIndices;
     FlushForHazard(flags.textured, flags.semi, tpage, clut, box, n_verts, n_idx);
-    constexpr std::array<std::uint16_t, kQuadIndices> kQuadIdx = {0, 1, 2, 1, 3, 2};
-    AppendVertices(verts.data(), n_verts, kQuadIdx.data(), n_idx, flags.textured, flags.semi, box);
+    AppendVertices(verts.data(), n_verts, indices.data(), n_idx, flags.textured, flags.semi, box);
     return at;
 }
 
@@ -1370,8 +1403,8 @@ int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int
     case kSprtVar:
     {
         const auto wh = static_cast<std::uint32_t>(packets[at++]);
-        w = static_cast<std::int16_t>(wh & kHalfWordMask);
-        h = static_cast<std::int16_t>((wh >> kHalfWordShift) & kHalfWordMask);
+        w = static_cast<int>(wh & kTileWidthMask);
+        h = static_cast<int>((wh >> kHalfWordShift) & kTileHeightMask);
         return 0;
     }
     case kTile1:
@@ -1576,13 +1609,13 @@ void SetWindowSizeInPixels(int width, int height)
                       static_cast<int>((static_cast<float>(height) / density) + kRoundHalf));
 }
 
-void ToggleFullscreen()
+void SetFullscreenState(bool fullscreen)
 {
+    s_gpu.fullscreen = fullscreen;
     if (s_gpu.window == nullptr)
     {
         return;
     }
-    s_gpu.fullscreen = !s_gpu.fullscreen;
     if (!SDL_SetWindowFullscreen(s_gpu.window, s_gpu.fullscreen))
     {
         s_gpu.fullscreen = !s_gpu.fullscreen;
@@ -1590,46 +1623,6 @@ void ToggleFullscreen()
     }
     SDL_SyncWindow(s_gpu.window);
     SDL_GetWindowSizeInPixels(s_gpu.window, &s_gpu.win_w, &s_gpu.win_h);
-}
-
-void AddGamepad(SDL_JoystickID id)
-{
-    for (const GamepadSlot& slot : s_gpu.gamepads)
-    {
-        if (slot.id == id)
-        {
-            return;
-        }
-    }
-    for (GamepadSlot& slot : s_gpu.gamepads)
-    {
-        if (slot.id == 0)
-        {
-            SDL_Gamepad* dev = SDL_OpenGamepad(id);
-            if (dev != nullptr)
-            {
-                slot = {.id = id, .dev = dev, .name = SDL_GetGamepadName(dev)};
-            }
-            return;
-        }
-    }
-}
-
-void RemoveGamepad(SDL_JoystickID id)
-{
-    for (std::size_t i = 0; i < s_gpu.gamepads.size(); ++i)
-    {
-        if (s_gpu.gamepads[i].id == id)
-        {
-            SDL_CloseGamepad(s_gpu.gamepads[i].dev);
-            for (std::size_t j = i; j + 1 < s_gpu.gamepads.size(); ++j)
-            {
-                s_gpu.gamepads[j] = s_gpu.gamepads[j + 1];
-            }
-            s_gpu.gamepads.back() = {};
-            return;
-        }
-    }
 }
 
 bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
@@ -1728,22 +1721,6 @@ void QuitPlatform()
     s_gpu.init_ok = false;
 }
 
-void HandleKeyDown(SDL_Scancode scancode, bool repeat)
-{
-    if (scancode == SDL_SCANCODE_ESCAPE)
-    {
-        SDL_SetAtomicInt(&s_gpu.quit_requested, 1);
-    }
-    else if (scancode == SDL_SCANCODE_F6)
-    {
-        s_gpu.debug_show_vram = !s_gpu.debug_show_vram;
-    }
-    else if (scancode == SDL_SCANCODE_F4 && !repeat)
-    {
-        ToggleFullscreen();
-    }
-}
-
 void PollEvents()
 {
     SDL_Event event{};
@@ -1755,12 +1732,6 @@ void PollEvents()
         }
         switch (event.type)
         {
-        case SDL_EVENT_GAMEPAD_ADDED:
-            AddGamepad(event.gdevice.which);
-            break;
-        case SDL_EVENT_GAMEPAD_REMOVED:
-            RemoveGamepad(event.gdevice.which);
-            break;
         case SDL_EVENT_QUIT:
             SDL_SetAtomicInt(&s_gpu.quit_requested, 1);
             break;
@@ -1779,16 +1750,14 @@ void PollEvents()
             SetWindowSizeInPixels(s_gpu.win_w, s_gpu.win_h);
             break;
         case SDL_EVENT_KEY_DOWN:
-            HandleKeyDown(event.key.scancode, event.key.repeat);
+            if (event.key.scancode == SDL_SCANCODE_F6 && !event.key.repeat)
+            {
+                s_gpu.debug_show_vram = !s_gpu.debug_show_vram;
+            }
             break;
         default:
             break;
         }
-    }
-    if (SDL_GetAtomicInt(&s_gpu.quit_requested) != 0)
-    {
-        QuitPlatform();
-        std::exit(0);
     }
 }
 
@@ -1945,8 +1914,11 @@ void BlitDisplayToSwapchain(SDL_GPUTexture* swapchain, Uint32 sc_w, Uint32 sc_h)
         src_rect = {0, 0, kVramWidth * scale, kVramHeight * scale};
         aspect = static_cast<float>(kVramWidth) / static_cast<float>(kVramHeight);
     }
-    const SDL_Rect dst_rect = FitToWindow(aspect, static_cast<int>(sc_w), static_cast<int>(sc_h));
-    BlitTexture(src_tex, src_rect, swapchain, dst_rect, true);
+    const SDL_Rect dst_rect =
+        (s_gpu.aspect_fill && !s_gpu.debug_show_vram)
+            ? SDL_Rect{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)}
+            : FitToWindow(aspect, static_cast<int>(sc_w), static_cast<int>(sc_h));
+    BlitTexture(src_tex, src_rect, swapchain, dst_rect, true, s_gpu.present_linear);
 }
 
 void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
@@ -1954,6 +1926,10 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     if (s_gpu.overlay_frame_cb != nullptr)
     {
         s_gpu.overlay_frame_cb();
+    }
+    if (s_gpu.overlay_prepare_cb != nullptr)
+    {
+        s_gpu.overlay_prepare_cb(cmd);
     }
     if (s_gpu.overlay_render_cb != nullptr)
     {
@@ -2019,6 +1995,12 @@ void PresentFrame()
     {
         s_gpu.overlay_frame_cb();
     }
+    s_gpu.last_batches = s_gpu.frame_batches;
+    s_gpu.last_triangles = s_gpu.frame_triangles;
+    s_gpu.last_hazard_flushes = s_gpu.frame_hazard_flushes;
+    s_gpu.frame_batches = 0;
+    s_gpu.frame_triangles = 0;
+    s_gpu.frame_hazard_flushes = 0;
     s_gpu.finish_time = SDL_GetPerformanceCounter();
     SubmitFrame();
 }
@@ -2168,59 +2150,6 @@ void UpdateScissor()
     s_gpu.scissor = {s_gpu.area_start_x, s_gpu.area_start_y, width, height};
 }
 
-std::uint32_t PollPadMask(int port)
-{
-    if (port < 0 || std::cmp_greater_equal(port, s_gpu.gamepads.size()) || !s_gpu.pads_init)
-    {
-        return 0U;
-    }
-    SDL_Gamepad* g = s_gpu.gamepads[static_cast<std::size_t>(port)].dev;
-    if (g == nullptr)
-    {
-        return 0U;
-    }
-
-    struct ButtonMap
-    {
-        SDL_GamepadButton btn = SDL_GAMEPAD_BUTTON_INVALID;
-        std::uint32_t mask = 0;
-    };
-
-    constexpr std::array<ButtonMap, 14> kButtons = {{
-        {SDL_GAMEPAD_BUTTON_NORTH, 0x0010U},
-        {SDL_GAMEPAD_BUTTON_EAST, 0x0020U},
-        {SDL_GAMEPAD_BUTTON_SOUTH, 0x0040U},
-        {SDL_GAMEPAD_BUTTON_WEST, 0x0080U},
-        {SDL_GAMEPAD_BUTTON_DPAD_UP, 0x1000U},
-        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, 0x2000U},
-        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, 0x4000U},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, 0x8000U},
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 0x0004U},
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 0x0008U},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, 0x0200U},
-        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, 0x0400U},
-        {SDL_GAMEPAD_BUTTON_START, 0x0800U},
-        {SDL_GAMEPAD_BUTTON_BACK, 0x0100U},
-    }};
-    std::uint32_t bits = 0;
-    for (const ButtonMap& entry : kButtons)
-    {
-        if (SDL_GetGamepadButton(g, entry.btn))
-        {
-            bits |= entry.mask;
-        }
-    }
-    if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTriggerThreshold)
-    {
-        bits |= kPadL2Bit;
-    }
-    if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerThreshold)
-    {
-        bits |= kPadR2Bit;
-    }
-    return bits;
-}
-
 bool CreateDeviceAndWindow()
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -2236,7 +2165,9 @@ bool CreateDeviceAndWindow()
 #else
         SDL_GPU_SHADERFORMAT_SPIRV;
 #endif
-    s_gpu.device = SDL_CreateGPUDevice(formats, false, nullptr);
+    const char* debug_env = std::getenv("BOF3_GPU_DEBUG");
+    const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
+    s_gpu.device = SDL_CreateGPUDevice(formats, debug_mode, nullptr);
     if (s_gpu.device == nullptr)
     {
         bof3::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
@@ -2346,6 +2277,10 @@ extern "C"
         if (s_gpu.overlay_init_cb != nullptr)
         {
             s_gpu.overlay_init_cb(s_gpu.window, s_gpu.device);
+        }
+        if (s_gpu.fullscreen)
+        {
+            SetFullscreenState(true);
         }
         return true;
     }
@@ -2971,6 +2906,8 @@ extern "C"
             DrawBatchToTarget(cmd, s_gpu.display_nx, needs_dst ? s_gpu.dst_nx : s_gpu.vram_sample,
                               s_gpu.internal_res);
         }
+        ++s_gpu.frame_batches;
+        s_gpu.frame_triangles += static_cast<std::uint32_t>(s_gpu.index_count / kTriIndices);
         MarkVramDirty(s_gpu.scissor);
         Draw_ResetBuffer();
     }
@@ -2978,43 +2915,287 @@ extern "C"
     void MyPadInit(int mode)
     {
         (void)mode;
-        if (!SDL_WasInit(SDL_INIT_GAMEPAD) && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))
-        {
-            return;
-        }
-        int count = 0;
-        SDL_JoystickID* ids = SDL_GetGamepads(&count);
-        if (ids != nullptr)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                AddGamepad(ids[i]);
-            }
-            SDL_free(ids);
-        }
-        s_gpu.pads_init = true;
     }
 
     void Psyz_PadsPoll(void)
     {
         PollEvents();
-        std::array<char, PSYZ_PAD_BUF_LEN> frame{};
-        for (int port = 0; port < 2; ++port)
+    }
+}
+
+// NOLINTEND(readability-identifier-naming)
+
+namespace bof3
+{
+namespace
+{
+struct GpuSnapshotPod
+{
+    std::int32_t disp_x = 0;
+    std::int32_t disp_y = 0;
+    std::int32_t disp_w = static_cast<std::int32_t>(kDefaultDisplayWidth);
+    std::int32_t disp_h = static_cast<std::int32_t>(kDefaultDisplayHeight);
+    std::int32_t disp_horiz = static_cast<std::int32_t>(kDefaultDisplayWidth);
+    std::int32_t draw_offset_x = 0;
+    std::int32_t draw_offset_y = 0;
+    std::int32_t area_start_x = 0;
+    std::int32_t area_start_y = 0;
+    std::int32_t area_end_x = kVramWidth - 1;
+    std::int32_t area_end_y = kVramHeight - 1;
+    std::uint32_t cur_twin = kDefaultTwin;
+    std::uint16_t cur_tpage = 0;
+    std::uint8_t flags = 0;
+    std::uint8_t pad = 0;
+};
+
+constexpr std::uint8_t kGpuFlagDispOn = 0x01U;
+constexpr std::uint8_t kGpuFlagRgb24 = 0x02U;
+constexpr std::uint8_t kGpuFlagFlipX = 0x04U;
+constexpr std::uint8_t kGpuFlagFlipY = 0x08U;
+constexpr std::uint8_t kGpuFlagDither = 0x10U;
+constexpr std::uint8_t kGpuFlagSetMask = 0x20U;
+constexpr std::uint8_t kGpuFlagCheckMask = 0x40U;
+constexpr int kAspectFillMode = 2;
+constexpr int kDitherOffMode = 1;
+constexpr int kDitherOnMode = 2;
+constexpr int kVsyncOffMode = 1;
+constexpr int kVsyncOnMode = 2;
+constexpr Uint64 kPausedFallbackNs = 16666667ULL;
+
+GpuSnapshotPod PackGpuSnapshotPod()
+{
+    GpuSnapshotPod pod{};
+    pod.disp_x = s_gpu.disp_x;
+    pod.disp_y = s_gpu.disp_y;
+    pod.disp_w = s_gpu.disp_w;
+    pod.disp_h = s_gpu.disp_h;
+    pod.disp_horiz = s_gpu.disp_horiz;
+    pod.draw_offset_x = s_gpu.draw_offset_x;
+    pod.draw_offset_y = s_gpu.draw_offset_y;
+    pod.area_start_x = s_gpu.area_start_x;
+    pod.area_start_y = s_gpu.area_start_y;
+    pod.area_end_x = s_gpu.area_end_x;
+    pod.area_end_y = s_gpu.area_end_y;
+    pod.cur_twin = s_gpu.cur_twin;
+    pod.cur_tpage = s_gpu.cur_tpage;
+    pod.flags = static_cast<std::uint8_t>(
+        (s_gpu.disp_on ? kGpuFlagDispOn : 0U) | (s_gpu.display_rgb24 ? kGpuFlagRgb24 : 0U) |
+        (s_gpu.tex_flip_x ? kGpuFlagFlipX : 0U) | (s_gpu.tex_flip_y ? kGpuFlagFlipY : 0U) |
+        (s_gpu.dither_flag ? kGpuFlagDither : 0U) | (s_gpu.set_mask ? kGpuFlagSetMask : 0U) |
+        (s_gpu.check_mask ? kGpuFlagCheckMask : 0U));
+    return pod;
+}
+
+void ApplyGpuSnapshotPod(const GpuSnapshotPod& pod)
+{
+    s_gpu.disp_x = pod.disp_x;
+    s_gpu.disp_y = pod.disp_y;
+    s_gpu.disp_w = pod.disp_w;
+    s_gpu.disp_h = pod.disp_h;
+    s_gpu.disp_horiz = pod.disp_horiz;
+    s_gpu.draw_offset_x = pod.draw_offset_x;
+    s_gpu.draw_offset_y = pod.draw_offset_y;
+    s_gpu.area_start_x = pod.area_start_x;
+    s_gpu.area_start_y = pod.area_start_y;
+    s_gpu.area_end_x = pod.area_end_x;
+    s_gpu.area_end_y = pod.area_end_y;
+    s_gpu.cur_twin = pod.cur_twin;
+    s_gpu.cur_tpage = pod.cur_tpage;
+    s_gpu.disp_on = (pod.flags & kGpuFlagDispOn) != 0U;
+    s_gpu.display_rgb24 = (pod.flags & kGpuFlagRgb24) != 0U;
+    s_gpu.tex_flip_x = (pod.flags & kGpuFlagFlipX) != 0U;
+    s_gpu.tex_flip_y = (pod.flags & kGpuFlagFlipY) != 0U;
+    s_gpu.dither_flag = (pod.flags & kGpuFlagDither) != 0U;
+    s_gpu.set_mask = (pod.flags & kGpuFlagSetMask) != 0U;
+    s_gpu.check_mask = (pod.flags & kGpuFlagCheckMask) != 0U;
+    s_gpu.rgb24_dirty = true;
+    const int sw = std::max(1, s_gpu.area_end_x - s_gpu.area_start_x + 1);
+    const int sh = std::max(1, s_gpu.area_end_y - s_gpu.area_start_y + 1);
+    s_gpu.scissor = ClampToVram({s_gpu.area_start_x, s_gpu.area_start_y, sw, sh});
+}
+}
+
+OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
+{
+    const OverlayGpuPrepareFn prev = s_gpu.overlay_prepare_cb;
+    s_gpu.overlay_prepare_cb = callback;
+    return prev;
+}
+
+void SetFullscreen(bool fullscreen)
+{
+    SetFullscreenState(fullscreen);
+}
+
+bool IsFullscreen()
+{
+    return s_gpu.fullscreen;
+}
+
+void SetAspectMode(int mode)
+{
+    s_gpu.aspect_fill = (mode == kAspectFillMode);
+    s_gpu.aspect_mode = (mode == 1) ? PSYZ_ASPECT_SQUARE : PSYZ_ASPECT_DISPLAY;
+}
+
+void SetPresentLinearFilter(bool linear)
+{
+    s_gpu.present_linear = linear;
+}
+
+void SetDitherMode(int mode)
+{
+    Draw_FlushBuffer();
+    s_gpu.dither_force_on = (mode == kDitherOnMode);
+    s_gpu.dither_mode = (mode == kDitherOffMode) ? PSYZ_DITHER_OFF : PSYZ_DITHER_AUTO;
+}
+
+void SetVsyncMode(int mode)
+{
+    if (mode == kVsyncOffMode)
+    {
+        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_OFF);
+    }
+    else if (mode == kVsyncOnMode)
+    {
+        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_ON);
+    }
+    else
+    {
+        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_AUTO);
+    }
+}
+
+void SetDebugShowVram(bool show)
+{
+    s_gpu.debug_show_vram = show;
+}
+
+VideoStats GetVideoStats()
+{
+    VideoStats out{};
+    out.frame_time_ms = s_gpu.stats.last_frame_time_us / kMicrosPerMs;
+    out.draw_time_ms = s_gpu.stats.last_draw_time_us / kMicrosPerMs;
+    out.fps = out.frame_time_ms > 0.0 ? (kMsPerSecond / out.frame_time_ms) : 0.0;
+    out.internal_res = s_gpu.internal_res;
+    out.gpu_batches = s_gpu.last_batches;
+    out.gpu_triangles = s_gpu.last_triangles;
+    out.gpu_hazard_flushes = s_gpu.last_hazard_flushes;
+    out.driver_vsync = s_gpu.stats.using_driver_vsync;
+    return out;
+}
+
+void PresentPausedFrame()
+{
+    PresentFrame();
+    PollEvents();
+    if (s_gpu.vsync_mode == PSYZ_VSYNC_LIMITLESS)
+    {
+        SDL_DelayPrecise(kPausedFallbackNs);
+        return;
+    }
+    PaceOneVBlank();
+}
+
+bool QuitRequested()
+{
+    return SDL_GetAtomicInt(&s_gpu.quit_requested) != 0;
+}
+
+void RequestQuit()
+{
+    SDL_SetAtomicInt(&s_gpu.quit_requested, 1);
+}
+
+void ShutdownPlatform()
+{
+    QuitPlatform();
+}
+
+void ResetGpuForSoftReset()
+{
+    Draw_Reset();
+    s_gpu.disp_on = false;
+    s_gpu.display_rgb24 = false;
+    s_gpu.rgb24_dirty = true;
+    s_gpu.draw_offset_x = 0;
+    s_gpu.draw_offset_y = 0;
+    s_gpu.area_start_x = 0;
+    s_gpu.area_start_y = 0;
+    s_gpu.area_end_x = kVramWidth - 1;
+    s_gpu.area_end_y = kVramHeight - 1;
+    s_gpu.scissor = {0, 0, kVramWidth, kVramHeight};
+    if (s_gpu.init_ok && s_gpu.vram_1x != nullptr)
+    {
+        const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
+        FillTargetRect(s_gpu.vram_1x, kVramWidth, kVramHeight, full, 0, 0, 0);
+        MarkVramDirty(full);
+        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr)
         {
-            const PsyzControllerKind kind = Psyz_PadsSetKind(port, 0, PSYZ_CTRL_QUERY_KIND);
-            frame.fill(static_cast<char>(kPadDisconnectedByte));
-            if (kind == PSYZ_CTRL_DIGITAL_PAD &&
-                s_gpu.gamepads[static_cast<std::size_t>(port)].dev != nullptr)
-            {
-                const std::uint32_t pressed = PollPadMask(port);
-                frame.fill(0);
-                frame[1] = static_cast<char>(kind);
-                frame[2] = static_cast<char>((~(pressed >> kByteShift)) & kByteMask);
-                frame[kPadLowByteIndex] = static_cast<char>((~pressed) & kByteMask);
-                frame[kPadAxisByteIndex] = static_cast<char>(kPadCenterAxis);
-            }
-            Psyz_PadsSet(port, frame.data(), static_cast<int>(frame.size()));
+            FillTargetRect(s_gpu.display_nx, kVramWidth * s_gpu.internal_res,
+                           kVramHeight * s_gpu.internal_res, ScaleRect(full, s_gpu.internal_res), 0,
+                           0, 0);
         }
     }
 }
-// NOLINTEND(readability-identifier-naming)
+
+bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
+                               std::vector<std::uint8_t>& gpu_out)
+{
+    if (!s_gpu.init_ok || s_gpu.vram_1x == nullptr)
+    {
+        return false;
+    }
+    Draw_FlushBuffer();
+    s_gpu.vram_rgba_scratch.resize(kVramBytes);
+    if (!DownloadTextureRegion(s_gpu.vram_1x, 0, 0, kVramWidth, kVramHeight,
+                               s_gpu.vram_rgba_scratch.data()))
+    {
+        return false;
+    }
+    vram_out.resize(kVramRgb5551Bytes);
+    ConvertRgbaToRgb5551(s_gpu.vram_rgba_scratch.data(),
+                         reinterpret_cast<std::uint16_t*>(vram_out.data()), kVramPixels);
+    const GpuSnapshotPod pod = PackGpuSnapshotPod();
+    gpu_out.resize(sizeof(pod));
+    std::memcpy(gpu_out.data(), &pod, sizeof(pod));
+    return true;
+}
+
+bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
+                               std::span<const std::uint8_t> gpu_in)
+{
+    if (!s_gpu.init_ok || s_gpu.vram_1x == nullptr || vram_in.size() != kVramRgb5551Bytes ||
+        gpu_in.size() != sizeof(GpuSnapshotPod))
+    {
+        return false;
+    }
+    Draw_FlushBuffer();
+    auto* mapped = static_cast<std::uint8_t*>(
+        SDL_MapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer, true));
+    if (mapped == nullptr)
+    {
+        return false;
+    }
+    ConvertRgb5551ToRgba(reinterpret_cast<const std::uint16_t*>(vram_in.data()), mapped,
+                         kVramPixels);
+    SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer);
+
+    const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
+    if (!UploadTransferToTexture(s_gpu.vram_1x, 0, static_cast<Uint32>(kVramWidth), full))
+    {
+        return false;
+    }
+    MarkVramDirty(full);
+    if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr)
+    {
+        BlitTexture(s_gpu.vram_1x, full, s_gpu.display_nx, ScaleRect(full, s_gpu.internal_res),
+                    false);
+    }
+    GpuSnapshotPod pod{};
+    std::memcpy(&pod, gpu_in.data(), sizeof(pod));
+    ApplyGpuSnapshotPod(pod);
+    return true;
+}
+
+}

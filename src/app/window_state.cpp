@@ -50,6 +50,9 @@ struct WindowState
     bool installed = false;
     bool initialized = false;
     bool dirty = false;
+    OverlayGpuInitFn prev_init_cb = nullptr;
+    OverlaySdlEventFn prev_event_cb = nullptr;
+    OverlayDestroyFn prev_destroy_cb = nullptr;
 };
 
 WindowState s_window;
@@ -159,13 +162,21 @@ void RecordResize(SDL_Window* window, int w, int h)
     s_window.dirty = true;
 }
 
-void OnGpuInit(SDL_Window* window, [[maybe_unused]] SDL_GPUDevice* device)
+void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
 {
+    if (s_window.prev_init_cb != nullptr)
+    {
+        s_window.prev_init_cb(window, device);
+    }
     ApplyInitialWindowSize(window);
 }
 
 void OnSdlEvent(const SDL_Event* event)
 {
+    if (s_window.prev_event_cb != nullptr)
+    {
+        s_window.prev_event_cb(event);
+    }
     if (event == nullptr)
     {
         return;
@@ -181,6 +192,15 @@ void OnSdlEvent(const SDL_Event* event)
     }
 }
 
+void OnDestroy()
+{
+    FlushWindowState();
+    if (s_window.prev_destroy_cb != nullptr)
+    {
+        s_window.prev_destroy_cb();
+    }
+}
+
 }
 
 void InstallWindowState(std::filesystem::path settings_file, unsigned saved_w, unsigned saved_h)
@@ -191,9 +211,9 @@ void InstallWindowState(std::filesystem::path settings_file, unsigned saved_w, u
         .saved_h = saved_h,
         .installed = true,
     };
-    SetOverlayGpuInitCallback(OnGpuInit);
-    SetOverlaySdlEventCallback(OnSdlEvent);
-    SetOverlayDestroyCallback(FlushWindowState);
+    s_window.prev_init_cb = SetOverlayGpuInitCallback(OnGpuInit);
+    s_window.prev_event_cb = SetOverlaySdlEventCallback(OnSdlEvent);
+    s_window.prev_destroy_cb = SetOverlayDestroyCallback(OnDestroy);
 }
 
 void PollWindowState()

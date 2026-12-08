@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -41,27 +42,71 @@ namespace
 {
 constexpr std::size_t kPort1HighButtonsByte = 3;
 constexpr std::size_t kSnapshotMetaBytes = 16U;
+constexpr std::size_t kSnapshotSlotMetaHeaderBytes = 32U;
 constexpr std::size_t kMetaPointerWidthOffset = 4U;
 constexpr std::size_t kMetaImageCountOffset = 8U;
 constexpr std::size_t kMetaFrameOffset = 12U;
+constexpr std::size_t kMetaTimestampOffset = 16U;
+constexpr std::size_t kMetaThumbWidthOffset = 24U;
+constexpr std::size_t kMetaThumbHeightOffset = 28U;
+constexpr std::uint32_t kMaxThumbWidth = 640U;
+constexpr std::uint32_t kMaxThumbHeight = 480U;
+constexpr std::size_t kRgbBytesPerPixel = 3U;
+constexpr int kMainLoopYieldMode = 2;
 const GameInterface* s_game = nullptr;
 
-std::array<std::uint8_t, kSnapshotMetaBytes> EncodeSnapshotMeta(std::uint32_t image_count,
-                                                                std::uint32_t frame)
+std::vector<std::uint8_t> EncodeSnapshotMeta(std::uint32_t image_count, std::uint32_t frame,
+                                             const SnapshotSlotMeta* extra)
 {
-    std::array<std::uint8_t, kSnapshotMetaBytes> bytes{};
+    const bool has_extra = extra != nullptr;
+    const std::size_t total =
+        has_extra ? (kSnapshotSlotMetaHeaderBytes + extra->thumb_rgb.size()) : kSnapshotMetaBytes;
+    std::vector<std::uint8_t> bytes(total, 0U);
     WriteInt<std::uint32_t, false>(bytes.data(), BOF3_GAME_API_VERSION);
     WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
                                    static_cast<std::uint32_t>(sizeof(void*)));
     WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, image_count);
     WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, frame);
+    if (has_extra)
+    {
+        WriteInt<std::uint64_t, false>(bytes.data() + kMetaTimestampOffset,
+                                       static_cast<std::uint64_t>(extra->timestamp_sec));
+        WriteInt<std::uint32_t, false>(bytes.data() + kMetaThumbWidthOffset, extra->thumb_w);
+        WriteInt<std::uint32_t, false>(bytes.data() + kMetaThumbHeightOffset, extra->thumb_h);
+        if (!extra->thumb_rgb.empty())
+        {
+            std::memcpy(bytes.data() + kSnapshotSlotMetaHeaderBytes, extra->thumb_rgb.data(),
+                        extra->thumb_rgb.size());
+        }
+    }
     return bytes;
+}
+
+bool ValidateExtendedMeta(std::span<const std::uint8_t> data)
+{
+    if (data.size() == kSnapshotMetaBytes)
+    {
+        return true;
+    }
+    if (data.size() < kSnapshotSlotMetaHeaderBytes)
+    {
+        return false;
+    }
+    const std::uint32_t tw = ReadLe32(data.data() + kMetaThumbWidthOffset);
+    const std::uint32_t th = ReadLe32(data.data() + kMetaThumbHeightOffset);
+    if (tw > kMaxThumbWidth || th > kMaxThumbHeight)
+    {
+        return false;
+    }
+    const std::size_t expected =
+        kSnapshotSlotMetaHeaderBytes + (static_cast<std::size_t>(tw) * th * kRgbBytesPerPixel);
+    return data.size() == expected;
 }
 
 bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expected_images,
                           std::uint32_t& out_frame)
 {
-    if (data.size() != kSnapshotMetaBytes)
+    if (data.size() < kSnapshotMetaBytes || !ValidateExtendedMeta(data))
     {
         return false;
     }
@@ -77,9 +122,20 @@ bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expe
     return true;
 }
 
-std::vector<std::uint8_t> CaptureCleanRam(const OverlayRegistry& overlays)
+struct SnapshotScratch
 {
-    std::vector<std::uint8_t> ram(kRamSize);
+    std::vector<std::uint8_t> ram;
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    std::vector<std::uint8_t> spu;
+    SnapshotWriter writer;
+};
+
+SnapshotScratch s_snap_scratch;
+
+void CaptureCleanRamInto(const OverlayRegistry& overlays, std::vector<std::uint8_t>& ram)
+{
+    ram.resize(kRamSize);
     std::memcpy(ram.data(), HostPointer(kRamBase), kRamSize);
     for (const ProgramImage* image : overlays.Installed())
     {
@@ -91,7 +147,60 @@ std::vector<std::uint8_t> CaptureCleanRam(const OverlayRegistry& overlays)
             }
         }
     }
-    return ram;
+}
+
+template <typename Sink> SnapshotError AppendHardwareChunksTo(Sink& sink)
+{
+    if (CaptureVramAndGpuSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
+    {
+        if (const SnapshotError err = sink.AddChunk(kChunkVram, s_snap_scratch.vram);
+            err != SnapshotError::Ok)
+        {
+            return err;
+        }
+        if (const SnapshotError err = sink.AddChunk(kChunkGpu, s_snap_scratch.gpu);
+            err != SnapshotError::Ok)
+        {
+            return err;
+        }
+    }
+    if (CaptureSpuSnapshot(s_snap_scratch.spu))
+    {
+        if (const SnapshotError err = sink.AddChunk(kChunkSpu, s_snap_scratch.spu);
+            err != SnapshotError::Ok)
+        {
+            return err;
+        }
+    }
+    if (const SnapshotError err = sink.AddChunk(kChunkCd, CaptureCdSnapshot());
+        err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    return sink.AddChunk(kChunkKernel, CaptureVSyncSnapshot());
+}
+
+void RestoreHardwareChunks(const SnapshotArchive& archive)
+{
+    const SnapshotChunk* vram = archive.FindChunk(kChunkVram);
+    const SnapshotChunk* gpu = archive.FindChunk(kChunkGpu);
+    if (vram != nullptr && gpu != nullptr)
+    {
+        (void)RestoreVramAndGpuSnapshot(vram->data, gpu->data);
+    }
+    if (const SnapshotChunk* spu = archive.FindChunk(kChunkSpu); spu != nullptr)
+    {
+        (void)RestoreSpuSnapshot(spu->data);
+        ArmAudioSmoothRamp();
+    }
+    if (const SnapshotChunk* cd = archive.FindChunk(kChunkCd); cd != nullptr)
+    {
+        (void)RestoreCdSnapshot(cd->data);
+    }
+    if (const SnapshotChunk* krnl = archive.FindChunk(kChunkKernel); krnl != nullptr)
+    {
+        (void)RestoreVSyncSnapshot(krnl->data);
+    }
 }
 
 bool MapAddressSpace()
@@ -202,10 +311,11 @@ std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit)
     return machine;
 }
 
-VBlankStep Machine::StepVBlank(const Pads& pads)
+VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display)
 {
-    if (!m_running)
+    if (!m_running || QuitRequested())
     {
+        m_running = false;
         return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
     }
     SetPads(pads);
@@ -223,50 +333,116 @@ VBlankStep Machine::StepVBlank(const Pads& pads)
         ++m_frame;
     }
 
-    PresentVBlank();
     DeliverCdSectors();
     RunKernelVBlank();
     PumpAudioVBlank();
     ConsumeOneVBlank();
+    if (present_display)
+    {
+        PresentVBlank();
+        if (QuitRequested())
+        {
+            m_running = false;
+        }
+    }
     m_vsync = VSyncCount();
-    return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = true};
+    return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = m_running};
+}
+
+bool Machine::SoftReset(DiscSource& disc)
+{
+    if (s_game == nullptr)
+    {
+        return false;
+    }
+    ShutdownKernel();
+    m_overlays.ForgetAll();
+    m_overlays.SetActiveExecImage(std::nullopt);
+    m_overlays.SetPendingTransferImage(std::nullopt);
+    std::memset(HostPointer(kRamBase), 0, kRamSize);
+    std::memset(HostPointer(kScratchpadBase), 0, kScratchpadSize);
+    ResetGpuForSoftReset();
+    FlushSpuCdRing();
+    ArmAudioSmoothRamp();
+    if (!LoadExecutable(disc, s_game->boot_exe) || !InstallProgramLoader(m_overlays, *s_game) ||
+        !AttachDisc(disc) || !StartGame(RunGame))
+    {
+        return false;
+    }
+    ResetVSyncState();
+    m_vsync = 0;
+    m_frame = 0;
+    m_running = true;
+    ObserveImagesChanged(m_overlays);
+    return true;
 }
 
 bool Machine::CanSnapshot() const
 {
-    return m_overlays.CanSnapshot() && ActiveThreadIndex() == 0;
+    return m_overlays.CanSnapshot() && ActiveThreadIndex() == 0 &&
+           LastYieldMode() == kMainLoopYieldMode;
 }
 
-SnapshotError Machine::CaptureSnapshot(SnapshotArchive& out) const
+template <typename Sink>
+SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overlays, long frame,
+                                   const SnapshotSlotMeta* extra_meta)
+{
+    const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(overlays.All().size()),
+                                         static_cast<std::uint32_t>(frame), extra_meta);
+    if (const SnapshotError err = sink.AddChunk(kChunkMeta, meta); err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (const SnapshotError err = sink.AddChunk(kChunkImages, overlays.SerializeImagesChunk());
+        err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    CaptureCleanRamInto(overlays, s_snap_scratch.ram);
+    if (const SnapshotError err = sink.AddChunk(kChunkRam, s_snap_scratch.ram);
+        err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    const std::span<const std::uint8_t> scratch(HostPointer(kScratchpadBase), kScratchpadSize);
+    if (const SnapshotError err = sink.AddChunk(kChunkScratch, scratch); err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    return AppendHardwareChunksTo(sink);
+}
+
+SnapshotError Machine::CaptureSnapshot(SnapshotArchive& out,
+                                       const SnapshotSlotMeta* extra_meta) const
 {
     if (!CanSnapshot())
     {
         return SnapshotError::UnsafeState;
     }
     SnapshotArchive archive(m_vsync);
-    const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(m_overlays.All().size()),
-                                         static_cast<std::uint32_t>(m_frame));
-    if (const SnapshotError err = archive.AddChunk(kChunkMeta, meta); err != SnapshotError::Ok)
-    {
-        return err;
-    }
-    const std::vector<std::uint8_t> images = m_overlays.SerializeImagesChunk();
-    if (const SnapshotError err = archive.AddChunk(kChunkImages, images); err != SnapshotError::Ok)
-    {
-        return err;
-    }
-    const std::vector<std::uint8_t> ram = CaptureCleanRam(m_overlays);
-    if (const SnapshotError err = archive.AddChunk(kChunkRam, ram); err != SnapshotError::Ok)
-    {
-        return err;
-    }
-    const std::span<const std::uint8_t> scratch(HostPointer(kScratchpadBase), kScratchpadSize);
-    if (const SnapshotError err = archive.AddChunk(kChunkScratch, scratch);
+    if (const SnapshotError err = PopulateSnapshotSink(archive, m_overlays, m_frame, extra_meta);
         err != SnapshotError::Ok)
     {
         return err;
     }
     out = std::move(archive);
+    return SnapshotError::Ok;
+}
+
+SnapshotError Machine::CaptureSnapshotBytes(std::vector<std::uint8_t>& out_bytes) const
+{
+    if (!CanSnapshot())
+    {
+        return SnapshotError::UnsafeState;
+    }
+    s_snap_scratch.writer.Reset(m_vsync);
+    if (const SnapshotError err =
+            PopulateSnapshotSink(s_snap_scratch.writer, m_overlays, m_frame, nullptr);
+        err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    s_snap_scratch.writer.FinishInto(out_bytes);
     return SnapshotError::Ok;
 }
 
@@ -296,10 +472,22 @@ SnapshotError Machine::RestoreSnapshot(const SnapshotArchive& archive)
     std::memcpy(HostPointer(kScratchpadBase), scratch->data.data(), kScratchpadSize);
     m_overlays.RestoreInstalledImages(records, true);
     RebindEmiHandlers();
+    RestoreHardwareChunks(archive);
     m_vsync = archive.Header().vsync_count;
     m_frame = static_cast<long>(restored_frame);
     ObserveImagesChanged(m_overlays);
     return SnapshotError::Ok;
+}
+
+bool Machine::PreviewSnapshotVisuals(const SnapshotArchive& archive)
+{
+    const SnapshotChunk* vram = archive.FindChunk(kChunkVram);
+    const SnapshotChunk* gpu = archive.FindChunk(kChunkGpu);
+    if (vram == nullptr || gpu == nullptr)
+    {
+        return false;
+    }
+    return RestoreVramAndGpuSnapshot(vram->data, gpu->data);
 }
 
 bool Machine::Read(std::uint32_t address, std::span<std::uint8_t> out)

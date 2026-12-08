@@ -2,7 +2,9 @@
 
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/strings.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -162,6 +164,87 @@ unsigned PositiveSetting(toml::node_view<const toml::node> node)
 {
     const std::int64_t raw = node.value_or<std::int64_t>(0);
     return raw > 0 ? static_cast<unsigned>(raw) : 0U;
+}
+
+int ParseChoice(toml::node_view<const toml::node> node, std::span<const std::string_view> names,
+                int fallback)
+{
+    if (const auto text = node.value<std::string>())
+    {
+        const std::string lower = LowerAscii(TrimAscii(*text));
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            if (names[i] == lower)
+            {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    if (const auto raw = node.value<std::int64_t>())
+    {
+        if (*raw >= 0 && static_cast<std::size_t>(*raw) < names.size())
+        {
+            return static_cast<int>(*raw);
+        }
+    }
+    return fallback;
+}
+
+unsigned NormalizeRewindMb(unsigned value)
+{
+    if (value <= kMinRewindBufferMb)
+    {
+        return kMinRewindBufferMb;
+    }
+    if (value >= kMaxRewindBufferMb)
+    {
+        return kMaxRewindBufferMb;
+    }
+    return kDefaultRewindBufferMb;
+}
+
+constexpr std::array<std::string_view, 3> kAspectNames = {"display", "native", "fill"};
+constexpr std::array<std::string_view, 3> kDitherNames = {"auto", "off", "on"};
+constexpr std::array<std::string_view, 3> kVsyncNames = {"auto", "off", "on"};
+
+std::string_view NameOrFirst(std::span<const std::string_view> names, int index)
+{
+    const auto idx = (index >= 0 && static_cast<std::size_t>(index) < names.size())
+                         ? static_cast<std::size_t>(index)
+                         : 0U;
+    return names[idx];
+}
+
+void ReadVideoAudioGameplay(const toml::table& table, Settings& out)
+{
+    out.fullscreen = table["video"]["fullscreen"].value_or(false);
+    out.aspect_mode = ParseChoice(table["video"]["aspect"], kAspectNames, 0);
+    const std::string filter =
+        LowerAscii(table["video"]["filter"].value_or(std::string{"nearest"}));
+    out.linear_filter = (filter == "bilinear" || filter == "linear");
+    out.dither_mode = ParseChoice(table["video"]["dither"], kDitherNames, 0);
+    out.vsync_mode = ParseChoice(table["video"]["vsync"], kVsyncNames, 0);
+    out.show_fps = table["video"]["show_fps"].value_or(false);
+    out.debug_vram = table["video"]["debug_vram"].value_or(false);
+
+    out.volume = std::clamp(static_cast<float>(table["audio"]["volume"].value_or(1.0)), 0.0F, 1.0F);
+    out.muted = table["audio"]["muted"].value_or(false);
+    out.mute_on_focus_loss = table["audio"]["mute_on_focus_loss"].value_or(true);
+    out.pause_on_focus_loss = table["audio"]["pause_on_focus_loss"].value_or(false);
+
+    const unsigned raw_ff = PositiveSetting(table["gameplay"]["fast_forward_speed"]);
+    out.fast_forward_speed = raw_ff == 0U
+                                 ? kDefaultFastForwardSpeed
+                                 : std::clamp(raw_ff, kMinFastForwardSpeed, kMaxFastForwardSpeed);
+    const std::string ff_mode =
+        LowerAscii(table["gameplay"]["fast_forward_mode"].value_or(std::string{"hold"}));
+    out.fast_forward_toggle = (ff_mode == "toggle");
+    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(true);
+    out.rewind_enabled = table["gameplay"]["rewind_enabled"].value_or(true);
+    const unsigned raw_rewind = PositiveSetting(table["gameplay"]["rewind_buffer_mb"]);
+    out.rewind_buffer_mb =
+        raw_rewind == 0U ? kDefaultRewindBufferMb : NormalizeRewindMb(raw_rewind);
+    out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(true);
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -326,13 +409,16 @@ Settings ReadSettings(const std::filesystem::path& file)
         return {};
     }
     const toml::table& table = parsed.table();
-    return Settings{
+    Settings out{
         .disc = table["disc"]["path"].value_or(std::string{}),
-        .internal_res = PositiveSetting(table["video"]["internal_res"]),
+        .internal_res =
+            std::min(PositiveSetting(table["video"]["internal_res"]), kMaxInternalResSetting),
         .window_width = PositiveSetting(table["window"]["width"]),
         .window_height = PositiveSetting(table["window"]["height"]),
         .log_level = table["log"]["level"].value_or(std::string{}),
     };
+    ReadVideoAudioGameplay(table, out);
+    return out;
 }
 
 bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc)
@@ -354,6 +440,47 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                    window.insert_or_assign("width", static_cast<std::int64_t>(width));
                    window.insert_or_assign("height", static_cast<std::int64_t>(height));
                });
+}
+
+bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
+{
+    return UpdateSettingsFile(
+        file,
+        [&](toml::table& table)
+        {
+            toml::table& video = SubTable(table, "video");
+            video.insert_or_assign(
+                "internal_res",
+                static_cast<std::int64_t>(std::min(settings.internal_res, kMaxInternalResSetting)));
+            video.insert_or_assign("fullscreen", settings.fullscreen);
+            video.insert_or_assign("aspect", NameOrFirst(kAspectNames, settings.aspect_mode));
+            video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
+            video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
+            video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
+            video.insert_or_assign("show_fps", settings.show_fps);
+            video.insert_or_assign("debug_vram", settings.debug_vram);
+
+            toml::table& audio = SubTable(table, "audio");
+            audio.insert_or_assign("volume",
+                                   static_cast<double>(std::clamp(settings.volume, 0.0F, 1.0F)));
+            audio.insert_or_assign("muted", settings.muted);
+            audio.insert_or_assign("mute_on_focus_loss", settings.mute_on_focus_loss);
+            audio.insert_or_assign("pause_on_focus_loss", settings.pause_on_focus_loss);
+
+            toml::table& gameplay = SubTable(table, "gameplay");
+            gameplay.insert_or_assign(
+                "fast_forward_speed",
+                static_cast<std::int64_t>(std::clamp(settings.fast_forward_speed,
+                                                     kMinFastForwardSpeed, kMaxFastForwardSpeed)));
+            gameplay.insert_or_assign("fast_forward_mode",
+                                      settings.fast_forward_toggle ? "toggle" : "hold");
+            gameplay.insert_or_assign("mute_fast_forward", settings.mute_fast_forward);
+            gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
+            gameplay.insert_or_assign(
+                "rewind_buffer_mb",
+                static_cast<std::int64_t>(NormalizeRewindMb(settings.rewind_buffer_mb)));
+            gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
+        });
 }
 
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings)

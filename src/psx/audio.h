@@ -11,4 +11,6 @@ void SetAudioTap(AudioTapFn tap, void* userdata);
 
 void PumpAudioVBlank();
 
+void ArmAudioSmoothRamp();
+
 }

@@ -98,9 +98,27 @@ void SetProgramRunner(ProgramRunner runner)
 
 bool StartGame(void (*entry)())
 {
+    ShutdownKernel();
     s_kernel.main_fn = entry;
     mco_desc desc = mco_desc_init(MainThread, kMainStackSize);
     return mco_create(s_kernel.coro.data(), &desc) == MCO_SUCCESS;
+}
+
+void ShutdownKernel()
+{
+    for (std::size_t i = 0; i < s_kernel.coro.size(); ++i)
+    {
+        if (s_kernel.coro[i] != nullptr)
+        {
+            mco_destroy(s_kernel.coro[i]);
+            s_kernel.coro[i] = nullptr;
+        }
+        s_kernel.open[i] = false;
+        s_kernel.entry[i] = nullptr;
+    }
+    s_kernel.current = 0;
+    s_kernel.next = 0;
+    s_kernel.at_vsync = false;
 }
 
 bool ResumeGame()

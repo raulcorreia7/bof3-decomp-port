@@ -10,7 +10,28 @@ folder you pick, and keeps the other keys.
 path = "/path/to/Breath of Fire III (USA).cue"   # a .cue or a folder
 
 [video]
-internal_res = 0        # 0 = auto, 1 = native PS1, 2.. = a multiple (--internal-res N)
+internal_res = 0        # 0 = auto, 1 = native PS1, 2..8 = a multiple (--internal-res N)
+fullscreen = false      # true = borderless fullscreen (F11 / Alt+Enter)
+aspect = "display"      # display (4:3), native, or fill
+filter = "nearest"      # nearest or bilinear
+dither = "auto"         # auto, off, or on
+vsync = "auto"          # auto, off, or on
+show_fps = false        # compact top-right performance HUD pill
+debug_vram = false      # show the full 1024x512 PS1 VRAM
+
+[audio]
+volume = 1.0            # 0.0..1.0 master output volume
+muted = false           # silence all audio output
+mute_on_focus_loss = true
+pause_on_focus_loss = false
+
+[gameplay]
+fast_forward_speed = 2  # 2, 3 or 4
+fast_forward_mode = "hold" # hold or toggle
+mute_fast_forward = true
+rewind_enabled = true
+rewind_buffer_mb = 64   # 32, 64 or 128
+fast_cd_load = true     # accelerate non-XA disc data reads in normal play
 
 [window]                # written by bof3 when the window is resized
 width = 960
@@ -51,27 +72,37 @@ right-stick camera turns from the game.
 
 <!-- BEGIN GENERATED:controls -->
 
-| action   | keyboard  | gamepad                           |
-| -------- | --------- | --------------------------------- |
-| up       | Up        | dpad_up, left_stick_up            |
-| down     | Down      | dpad_down, left_stick_down        |
-| left     | Left      | dpad_left, left_stick_left        |
-| right    | Right     | dpad_right, left_stick_right      |
-| cross    | Z         | south                             |
-| circle   | X         | east                              |
-| square   | A         | west                              |
-| triangle | S         | north                             |
-| l1       | Q         | left_shoulder, right_stick_left   |
-| r1       | W         | right_shoulder, right_stick_right |
-| l2       | 1         | left_trigger                      |
-| r2       | 2         | right_trigger                     |
-| l3       | 3         | left_stick                        |
-| r3       | 4         | right_stick                       |
-| start    | Return    | start                             |
-| select   | Backspace | back                              |
-| menu     | Escape    | guide, left_stick+right_stick     |
-| help     | F1        | guide+start                       |
-| radial   | (none)    | right_stick                       |
+| action       | keyboard        | gamepad                           |
+| ------------ | --------------- | --------------------------------- |
+| up           | Up              | dpad_up, left_stick_up            |
+| down         | Down            | dpad_down, left_stick_down        |
+| left         | Left            | dpad_left, left_stick_left        |
+| right        | Right           | dpad_right, left_stick_right      |
+| cross        | Z               | south                             |
+| circle       | X               | east                              |
+| square       | A               | west                              |
+| triangle     | S               | north                             |
+| l1           | Q               | left_shoulder, right_stick_left   |
+| r1           | W               | right_shoulder, right_stick_right |
+| l2           | 1               | left_trigger                      |
+| r2           | 2               | right_trigger                     |
+| l3           | 3               | left_stick                        |
+| r3           | 4               | right_stick                       |
+| start        | Return          | start                             |
+| select       | Backspace       | back                              |
+| menu         | Escape          | guide, left_stick+right_stick     |
+| help         | F1              | guide+start                       |
+| radial       | (none)          | right_stick                       |
+| fast_forward | Tab             | (none)                            |
+| quick_save   | F5              | (none)                            |
+| quick_load   | F7              | (none)                            |
+| prev_slot    | F2              | (none)                            |
+| next_slot    | F3              | (none)                            |
+| rewind       | F4              | (none)                            |
+| fullscreen   | F11, Alt+Return | (none)                            |
+| screenshot   | F12             | (none)                            |
+| pause        | P               | (none)                            |
+| soft_reset   | Ctrl+R          | (none)                            |
 
 <!-- END GENERATED:controls -->
 
@@ -117,6 +148,8 @@ used only on a terminal and `NO_COLOR` turns it off. A repeating event is logged
 
 ## Saves and the overlay
 
-Not in the port yet. The plan is memory cards as `.mcr` files that emulators read, and an in-game
-overlay for these settings ([architecture](architecture.md#settings-and-saves),
-[status](status.md)). This page lists only what the code reads today.
+Memory cards are stored as raw PlayStation `.mcr` files (`card1.mcr` and `card2.mcr`) in the saves
+folder. Save states (`slot_1.b3s` through `slot_10.b3s`) are stored separately under `states/`, and
+PNG screenshots (`F12`) under `screenshots/`. Press `Escape`, `Guide`, or `L3+R3` in-game to open
+the overlay for save states, video, audio, live control rebinding, performance telemetry and system
+actions.

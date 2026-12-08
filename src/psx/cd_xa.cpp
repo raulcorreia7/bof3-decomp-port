@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <limits>
 
 namespace
@@ -25,8 +24,8 @@ constexpr std::uint8_t kCodingHalfRate = 0x04;
 constexpr std::uint8_t kCodingBitsMask = 0x30;
 constexpr std::uint8_t kCodingEightBit = 0x10;
 
-constexpr std::size_t kInputRate = 37800;
-constexpr std::size_t kMaxQueuedFrames = kInputRate;
+constexpr std::size_t kRingCapacity = 32768U;
+constexpr std::size_t kRingMask = kRingCapacity - 1U;
 constexpr int kVolumeShift = 7;
 
 constexpr int kNibbleMask = 0x0F;
@@ -77,7 +76,9 @@ using Frame = std::array<std::int16_t, 2>;
 
 struct XaState
 {
-    std::deque<Frame> queue;
+    std::array<Frame, kRingCapacity> ring{};
+    std::size_t ring_read = 0;
+    std::size_t ring_count = 0;
     std::array<History, 2> history{};
     std::array<Frame, kHalfBandTaps> half_window{};
     std::array<Frame, kPolyTaps> poly_window{};
@@ -135,11 +136,23 @@ std::int16_t DecodeSample8Bit(const std::uint8_t* group, std::size_t block, std:
 
 void PushFrame37k(XaState& state, Frame frame)
 {
-    state.queue.push_back(frame);
-    while (state.queue.size() > kMaxQueuedFrames)
+    if (state.ring_count == kRingCapacity)
     {
-        state.queue.pop_front();
+        state.ring[state.ring_read] = frame;
+        state.ring_read = (state.ring_read + 1U) & kRingMask;
+        return;
     }
+    const std::size_t write = (state.ring_read + state.ring_count) & kRingMask;
+    state.ring[write] = frame;
+    ++state.ring_count;
+}
+
+Frame PopFrame37k(XaState& state)
+{
+    const Frame out = state.ring[state.ring_read];
+    state.ring_read = (state.ring_read + 1U) & kRingMask;
+    --state.ring_count;
+    return out;
 }
 
 Frame FilterHalfBandOdd(const std::array<Frame, kHalfBandTaps>& window)
@@ -221,14 +234,13 @@ bool AdvancePolyWindow(XaState& xa)
 {
     if (!xa.poly_primed)
     {
-        if (xa.queue.size() < kPolyTaps)
+        if (xa.ring_count < kPolyTaps)
         {
             return false;
         }
         for (std::size_t i = 0; i < kPolyTaps; ++i)
         {
-            xa.poly_window[i] = xa.queue.front();
-            xa.queue.pop_front();
+            xa.poly_window[i] = PopFrame37k(xa);
         }
         xa.poly_primed = true;
         xa.poly_phase = 0;
@@ -238,13 +250,12 @@ bool AdvancePolyWindow(XaState& xa)
     {
         return true;
     }
-    if (xa.queue.empty())
+    if (xa.ring_count == 0U)
     {
         return false;
     }
     std::ranges::rotate(xa.poly_window, xa.poly_window.begin() + 1);
-    xa.poly_window[kPolyTaps - 1] = xa.queue.front();
-    xa.queue.pop_front();
+    xa.poly_window[kPolyTaps - 1] = PopFrame37k(xa);
     return true;
 }
 
@@ -266,7 +277,8 @@ namespace bof3
 {
 void XaReset()
 {
-    s_xa.queue.clear();
+    s_xa.ring_read = 0;
+    s_xa.ring_count = 0;
     s_xa.history = {};
     s_xa.half_window = {};
     s_xa.poly_window = {};

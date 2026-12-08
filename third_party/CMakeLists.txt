@@ -92,3 +92,31 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
     add_library(bof3_psx_backend ALIAS psyz)
     add_library(bof3_psx_backend_headers ALIAS psyz_headers)
 endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/imgui/imgui.cpp")
+    set(IMGUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/imgui")
+    add_library(
+        bof3_imgui
+        STATIC
+        "${IMGUI_ROOT}/imgui.cpp"
+        "${IMGUI_ROOT}/imgui_draw.cpp"
+        "${IMGUI_ROOT}/imgui_tables.cpp"
+        "${IMGUI_ROOT}/imgui_widgets.cpp"
+        "${IMGUI_ROOT}/backends/imgui_impl_sdl3.cpp"
+        "${IMGUI_ROOT}/backends/imgui_impl_sdlgpu3.cpp"
+    )
+    target_compile_features(bof3_imgui PUBLIC cxx_std_20)
+    if(MSVC)
+        target_compile_options(bof3_imgui PRIVATE /EHs-c- /GR- /W0)
+        target_compile_definitions(bof3_imgui PRIVATE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(bof3_imgui PRIVATE -fno-exceptions -fno-rtti -w)
+    endif()
+    target_compile_definitions(bof3_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+    target_include_directories(
+        bof3_imgui
+        SYSTEM
+        PUBLIC "${IMGUI_ROOT}" "${IMGUI_ROOT}/backends"
+    )
+    target_link_libraries(bof3_imgui PUBLIC SDL3::SDL3-static)
+endif()

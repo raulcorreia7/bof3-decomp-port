@@ -41,7 +41,7 @@ uint rgb5551ToU16(vec4 c)
 
 uvec2 resolveTexel()
 {
-    ivec2 snapped = clamp(ivec2(floor(rawUV + vec2(1.0 / 512.0))), uvBounds.xy, uvBounds.zw);
+    ivec2 snapped = clamp(ivec2(floor(rawUV + vec2(1.0 / 65536.0))), uvBounds.xy, uvBounds.zw);
     uvec2 wrapped = uvec2(snapped) & 255u;
     return (wrapped & texWindow.xy) | texWindow.zw;
 }

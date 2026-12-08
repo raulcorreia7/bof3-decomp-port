@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -48,6 +47,7 @@ struct InputState
     bool has_mtime = false;
     bool active = false;
     int watch_countdown = 0;
+    Keybindings current_bindings = DefaultKeybindings();
     std::array<std::vector<KeyChord>, kInputActionCount> key_chords{};
     std::vector<ConnectedPad> pads;
     InputRouter router;
@@ -93,6 +93,7 @@ SDL_Scancode ResolveKeyName(std::string_view name)
 
 void CompileBindings(const Keybindings& bindings)
 {
+    s_input.current_bindings = bindings;
     CompileChords(
         bindings.keys, SDL_SCANCODE_UNKNOWN, ResolveKeyName,
         [](const std::string& name)
@@ -195,18 +196,64 @@ void OnSdlEvent(const SDL_Event* event)
     }
 }
 
+bool ScancodeDown(SDL_Scancode code, const bool* state, int key_count)
+{
+    const auto check = [state, key_count](SDL_Scancode sc)
+    {
+        const auto idx = static_cast<int>(sc);
+        return idx >= 0 && idx < key_count && state[idx];
+    };
+    if (code == SDL_SCANCODE_LCTRL)
+    {
+        return check(SDL_SCANCODE_LCTRL) || check(SDL_SCANCODE_RCTRL);
+    }
+    if (code == SDL_SCANCODE_LALT)
+    {
+        return check(SDL_SCANCODE_LALT) || check(SDL_SCANCODE_RALT);
+    }
+    if (code == SDL_SCANCODE_LSHIFT)
+    {
+        return check(SDL_SCANCODE_LSHIFT) || check(SDL_SCANCODE_RSHIFT);
+    }
+    return check(code);
+}
+
 bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
 {
     if (chord.tokens.empty())
     {
         return false;
     }
-    return std::ranges::all_of(chord.tokens,
-                               [state, key_count](SDL_Scancode code)
-                               {
-                                   const auto idx = static_cast<int>(code);
-                                   return idx >= 0 && idx < key_count && state[idx];
-                               });
+    return std::ranges::all_of(chord.tokens, [state, key_count](SDL_Scancode code)
+                               { return ScancodeDown(code, state, key_count); });
+}
+
+bool KeyChordBlocked(const KeyChord& chord, const std::vector<SDL_Scancode>& hidden)
+{
+    return std::ranges::any_of(chord.tokens, [&hidden](SDL_Scancode code)
+                               { return std::ranges::find(hidden, code) != hidden.end(); });
+}
+
+std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
+                                       std::vector<SDL_Scancode>& hidden)
+{
+    std::uint32_t mask = 0;
+    for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
+    {
+        for (const KeyChord& chord : s_input.key_chords[i])
+        {
+            if (!KeyChordPressed(chord, state, key_count))
+            {
+                continue;
+            }
+            mask |= (1U << i);
+            if (chord.tokens.size() >= 2U)
+            {
+                hidden.insert(hidden.end(), chord.tokens.begin(), chord.tokens.end());
+            }
+        }
+    }
+    return mask;
 }
 
 std::uint32_t ReadKeyboardActions()
@@ -217,12 +264,16 @@ std::uint32_t ReadKeyboardActions()
     {
         return 0;
     }
-    std::uint32_t mask = 0;
-    for (std::size_t i = 0; i < kInputActionCount; ++i)
+    std::vector<SDL_Scancode> hidden;
+    std::uint32_t mask = ReadShellKeyboardActions(state, key_count, hidden);
+    for (std::size_t i = 0; i < kPadButtonCount; ++i)
     {
-        const bool pressed =
-            std::ranges::any_of(s_input.key_chords[i], [state, key_count](const KeyChord& chord)
-                                { return KeyChordPressed(chord, state, key_count); });
+        const bool pressed = std::ranges::any_of(
+            s_input.key_chords[i],
+            [state, key_count, &hidden](const KeyChord& chord)
+            {
+                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
+            });
         if (pressed)
         {
             mask |= (1U << i);
@@ -269,14 +320,14 @@ void MergeGamepad(SDL_Gamepad* pad, PadDeviceState& out)
     }
     const float lx = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
     const float ly = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
-    if (std::hypot(lx, ly) > std::hypot(out.left_x, out.left_y))
+    if ((lx * lx) + (ly * ly) > (out.left_x * out.left_x) + (out.left_y * out.left_y))
     {
         out.left_x = lx;
         out.left_y = ly;
     }
     const float rx = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX));
     const float ry = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
-    if (std::hypot(rx, ry) > std::hypot(out.right_x, out.right_y))
+    if ((rx * rx) + (ry * ry) > (out.right_x * out.right_x) + (out.right_y * out.right_y))
     {
         out.right_x = rx;
         out.right_y = ry;
@@ -356,6 +407,38 @@ void SetInputLayer(InputLayer layer)
     s_input.router.SetLayer(layer);
 }
 
+Keybindings CurrentKeybindings()
+{
+    return s_input.current_bindings;
+}
+
+void ApplyKeybindings(const Keybindings& bindings)
+{
+    CompileBindings(bindings);
+    if (!s_input.file.empty())
+    {
+        std::error_code ec;
+        const auto mtime = std::filesystem::last_write_time(s_input.file, ec);
+        if (!ec)
+        {
+            s_input.last_mtime = mtime;
+            s_input.has_mtime = true;
+        }
+    }
+}
+
+PadDeviceState CurrentGamepadState()
+{
+    return s_input.active ? ReadGamepadState() : PadDeviceState{};
+}
+
+int ConnectedGamepadCount()
+{
+    return static_cast<int>(
+        std::ranges::count_if(s_input.pads, [](const ConnectedPad& entry)
+                              { return entry.pad != nullptr && SDL_GamepadConnected(entry.pad); }));
+}
+
 RouterOutput PollInputRouter()
 {
     if (!s_input.active)
@@ -364,11 +447,6 @@ RouterOutput PollInputRouter()
     }
     MaybeReloadFile();
     return s_input.router.Update(ReadKeyboardActions(), ReadGamepadState());
-}
-
-std::uint16_t PollInputState()
-{
-    return PollInputRouter().game_pad;
 }
 
 }

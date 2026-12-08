@@ -21,7 +21,7 @@ WarningsAsErrors: "*"
 HeaderFilterRegex: "src/(base|app)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
-    value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;bits/.*;sys/ucontext.h;signal.h"
+    value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;imgui\\.h;imgui_impl_.*;bits/.*;sys/ucontext.h;signal.h"
   - key: readability-function-size.LineThreshold
     value: 50
   - key: readability-function-cognitive-complexity.Threshold

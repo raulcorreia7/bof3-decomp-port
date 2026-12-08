@@ -32,9 +32,8 @@ layout(location = 12) flat out ivec4 uvBounds;
 void main()
 {
     uint texWord = tc.y;
-    vec2 shift = (texWord & 0x2000u) != 0u ? halfPixel : vec2(0.0);
-    float x = ((float(pos.x) + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
-    float y = ((float(pos.y) + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
+    float x = ((float(pos.x) + drawOffset.x) / (targetSize.x * 0.5)) - 1.0;
+    float y = ((float(pos.y) + drawOffset.y) / (targetSize.y * 0.5)) - 1.0;
     gl_Position = vec4(x, -y, 0.0, 1.0);
 
     vertexColor = color;

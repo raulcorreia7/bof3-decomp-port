@@ -3,6 +3,7 @@ set(_app_sources
     keybindings.cpp
     options.cpp
     overlay_registry.cpp
+    save_states.cpp
 )
 
 set(_app_headers
@@ -10,6 +11,7 @@ set(_app_headers
     keybindings.h
     options.h
     overlay_registry.h
+    save_states.h
 )
 
 if(BOF3_DEV)
@@ -42,14 +44,21 @@ if(BOF3_HAS_SDL)
         input_state.cpp
         machine.cpp
         observe.cpp
+        overlay.cpp
+        overlay_hud.cpp
+        overlay_views.cpp
         program_loader.cpp
         sdl_log.cpp
         spu_log.cpp
+        ui_fonts.cpp
+        ui_theme.cpp
         window_state.cpp
     )
     list(
         APPEND _app_headers
         disc_prompt.h
+        overlay.h
+        ui_fonts.h
     )
 endif()
 
@@ -68,7 +77,7 @@ target_link_libraries(
 )
 target_include_directories(bof3_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(BOF3_HAS_SDL)
-    target_link_libraries(bof3_app PRIVATE SDL3::SDL3-static)
+    target_link_libraries(bof3_app PRIVATE SDL3::SDL3-static bof3_imgui)
 
     add_library(bof3_main OBJECT main.cpp)
     target_link_libraries(

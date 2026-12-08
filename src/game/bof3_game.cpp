@@ -35,6 +35,7 @@ extern "C"
     extern const engine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
     void bof3_zero_resident_bss(void);
+    void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
 }
 
@@ -62,6 +63,7 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
     psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));
     psx::RegisterBssSlab(kGameBssPs1Base, bof3_game_bss, sizeof(bof3_game_bss));
     psx::RegisterBssSlab(kOverlayBssPs1Base, bof3_overlay_bss, sizeof(bof3_overlay_bss));
+    bof3_fixup_overlay_entries();
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,

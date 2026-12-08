@@ -73,6 +73,7 @@ set(_game_c_args
     -fno-delete-null-pointer-checks
     -fdata-sections
     -DTARGET_PSX=0
+    -DBOF3_PORT=1
     "SHELL:-include \"${_prelude}\""
     "-I${_bof3_decomp_resolved}/src"
     "-I${_bof3_decomp_resolved}/include"

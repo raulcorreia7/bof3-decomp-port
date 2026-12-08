@@ -1,9 +1,17 @@
 #pragma once
 
-#include "core/hash.h"
+#include "psx/address_space.h"
+#include "psx/arena.h"
 
+#include "core/endian.h"
+#include "core/hash.h"
+#include "core/platform.h"
+#include "engine/images.h"
+
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <span>
@@ -53,6 +61,83 @@ ComputeVBlankDigests(std::uint64_t frame, std::span<const std::uint8_t> ram,
                        digests.audio_pcm);
 }
 
+[[nodiscard]] inline std::uint32_t
+CanonicalizeScratchPointerSlot(const std::uint8_t* slot,
+                               std::span<const StateRegion> resident_state) noexcept
+{
+    constexpr std::uint32_t kResidentPointerTagBase = 0x90000000U;
+    constexpr std::uint32_t kResidentIdxShift = 20U;
+    constexpr std::uint32_t kResidentIdxMask = 0xFFU;
+    constexpr std::uint32_t kResidentOffMask = 0xFFFFFU;
+
+    std::uintptr_t val = 0U;
+    std::memcpy(&val, slot, sizeof(val));
+    if (val == 0U)
+    {
+        return 0U;
+    }
+    if (const std::uint32_t guest = psx::GuestAddress(reinterpret_cast<const void*>(val));
+        guest != 0U)
+    {
+        return guest;
+    }
+    for (std::size_t i = 0; i < resident_state.size(); ++i)
+    {
+        const StateRegion& region = resident_state[i];
+        const void* const ptr = region.ResolvedPtr();
+        const std::size_t size = region.ResolvedSize();
+        const auto base = reinterpret_cast<std::uintptr_t>(ptr);
+        if (ptr != nullptr && val >= base && (val - base) < size)
+        {
+            const auto off = static_cast<std::uint32_t>(val - base) & kResidentOffMask;
+            const auto idx = static_cast<std::uint32_t>(i) & kResidentIdxMask;
+            return kResidentPointerTagBase | (idx << kResidentIdxShift) | off;
+        }
+    }
+    return core::ReadLe32(slot);
+}
+
+[[nodiscard]] inline std::span<const std::uint8_t>
+CanonicalScratchpadView(const psx::MemoryArenas& arenas,
+                        std::span<const StateRegion> resident_state,
+                        std::span<std::uint8_t> scratch_buf) noexcept
+{
+    constexpr std::size_t kScratchCellsBytes = 0x10U;
+    constexpr std::size_t kScratchVectorsBytes = 0x30U;
+    constexpr std::size_t kScratchTailBytes = 0x3B8U;
+    constexpr std::size_t kScratchHostAreaLoadOff = 0x10U;
+#if CORE_PTR32
+    constexpr std::size_t kScratchHostVecOff = 0x14U;
+    constexpr std::size_t kScratchHostSelfOff = 0x44U;
+    constexpr std::size_t kScratchHostTailOff = 0x48U;
+#else
+    constexpr std::size_t kScratchHostVecOff = 0x18U;
+    constexpr std::size_t kScratchHostSelfOff = 0x48U;
+    constexpr std::size_t kScratchHostTailOff = 0x50U;
+#endif
+    constexpr std::size_t kScratchPs1AreaLoadOff = 0x10U;
+    constexpr std::size_t kScratchPs1VecOff = 0x14U;
+    constexpr std::size_t kScratchPs1SelfOff = 0x44U;
+    constexpr std::size_t kScratchPs1TailOff = 0x48U;
+
+    const std::span<const std::uint8_t> ext = arenas.ExternalScratchpad();
+    if (ext.empty() || scratch_buf.size() < psx::kArenaScratchpadBytes)
+    {
+        return arenas.Scratchpad();
+    }
+    std::uint8_t* const out = scratch_buf.data();
+    std::memcpy(out, ext.data(), kScratchCellsBytes);
+    core::WriteInt<std::uint32_t, false>(
+        out + kScratchPs1AreaLoadOff,
+        CanonicalizeScratchPointerSlot(ext.data() + kScratchHostAreaLoadOff, resident_state));
+    std::memcpy(out + kScratchPs1VecOff, ext.data() + kScratchHostVecOff, kScratchVectorsBytes);
+    core::WriteInt<std::uint32_t, false>(
+        out + kScratchPs1SelfOff,
+        CanonicalizeScratchPointerSlot(ext.data() + kScratchHostSelfOff, resident_state));
+    std::memcpy(out + kScratchPs1TailOff, ext.data() + kScratchHostTailOff, kScratchTailBytes);
+    return scratch_buf.first(psx::kArenaScratchpadBytes);
+}
+
 class DigestLogger
 {
 public:
@@ -62,7 +147,7 @@ public:
     DigestLogger(const DigestLogger&) = delete;
     DigestLogger& operator=(const DigestLogger&) = delete;
 
-    bool Open(const std::filesystem::path& file);
+    bool Open(const std::filesystem::path& file, std::span<const StateRegion> resident_state = {});
     void RecordVBlank(std::uint64_t frame);
     void Close();
 
@@ -73,6 +158,7 @@ private:
     void AccumulateAudio(const std::int16_t* samples, int frames) noexcept;
 
     std::FILE* m_log = nullptr;
+    std::span<const StateRegion> m_resident_state{};
     std::vector<std::uint8_t> m_vram_buf;
     std::uint64_t m_audio_hash = core::kFnv1a64OffsetBasis;
 };

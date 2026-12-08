@@ -273,6 +273,48 @@ int ParsePolygonVertices(const GpuPacketWord* packets, int max_len, const Polygo
     return at;
 }
 
+void UnwrapAxisUv(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
+                  std::int16_t GpuVertex::* uv_member, std::int16_t GpuVertex::* pos_member,
+                  std::int16_t& uv_min, std::int16_t& uv_max)
+{
+    constexpr std::int16_t kUvWrapPeriod = 256;
+    constexpr std::int16_t kUvWrapHalf = 128;
+    if (uv_max - uv_min <= kUvWrapHalf)
+    {
+        return;
+    }
+    std::int16_t pos_min = verts[0].*pos_member;
+    std::int16_t pos_max = verts[0].*pos_member;
+    std::int16_t wrap_min = kUvWrapPeriod * 2;
+    std::int16_t wrap_max = 0;
+    for (std::size_t i = 0; i < n_verts; ++i)
+    {
+        pos_min = std::min(pos_min, verts[i].*pos_member);
+        pos_max = std::max(pos_max, verts[i].*pos_member);
+        const std::int16_t raw = verts[i].*uv_member;
+        const auto unwrapped =
+            static_cast<std::int16_t>(raw < kUvWrapHalf ? raw + kUvWrapPeriod : raw);
+        wrap_min = std::min(wrap_min, unwrapped);
+        wrap_max = std::max(wrap_max, unwrapped);
+    }
+    const int raw_span = uv_max - uv_min;
+    const int wrap_span = wrap_max - wrap_min;
+    const int pos_span = pos_max - pos_min;
+    if (wrap_span >= raw_span || std::abs(wrap_span - pos_span) >= std::abs(raw_span - pos_span))
+    {
+        return;
+    }
+    for (std::size_t i = 0; i < n_verts; ++i)
+    {
+        if (verts[i].*uv_member < kUvWrapHalf)
+        {
+            verts[i].*uv_member = static_cast<std::int16_t>(verts[i].*uv_member + kUvWrapPeriod);
+        }
+    }
+    uv_min = wrap_min;
+    uv_max = wrap_max;
+}
+
 void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
                                const PolygonFlags& flags, std::uint16_t clut, std::uint16_t tpage)
 {
@@ -286,6 +328,17 @@ void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std:
         u_max = std::max(u_max, verts[i].u);
         v_min = std::min(v_min, verts[i].v);
         v_max = std::max(v_max, verts[i].v);
+    }
+    if (flags.textured)
+    {
+        if ((ActiveGpu().cur_twin & kByteMask) != kByteMask)
+        {
+            UnwrapAxisUv(verts, n_verts, &GpuVertex::u, &GpuVertex::x, u_min, u_max);
+        }
+        if (((ActiveGpu().cur_twin >> kByteShift) & kByteMask) != kByteMask)
+        {
+            UnwrapAxisUv(verts, n_verts, &GpuVertex::v, &GpuVertex::y, v_min, v_max);
+        }
     }
     auto packed_tpage = static_cast<std::uint16_t>((tpage & kTpageMask) | kTpagePolygonBit);
     if (!flags.textured)

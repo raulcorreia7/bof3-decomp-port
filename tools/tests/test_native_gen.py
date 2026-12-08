@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "gen"))
+import check_symbols  # noqa: E402
 import image as gen_image  # noqa: E402
 import native_gen  # noqa: E402
 import units as gen_units  # noqa: E402
@@ -969,6 +970,101 @@ class SubAliasBoundsTests(unittest.TestCase):
             [("g_TestCursor", "bof3_slus_bss_1", 0x59FC)],
             {"g_TestCursor": 0x801459FC, "g_NextAfterCursor": 0x80145A04},
         )
+
+    def test_check_symbols_detects_missing_and_leaked_overlay_symbols(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decomp = root / "decomp"
+            (decomp / "exports").mkdir(parents=True)
+            manifest = {
+                "schema": "test.port-manifest/v1",
+                "sdk_names": [],
+                "images": [
+                    {
+                        "id": "emi/battle/battle/03",
+                        "disc_id": "BIN/BATTLE/BATTLE.EMI#3",
+                        "load": 0x801D0000,
+                        "module_id": 0x11223344,
+                        "code": [0x801D0000, 0x801D1000],
+                        "funcs": [[0x801D0100, 0x20, "Battle_Update"]],
+                        "data": [],
+                        "imports": [[0x800C18FC, "func_800C18FC", ["emi/boss/boss004/13"]]],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/battle/battle/03/battle.c",
+                                "file": "src/overlays/battle/battle/03/battle.c",
+                            }
+                        ],
+                    }
+                ],
+            }
+            (decomp / "exports/port_manifest.json").write_text(json.dumps(manifest))
+            gen_dir = root / "gen"
+            gen_dir.mkdir(parents=True)
+            (gen_dir / "ov_meta.json").write_text(
+                json.dumps(
+                    {
+                        "emi/battle/battle/03": {
+                            "prefix": "ov_battle_battle_03__",
+                            "funcs": ["Battle_Update"],
+                            "unprefixed_funcs": [],
+                            "vars": ["g_BattleVars"],
+                            "unprefixed_vars": [],
+                            "static_fn_slots": {},
+                        }
+                    }
+                )
+            )
+            (gen_dir / "sub_alias_meta.json").write_text("{}")
+            (gen_dir / "tramp_syms.json").write_text(json.dumps({"func_800C18FC": 0x800C18FC}))
+
+            ok_syms = {
+                "ov_battle_battle_03__Battle_Update",
+                "ov_battle_battle_03__g_BattleVars",
+                "bof3_slot_800C18FC",
+                "func_800C18FC",
+            }
+            self.assertEqual(check_symbols.verify_linked_symbols(ok_syms, decomp, gen_dir), [])
+
+            leaked = ok_syms | {"Battle_Update"}
+            errs = check_symbols.verify_linked_symbols(leaked, decomp, gen_dir)
+            self.assertTrue(any("leaked" in e and "Battle_Update" in e for e in errs), errs)
+
+            missing = {"ov_battle_battle_03__Battle_Update", "func_800C18FC"}
+            errs_missing = check_symbols.verify_linked_symbols(missing, decomp, gen_dir)
+            self.assertTrue(any("bof3_slot_800C18FC" in e for e in errs_missing), errs_missing)
+            self.assertTrue(
+                any("ov_battle_battle_03__g_BattleVars" in e for e in errs_missing), errs_missing
+            )
+
+    def test_ui_panels_callbacks_and_mutable_regions_exclusions(self) -> None:
+        decomp = ROOT / "third_party" / "bof3-decomp"
+        if not (decomp / "exports" / "port_manifest.json").is_file():
+            return
+        code_ptrs = native_gen._scan_data_named_code_ptrs(decomp)
+        for sym in (
+            "D_801D2F9C",
+            "D_80199558",
+            "D_801E9074",
+            "D_801EFD98",
+            "D_800B0180",
+            "D_801E8D14",
+            "D_801E27BC",
+            "D_800B2088",
+        ):
+            self.assertIn(sym, code_ptrs)
+        mut = native_gen._scan_tu_mutable_vars(
+            "const int kConst = 1;\n"
+            "BattleSelection g_BattleSelections[2] = {0};\n"
+            "int g_MutableCounter = 0;\n"
+            "static int s_MutableFlag = 0;\n"
+        )
+        self.assertIn("g_MutableCounter", mut)
+        self.assertIn("s_MutableFlag", mut)
+        self.assertNotIn("kConst", mut)
+        self.assertNotIn("g_BattleSelections", mut)
 
 
 if __name__ == "__main__":

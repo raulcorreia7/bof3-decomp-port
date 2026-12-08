@@ -140,3 +140,21 @@ if(BOF3_HAS_SDL)
     target_link_libraries(gfx_arena_test PRIVATE bof3_psx bof3_warnings)
     add_test(NAME gfx_arena_test COMMAND gfx_arena_test)
 endif()
+
+if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
+    find_program(_bof3_nm nm)
+    if(_bof3_nm)
+        add_test(
+            NAME symbol_check
+            COMMAND
+                "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/gen.py"
+                check-symbols
+                --decomp "${_bof3_decomp_resolved}"
+                --gen "${CMAKE_BINARY_DIR}/src/game"
+                --binary "$<TARGET_FILE:bof3>"
+                --sym-prefix "${BOF3_SYM_PREFIX}"
+                --nm "${_bof3_nm}"
+        )
+    endif()
+endif()

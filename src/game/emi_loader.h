@@ -44,7 +44,6 @@ private:
     const engine::ProgramImage* m_entry_image = nullptr;
 };
 
-void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::IDiscSource& disc);
 bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void ResetEmiPending();

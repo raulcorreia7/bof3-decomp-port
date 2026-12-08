@@ -84,7 +84,9 @@ void TestScratchpadAndSnapshot()
     CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes - 1U) ==
           sp.data() + kArenaScratchpadBytes - 1U);
     CHECK(arenas.GuestAddress(sp.data()) == kArenaScratchpadBase);
-    CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes) == nullptr);
+    CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes) ==
+          sp.data() + kArenaScratchpadBytes);
+    CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes + 1U) == nullptr);
     sp[0x44U] = 0x5AU;
 
     std::vector<std::uint8_t> snap;
@@ -129,7 +131,12 @@ void TestExternalScratchpadBinding()
     CHECK(def.GuestAddress(ext_sp.data() + 0x14U + kDelta1) == kArenaScratchpadBase + 0x14U);
     CHECK(def.GuestAddress(ext_sp.data() + 0x44U + kDelta1) == kArenaScratchpadBase + 0x44U);
     CHECK(def.GuestAddress(ext_sp.data() + 0x48U + kDelta2) == kArenaScratchpadBase + 0x48U);
+    CHECK(def.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes) ==
+          ext_sp.data() + kArenaScratchpadBytes + kDelta2);
+    CHECK(def.ExternalScratchpad().data() == ext_sp.data());
+    CHECK(def.ExternalScratchpad().size() == kArenaScratchpadBytes + kArenaAlign);
     BindDefaultArenas(nullptr, nullptr);
+    CHECK(def.ExternalScratchpad().empty());
     SetActiveArenas(prev_active);
 }
 

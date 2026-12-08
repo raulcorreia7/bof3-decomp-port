@@ -13,6 +13,7 @@ class Image:
     disc_id: str = ""
     load: int = 0
     end: int = 0
+    module_id: int = 0
     funcs: list[tuple[int, int, str]] = field(default_factory=list)
     data: list[tuple[int, str]] = field(default_factory=list)
     imports: list[tuple[int, str]] = field(default_factory=list)
@@ -41,6 +42,7 @@ def parse(path: Path) -> Image:
         a = [x.strip().strip('"') for x in m[2].split(",")]
         if m[1] == "IMAGE":
             out.id, out.disc_id, out.load, out.end = a[0], a[1], int(a[2], 16), int(a[3], 16)
+            out.module_id = int(a[4], 16) if len(a) >= 5 else 0
         elif m[1] == "FUNC":
             out.funcs.append((int(a[0], 16), int(a[1], 16), a[2]))
         else:

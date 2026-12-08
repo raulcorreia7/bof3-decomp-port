@@ -113,6 +113,15 @@ std::span<const std::uint8_t> MemoryArenas::Scratchpad() const noexcept
     return {ScratchpadData(), kArenaScratchpadBytes};
 }
 
+std::span<const std::uint8_t> MemoryArenas::ExternalScratchpad() const noexcept
+{
+    if (m_external_scratchpad == nullptr)
+    {
+        return {};
+    }
+    return {m_external_scratchpad, kArenaScratchpadBytes + kArenaAlign};
+}
+
 std::uint8_t* MemoryArenas::Resolve(std::uint32_t ps1_addr) noexcept
 {
     return const_cast<std::uint8_t*>(static_cast<const MemoryArenas*>(this)->Resolve(ps1_addr));
@@ -124,7 +133,8 @@ const std::uint8_t* MemoryArenas::Resolve(std::uint32_t ps1_addr) const noexcept
     {
         return SlabData() + (ps1_addr - kArenaRangeBase);
     }
-    if (ps1_addr >= kArenaScratchpadBase && ps1_addr - kArenaScratchpadBase < kArenaScratchpadBytes)
+    if (ps1_addr >= kArenaScratchpadBase &&
+        ps1_addr - kArenaScratchpadBase <= kArenaScratchpadBytes)
     {
         const std::uint32_t off = ps1_addr - kArenaScratchpadBase;
         if (m_external_scratchpad != nullptr)

@@ -34,6 +34,8 @@ extern "C"
 
     void bof3_zero_resident_bss(void) {}
 
+    void bof3_fixup_overlay_entries(void) {}
+
     void SYS_Main(void) {}
 }
 

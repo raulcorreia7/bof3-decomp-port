@@ -22,7 +22,7 @@ public:
     static constexpr std::uint32_t kRegionLimit = 0x00FFFFF0U;
     static constexpr std::uint32_t kTermAddr = 0x00FFFFFFU;
     static constexpr std::size_t kFallbackSlots = 64U;
-    static constexpr std::size_t kMaxRegions = 64U;
+    static constexpr std::size_t kMaxRegions = 256U;
 
     GfxPacketArena();
 

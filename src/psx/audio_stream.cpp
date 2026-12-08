@@ -30,15 +30,17 @@ constexpr std::size_t kCacheLine = 64U;
 
 constexpr std::uint32_t kRingFrames = 16384U;
 constexpr std::uint32_t kRingMask = kRingFrames - 1U;
-constexpr std::uint32_t kTargetFillFrames = 2822U;
+constexpr std::uint32_t kTargetFillFrames = 3528U;
+constexpr std::uint32_t kRefillThresholdFrames = 2205U;
 constexpr std::uint32_t kHighWaterFrames = 10240U;
 constexpr std::uint32_t kFadeFrames = 128U;
 constexpr int kPullChunkFrames = 512;
 
-constexpr float kMaxRateSkew = 0.015F;
-constexpr float kPiKp = 0.008F;
-constexpr float kPiKi = 0.0004F;
-constexpr float kPiIntegralLimit = 20.0F;
+constexpr float kMaxRateSkew = 0.005F;
+constexpr float kRateDeadbandFrames = 768.0F;
+constexpr float kRateRatioStepMin = 0.0005F;
+constexpr float kAvailEmaAlpha = 0.05F;
+constexpr float kPiKp = 0.004F;
 constexpr float kGainStep = 1.0F / static_cast<float>(kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;
 constexpr float kMaxSample16 = 32767.0F;
@@ -73,8 +75,10 @@ struct SpscAudioState
 
     // Audio-thread-only consumer state.
     float cur_gain = 0.0F;
-    float pi_integral = 0.0F;
+    float ema_avail = static_cast<float>(kTargetFillFrames);
+    float applied_drc_ratio = 1.0F;
     std::array<float, kChannels> last_sample{};
+    std::array<float, kChannels> fade_anchor{};
     std::uint32_t fade_out_rem = 0U;
     std::uint32_t fade_in_rem = 0U;
     bool in_underrun = true;
@@ -122,25 +126,37 @@ void PushRingFrames(const std::int16_t* src, std::uint32_t frames)
     s_audio.write_pos.store(w + count, std::memory_order_release);
 }
 
+void ApplyStreamRate(SDL_AudioStream* stream, float ratio)
+{
+    if (std::fabs(ratio - s_audio.applied_drc_ratio) < kRateRatioStepMin)
+    {
+        return;
+    }
+    s_audio.applied_drc_ratio = ratio;
+    s_audio.last_drc_ratio.store(ratio, std::memory_order_relaxed);
+    SDL_SetAudioStreamFrequencyRatio(stream, ratio);
+}
+
 void UpdateRateControl(SDL_AudioStream* stream, std::uint32_t avail, bool active)
 {
     if (!active)
     {
-        s_audio.pi_integral = 0.0F;
-        s_audio.last_drc_ratio.store(1.0F, std::memory_order_relaxed);
-        SDL_SetAudioStreamFrequencyRatio(stream, 1.0F);
+        s_audio.ema_avail = static_cast<float>(kTargetFillFrames);
+        ApplyStreamRate(stream, 1.0F);
         return;
     }
-    const float error = (static_cast<float>(avail) - static_cast<float>(kTargetFillFrames)) /
-                        static_cast<float>(kTargetFillFrames);
-    const float clamped_err = std::clamp(error, -1.0F, 1.0F);
-    s_audio.pi_integral =
-        std::clamp(s_audio.pi_integral + clamped_err, -kPiIntegralLimit, kPiIntegralLimit);
-    const float skew = std::clamp((kPiKp * clamped_err) + (kPiKi * s_audio.pi_integral),
-                                  -kMaxRateSkew, kMaxRateSkew);
-    const float ratio = 1.0F + skew;
-    s_audio.last_drc_ratio.store(ratio, std::memory_order_relaxed);
-    SDL_SetAudioStreamFrequencyRatio(stream, ratio);
+    s_audio.ema_avail += kAvailEmaAlpha * (static_cast<float>(avail) - s_audio.ema_avail);
+    const float diff = s_audio.ema_avail - static_cast<float>(kTargetFillFrames);
+    if (std::fabs(diff) <= kRateDeadbandFrames)
+    {
+        ApplyStreamRate(stream, 1.0F);
+        return;
+    }
+    const float adjusted =
+        diff > 0.0F ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
+    const float error = std::clamp(adjusted / static_cast<float>(kTargetFillFrames), -1.0F, 1.0F);
+    const float skew = std::clamp(kPiKp * error, -kMaxRateSkew, kMaxRateSkew);
+    ApplyStreamRate(stream, 1.0F + skew);
 }
 
 void EmitGainScaled(std::int16_t* dst, float left, float right, float target_gain)
@@ -159,7 +175,7 @@ void EmitUnderrunFrame(std::int16_t* dst, float target_gain)
         const float factor =
             static_cast<float>(s_audio.fade_out_rem - 1U) / static_cast<float>(kFadeFrames);
         --s_audio.fade_out_rem;
-        EmitGainScaled(dst, s_audio.last_sample[0] * factor, s_audio.last_sample[1] * factor,
+        EmitGainScaled(dst, s_audio.fade_anchor[0] * factor, s_audio.fade_anchor[1] * factor,
                        target_gain);
         return;
     }
@@ -177,8 +193,8 @@ void EmitRingFrame(std::int16_t* dst, std::uint32_t idx, float target_gain)
         const float alpha = static_cast<float>(kFadeFrames - s_audio.fade_in_rem + 1U) /
                             static_cast<float>(kFadeFrames);
         const float inv = 1.0F - alpha;
-        left = (s_audio.last_sample[0] * inv) + (left * alpha);
-        right = (s_audio.last_sample[1] * inv) + (right * alpha);
+        left = (s_audio.fade_anchor[0] * inv) + (left * alpha);
+        right = (s_audio.fade_anchor[1] * inv) + (right * alpha);
         --s_audio.fade_in_rem;
     }
     EmitGainScaled(dst, left, right, target_gain);
@@ -211,11 +227,14 @@ void EmitOverflowCrossfade(SDL_AudioStream* stream, std::uint32_t& r, std::uint3
 void EmitNextFrame(std::int16_t* dst, std::uint32_t w, std::uint32_t& r, bool paused,
                    float target_gain)
 {
-    if (paused || (w - r) == 0U)
+    const std::uint32_t avail = w - r;
+    const bool waiting_refill = s_audio.in_underrun && avail < kRefillThresholdFrames;
+    if (paused || avail == 0U || waiting_refill)
     {
         if (!s_audio.in_underrun)
         {
             s_audio.in_underrun = true;
+            s_audio.fade_anchor = s_audio.last_sample;
             s_audio.fade_out_rem = kFadeFrames;
             if (!paused)
             {
@@ -228,6 +247,7 @@ void EmitNextFrame(std::int16_t* dst, std::uint32_t w, std::uint32_t& r, bool pa
     if (s_audio.in_underrun)
     {
         s_audio.in_underrun = false;
+        s_audio.fade_anchor = s_audio.last_sample;
         s_audio.fade_in_rem = kFadeFrames;
         s_audio.fade_out_rem = 0U;
     }
@@ -260,13 +280,14 @@ void SDLCALL AudioPullCallback([[maybe_unused]] void* userdata, SDL_AudioStream*
         (paused || muted) ? 0.0F : s_audio.volume.load(std::memory_order_acquire);
     if (s_audio.ramp_requested.exchange(false, std::memory_order_acq_rel))
     {
+        s_audio.fade_anchor = s_audio.last_sample;
         s_audio.fade_in_rem = kFadeFrames;
     }
 
     const std::uint32_t w = s_audio.write_pos.load(std::memory_order_acquire);
     std::uint32_t r = s_audio.read_pos.load(std::memory_order_relaxed);
     const std::uint32_t avail = w - r;
-    UpdateRateControl(stream, avail, !paused && avail > 0U);
+    UpdateRateControl(stream, avail, !paused && !s_audio.in_underrun && avail > 0U);
 
     if (!paused && avail > kHighWaterFrames && std::cmp_greater_equal(frames_needed, kFadeFrames))
     {
@@ -316,6 +337,7 @@ void PumpAudioVBlank()
     std::array<std::int16_t,
                static_cast<std::size_t>(kChunkFrames) * static_cast<std::size_t>(kChannels)>
         buffer{};
+    const bool muted = s_audio.muted.load(std::memory_order_acquire);
     while (remaining > 0)
     {
         const int frames = std::min(kChunkFrames, remaining);
@@ -326,7 +348,12 @@ void PumpAudioVBlank()
         }
         if (live_active)
         {
-            PushRingFrames(buffer.data(), static_cast<std::uint32_t>(frames));
+            const std::uint32_t w = s_audio.write_pos.load(std::memory_order_relaxed);
+            const std::uint32_t r = s_audio.read_pos.load(std::memory_order_acquire);
+            if (!muted || (w - r) < kTargetFillFrames)
+            {
+                PushRingFrames(buffer.data(), static_cast<std::uint32_t>(frames));
+            }
         }
         remaining -= frames;
     }
@@ -393,8 +420,10 @@ extern "C"
         s_audio.write_pos.store(0U, std::memory_order_relaxed);
         s_audio.read_pos.store(0U, std::memory_order_relaxed);
         s_audio.cur_gain = 0.0F;
-        s_audio.pi_integral = 0.0F;
+        s_audio.ema_avail = static_cast<float>(kTargetFillFrames);
+        s_audio.applied_drc_ratio = 1.0F;
         s_audio.last_sample = {0.0F, 0.0F};
+        s_audio.fade_anchor = {0.0F, 0.0F};
         s_audio.fade_out_rem = 0U;
         s_audio.fade_in_rem = kFadeFrames;
         s_audio.in_underrun = true;

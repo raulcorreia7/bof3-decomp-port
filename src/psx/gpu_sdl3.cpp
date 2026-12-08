@@ -79,7 +79,9 @@ constexpr std::uint32_t kVramBytes = static_cast<std::uint32_t>(kVramWidth) * kV
 constexpr int kDefaultWindowWidth = 1280;
 constexpr int kDefaultWindowHeight = 960;
 constexpr unsigned kMaxInternalRes = 8U;
+constexpr unsigned kAutoInternalResMax = 4U;
 constexpr unsigned kMaxTextureDim = 16384U;
+constexpr std::uint32_t kUploadAlign = 16U;
 constexpr std::size_t kMaxVertices = 4096;
 constexpr std::size_t kMaxIndices = (kMaxVertices / 4) * 6;
 constexpr std::size_t kMaxPendingStores = 16;
@@ -238,8 +240,15 @@ struct GpuState
     SDL_GPUTexture* vram_sample = nullptr;
     SDL_GPUTexture* display_nx = nullptr;
     SDL_GPUTexture* dst_nx = nullptr;
+    SDL_GPUTexture* present_tex = nullptr;
+    unsigned present_tex_w = 0;
+    unsigned present_tex_h = 0;
     SDL_GPUTexture* rgb24_tex = nullptr;
+    unsigned rgb24_tex_w = 0;
+    unsigned rgb24_tex_h = 0;
     bool rgb24_dirty = true;
+    std::vector<std::uint16_t> rgb24_shadow;
+    bool rgb24_shadow_valid = false;
     SDL_GPUSampler* sampler = nullptr;
     SDL_GPUBuffer* vbuf = nullptr;
     SDL_GPUBuffer* ibuf = nullptr;
@@ -247,6 +256,8 @@ struct GpuState
     SDL_GPUTransferBuffer* vtx_transfer = nullptr;
     SDL_GPUTransferBuffer* upload_transfer = nullptr;
     SDL_GPUTransferBuffer* download_transfer = nullptr;
+    std::uint32_t upload_used = 0;
+    bool upload_needs_cycle = true;
     SDL_GPUGraphicsPipeline* psx_pipe = nullptr;
     SDL_GPUGraphicsPipeline* clear_pipe = nullptr;
     SDL_GPUCommandBuffer* cmd = nullptr;
@@ -300,6 +311,11 @@ struct GpuState
     int win_h = kDefaultWindowHeight;
     PsyzAspectMode aspect_mode = PSYZ_ASPECT_DISPLAY;
     PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
+    PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
+    bool vsync_dirty = false;
+    bool pending_fullscreen = false;
+    bool fullscreen_dirty = false;
+    int applied_present_mode = -1;
     PsyzDitherMode dither_mode = PSYZ_DITHER_AUTO;
     PsyzSize res_request{0, 0};
     PsyzAnchor anchor = PSYZ_ANCHOR_CENTER;
@@ -469,6 +485,8 @@ void SubmitCmd()
     {
         SDL_SubmitGPUCommandBuffer(s_gpu.cmd);
         s_gpu.cmd = nullptr;
+        s_gpu.upload_used = 0;
+        s_gpu.upload_needs_cycle = true;
     }
 }
 
@@ -480,6 +498,8 @@ void SubmitCmdAndWait()
     }
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(s_gpu.cmd);
     s_gpu.cmd = nullptr;
+    s_gpu.upload_used = 0;
+    s_gpu.upload_needs_cycle = true;
     if (fence != nullptr)
     {
         SDL_WaitForGPUFences(s_gpu.device, true, &fence, 1);
@@ -506,6 +526,8 @@ void SubmitFrame()
     }
     fence = SDL_SubmitGPUCommandBufferAndAcquireFence(s_gpu.cmd);
     s_gpu.cmd = nullptr;
+    s_gpu.upload_used = 0;
+    s_gpu.upload_needs_cycle = true;
     s_gpu.frame_fence_idx = (s_gpu.frame_fence_idx + 1) % kMaxFramesInFlight;
 }
 
@@ -868,18 +890,31 @@ void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, co
     SDL_BlitGPUTexture(cmd, &blit);
 }
 
+unsigned ResolveTargetInternalRes()
+{
+    if (s_gpu.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
+    {
+        const int denom = std::max(1, s_gpu.disp_h);
+        const auto auto_scale = static_cast<unsigned>(std::max(1, s_gpu.win_h / denom));
+        return ClampInternalRes(std::min(auto_scale, kAutoInternalResMax));
+    }
+    return ClampInternalRes(s_gpu.pending_internal_res);
+}
+
 void ApplyPendingInternalRes()
 {
     if (s_gpu.device == nullptr || !s_gpu.init_ok)
     {
         return;
     }
-    const unsigned next = ClampInternalRes(s_gpu.pending_internal_res);
+    const unsigned next = ResolveTargetInternalRes();
     if (next == s_gpu.internal_res)
     {
         return;
     }
     Draw_FlushBuffer();
+    SubmitCmdAndWait();
+    SDL_WaitForGPUIdle(s_gpu.device);
     ReleaseScaledTargets();
     if (next > 1U)
     {
@@ -1537,9 +1572,17 @@ bool SetDriverVsync(bool enable)
             mode = SDL_GPU_PRESENTMODE_MAILBOX;
         }
     }
-    return SDL_SetGPUSwapchainParameters(s_gpu.device, s_gpu.window,
-                                         SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode) &&
-           enable;
+    if (static_cast<int>(mode) == s_gpu.applied_present_mode)
+    {
+        return enable;
+    }
+    if (!SDL_SetGPUSwapchainParameters(s_gpu.device, s_gpu.window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                       mode))
+    {
+        return false;
+    }
+    s_gpu.applied_present_mode = static_cast<int>(mode);
+    return enable;
 }
 
 void ConfigureVSync(double target_fps)
@@ -1675,7 +1718,12 @@ void ReleaseGpuResources()
     s_gpu.readback_used = 0;
     ReleaseHandle(s_gpu.psx_pipe, SDL_ReleaseGPUGraphicsPipeline);
     ReleaseHandle(s_gpu.clear_pipe, SDL_ReleaseGPUGraphicsPipeline);
+    ReleaseHandle(s_gpu.present_tex, SDL_ReleaseGPUTexture);
+    s_gpu.present_tex_w = 0;
+    s_gpu.present_tex_h = 0;
     ReleaseHandle(s_gpu.rgb24_tex, SDL_ReleaseGPUTexture);
+    s_gpu.rgb24_tex_w = 0;
+    s_gpu.rgb24_tex_h = 0;
     ReleaseHandle(s_gpu.vram_1x, SDL_ReleaseGPUTexture);
     ReleaseHandle(s_gpu.vram_sample, SDL_ReleaseGPUTexture);
     ReleaseScaledTargets();
@@ -1686,6 +1734,10 @@ void ReleaseGpuResources()
     ReleaseHandle(s_gpu.vtx_transfer, SDL_ReleaseGPUTransferBuffer);
     ReleaseHandle(s_gpu.upload_transfer, SDL_ReleaseGPUTransferBuffer);
     ReleaseHandle(s_gpu.download_transfer, SDL_ReleaseGPUTransferBuffer);
+    s_gpu.upload_used = 0;
+    s_gpu.upload_needs_cycle = true;
+    s_gpu.rgb24_shadow.clear();
+    s_gpu.rgb24_shadow_valid = false;
 }
 
 void QuitPlatform()
@@ -1719,6 +1771,7 @@ void QuitPlatform()
     SDL_Quit();
     s_gpu.initialized = false;
     s_gpu.init_ok = false;
+    s_gpu.applied_present_mode = -1;
 }
 
 void PollEvents()
@@ -1743,7 +1796,7 @@ void PollEvents()
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
             if (s_gpu.init_ok)
             {
-                ConfigureVSync(s_gpu.target_fps);
+                s_gpu.vsync_dirty = true;
             }
             break;
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
@@ -1849,31 +1902,108 @@ bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixe
     return true;
 }
 
-SDL_GPUTexture* PrepareRgb24()
+std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset)
 {
-    if (s_gpu.rgb24_tex != nullptr && !s_gpu.rgb24_dirty)
+    if (bytes > kVramBytes)
     {
-        return s_gpu.rgb24_tex;
+        return nullptr;
     }
+    Uint32 aligned = (s_gpu.upload_used + kUploadAlign - 1U) & ~(kUploadAlign - 1U);
+    bool cycle = s_gpu.upload_needs_cycle;
+    if (cycle || aligned + bytes > kVramBytes)
+    {
+        aligned = 0;
+        cycle = true;
+    }
+    auto* base = static_cast<std::uint8_t*>(
+        SDL_MapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer, cycle));
+    if (base == nullptr)
+    {
+        return nullptr;
+    }
+    s_gpu.upload_used = aligned + bytes;
+    s_gpu.upload_needs_cycle = false;
+    out_offset = aligned;
+    return base + aligned;
+}
+
+void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
+{
+    if (!s_gpu.rgb24_shadow_valid || s_gpu.rgb24_shadow.size() != kVramPixels)
+    {
+        return;
+    }
+    for (int y = area.y; y < area.y + area.h; ++y)
+    {
+        auto* row = s_gpu.rgb24_shadow.data() + (static_cast<std::size_t>(y) * kVramWidth) + area.x;
+        std::fill_n(row, area.w, word);
+    }
+}
+
+void UpdateRgb24ShadowLoad(const RECT& rect, const SDL_Rect& area, const std::uint16_t* src)
+{
+    if (!s_gpu.rgb24_shadow_valid || s_gpu.rgb24_shadow.size() != kVramPixels)
+    {
+        return;
+    }
+    for (int row = 0; row < area.h; ++row)
+    {
+        const auto dst_y = static_cast<std::size_t>(area.y + row);
+        const auto src_y = static_cast<std::size_t>(area.y - rect.y + row);
+        const auto src_x = static_cast<std::size_t>(area.x - rect.x);
+        std::memcpy(s_gpu.rgb24_shadow.data() + (dst_y * kVramWidth) + area.x,
+                    src + (src_y * static_cast<std::size_t>(rect.w)) + src_x,
+                    static_cast<std::size_t>(area.w) * sizeof(std::uint16_t));
+    }
+}
+
+void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
+{
+    const auto width_u = static_cast<std::size_t>(s_gpu.disp_w);
+    const auto height_u = static_cast<std::size_t>(s_gpu.disp_h);
+    std::memset(dst, 0, width_u * height_u * kRgbaBytesPerPixel);
+    if (s_gpu.disp_x < 0 || s_gpu.disp_x >= kVramWidth || s_gpu.disp_y >= kVramHeight ||
+        s_gpu.disp_y <= -s_gpu.disp_h)
+    {
+        return;
+    }
+    const int words =
+        std::min(((s_gpu.disp_w * kRgb24BytesPerPixel) + 1) / 2, kVramWidth - s_gpu.disp_x);
+    const int first = s_gpu.disp_y < 0 ? -s_gpu.disp_y : 0;
+    const int last = std::min(s_gpu.disp_h, kVramHeight - s_gpu.disp_y);
+    const std::size_t row_bytes =
+        std::min(static_cast<std::size_t>(words) * 2U, width_u * kRgb24BytesPerPixel);
+    for (int row = first; row < last; ++row)
+    {
+        const auto* src_words = s_gpu.rgb24_shadow.data() +
+                                (static_cast<std::size_t>(s_gpu.disp_y + row) * kVramWidth) +
+                                s_gpu.disp_x;
+        const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_words);
+        auto* out_row = dst + (static_cast<std::size_t>(row) * width_u * kRgbaBytesPerPixel);
+        const std::size_t pixels = row_bytes / kRgb24BytesPerPixel;
+        for (std::size_t p = 0; p < pixels; ++p)
+        {
+            out_row[(p * kRgbaBytesPerPixel) + 0U] = src_bytes[(p * kRgb24BytesPerPixel) + 0U];
+            out_row[(p * kRgbaBytesPerPixel) + 1U] = src_bytes[(p * kRgb24BytesPerPixel) + 1U];
+            out_row[(p * kRgbaBytesPerPixel) + 2U] = src_bytes[(p * kRgb24BytesPerPixel) + 2U];
+            out_row[(p * kRgbaBytesPerPixel) + kAlphaChannel] = kOpaqueAlpha;
+        }
+    }
+}
+
+bool StageRgb24Fallback(std::size_t count, Uint32 bytes, Uint32& offset)
+{
     unsigned char* rgb = AllocRgb24Region(s_gpu.disp_x, s_gpu.disp_y, s_gpu.disp_w, s_gpu.disp_h);
     if (rgb == nullptr)
     {
-        return nullptr;
+        return false;
     }
-    if (s_gpu.rgb24_tex == nullptr)
-    {
-        s_gpu.rgb24_tex = CreateVramTexture(kVramWidth, kVramHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    }
-    auto* mapped = s_gpu.rgb24_tex != nullptr ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(
-                                                    s_gpu.device, s_gpu.upload_transfer, true))
-                                              : nullptr;
+    auto* mapped = MapUploadTransfer(bytes, offset);
     if (mapped == nullptr)
     {
         std::free(rgb);
-        return nullptr;
+        return false;
     }
-    const std::size_t count =
-        static_cast<std::size_t>(s_gpu.disp_w) * static_cast<std::size_t>(s_gpu.disp_h);
     for (std::size_t i = 0; i < count; ++i)
     {
         std::memcpy(mapped + (i * kRgbaBytesPerPixel), rgb + (i * kRgb24BytesPerPixel),
@@ -1882,8 +2012,108 @@ SDL_GPUTexture* PrepareRgb24()
     }
     std::free(rgb);
     SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer);
+    return true;
+}
+
+bool StageRgb24Pixels(Uint32& offset)
+{
+    const std::size_t count =
+        static_cast<std::size_t>(s_gpu.disp_w) * static_cast<std::size_t>(s_gpu.disp_h);
+    const auto bytes = static_cast<Uint32>(count * kRgbaBytesPerPixel);
+    if (!s_gpu.rgb24_shadow_valid || s_gpu.rgb24_shadow.size() != kVramPixels)
+    {
+        return StageRgb24Fallback(count, bytes, offset);
+    }
+    auto* mapped = MapUploadTransfer(bytes, offset);
+    if (mapped == nullptr)
+    {
+        return false;
+    }
+    UnpackRgb24ShadowToRgba(mapped);
+    SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer);
+    return true;
+}
+
+void EnsureRgb24Texture(unsigned w, unsigned h)
+{
+    if (s_gpu.rgb24_tex != nullptr && s_gpu.rgb24_tex_w == w && s_gpu.rgb24_tex_h == h)
+    {
+        return;
+    }
+    if (s_gpu.rgb24_tex != nullptr)
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(s_gpu.device);
+        SDL_ReleaseGPUTexture(s_gpu.device, s_gpu.rgb24_tex);
+        s_gpu.rgb24_tex = nullptr;
+    }
+    s_gpu.rgb24_tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    s_gpu.rgb24_tex_w = s_gpu.rgb24_tex != nullptr ? w : 0U;
+    s_gpu.rgb24_tex_h = s_gpu.rgb24_tex != nullptr ? h : 0U;
+    s_gpu.rgb24_dirty = true;
+}
+
+void EnsurePresentTexture(unsigned w, unsigned h)
+{
+    if (w == 0U || h == 0U ||
+        (s_gpu.present_tex != nullptr && s_gpu.present_tex_w == w && s_gpu.present_tex_h == h))
+    {
+        return;
+    }
+    if (s_gpu.present_tex != nullptr)
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(s_gpu.device);
+        SDL_ReleaseGPUTexture(s_gpu.device, s_gpu.present_tex);
+        s_gpu.present_tex = nullptr;
+    }
+    s_gpu.present_tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    s_gpu.present_tex_w = s_gpu.present_tex != nullptr ? w : 0U;
+    s_gpu.present_tex_h = s_gpu.present_tex != nullptr ? h : 0U;
+}
+
+void ApplyPendingDisplaySettings()
+{
+    if (s_gpu.device == nullptr || !s_gpu.init_ok ||
+        (!s_gpu.fullscreen_dirty && !s_gpu.vsync_dirty))
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    SubmitCmdAndWait();
+    SDL_WaitForGPUIdle(s_gpu.device);
+    if (s_gpu.fullscreen_dirty)
+    {
+        s_gpu.fullscreen_dirty = false;
+        if (s_gpu.pending_fullscreen != s_gpu.fullscreen)
+        {
+            SetFullscreenState(s_gpu.pending_fullscreen);
+        }
+    }
+    if (s_gpu.vsync_dirty)
+    {
+        s_gpu.vsync_dirty = false;
+        s_gpu.vsync_mode = s_gpu.pending_vsync_mode;
+        ConfigureVSync(s_gpu.target_fps);
+    }
+}
+
+SDL_GPUTexture* PrepareRgb24()
+{
+    const auto w = static_cast<unsigned>(std::max(1, s_gpu.disp_w));
+    const auto h = static_cast<unsigned>(std::max(1, s_gpu.disp_h));
+    EnsureRgb24Texture(w, h);
+    if (s_gpu.rgb24_tex != nullptr && !s_gpu.rgb24_dirty)
+    {
+        return s_gpu.rgb24_tex;
+    }
+    Uint32 offset = 0;
+    if (s_gpu.rgb24_tex == nullptr || !StageRgb24Pixels(offset))
+    {
+        return nullptr;
+    }
     const SDL_Rect dst{0, 0, s_gpu.disp_w, s_gpu.disp_h};
-    if (!UploadTransferToTexture(s_gpu.rgb24_tex, 0, static_cast<Uint32>(s_gpu.disp_w), dst))
+    if (!UploadTransferToTexture(s_gpu.rgb24_tex, offset, static_cast<Uint32>(s_gpu.disp_w), dst))
     {
         return nullptr;
     }
@@ -1891,10 +2121,33 @@ SDL_GPUTexture* PrepareRgb24()
     return s_gpu.rgb24_tex;
 }
 
-void BlitDisplayToSwapchain(SDL_GPUTexture* swapchain, Uint32 sc_w, Uint32 sc_h)
+SDL_GPUTexture* StagePresentCrop(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src_tex,
+                                 const SDL_Rect& src_rect, unsigned scale, SDL_Rect& out_rect)
 {
-    SDL_GPUTexture* rgb24 =
-        (s_gpu.display_rgb24 && !s_gpu.debug_show_vram) ? PrepareRgb24() : nullptr;
+    const int tex_w = kVramWidth * static_cast<int>(scale);
+    const int tex_h = kVramHeight * static_cast<int>(scale);
+    if (s_gpu.present_tex == nullptr || src_rect.x < 0 || src_rect.y < 0 ||
+        src_rect.x + src_rect.w > tex_w || src_rect.y + src_rect.h > tex_h ||
+        std::cmp_not_equal(src_rect.w, s_gpu.present_tex_w) ||
+        std::cmp_not_equal(src_rect.h, s_gpu.present_tex_h))
+    {
+        out_rect = src_rect;
+        return src_tex;
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const SDL_GPUTextureLocation src{
+        src_tex, 0, 0, static_cast<Uint32>(src_rect.x), static_cast<Uint32>(src_rect.y), 0};
+    const SDL_GPUTextureLocation dst{s_gpu.present_tex, 0, 0, 0, 0, 0};
+    SDL_CopyGPUTextureToTexture(copy, &src, &dst, static_cast<Uint32>(src_rect.w),
+                                static_cast<Uint32>(src_rect.h), 1, false);
+    SDL_EndGPUCopyPass(copy);
+    out_rect = {0, 0, src_rect.w, src_rect.h};
+    return s_gpu.present_tex;
+}
+
+void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
+                            Uint32 sc_h, SDL_GPUTexture* rgb24)
+{
     const unsigned n = (rgb24 != nullptr) ? 1U : s_gpu.internal_res;
     SDL_GPUTexture* default_tex = (n > 1U) ? s_gpu.display_nx : s_gpu.vram_1x;
     SDL_GPUTexture* src_tex = (rgb24 != nullptr) ? rgb24 : default_tex;
@@ -1914,6 +2167,10 @@ void BlitDisplayToSwapchain(SDL_GPUTexture* swapchain, Uint32 sc_w, Uint32 sc_h)
         src_rect = {0, 0, kVramWidth * scale, kVramHeight * scale};
         aspect = static_cast<float>(kVramWidth) / static_cast<float>(kVramHeight);
     }
+    else if (rgb24 == nullptr)
+    {
+        src_tex = StagePresentCrop(cmd, src_tex, src_rect, n, src_rect);
+    }
     const SDL_Rect dst_rect =
         (s_gpu.aspect_fill && !s_gpu.debug_show_vram)
             ? SDL_Rect{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)}
@@ -1923,10 +2180,6 @@ void BlitDisplayToSwapchain(SDL_GPUTexture* swapchain, Uint32 sc_w, Uint32 sc_h)
 
 void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
 {
-    if (s_gpu.overlay_frame_cb != nullptr)
-    {
-        s_gpu.overlay_frame_cb();
-    }
     if (s_gpu.overlay_prepare_cb != nullptr)
     {
         s_gpu.overlay_prepare_cb(cmd);
@@ -1944,7 +2197,7 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
 }
 
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
-                        Uint32 sc_h)
+                        Uint32 sc_h, SDL_GPUTexture* rgb24)
 {
     if (!s_gpu.disp_on)
     {
@@ -1957,9 +2210,31 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Ui
     }
     else
     {
-        BlitDisplayToSwapchain(swapchain, sc_w, sc_h);
+        BlitDisplayToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
     }
     RenderSwapchainOverlay(cmd, swapchain);
+}
+
+SDL_GPUTexture* PrepareFrameTargets()
+{
+    Draw_FlushBuffer();
+    ApplyPendingInternalRes();
+    ApplyPendingDisplaySettings();
+    if (s_gpu.overlay_frame_cb != nullptr)
+    {
+        s_gpu.overlay_frame_cb();
+        ApplyPendingInternalRes();
+        ApplyPendingDisplaySettings();
+    }
+    SDL_GPUTexture* rgb24 =
+        (s_gpu.disp_on && s_gpu.display_rgb24 && !s_gpu.debug_show_vram) ? PrepareRgb24() : nullptr;
+    if (s_gpu.disp_on && !s_gpu.debug_show_vram && rgb24 == nullptr && s_gpu.disp_w > 0 &&
+        s_gpu.disp_h > 0)
+    {
+        EnsurePresentTexture(static_cast<unsigned>(s_gpu.disp_w) * s_gpu.internal_res,
+                             static_cast<unsigned>(s_gpu.disp_h) * s_gpu.internal_res);
+    }
+    return rgb24;
 }
 
 void PresentFrame()
@@ -1973,8 +2248,7 @@ void PresentFrame()
         s_gpu.finish_time = SDL_GetPerformanceCounter();
         return;
     }
-    Draw_FlushBuffer();
-    ApplyPendingInternalRes();
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets();
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr)
     {
@@ -1988,12 +2262,8 @@ void PresentFrame()
         if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, s_gpu.window, &swapchain, &sc_w, &sc_h) &&
             swapchain != nullptr)
         {
-            PresentToSwapchain(cmd, swapchain, sc_w, sc_h);
+            PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
         }
-    }
-    else if (s_gpu.overlay_frame_cb != nullptr)
-    {
-        s_gpu.overlay_frame_cb();
     }
     s_gpu.last_batches = s_gpu.frame_batches;
     s_gpu.last_triangles = s_gpu.frame_triangles;
@@ -2110,6 +2380,25 @@ unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h
     return out;
 }
 
+void HandleRgb24ModeTransition(bool prev_rgb24)
+{
+    if (!prev_rgb24 && s_gpu.display_rgb24)
+    {
+        s_gpu.rgb24_shadow.assign(kVramPixels, 0U);
+        s_gpu.rgb24_shadow_valid = true;
+    }
+    else if (prev_rgb24 && !s_gpu.display_rgb24)
+    {
+        s_gpu.rgb24_shadow_valid = false;
+        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr && s_gpu.vram_1x != nullptr)
+        {
+            const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
+            BlitTexture(s_gpu.vram_1x, full, s_gpu.display_nx, ScaleRect(full, s_gpu.internal_res),
+                        false);
+        }
+    }
+}
+
 void ApplyDisplayPendingChanges()
 {
     if (s_gpu.window == nullptr && !InitPlatform())
@@ -2222,9 +2511,10 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.vtx_transfer);
 
     SDL_Rect copy_1x = s_gpu.batch_has_texture ? s_gpu.vram_dirty : SDL_Rect{0, 0, 0, 0};
+    const SDL_Rect dst_box = ClampToVram(s_gpu.pending_box);
     if (needs_dst)
     {
-        copy_1x = UnionRect(copy_1x, ClampToVram(s_gpu.scissor));
+        copy_1x = UnionRect(copy_1x, dst_box);
     }
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -2243,7 +2533,7 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
         s_gpu.dst_nx != nullptr)
     {
         CopyTextureRegion(copy, s_gpu.display_nx, s_gpu.dst_nx,
-                          ScaleRect(ClampToVram(s_gpu.scissor), s_gpu.internal_res));
+                          ScaleRect(dst_box, s_gpu.internal_res));
     }
     SDL_EndGPUCopyPass(copy);
     return true;
@@ -2272,14 +2562,17 @@ extern "C"
         s_gpu.last_frame_time = SDL_GetPerformanceCounter();
         s_gpu.finish_time = s_gpu.last_frame_time;
         s_gpu.event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
+        s_gpu.vsync_mode = s_gpu.pending_vsync_mode;
+        s_gpu.vsync_dirty = false;
         UpdateTargetFramerate(kNtscFps);
         s_gpu.init_ok = true;
         if (s_gpu.overlay_init_cb != nullptr)
         {
             s_gpu.overlay_init_cb(s_gpu.window, s_gpu.device);
         }
-        if (s_gpu.fullscreen)
+        if (s_gpu.pending_fullscreen || s_gpu.fullscreen)
         {
+            s_gpu.fullscreen_dirty = false;
             SetFullscreenState(true);
         }
         return true;
@@ -2341,11 +2634,7 @@ extern "C"
         {
             return -1;
         }
-        s_gpu.pending_internal_res = multiplier == PSYZ_INTERNAL_RES_AUTO ? 1U : multiplier;
-        if (s_gpu.init_ok)
-        {
-            ApplyPendingInternalRes();
-        }
+        s_gpu.pending_internal_res = multiplier;
         return 0;
     }
 
@@ -2441,17 +2730,18 @@ extern "C"
 
     int Psyz_VideoSetVsyncMode(PsyzVsyncMode mode)
     {
-        s_gpu.vsync_mode = mode;
-        if (s_gpu.init_ok)
+        if (mode == s_gpu.pending_vsync_mode && !s_gpu.vsync_dirty)
         {
-            ConfigureVSync(s_gpu.target_fps);
+            return 0;
         }
+        s_gpu.pending_vsync_mode = mode;
+        s_gpu.vsync_dirty = true;
         return 0;
     }
 
     PsyzVsyncMode Psyz_VideoGetVsyncMode(void)
     {
-        return s_gpu.vsync_mode;
+        return s_gpu.pending_vsync_mode;
     }
 
     int Psyz_VideoSetDitheringMode(PsyzDitherMode mode)
@@ -2584,6 +2874,7 @@ extern "C"
         {
             s_gpu.rgb24_dirty = true;
         }
+        HandleRgb24ModeTransition(prev_rgb24);
         ApplyDisplayPendingChanges();
         const double fps = mode->pal != 0 ? kPalFps : kNtscFps;
         if (fps != s_gpu.target_fps)
@@ -2689,8 +2980,18 @@ extern "C"
             return;
         }
         FillTargetRect(s_gpu.vram_1x, kVramWidth, kVramHeight, area, r5, g5, b5);
+        if (s_gpu.rgb24_shadow_valid)
+        {
+            constexpr unsigned kShiftG = 5U;
+            constexpr unsigned kShiftB = 10U;
+            const auto word = static_cast<std::uint16_t>(
+                (static_cast<unsigned>(r) >> kColor8To5Shift) |
+                ((static_cast<unsigned>(g) >> kColor8To5Shift) << kShiftG) |
+                ((static_cast<unsigned>(b) >> kColor8To5Shift) << kShiftB));
+            UpdateRgb24ShadowFill(area, word);
+        }
         MarkVramDirty(area);
-        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr)
+        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr && !s_gpu.display_rgb24)
         {
             FillTargetRect(s_gpu.display_nx, kVramWidth * s_gpu.internal_res,
                            kVramHeight * s_gpu.internal_res, ScaleRect(area, s_gpu.internal_res),
@@ -2698,7 +2999,7 @@ extern "C"
         }
     }
 
-    void Draw_LoadImage(RECT* rect, GpuPacketWord* p)
+    void Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 ||
             rect->w * rect->h > kVramWidth * kVramHeight)
@@ -2715,24 +3016,33 @@ extern "C"
         {
             return;
         }
-        auto* mapped = static_cast<std::uint8_t*>(
-            SDL_MapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer, true));
+        const std::size_t pixels =
+            static_cast<std::size_t>(rect->w) * static_cast<std::size_t>(rect->h);
+        const auto bytes = static_cast<Uint32>(pixels * kRgbaBytesPerPixel);
+        Uint32 base_offset = 0;
+        auto* mapped = MapUploadTransfer(bytes, base_offset);
         if (mapped == nullptr)
         {
             return;
         }
-        ConvertRgb5551ToRgba(reinterpret_cast<const std::uint16_t*>(p), mapped,
-                             static_cast<std::size_t>(rect->w) * static_cast<std::size_t>(rect->h));
+        const auto* src_words = reinterpret_cast<const std::uint16_t*>(p);
+        ConvertRgb5551ToRgba(src_words, mapped, pixels);
         SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer);
 
-        const auto offset = static_cast<Uint32>(
-            (((area.y - rect->y) * rect->w) + (area.x - rect->x)) * kRgbaBytesPerPixel);
+        const auto offset =
+            base_offset +
+            static_cast<Uint32>((((area.y - rect->y) * rect->w) + (area.x - rect->x)) *
+                                kRgbaBytesPerPixel);
         if (!UploadTransferToTexture(s_gpu.vram_1x, offset, static_cast<Uint32>(rect->w), area))
         {
             return;
         }
+        if (s_gpu.rgb24_shadow_valid)
+        {
+            UpdateRgb24ShadowLoad(*rect, area, src_words);
+        }
         MarkVramDirty(area);
-        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr)
+        if (s_gpu.internal_res > 1U && s_gpu.display_nx != nullptr && !s_gpu.display_rgb24)
         {
             BlitTexture(s_gpu.vram_1x, area, s_gpu.display_nx, ScaleRect(area, s_gpu.internal_res),
                         false);
@@ -2780,6 +3090,8 @@ extern "C"
         }
         s_gpu.readback_fence = SDL_SubmitGPUCommandBufferAndAcquireFence(s_gpu.cmd);
         s_gpu.cmd = nullptr;
+        s_gpu.upload_used = 0;
+        s_gpu.upload_needs_cycle = true;
         s_gpu.readbacks[s_gpu.readback_count++] = {s_gpu.readback_used, rect->w, rect->h, p};
         s_gpu.readback_used =
             (s_gpu.readback_used + bytes + kReadbackAlign - 1U) & ~(kReadbackAlign - 1U);
@@ -2848,6 +3160,7 @@ extern "C"
                                {sx * n, sy * n, cw * n, ch * n}, dx * n, dy * n);
         }
         SDL_EndGPUCopyPass(copy);
+        s_gpu.rgb24_shadow_valid = false;
         MarkVramDirty({dx, dy, cw, ch});
     }
 
@@ -2908,6 +3221,7 @@ extern "C"
         }
         ++s_gpu.frame_batches;
         s_gpu.frame_triangles += static_cast<std::uint32_t>(s_gpu.index_count / kTriIndices);
+        s_gpu.rgb24_shadow_valid = false;
         MarkVramDirty(s_gpu.scissor);
         Draw_ResetBuffer();
     }
@@ -3024,12 +3338,17 @@ OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
 
 void SetFullscreen(bool fullscreen)
 {
-    SetFullscreenState(fullscreen);
+    if (fullscreen == s_gpu.pending_fullscreen && !s_gpu.fullscreen_dirty)
+    {
+        return;
+    }
+    s_gpu.pending_fullscreen = fullscreen;
+    s_gpu.fullscreen_dirty = true;
 }
 
 bool IsFullscreen()
 {
-    return s_gpu.fullscreen;
+    return s_gpu.fullscreen_dirty ? s_gpu.pending_fullscreen : s_gpu.fullscreen;
 }
 
 void SetAspectMode(int mode)
@@ -3045,9 +3364,15 @@ void SetPresentLinearFilter(bool linear)
 
 void SetDitherMode(int mode)
 {
+    const bool next_force = (mode == kDitherOnMode);
+    const PsyzDitherMode next_mode = (mode == kDitherOffMode) ? PSYZ_DITHER_OFF : PSYZ_DITHER_AUTO;
+    if (next_force == s_gpu.dither_force_on && next_mode == s_gpu.dither_mode)
+    {
+        return;
+    }
     Draw_FlushBuffer();
-    s_gpu.dither_force_on = (mode == kDitherOnMode);
-    s_gpu.dither_mode = (mode == kDitherOffMode) ? PSYZ_DITHER_OFF : PSYZ_DITHER_AUTO;
+    s_gpu.dither_force_on = next_force;
+    s_gpu.dither_mode = next_mode;
 }
 
 void SetVsyncMode(int mode)
@@ -3118,6 +3443,7 @@ void ResetGpuForSoftReset()
     s_gpu.disp_on = false;
     s_gpu.display_rgb24 = false;
     s_gpu.rgb24_dirty = true;
+    s_gpu.rgb24_shadow_valid = false;
     s_gpu.draw_offset_x = 0;
     s_gpu.draw_offset_y = 0;
     s_gpu.area_start_x = 0;
@@ -3171,8 +3497,9 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
         return false;
     }
     Draw_FlushBuffer();
-    auto* mapped = static_cast<std::uint8_t*>(
-        SDL_MapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer, true));
+    s_gpu.rgb24_shadow_valid = false;
+    Uint32 offset = 0;
+    auto* mapped = MapUploadTransfer(kVramBytes, offset);
     if (mapped == nullptr)
     {
         return false;
@@ -3182,7 +3509,7 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
     SDL_UnmapGPUTransferBuffer(s_gpu.device, s_gpu.upload_transfer);
 
     const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
-    if (!UploadTransferToTexture(s_gpu.vram_1x, 0, static_cast<Uint32>(kVramWidth), full))
+    if (!UploadTransferToTexture(s_gpu.vram_1x, offset, static_cast<Uint32>(kVramWidth), full))
     {
         return false;
     }

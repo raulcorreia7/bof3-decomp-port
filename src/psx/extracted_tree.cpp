@@ -1,5 +1,6 @@
 #include "psx/disc_source.h"
 
+#include "core/fs.h"
 #include "core/log.h"
 #include "disc_path.h"
 
@@ -242,6 +243,19 @@ public:
         return true;
     }
 
+    [[nodiscard]] std::uint32_t TotalSectors() const override
+    {
+        std::uint32_t end_lba = 0U;
+        for (const TreeFile& file : m_files)
+        {
+            const std::uint32_t unit = IsXa(file) ? kXaSectorSize : kSectorSize;
+            const std::uint32_t sectors =
+                std::max<std::uint32_t>(1U, (file.size + unit - 1U) / unit);
+            end_lba = std::max(end_lba, file.lba + sectors);
+        }
+        return end_lba;
+    }
+
     [[nodiscard]] DiscCacheStats CacheStats() const override { return m_cache.Stats(); }
 
     [[nodiscard]] std::string Describe() const override
@@ -271,7 +285,7 @@ private:
             {
                 return false;
             }
-            m_cached_file.reset(std::fopen(found->second.string().c_str(), "rb"));
+            m_cached_file.reset(core::OpenFile(found->second, "rb"));
             if (!m_cached_file)
             {
                 m_cached_path.clear();
@@ -279,7 +293,7 @@ private:
             }
             m_cached_path = file.path;
         }
-        if (std::fseek(m_cached_file.get(), static_cast<long>(offset), SEEK_SET) != 0)
+        if (!core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
         {
             return false;
         }

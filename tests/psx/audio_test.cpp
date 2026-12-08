@@ -269,6 +269,30 @@ void TestSpuReverbWrapAndSnapshot()
     CHECK(ref_next == rest_next);
 }
 
+void TestSpuMusicSfxBusSeparation()
+{
+    // Music vs SFX bus separation: voice 0 marked as SEQ music scales with MusicVolume, not
+    // SfxVolume.
+    Spu bus_spu;
+    bus_spu.Init();
+    const auto tone = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
+    bus_spu.MemWrite(0x1000U, tone.data(), 16U);
+    SetupBasicVoice(bus_spu, 0U, 0x1000U, 0x1000U, 0x00FFU, 0x0000U);
+    bus_spu.MarkNextKeyOnMusic(0U);
+    bus_spu.WriteReg(kRegKeyOnLo, 1U);
+    bus_spu.WriteReg(0x0CU, 0x7FFFU);
+    bus_spu.SetMusicVolume(0.0F);
+    bus_spu.SetSfxVolume(1.0F);
+    std::array<std::int16_t, 512> muted_music{};
+    bus_spu.PullSamples(muted_music.data(), 256, nullptr);
+    CHECK(std::ranges::all_of(muted_music, [](std::int16_t s) { return s == 0; }));
+    bus_spu.SetMusicVolume(1.0F);
+    bus_spu.SetSfxVolume(0.0F);
+    std::array<std::int16_t, 512> audible_music{};
+    bus_spu.PullSamples(audible_music.data(), 256, nullptr);
+    CHECK(std::ranges::any_of(audible_music, [](std::int16_t s) { return s != 0; }));
+}
+
 void FeedXaSineSector(XaDecoder& dec, std::size_t& sample_idx, int& prev1, int& prev2)
 {
     constexpr double kInRate = 37800.0;
@@ -436,6 +460,7 @@ int main()
     psx::test::TestSpuAdsrCurve();
     psx::test::TestSpuNoisePmonSweep();
     psx::test::TestSpuReverbWrapAndSnapshot();
+    psx::test::TestSpuMusicSfxBusSeparation();
     psx::test::TestXaPolyphaseSineSnr();
     psx::test::TestAudioRingResamplerSteadyState();
     psx::test::TestAudioRingResamplerFastForward();

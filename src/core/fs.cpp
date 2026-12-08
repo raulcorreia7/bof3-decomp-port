@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -21,10 +22,43 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <stdio.h> // NOLINT(modernize-deprecated-headers) -- POSIX fseeko
 #endif
 
 namespace core
 {
+
+std::FILE* OpenFile(const std::filesystem::path& file_path, const char* mode)
+{
+    if (mode == nullptr)
+    {
+        return nullptr;
+    }
+#ifdef _WIN32
+    std::wstring wmode;
+    for (const char* p = mode; *p != '\0'; ++p)
+    {
+        wmode.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+    }
+    return _wfopen(file_path.c_str(), wmode.c_str());
+#else
+    return std::fopen(file_path.c_str(), mode);
+#endif
+}
+
+bool SeekFile(std::FILE* file, std::int64_t offset)
+{
+    if (file == nullptr || offset < 0)
+    {
+        return false;
+    }
+#ifdef _WIN32
+    return _fseeki64(file, offset, SEEK_SET) == 0;
+#else
+    return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0;
+#endif
+}
 
 namespace
 {

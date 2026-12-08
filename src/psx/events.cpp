@@ -116,12 +116,12 @@ extern "C"
         return psx::ActiveConsole()->events.ChangeClearRCnt(t, flag);
     }
 
-    int VSyncCallbacks(int ch, void (*f)())
+    std::intptr_t VSyncCallbacks(int ch, void (*f)())
     {
         return psx::ActiveConsole()->events.VSyncCallbacks(ch, f);
     }
 
-    int VSyncCallback(void (*f)())
+    std::intptr_t VSyncCallback(void (*f)())
     {
         return psx::ActiveConsole()->events.VSyncCallback(f);
     }

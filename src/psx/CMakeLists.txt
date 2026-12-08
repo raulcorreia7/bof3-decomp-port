@@ -82,9 +82,7 @@ target_link_libraries(
     PUBLIC bof3_core
     PRIVATE bof3_warnings
 )
-if(NOT BOF3_32BIT)
-    target_compile_definitions(bof3_psx PUBLIC PSYQ_PORTABLE_PTAG=1)
-endif()
+target_compile_definitions(bof3_psx PUBLIC PSYQ_PORTABLE_PTAG=1)
 if(BOF3_HAS_SDL)
     target_link_libraries(
         bof3_psx

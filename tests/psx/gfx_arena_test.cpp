@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <vector>
 
 #define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -123,6 +124,17 @@ void TestFallbackTable()
     const std::uint32_t fresh = arena.Encode(stack_prims.data());
     CHECK(fresh == GfxPacketArena::kFallbackBit);
     CHECK(arena.Decode(fresh) == stack_prims.data());
+
+    // Snapshot round-trip preserves cursor and arena payload and rejects truncated data.
+    std::vector<std::uint8_t> snap;
+    CHECK(arena.CaptureSnapshot(snap));
+    CHECK(GfxPacketArena::ValidateSnapshot(snap));
+    CHECK(!GfxPacketArena::ValidateSnapshot(std::span<const std::uint8_t>(snap.data(), 2U)));
+    arena.Reset();
+    CHECK(arena.UsedBytes() == 0U);
+    CHECK(arena.RestoreSnapshot(snap));
+    CHECK(arena.UsedBytes() == 64U);
+    CHECK(arena.FallbackCount() == 0U);
 }
 
 void TestDrawOTagChain()

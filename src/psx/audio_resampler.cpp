@@ -60,10 +60,11 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_dev_frames = (dev_frames > 0U) ? dev_frames : kDefaultDevFrames;
     const auto dev_frames_at_44k = static_cast<std::uint32_t>(
         ((static_cast<std::uint64_t>(m_dev_frames) * kSourceRate) + m_dev_freq - 1U) / m_dev_freq);
-    m_target_fill =
+    const std::uint32_t target =
         std::clamp<std::uint32_t>(dev_frames_at_44k * 2U, kMinTargetFill, kMaxTargetFill);
-    m_refill_threshold = (m_target_fill * kRefillNum) / kRefillDen;
-    m_high_water = m_target_fill + kHighWaterHeadroom;
+    m_target_fill.store(target, std::memory_order_relaxed);
+    m_refill_threshold.store((target * kRefillNum) / kRefillDen, std::memory_order_relaxed);
+    m_high_water.store(target + kHighWaterHeadroom, std::memory_order_relaxed);
     m_base_step = static_cast<double>(kSourceRate) / static_cast<double>(m_dev_freq);
     m_hardware_period_ms =
         (static_cast<float>(m_dev_frames) * kMsPerSecondF) / static_cast<float>(m_dev_freq);
@@ -78,7 +79,7 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_hist = {};
     m_hist_primed = false;
     m_frac = 0.0;
-    m_ema_avail = static_cast<double>(m_target_fill);
+    m_ema_avail = static_cast<double>(target);
     m_pi_integral = 0.0;
     m_cur_gain = 0.0F;
     m_last_sample = {0.0F, 0.0F};
@@ -98,9 +99,10 @@ void AudioRingResampler::SetLatencyTargetMs(int target_ms)
     const float ring_ms = std::max(0.0F, static_cast<float>(clamped_ms) - m_hardware_period_ms);
     const auto desired =
         static_cast<std::uint32_t>((ring_ms * static_cast<float>(kSourceRate)) / kMsPerSecondF);
-    m_target_fill = std::clamp(desired, kMinTargetCustom, kMaxTargetCustom);
-    m_refill_threshold = (m_target_fill * kRefillNum) / kRefillDen;
-    m_high_water = m_target_fill + kHighWaterHeadroom;
+    const std::uint32_t target = std::clamp(desired, kMinTargetCustom, kMaxTargetCustom);
+    m_target_fill.store(target, std::memory_order_relaxed);
+    m_refill_threshold.store((target * kRefillNum) / kRefillDen, std::memory_order_relaxed);
+    m_high_water.store(target + kHighWaterHeadroom, std::memory_order_relaxed);
 }
 
 void AudioRingResampler::ArmSmoothRamp()
@@ -148,7 +150,7 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
     {
         return Push(src, frames);
     }
-    if (FillFrames() >= m_target_fill + kFastForwardCapHeadroom)
+    if (FillFrames() >= m_target_fill.load(std::memory_order_relaxed) + kFastForwardCapHeadroom)
     {
         return 0U;
     }
@@ -187,15 +189,16 @@ AudioRingResampler::Frame AudioRingResampler::ReadRingFrame(std::uint32_t idx) c
 
 double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
 {
+    const std::uint32_t target_fill = m_target_fill.load(std::memory_order_relaxed);
     if (!active)
     {
-        m_ema_avail = static_cast<double>(m_target_fill);
+        m_ema_avail = static_cast<double>(target_fill);
         m_pi_integral = 0.0;
         m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
         return m_base_step;
     }
     m_ema_avail += kAvailEmaAlpha * (static_cast<double>(avail) - m_ema_avail);
-    const double diff = m_ema_avail - static_cast<double>(m_target_fill);
+    const double diff = m_ema_avail - static_cast<double>(target_fill);
     if (std::fabs(diff) <= kRateDeadbandFrames)
     {
         m_pi_integral *= (1.0 - kAvailEmaAlpha);
@@ -205,7 +208,7 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
     }
     const double adjusted =
         diff > 0.0 ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
-    const double error = std::clamp(adjusted / static_cast<double>(m_target_fill), -1.0, 1.0);
+    const double error = std::clamp(adjusted / static_cast<double>(target_fill), -1.0, 1.0);
     m_pi_integral = std::clamp(m_pi_integral + (kPiKi * error), -kMaxIntegral, kMaxIntegral);
     const double skew = std::clamp((kPiKp * error) + m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
     m_last_drc_ratio.store(static_cast<float>(1.0 + skew), std::memory_order_relaxed);
@@ -277,7 +280,8 @@ void AudioRingResampler::EmitResampledFrame(std::int16_t* dst, std::uint32_t w, 
                                             bool paused, float target_gain, double step)
 {
     const std::uint32_t avail = w - r;
-    const bool waiting_refill = m_in_underrun && avail < m_refill_threshold;
+    const bool waiting_refill =
+        m_in_underrun && avail < m_refill_threshold.load(std::memory_order_relaxed);
     const bool need_prime = !m_hist_primed && avail < kHermiteTaps;
     const bool need_step = m_hist_primed && m_frac >= 1.0 && avail == 0U;
     if (paused || waiting_refill || need_prime || need_step)
@@ -344,9 +348,11 @@ void AudioRingResampler::Pull(std::int16_t* dst, std::uint32_t out_frames, bool 
     const double step = UpdateRateStep(avail, !paused && !m_in_underrun && avail > 0U);
 
     std::uint32_t produced = 0U;
-    if (!paused && avail > m_high_water && out_frames >= kFadeFrames)
+    const std::uint32_t high_water = m_high_water.load(std::memory_order_relaxed);
+    const std::uint32_t target_fill = m_target_fill.load(std::memory_order_relaxed);
+    if (!paused && avail > high_water && out_frames >= kFadeFrames)
     {
-        const std::uint32_t skip = avail - m_target_fill;
+        const std::uint32_t skip = avail - target_fill;
         if (skip + kFadeFrames <= avail)
         {
             m_overflow_count.fetch_add(1U, std::memory_order_relaxed);

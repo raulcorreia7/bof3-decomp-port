@@ -85,6 +85,8 @@ public:
 
     void SetMusicVolume(float volume) noexcept;
     void SetSfxVolume(float volume) noexcept;
+    void SetMusicVoiceMask(std::uint32_t mask) noexcept;
+    void MarkNextKeyOnMusic(std::size_t voice) noexcept;
 
     [[nodiscard]] std::uint8_t* Ram() { return m_ram.data(); }
 
@@ -153,6 +155,8 @@ private:
     SpuReverbState m_reverb{};
     std::int32_t m_music_gain_q8 = 256;
     std::int32_t m_sfx_gain_q8 = 256;
+    std::uint32_t m_music_voice_mask = 0U;
+    std::uint32_t m_next_keyon_music_mask = 0U;
     bool m_initialized = false;
 };
 

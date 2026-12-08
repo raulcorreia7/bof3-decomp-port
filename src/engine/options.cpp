@@ -120,18 +120,6 @@ constexpr std::array<OptionSpec, 33> kOptionSpecs = {{
          }
      }},
     {"--shot", 1, [](Options& o, std::span<const char* const> a) { o.shots = ParseFrames(a[0]); }},
-    {"--diff", 1,
-     [](Options& o, std::span<const char* const> a)
-     {
-         const std::string_view spec = a[0];
-         const auto colon = spec.find(':');
-         o.diff_function = spec.substr(0, colon);
-         if (colon != std::string_view::npos)
-         {
-             o.diff_nth =
-                 static_cast<unsigned>(std::strtoul(a[0] + colon + 1, nullptr, kDecimalBase));
-         }
-     }},
     {"--dump-vram", 2,
      [](Options& o, std::span<const char* const> a)
      {
@@ -414,7 +402,6 @@ constexpr HelpLine kHelp[] = {
     {"--digest-log FILE", "Developer",
      "Write per-VBlank 64-bit state digests (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
-    {"--diff NAME[:N]", "Developer", "Compare the Nth call of a game function with the PS1 code"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},
     {"--load-only", "Developer", "Stop after loading the executable"},
 };

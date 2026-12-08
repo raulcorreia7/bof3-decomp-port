@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <vector>
 
 namespace psx
 {
@@ -43,6 +45,10 @@ public:
 
     [[nodiscard]] std::uint32_t Encode(const void* ptr) noexcept;
     [[nodiscard]] void* Decode(std::uint32_t addr24) const noexcept;
+
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] static bool ValidateSnapshot(std::span<const std::uint8_t> in) noexcept;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> in) noexcept;
 
 private:
     struct alignas(kAlign) AlignedBlock

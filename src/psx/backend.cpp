@@ -24,7 +24,7 @@
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C"
 {
-    int VSyncCallbacks(int ch, void (*f)());
+    std::intptr_t VSyncCallbacks(int ch, void (*f)());
     int GetVideoMode(void);
     void Psyz_SpuFlushCdRing(void);
     std::size_t Psyz_SpuSnapshotSize(void);

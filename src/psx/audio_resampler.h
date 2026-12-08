@@ -39,9 +39,15 @@ public:
 
     [[nodiscard]] std::uint32_t FillFrames() const;
 
-    [[nodiscard]] std::uint32_t TargetFillFrames() const { return m_target_fill; }
+    [[nodiscard]] std::uint32_t TargetFillFrames() const
+    {
+        return m_target_fill.load(std::memory_order_relaxed);
+    }
 
-    [[nodiscard]] std::uint32_t HighWaterFrames() const { return m_high_water; }
+    [[nodiscard]] std::uint32_t HighWaterFrames() const
+    {
+        return m_high_water.load(std::memory_order_relaxed);
+    }
 
     [[nodiscard]] std::uint32_t DeviceFreq() const { return m_dev_freq; }
 
@@ -64,9 +70,9 @@ private:
 
     std::uint32_t m_dev_freq = kSourceRate;
     std::uint32_t m_dev_frames = 512U;
-    std::uint32_t m_target_fill = 1024U;
-    std::uint32_t m_refill_threshold = 768U;
-    std::uint32_t m_high_water = 2494U;
+    std::atomic<std::uint32_t> m_target_fill{1024U};
+    std::atomic<std::uint32_t> m_refill_threshold{768U};
+    std::atomic<std::uint32_t> m_high_water{2494U};
     double m_base_step = 1.0;
     float m_hardware_period_ms = 0.0F;
 

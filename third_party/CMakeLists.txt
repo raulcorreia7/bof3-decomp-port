@@ -13,6 +13,17 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "src/psyz/libcd.c"
         "src/psyz/libcard.c"
         "src/psyz/libsnd.c"
+        "src/psyz/libgs.c"
+        "src/psyz/libsn.c"
+        "../decomp/src/libcd/cdread2.c"
+        "../decomp/src/libcd/iso9660.c"
+        "../decomp/src/libcd/toc.c"
+        "../decomp/src/libcd/type.c"
+        "../decomp/src/libgpu/font.c"
+        "../decomp/src/libgpu/otag.c"
+        "../decomp/src/libgpu/tmd.c"
+        "../decomp/src/libgs/gs_002.c"
+        "../decomp/src/libgs/gs_003.c"
         "../decomp/src/libsnd/ssstop.c"
         "../decomp/src/libsnd/decres.c"
         "../decomp/src/libsnd/vm_n2p.c"
@@ -32,12 +43,6 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
     )
 
-    if(WIN32)
-        list(APPEND PSYZ_SOURCES "${PSYZ_ROOT}/src/platform/module_win.c")
-    else()
-        list(APPEND PSYZ_SOURCES "${PSYZ_ROOT}/src/platform/module_unix.c")
-    endif()
-
     add_library(psyz STATIC ${PSYZ_SOURCES})
     set_target_properties(
         psyz
@@ -46,10 +51,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS ON
     )
-    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64)
-    if(BOF3_32BIT)
-        target_compile_definitions(psyz PRIVATE GTE_64BIT)
-    endif()
+    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64 GTE_64BIT)
     target_include_directories(psyz SYSTEM PUBLIC "${PSYZ_ROOT}/include")
     target_include_directories(
         psyz
@@ -79,9 +81,6 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
     endif()
 
     target_link_libraries(psyz PUBLIC SDL3::SDL3-static)
-    if(NOT WIN32)
-        target_link_libraries(psyz PUBLIC ${CMAKE_DL_LIBS})
-    endif()
 
     add_library(psyz_headers INTERFACE)
     target_include_directories(psyz_headers SYSTEM INTERFACE "${PSYZ_ROOT}/include")

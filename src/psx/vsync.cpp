@@ -68,8 +68,14 @@ void RefreshPadBuffers()
 
 void RunKernelVBlank()
 {
+    ActiveConsole()->gfx_arena.ResetFallback();
     Psyz_KernelPoll();
     Psyz_KernelVBlank();
+}
+
+bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    return EventKernel::ValidateVSyncSnapshot(data);
 }
 
 bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out)

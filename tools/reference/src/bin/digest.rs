@@ -85,11 +85,11 @@ fn parse_args() -> Result<Config, String> {
             "--input" if i + 1 < args.len() => {
                 let text = std::fs::read_to_string(&args[i + 1])
                     .map_err(|e| format!("cannot read input script: {e}"))?;
-                for word in text.split_whitespace() {
-                    if word.starts_with('#') {
-                        break;
+                for line in text.lines() {
+                    let code = line.split('#').next().unwrap_or("");
+                    for word in code.split_whitespace() {
+                        presses.push(parse_press(word)?);
                     }
-                    presses.push(parse_press(word)?);
                 }
                 i += 2;
             }

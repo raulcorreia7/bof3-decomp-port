@@ -761,20 +761,20 @@ struct InputPadChip
 };
 
 constexpr std::array<InputPadChip, 14> kInputPadChips = {{
-    {0x1000U, "U"},
-    {0x4000U, "D"},
-    {0x8000U, "L"},
-    {0x2000U, "R"},
-    {0x0040U, "X"},
-    {0x0020U, "O"},
-    {0x0080U, "[]"},
-    {0x0010U, "/\\"},
-    {0x0004U, "L1"},
-    {0x0008U, "R1"},
-    {0x0001U, "L2"},
-    {0x0002U, "R2"},
-    {0x0100U, "SL"},
-    {0x0800U, "ST"},
+    {0x0010U, "U"},
+    {0x0040U, "D"},
+    {0x0080U, "L"},
+    {0x0020U, "R"},
+    {0x4000U, "X"},
+    {0x2000U, "O"},
+    {0x8000U, "[]"},
+    {0x1000U, "/\\"},
+    {0x0400U, "L1"},
+    {0x0800U, "R1"},
+    {0x0100U, "L2"},
+    {0x0200U, "R2"},
+    {0x0001U, "SL"},
+    {0x0008U, "ST"},
 }};
 } // namespace
 
@@ -834,7 +834,7 @@ void DrawInputDisplayHud(const UiFonts& fonts, std::uint16_t pad_mask)
         }
     }
     const float h = line_h + (kHudPadY * kDouble);
-    const ImVec2 p0(kHudMargin, display.y - kHudMargin - h);
+    const ImVec2 p0(display.x - kHudMargin - total_w, display.y - kHudMargin - h);
     const ImVec2 p1(p0.x + total_w, p0.y + h);
     dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), kHudRounding);
     dl->AddRect(p0, p1, ColAlpha(kGraphBorder, 1.0F), kHudRounding);

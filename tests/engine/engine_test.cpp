@@ -291,9 +291,6 @@ void CheckObserveOptions()
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump);
     CHECK((observed.shots == std::vector<long>{10, 20}) && observed.internal_res == 1);
-    const Options diff = Parse({"bof3", "--diff", "Area_RunSetupRecord:3"});
-    CHECK(diff.diff_function == "Area_RunSetupRecord" && diff.diff_nth == 3);
-    CHECK(Parse({"bof3", "--diff", "Area_RunSetupRecord"}).diff_nth == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
 }

@@ -5,14 +5,18 @@
 #include "psx/audio.h"
 #include "psx/backend.h"
 #include "psx/cd.h"
+#include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/gfx_arena.h"
 #include "psx/kernel.h"
+#include "psx/memcard.h"
 #include "psx/movie.h"
 #include "psx/snapshot.h"
+#include "psx/spu.h"
 #include "psx/vsync.h"
 
 #include "core/endian.h"
+#include "core/hash.h"
 #include "core/log.h"
 #include "engine/game.h"
 #include "engine/images.h"
@@ -158,10 +162,20 @@ struct SnapshotScratch
     std::vector<std::uint8_t> spu;
     std::vector<std::uint8_t> cd;
     std::vector<std::uint8_t> vsync;
+    std::vector<std::uint8_t> memcard;
+    std::vector<std::uint8_t> gfx_arena;
     psx::SnapshotWriter writer;
 };
 
 SnapshotScratch s_snap_scratch;
+
+struct ResidentStateGuard
+{
+    std::uint64_t build_id = 0U;
+    std::uint64_t base_slide = 0U;
+};
+
+constexpr std::size_t kResidentGuardBytes = sizeof(ResidentStateGuard);
 
 std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexcept
 {
@@ -173,10 +187,38 @@ std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexce
     return total;
 }
 
+ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions) noexcept
+{
+    static constexpr char kBuildStamp[] = __DATE__ "@" __TIME__;
+    std::uint64_t build_hash = core::kFnv1a64OffsetBasis;
+    build_hash = core::Fnv1a64Update(
+        build_hash, {reinterpret_cast<const std::uint8_t*>(kBuildStamp), sizeof(kBuildStamp) - 1U});
+    const auto ptr_width = static_cast<std::uint64_t>(sizeof(void*));
+    build_hash = core::Fnv1a64Update(
+        build_hash, {reinterpret_cast<const std::uint8_t*>(&ptr_width), sizeof(ptr_width)});
+    const auto count = static_cast<std::uint64_t>(regions.size());
+    build_hash = core::Fnv1a64Update(
+        build_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
+    for (const StateRegion& region : regions)
+    {
+        const auto sz = static_cast<std::uint64_t>(region.size);
+        build_hash = core::Fnv1a64Update(build_hash,
+                                         {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
+    }
+    const auto code_addr = reinterpret_cast<std::uintptr_t>(&ComputeResidentGuard);
+    const auto data_addr =
+        !regions.empty() ? reinterpret_cast<std::uintptr_t>(regions[0].ptr) : std::uintptr_t{0U};
+    const std::uint64_t slide = static_cast<std::uint64_t>(code_addr) ^
+                                (static_cast<std::uint64_t>(data_addr) * 0x9E3779B97F4A7C15ULL);
+    return ResidentStateGuard{.build_id = build_hash, .base_slide = slide};
+}
+
 void CaptureResidentStateInto(std::span<const StateRegion> regions, std::vector<std::uint8_t>& out)
 {
-    out.resize(ResidentStateTotalBytes(regions));
-    std::size_t offset = 0U;
+    const ResidentStateGuard guard = ComputeResidentGuard(regions);
+    out.resize(kResidentGuardBytes + ResidentStateTotalBytes(regions));
+    std::memcpy(out.data(), &guard, kResidentGuardBytes);
+    std::size_t offset = kResidentGuardBytes;
     for (const StateRegion& region : regions)
     {
         if (region.ptr != nullptr && region.size > 0U)
@@ -187,14 +229,34 @@ void CaptureResidentStateInto(std::span<const StateRegion> regions, std::vector<
     }
 }
 
-bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
-                              std::span<const std::uint8_t> in) noexcept
+bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
+                               std::span<const std::uint8_t> in) noexcept
 {
-    if (in.size() != ResidentStateTotalBytes(regions))
+    if (in.size() != kResidentGuardBytes + ResidentStateTotalBytes(regions))
     {
         return false;
     }
-    std::size_t offset = 0U;
+    ResidentStateGuard stored{};
+    std::memcpy(&stored, in.data(), kResidentGuardBytes);
+    const ResidentStateGuard expected = ComputeResidentGuard(regions);
+    if (stored.build_id != expected.build_id || stored.base_slide != expected.base_slide)
+    {
+        core::Log::Warn(
+            "state",
+            "rejecting snapshot: resident build or ASLR base mismatch (cannot relocate pointers)");
+        return false;
+    }
+    return true;
+}
+
+bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
+                              std::span<const std::uint8_t> in) noexcept
+{
+    if (!ValidateResidentStateFrom(regions, in))
+    {
+        return false;
+    }
+    std::size_t offset = kResidentGuardBytes;
     for (const StateRegion& region : regions)
     {
         if (region.ptr != nullptr && region.size > 0U)
@@ -206,42 +268,95 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
     return true;
 }
 
+template <typename Sink>
+psx::SnapshotError AddIfCaptured(Sink& sink, bool captured, const psx::ChunkId& id,
+                                 const std::vector<std::uint8_t>& buf)
+{
+    return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::Ok;
+}
+
 template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
 {
     if (psx::CaptureVramAndGpuSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
     {
-        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkVram, s_snap_scratch.vram);
+        if (const auto err = sink.AddChunk(psx::kChunkVram, s_snap_scratch.vram);
             err != psx::SnapshotError::Ok)
         {
             return err;
         }
-        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkGpu, s_snap_scratch.gpu);
-            err != psx::SnapshotError::Ok)
-        {
-            return err;
-        }
-    }
-    if (psx::CaptureSpuSnapshot(s_snap_scratch.spu))
-    {
-        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkSpu, s_snap_scratch.spu);
+        if (const auto err = sink.AddChunk(psx::kChunkGpu, s_snap_scratch.gpu);
             err != psx::SnapshotError::Ok)
         {
             return err;
         }
     }
-    if (psx::CaptureCdSnapshot(s_snap_scratch.cd))
+    const auto err_spu = AddIfCaptured(sink, psx::CaptureSpuSnapshot(s_snap_scratch.spu),
+                                       psx::kChunkSpu, s_snap_scratch.spu);
+    if (err_spu != psx::SnapshotError::Ok)
     {
-        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkCd, s_snap_scratch.cd);
-            err != psx::SnapshotError::Ok)
-        {
-            return err;
-        }
+        return err_spu;
+    }
+    const auto err_cd = AddIfCaptured(sink, psx::CaptureCdSnapshot(s_snap_scratch.cd),
+                                      psx::kChunkCd, s_snap_scratch.cd);
+    if (err_cd != psx::SnapshotError::Ok)
+    {
+        return err_cd;
+    }
+    const auto err_mc =
+        AddIfCaptured(sink, psx::ActiveConsole()->CaptureMemCardSnapshot(s_snap_scratch.memcard),
+                      psx::kChunkMemCard, s_snap_scratch.memcard);
+    if (err_mc != psx::SnapshotError::Ok)
+    {
+        return err_mc;
+    }
+    const auto err_gfx =
+        AddIfCaptured(sink, psx::ActiveConsole()->CaptureGfxArenaSnapshot(s_snap_scratch.gfx_arena),
+                      psx::kChunkGfxArena, s_snap_scratch.gfx_arena);
+    if (err_gfx != psx::SnapshotError::Ok)
+    {
+        return err_gfx;
     }
     if (!psx::CaptureVSyncSnapshot(s_snap_scratch.vsync))
     {
         return psx::SnapshotError::InvalidPayload;
     }
     return sink.AddChunk(psx::kChunkKernel, s_snap_scratch.vsync);
+}
+
+bool ValidateHardwareChunks(const psx::SnapshotArchive& archive) noexcept
+{
+    const psx::SnapshotChunk* vram = archive.FindChunk(psx::kChunkVram);
+    const psx::SnapshotChunk* gpu = archive.FindChunk(psx::kChunkGpu);
+    if ((vram != nullptr) != (gpu != nullptr))
+    {
+        return false;
+    }
+    if (const psx::SnapshotChunk* spu = archive.FindChunk(psx::kChunkSpu);
+        spu != nullptr && spu->data.size() != psx::Spu::SnapshotSize())
+    {
+        return false;
+    }
+    if (const psx::SnapshotChunk* cd = archive.FindChunk(psx::kChunkCd);
+        cd != nullptr && cd->data.size() != psx::CdDrive::SnapshotSize())
+    {
+        return false;
+    }
+    if (const psx::SnapshotChunk* krnl = archive.FindChunk(psx::kChunkKernel);
+        krnl != nullptr && !psx::ValidateVSyncSnapshot(krnl->data))
+    {
+        return false;
+    }
+    if (const psx::SnapshotChunk* mcrd = archive.FindChunk(psx::kChunkMemCard);
+        mcrd != nullptr && mcrd->data.size() != psx::MemoryCards::SnapshotSize())
+    {
+        return false;
+    }
+    if (const psx::SnapshotChunk* gfxa = archive.FindChunk(psx::kChunkGfxArena);
+        gfxa != nullptr && !psx::GfxPacketArena::ValidateSnapshot(gfxa->data))
+    {
+        return false;
+    }
+    return true;
 }
 
 void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
@@ -260,6 +375,14 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
     if (const psx::SnapshotChunk* cd = archive.FindChunk(psx::kChunkCd); cd != nullptr)
     {
         (void)psx::RestoreCdSnapshot(cd->data);
+    }
+    if (const psx::SnapshotChunk* mcrd = archive.FindChunk(psx::kChunkMemCard); mcrd != nullptr)
+    {
+        (void)psx::ActiveConsole()->RestoreMemCardSnapshot(mcrd->data);
+    }
+    if (const psx::SnapshotChunk* gfxa = archive.FindChunk(psx::kChunkGfxArena); gfxa != nullptr)
+    {
+        (void)psx::ActiveConsole()->RestoreGfxArenaSnapshot(gfxa->data);
     }
     if (const psx::SnapshotChunk* krnl = archive.FindChunk(psx::kChunkKernel); krnl != nullptr)
     {
@@ -408,6 +531,7 @@ bool Machine::SoftReset(psx::DiscSource& disc)
     m_overlays.ForgetAll();
     m_overlays.SetActiveExecImage(std::nullopt);
     m_overlays.SetPendingTransferImage(std::nullopt);
+    psx::ActiveConsole()->SoftReset();
     psx::ActiveArenas()->Reset();
     psx::ResetGpuForSoftReset();
     psx::FlushSpuCdRing();
@@ -510,6 +634,7 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     {
         return psx::SnapshotError::UnsafeState;
     }
+    // Phase 1: Validate every chunk before mutating any live state (atomic restore).
     const psx::SnapshotChunk* meta = archive.FindChunk(psx::kChunkMeta);
     const psx::SnapshotChunk* images = archive.FindChunk(psx::kChunkImages);
     const psx::SnapshotChunk* arenas = archive.FindChunk(psx::kChunkRam);
@@ -519,24 +644,27 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
         arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(m_overlays.All().size()),
                               restored_frame) ||
-        !m_overlays.ValidateImagesChunk(images->data, records))
+        !m_overlays.ValidateImagesChunk(images->data, records) || !ValidateHardwareChunks(archive))
     {
         return psx::SnapshotError::InvalidPayload;
     }
+    const psx::SnapshotChunk* res = nullptr;
     if (s_game != nullptr && !s_game->resident_state.empty())
     {
-        const psx::SnapshotChunk* res = archive.FindChunk(psx::kChunkResident);
-        if (res == nullptr || !RestoreResidentStateFrom(s_game->resident_state, res->data))
+        res = archive.FindChunk(psx::kChunkResident);
+        if (res == nullptr || !ValidateResidentStateFrom(s_game->resident_state, res->data))
         {
             return psx::SnapshotError::InvalidPayload;
         }
     }
 
-    m_overlays.ForgetAll();
-    if (!psx::ActiveArenas()->RestoreSnapshot(arenas->data))
+    // Phase 2: Commit validated state atomically.
+    if (res != nullptr)
     {
-        return psx::SnapshotError::InvalidPayload;
+        (void)RestoreResidentStateFrom(s_game->resident_state, res->data);
     }
+    m_overlays.ForgetAll();
+    (void)psx::ActiveArenas()->RestoreSnapshot(arenas->data);
     m_overlays.RestoreInstalledImages(records);
     RestoreHardwareChunks(archive);
     m_vsync = archive.Header().vsync_count;

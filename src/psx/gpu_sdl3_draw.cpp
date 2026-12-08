@@ -452,7 +452,8 @@ int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     return at;
 }
 
-int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int& w, int& h)
+int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int max_len, int& w,
+                   int& h)
 {
     constexpr std::uint8_t kTileVar = 0x60U;
     constexpr std::uint8_t kSprtVar = 0x64U;
@@ -468,6 +469,12 @@ int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int
     case kTileVar:
     case kSprtVar:
     {
+        if (at >= max_len)
+        {
+            w = 0;
+            h = 0;
+            return 0;
+        }
         const auto wh = static_cast<std::uint32_t>(packets[at++]);
         w = static_cast<int>(wh & kTileWidthMask);
         h = static_cast<int>((wh >> kHalfWordShift) & kTileHeightMask);
@@ -574,7 +581,7 @@ int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     }
     if (at <= max_len)
     {
-        DecodeTileSize(code, packets, at, tile.w, tile.h);
+        DecodeTileSize(code, packets, at, max_len, tile.w, tile.h);
     }
     if (tile.w > 0 && tile.h > 0)
     {

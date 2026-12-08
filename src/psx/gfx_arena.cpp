@@ -1,11 +1,14 @@
 #include "psx/gfx_arena.h"
 
+#include "core/endian.h"
 #include "core/log.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
+#include <vector>
 
 namespace psx
 {
@@ -168,6 +171,46 @@ void* GfxPacketArena::Decode(std::uint32_t addr24) const noexcept
         return const_cast<std::uint8_t*>(Data() + masked);
     }
     return nullptr;
+}
+
+bool GfxPacketArena::CaptureSnapshot(std::vector<std::uint8_t>& out) const
+{
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    out.resize(kHeaderBytes + m_cursor);
+    core::WriteLe32(out.data(), static_cast<std::uint32_t>(m_cursor));
+    if (m_cursor > 0U)
+    {
+        std::memcpy(out.data() + kHeaderBytes, Data(), m_cursor);
+    }
+    return true;
+}
+
+bool GfxPacketArena::ValidateSnapshot(std::span<const std::uint8_t> in) noexcept
+{
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    if (in.size() < kHeaderBytes)
+    {
+        return false;
+    }
+    const std::uint32_t cursor = core::ReadLe32(in.data());
+    return cursor <= kArenaBytes && in.size() == kHeaderBytes + cursor;
+}
+
+bool GfxPacketArena::RestoreSnapshot(std::span<const std::uint8_t> in) noexcept
+{
+    if (!ValidateSnapshot(in))
+    {
+        return false;
+    }
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    const std::uint32_t cursor = core::ReadLe32(in.data());
+    m_cursor = cursor;
+    if (cursor > 0U)
+    {
+        std::memcpy(Data(), in.data() + kHeaderBytes, cursor);
+    }
+    ResetFallback();
+    return true;
 }
 
 GfxPacketArena* ActiveGfxArena()

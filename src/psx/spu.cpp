@@ -432,6 +432,8 @@ void Spu::Reset(bool hot)
     m_main_vol_l = {};
     m_main_vol_r = {};
     m_reverb = {};
+    m_music_voice_mask = 0U;
+    m_next_keyon_music_mask = 0U;
     m_initialized = true;
     SyncExternalRegs();
 }
@@ -533,7 +535,18 @@ void Spu::KeyOnVoice(std::size_t voice)
     const auto endx_bit = static_cast<std::uint16_t>(1U << ((voice < 16U) ? voice : (voice - 16U)));
     SetRegRaw(endx_idx, static_cast<std::uint16_t>(m_regs[endx_idx] & ~endx_bit));
 
-    m_active_mask |= (1U << voice);
+    const std::uint32_t bit = 1U << voice;
+    if ((m_next_keyon_music_mask & bit) != 0U)
+    {
+        m_music_voice_mask |= bit;
+        m_next_keyon_music_mask &= ~bit;
+    }
+    else
+    {
+        m_music_voice_mask &= ~bit;
+    }
+
+    m_active_mask |= bit;
     DecodeBlock(voice);
 }
 
@@ -1082,6 +1095,9 @@ void Spu::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ct
     const std::uint32_t pitch = m_regs[base + kVoicePitch];
     SpuVoice& v = m_voices[voice];
 
+    const std::int32_t bus_gain =
+        ((m_music_voice_mask & (1U << voice)) != 0U) ? m_music_gain_q8 : m_sfx_gain_q8;
+
     for (int i = 0; i < block; ++i)
     {
         if (v.env_phase == AdsrPhase::Off || (AdvanceHistory(voice), v.ended))
@@ -1095,12 +1111,17 @@ void Spu::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ct
         const std::int16_t s = StepVoiceSample(voice, i, ctx, pitch);
         StepVolumeSweep(v.vol_l, reg_vl);
         StepVolumeSweep(v.vol_r, reg_vr);
-        const std::int32_t vl =
+        std::int32_t vl =
             (static_cast<std::int32_t>(s) * static_cast<std::int32_t>(v.vol_l.current)) >>
             kFractionBits;
-        const std::int32_t vr =
+        std::int32_t vr =
             (static_cast<std::int32_t>(s) * static_cast<std::int32_t>(v.vol_r.current)) >>
             kFractionBits;
+        if (bus_gain != kMixGainUnityQ8)
+        {
+            vl = (vl * bus_gain) >> kMixGainShiftQ8;
+            vr = (vr * bus_gain) >> kMixGainShiftQ8;
+        }
         ctx.dry_l[i] += vl;
         ctx.dry_r[i] += vr;
         if (ctx.reverb_send)
@@ -1131,17 +1152,23 @@ void Spu::SetSfxVolume(float volume) noexcept
     m_sfx_gain_q8 = VolumeToQ8(volume);
 }
 
+void Spu::SetMusicVoiceMask(std::uint32_t mask) noexcept
+{
+    m_music_voice_mask = mask;
+}
+
+void Spu::MarkNextKeyOnMusic(std::size_t voice) noexcept
+{
+    if (voice < kSpuNumVoices)
+    {
+        m_next_keyon_music_mask |= (1U << voice);
+    }
+}
+
 void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, std::int32_t dry_l, std::int32_t dry_r,
                       std::int32_t rev_l, std::int32_t rev_r, std::int16_t cd_l, std::int16_t cd_r,
                       std::int16_t cap_v1, std::int16_t cap_v3)
 {
-    if (m_sfx_gain_q8 != kMixGainUnityQ8)
-    {
-        dry_l = (dry_l * m_sfx_gain_q8) >> kMixGainShiftQ8;
-        dry_r = (dry_r * m_sfx_gain_q8) >> kMixGainShiftQ8;
-        rev_l = (rev_l * m_sfx_gain_q8) >> kMixGainShiftQ8;
-        rev_r = (rev_r * m_sfx_gain_q8) >> kMixGainShiftQ8;
-    }
     const std::uint16_t spucnt = m_regs[kRegSpuCnt];
     if ((spucnt & kCntCdEnable) != 0U)
     {
@@ -1467,6 +1494,19 @@ extern "C"
     int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size)
     {
         return psx::GlobalSpu().RestoreSnapshot(src, size) ? 1 : 0;
+    }
+
+    void Psx_SpuSetMusicVoiceMask(std::uint32_t mask)
+    {
+        psx::GlobalSpu().SetMusicVoiceMask(mask);
+    }
+
+    void Psx_SpuMarkNextKeyOnMusic(int voice)
+    {
+        if (voice >= 0)
+        {
+            psx::GlobalSpu().MarkNextKeyOnMusic(static_cast<std::size_t>(voice));
+        }
     }
 }
 // NOLINTEND(readability-identifier-naming)

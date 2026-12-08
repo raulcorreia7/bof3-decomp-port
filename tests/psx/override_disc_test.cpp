@@ -145,6 +145,33 @@ void TestOverrideFallbackAndCaseInsensitiveMatch()
     fs::remove_all(root);
 }
 
+void TestOverridePostDiscLbaAndLargeFile()
+{
+    const fs::path root = TempFolder("bof3-override-large");
+    const fs::path disc_dir = BuildBaseTree(root);
+    const fs::path mods_dir = root / "mods";
+    const std::vector<std::uint8_t> big_keep((kSectorSize * 3U) + 64U, 0x77U);
+    WriteBytes(mods_dir / "BIN" / "ETC" / "KEEP.EMI", big_keep);
+    WriteBytes(mods_dir / "BIN" / "CUSTOM.DAT", std::vector<std::uint8_t>(512U, kNewFileFill));
+
+    auto base = OpenExtractedTree(disc_dir, "SLUS_004.22");
+    const auto base_keep = base->Find("BIN/ETC/KEEP.EMI");
+    CHECK(base_keep.has_value());
+    auto wrapped = WrapWithMods(std::move(base), mods_dir);
+    // Synthetic override LBAs must be contiguous post-disc LBAs (valid 8-bit BCD MSF, < 445500).
+    const auto custom = wrapped->Find("BIN/CUSTOM.DAT");
+    CHECK(custom.has_value() && custom->lba < 445500U);
+    // Larger-than-base override is NOT clamped to base_sectors when read via base LBA.
+    if (base_keep.has_value())
+    {
+        std::array<std::uint8_t, kRawSectorSize> raw{};
+        CHECK(wrapped->ReadSector(base_keep->lba + 2U, raw.data()));
+        CHECK(raw[kDataOffset] == 0x77U);
+    }
+    wrapped.reset();
+    fs::remove_all(root);
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -152,5 +179,6 @@ int main()
 {
     psx::test::TestZeroOverheadWhenEmptyOrMissing();
     psx::test::TestOverrideFallbackAndCaseInsensitiveMatch();
+    psx::test::TestOverridePostDiscLbaAndLargeFile();
     return psx::test::g_failures == 0 ? 0 : 1;
 }

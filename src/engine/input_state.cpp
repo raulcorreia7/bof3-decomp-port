@@ -104,10 +104,26 @@ bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
                                { return ScancodeDown(code, state, key_count); });
 }
 
-bool KeyChordBlocked(const KeyChord& chord, const std::vector<int>& hidden)
+void AppendHiddenTokens(const KeyChord& chord, int* codes, std::size_t cap, std::size_t& count)
 {
-    return std::ranges::any_of(chord.tokens, [&hidden](int code)
-                               { return std::ranges::find(hidden, code) != hidden.end(); });
+    if (chord.tokens.size() < 2U)
+    {
+        return;
+    }
+    for (const int token : chord.tokens)
+    {
+        if (count < cap)
+        {
+            codes[count++] = token;
+        }
+    }
+}
+
+bool KeyChordBlocked(const KeyChord& chord, const int* hidden, std::size_t hidden_count)
+{
+    const int* const end = hidden + hidden_count;
+    return std::ranges::any_of(chord.tokens, [hidden, end](int code)
+                               { return std::find(hidden, end, code) != end; });
 }
 
 float NormalizeAxis(Sint16 raw)
@@ -289,21 +305,17 @@ void InputManager::OnSdlEvent(const SDL_Event* event)
 }
 
 std::uint32_t InputManager::ReadShellKeyboardActions(const bool* state, int key_count,
-                                                     std::vector<int>& hidden) const
+                                                     HiddenKeys& hidden) const
 {
     std::uint32_t mask = 0;
     for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
     {
         for (const KeyChord& chord : m_key_chords[i])
         {
-            if (!KeyChordPressed(chord, state, key_count))
+            if (KeyChordPressed(chord, state, key_count))
             {
-                continue;
-            }
-            mask |= (1U << i);
-            if (chord.tokens.size() >= 2U)
-            {
-                hidden.insert(hidden.end(), chord.tokens.begin(), chord.tokens.end());
+                mask |= (1U << i);
+                AppendHiddenTokens(chord, hidden.codes.data(), hidden.codes.size(), hidden.count);
             }
         }
     }
@@ -318,7 +330,7 @@ std::uint32_t InputManager::ReadKeyboardActions() const
     {
         return 0;
     }
-    std::vector<int> hidden;
+    HiddenKeys hidden{};
     std::uint32_t mask = ReadShellKeyboardActions(state, key_count, hidden);
     for (std::size_t i = 0; i < kPadButtonCount; ++i)
     {
@@ -326,7 +338,8 @@ std::uint32_t InputManager::ReadKeyboardActions() const
             m_key_chords[i],
             [state, key_count, &hidden](const KeyChord& chord)
             {
-                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
+                return KeyChordPressed(chord, state, key_count) &&
+                       !KeyChordBlocked(chord, hidden.codes.data(), hidden.count);
             });
         if (pressed)
         {

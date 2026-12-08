@@ -88,8 +88,8 @@ public:
     long StopRCnt(long spec);
     long ChangeClearRCnt(long t, long flag);
 
-    int VSyncCallbacks(int ch, CallbackFn f);
-    int VSyncCallback(CallbackFn f);
+    std::intptr_t VSyncCallbacks(int ch, CallbackFn f);
+    std::intptr_t VSyncCallback(CallbackFn f);
     void* InterruptCallback(int irq, CallbackFn cb);
     int SetIntrMask(int mask);
 
@@ -101,6 +101,8 @@ public:
 
     [[nodiscard]] int CheckCallback() const noexcept { return m_in_interrupt ? 1 : 0; }
 
+    [[nodiscard]] static std::size_t VSyncSnapshotSize() noexcept;
+    [[nodiscard]] static bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
     [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data);
 
@@ -192,6 +194,8 @@ void ConsumeOneVBlank();
 void RefreshPadBuffers();
 
 void RunKernelVBlank();
+
+[[nodiscard]] bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
 
 [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out);
 

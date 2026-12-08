@@ -142,19 +142,26 @@ void TestIndependentEventKernelsAndConsole()
     CHECK(k2.VSyncCount() == 0U);
 
     g_vsync_cb_hits = 0;
+    CHECK(k1.VSyncCallback(&OnTestVSyncCb) == 0);
+    const std::intptr_t prev_cb = k1.VSyncCallback(nullptr);
+    CHECK(prev_cb == reinterpret_cast<std::intptr_t>(&OnTestVSyncCb));
     k1.VSyncCallback(&OnTestVSyncCb);
     k2.VBlank();
     CHECK(g_vsync_cb_hits == 0);
     k1.VBlank();
     CHECK(g_vsync_cb_hits == 1);
 
+    const long ev = k1.OpenEvent(0xF0000001U, 0x1000U, 0x2000, nullptr);
+    CHECK(ev >= 0 && k1.EnableEvent(ev) == 1);
     std::vector<std::uint8_t> vs_snap;
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));
     const std::size_t cap = vs_snap.capacity();
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));
     CHECK(vs_snap.capacity() == cap);
+    CHECK(EventKernel::ValidateVSyncSnapshot(vs_snap));
     CHECK(k2.RestoreVSyncSnapshot(vs_snap));
     CHECK(k2.VSyncCount() == 2U);
+    CHECK(k2.CloseEvent(ev) == 1);
 
     // Console owns all hardware subsystems cleanly and supports binding/unbinding.
     Console c1;

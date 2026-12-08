@@ -7,7 +7,7 @@ set -u
 disc=$1
 seed=${2:-1}
 frames=${3:-6000}
-build=${BUILD_DIR:-build/linux-i686}
+build=${BUILD_DIR:-build/linux-x64}
 out=build/observe/soak
 mkdir -p "$out"
 while :; do

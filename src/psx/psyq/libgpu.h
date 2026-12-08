@@ -53,7 +53,11 @@ typedef struct
     uint8_t pad1;
 } DISPENV;
 
+#if defined(__GNUC__) || defined(__clang__)
+typedef struct __attribute__((__may_alias__))
+#else
 typedef struct
+#endif
 {
     uint32_t addr : 24;
     uint32_t len : 8;
@@ -712,7 +716,7 @@ int ResetGraph(int mode);
 int SetGraphDebug(int level);
 void SetDispMask(int mask);
 int DrawSync(int mode);
-uint32_t DrawSyncCallback(void (*func)(void));
+uintptr_t DrawSyncCallback(void (*func)(void));
 
 int ClearImage(RECT* rect, uint8_t r, uint8_t g, uint8_t b);
 int ClearImage2(RECT* rect, uint8_t r, uint8_t g, uint8_t b);

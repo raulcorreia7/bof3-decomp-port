@@ -164,11 +164,29 @@ int32_t _card_status(int32_t drv);
 int32_t _card_wait(int32_t drv);
 void _new_card(void);
 
-int32_t open(char* name, int32_t mode);
-int32_t close(int32_t fd);
-int32_t read(int32_t fd, void* buf, int32_t n);
-int32_t write(int32_t fd, void* buf, int32_t n);
-int32_t lseek(int32_t fd, int32_t offset, int32_t flag);
+#ifdef _WIN32
+int psyz_open(const char* devname, int flag, ...);
+int psyz_read(int fd, void* buf, unsigned int n);
+int psyz_write(int fd, const void* buf, unsigned int n);
+#else
+int psyz_open(const char* devname, int flag);
+long psyz_read(long fd, void* buf, long n);
+int psyz_write(int fd, char* buf, int n);
+#endif
+int psyz_close(int fd);
+unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
+#ifndef __cplusplus
+#undef open
+#undef close
+#undef read
+#undef write
+#undef lseek
+#define open psyz_open
+#define close psyz_close
+#define read psyz_read
+#define write psyz_write
+#define lseek psyz_lseek
+#endif
 int32_t format(char* fs);
 int32_t erase(char* name);
 struct DIRENTRY* firstfile(char* name, struct DIRENTRY* dir);

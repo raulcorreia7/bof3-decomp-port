@@ -59,8 +59,16 @@ private:
     void MaybeReloadFile();
     void AddGamepad(std::uint32_t id);
     void RemoveGamepad(std::uint32_t id);
+    static constexpr std::size_t kMaxHiddenKeys = 32U;
+
+    struct HiddenKeys
+    {
+        std::array<int, kMaxHiddenKeys> codes{};
+        std::size_t count = 0U;
+    };
+
     std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
-                                           std::vector<int>& hidden) const;
+                                           HiddenKeys& hidden) const;
     std::uint32_t ReadKeyboardActions() const;
     PadDeviceState ReadGamepadState();
 

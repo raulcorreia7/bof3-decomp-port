@@ -1,5 +1,6 @@
 #include "core/log.h"
 
+#include "core/fs.h"
 #include "core/platform.h"
 
 #include <algorithm>
@@ -169,7 +170,7 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-    std::FILE* opened = std::fopen(file.string().c_str(), "w");
+    std::FILE* opened = OpenFile(file, "w");
     if (opened == nullptr)
     {
         Warn("log", "cannot write the log file \"{}\"; logging to the terminal only",

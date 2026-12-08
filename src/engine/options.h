@@ -22,14 +22,21 @@ inline constexpr unsigned kMaxRewindBufferMb = 128U;
 struct Options
 {
     std::filesystem::path disc;
+    std::filesystem::path mods_dir;
     std::filesystem::path config;
     std::filesystem::path log_file;
     std::string log_level;
     int verbosity = 0;
     bool help = false;
     bool help_all = false;
+    bool doctor = false;
     bool load_only = false;
     bool list_missing = false;
+    std::string save_cmd;
+    std::filesystem::path save_mcr;
+    std::filesystem::path save_io;
+    int save_slot = 0;
+    std::string save_format;
     long dump_after = 0;
     std::string dump_path;
     unsigned internal_res = 0;
@@ -67,7 +74,11 @@ struct Settings
     bool fullscreen = false;
     int aspect_mode = 0; // 0 = 4:3 Display, 1 = Native, 2 = Fill
     bool linear_filter = false;
+    int tex_3d_filter = 0; // 0 = Nearest, 1 = Bilinear, 2 = Sharp Bilinear
     int dither_mode = 0; // 0 = Auto, 1 = Off, 2 = On
+    bool color_24bit = false;
+    int post_shader = 0; // 0 = Off, 1 = Scanlines, 2 = CRT, 3 = LCD
+    bool flash_reduction = false;
     int vsync_mode = 0; // 0 = Auto, 1 = Off, 2 = On
     int metrics_hud_mode = 0; // 0 = Off, 1 = Compact, 2 = Frametime Graph, 3 = Full Systems
     bool show_fps = false;
@@ -75,17 +86,24 @@ struct Settings
 
     // Audio
     float volume = 1.0F;
+    float music_volume = 1.0F;
+    float sfx_volume = 1.0F;
+    int audio_latency_mode = 1; // 0 = Low (25ms), 1 = Balanced (35ms), 2 = Safe (50ms)
     bool muted = false;
     bool mute_on_focus_loss = true;
     bool pause_on_focus_loss = false;
 
-    // Gameplay
+    // Gameplay & QoL
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
     bool mute_fast_forward = true;
     bool rewind_enabled = true;
     unsigned rewind_buffer_mb = kDefaultRewindBufferMb;
     bool fast_cd_load = true;
+    int glyph_style = 0; // 0 = Auto, 1 = PlayStation, 2 = Xbox, 3 = Switch
+    bool turbo_confirm = false;
+    bool input_display = false;
+    bool suspend_on_quit = false;
 };
 
 Settings ReadSettings(const std::filesystem::path& file);

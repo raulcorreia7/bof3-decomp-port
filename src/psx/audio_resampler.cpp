@@ -88,6 +88,21 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_in_underrun = true;
 }
 
+void AudioRingResampler::SetLatencyTargetMs(int target_ms)
+{
+    constexpr int kMinLatencyMs = 20;
+    constexpr int kMaxLatencyMs = 80;
+    constexpr std::uint32_t kMinTargetCustom = 512U;
+    constexpr std::uint32_t kMaxTargetCustom = 3072U;
+    const int clamped_ms = std::clamp(target_ms, kMinLatencyMs, kMaxLatencyMs);
+    const float ring_ms = std::max(0.0F, static_cast<float>(clamped_ms) - m_hardware_period_ms);
+    const auto desired =
+        static_cast<std::uint32_t>((ring_ms * static_cast<float>(kSourceRate)) / kMsPerSecondF);
+    m_target_fill = std::clamp(desired, kMinTargetCustom, kMaxTargetCustom);
+    m_refill_threshold = (m_target_fill * kRefillNum) / kRefillDen;
+    m_high_water = m_target_fill + kHighWaterHeadroom;
+}
+
 void AudioRingResampler::ArmSmoothRamp()
 {
     m_ramp_requested.store(true, std::memory_order_release);

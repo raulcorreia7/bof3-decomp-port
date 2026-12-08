@@ -30,6 +30,7 @@ public:
     static constexpr std::size_t kCacheLine = 64U;
 
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
+    void SetLatencyTargetMs(int target_ms);
     void ArmSmoothRamp();
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);

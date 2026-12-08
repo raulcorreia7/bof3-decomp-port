@@ -181,6 +181,7 @@ struct OverlayState
     bool prev_start_down = false;
     bool last_input_gamepad = false;
     bool focus_first_item = false;
+    std::uint16_t last_game_pad = 0;
 };
 
 namespace
@@ -207,6 +208,11 @@ bool IsInteractiveMode(OverlayMode mode)
 bool ActionHit(std::uint32_t mask, InputAction action)
 {
     return (mask & (1U << static_cast<std::size_t>(action))) != 0U;
+}
+
+const std::filesystem::path& OverlayDataDir()
+{
+    return !Ov().cfg.data_dir.empty() ? Ov().cfg.data_dir : Ov().cfg.save_dir;
 }
 
 void PushToast(std::string text, ImVec4 accent = theme::kAccent)
@@ -301,7 +307,7 @@ void RefreshSlotSummaries()
     {
         const int slot = i + 1;
         const auto idx = static_cast<std::size_t>(i);
-        Ov().slots[idx].summary = InspectSaveSlotFile(SaveStatePath(Ov().cfg.save_dir, slot), slot);
+        Ov().slots[idx].summary = InspectSaveSlotFile(SaveStatePath(OverlayDataDir(), slot), slot);
         Ov().slot_dirty[idx] = true;
     }
 }
@@ -466,7 +472,7 @@ void DoSaveSlot(int slot)
                   theme::kDanger);
         return;
     }
-    const auto path = SaveStatePath(Ov().cfg.save_dir, slot);
+    const auto path = SaveStatePath(OverlayDataDir(), slot);
     if (!SharedDiskWorker().EnqueueAtomicWrite(path, std::move(serialized)))
     {
         PushToast(std::format("Save Slot {} failed: disk queue full", slot), theme::kDanger);
@@ -499,7 +505,7 @@ void DoLoadSlot(int slot)
     SharedDiskWorker().Flush();
     psx::SnapshotArchive archive;
     std::string err;
-    const auto path = SaveStatePath(Ov().cfg.save_dir, slot);
+    const auto path = SaveStatePath(OverlayDataDir(), slot);
     if (ReadSaveSlotArchive(path, archive, err) != psx::SnapshotError::Ok)
     {
         PushToast(std::format("Slot {} unreadable: {}", slot, err), theme::kDanger);
@@ -525,7 +531,7 @@ void DoDeleteSlot(int slot)
         return;
     }
     SharedDiskWorker().Flush();
-    const auto path = SaveStatePath(Ov().cfg.save_dir, slot);
+    const auto path = SaveStatePath(OverlayDataDir(), slot);
     if (DeleteSaveSlotFile(path))
     {
         const auto idx = static_cast<std::size_t>(slot - 1);
@@ -557,7 +563,7 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
 
 void DoScreenshot()
 {
-    if (Ov().cfg.save_dir.empty())
+    if (OverlayDataDir().empty())
     {
         PushToast("Screenshot unavailable in memory-only mode", theme::kAccent);
         return;
@@ -590,7 +596,7 @@ void DoScreenshot()
                         static_cast<int>(prefix.size()), prefix.data(),
                         tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
                         tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
-    const std::filesystem::path path = Ov().cfg.save_dir / "screenshots" / name.data();
+    const std::filesystem::path path = OverlayDataDir() / "screenshots" / name.data();
     if (SharedDiskWorker().EnqueueTask([path, width, height, px = std::move(pixels)]() mutable
                                        { WriteScreenshotPng(path, width, height, std::move(px)); }))
     {
@@ -1663,12 +1669,24 @@ void DrawActiveOverlayLayers(float dt)
     {
         DrawPausedPill(Ov().fonts);
     }
+    if (Ov().cfg.settings != nullptr)
+    {
+        const float flash_damp =
+            Ov().cfg.settings->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
+        DrawDisplayPostEffects(psx::GetDisplayViewport(), Ov().cfg.settings->post_shader,
+                               flash_damp);
+    }
     const int hud_mode = Ov().cfg.settings != nullptr ? Ov().cfg.settings->metrics_hud_mode : 0;
     if (Ov().cfg.settings != nullptr && (hud_mode > 0 || Ov().fast_forward_active) &&
         Ov().mode != OverlayMode::MainMenu)
     {
         DrawPerfHudPill(Ov().fonts, Ov().metrics, hud_mode, Ov().fast_forward_active,
                         Ov().cfg.settings->fast_forward_speed);
+    }
+    if (Ov().cfg.settings != nullptr && Ov().cfg.settings->input_display &&
+        Ov().mode != OverlayMode::MainMenu)
+    {
+        DrawInputDisplayHud(Ov().fonts, Ov().last_game_pad);
     }
     DrawOsdToasts(Ov().fonts, Ov().toasts);
 }
@@ -1912,6 +1930,7 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
         return;
     }
     s_active_ov = m_state.get();
+    m_state->last_game_pad = router.game_pad;
     HandleHotkeys(router);
     UpdateFastForwardAndRadial(router);
     if (presented)
@@ -1926,16 +1945,26 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
 
 void ApplyRuntimeSettings(const Settings& settings)
 {
+    constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
+    const std::size_t lat_idx =
+        static_cast<std::size_t>(std::clamp(settings.audio_latency_mode, 0, 2));
     psx::SetInternalResolution(settings.internal_res);
     psx::SetFullscreen(settings.fullscreen);
     psx::SetAspectMode(settings.aspect_mode);
     psx::SetPresentLinearFilter(settings.linear_filter);
+    psx::SetTexture3DFilter(settings.tex_3d_filter);
     psx::SetDitherMode(settings.dither_mode);
+    psx::SetColor24Bit(settings.color_24bit);
+    psx::SetFlashReduction(settings.flash_reduction);
     psx::SetVsyncMode(settings.vsync_mode);
     psx::SetDebugShowVram(settings.debug_vram);
     psx::SetAudioVolume(settings.volume);
+    psx::SetAudioMusicVolume(settings.music_volume);
+    psx::SetAudioSfxVolume(settings.sfx_volume);
+    psx::SetAudioLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
     psx::SetAudioMuted(settings.muted);
     psx::SetFastCdLoad(settings.fast_cd_load);
+    SetGlyphStyleOverride(settings.glyph_style);
 }
 
 }

@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "gpu_sdl3_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -781,6 +782,66 @@ void SetDitherMode(int mode)
     Draw_FlushBuffer();
     ActiveGpu().dither_force_on = next_force;
     ActiveGpu().dither_mode = next_mode;
+}
+
+void SetColor24Bit(bool enabled)
+{
+    if (ActiveGpu().color_24bit == enabled)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGpu().color_24bit = enabled;
+}
+
+void SetTexture3DFilter(int mode)
+{
+    constexpr int kMaxTex3dFilter = 2;
+    const int clamped = std::clamp(mode, 0, kMaxTex3dFilter);
+    if (ActiveGpu().tex_3d_filter == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGpu().tex_3d_filter = clamped;
+}
+
+void SetFlashReduction(bool enabled)
+{
+    ActiveGpu().flash_reduction = enabled;
+    if (!enabled)
+    {
+        ActiveGpu().frame_flash_peak = 0.0F;
+        ActiveGpu().flash_damp_alpha = 0.0F;
+    }
+}
+
+float GetFlashDampAlpha()
+{
+    return ActiveGpu().flash_damp_alpha;
+}
+
+DisplayViewport GetDisplayViewport()
+{
+    const SDL_Rect& r = ActiveGpu().last_dst_rect;
+    return DisplayViewport{
+        .x = r.x,
+        .y = r.y,
+        .w = r.w,
+        .h = r.h,
+        .disp_w = ActiveGpu().disp_w,
+        .disp_h = ActiveGpu().disp_h,
+    };
+}
+
+const char* GetGpuDriverName()
+{
+    if (ActiveGpu().device == nullptr)
+    {
+        return "none";
+    }
+    const char* name = SDL_GetGPUDeviceDriver(ActiveGpu().device);
+    return name != nullptr ? name : "unknown";
 }
 
 void SetVsyncMode(int mode)

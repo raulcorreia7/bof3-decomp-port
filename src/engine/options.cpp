@@ -71,10 +71,11 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 29> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 33> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
+    {"--doctor", 0, SetFlag<&Options::doctor>},
     {"--headless", 0, SetFlag<&Options::headless>},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
     {"--load-only", 0, SetFlag<&Options::load_only>},
@@ -84,6 +85,7 @@ constexpr std::array<OptionSpec, 29> kOptionSpecs = {{
     {"--quiet", 0, [](Options& o, std::span<const char* const>) { --o.verbosity; }},
     {"-q", 0, [](Options& o, std::span<const char* const>) { --o.verbosity; }},
     {"--disc", 1, SetPath<&Options::disc>},
+    {"--mods", 1, SetPath<&Options::mods_dir>},
     {"--config", 1, SetPath<&Options::config>},
     {"--log-file", 1, SetPath<&Options::log_file>},
     {"--input", 1, SetPath<&Options::input_script>},
@@ -93,6 +95,9 @@ constexpr std::array<OptionSpec, 29> kOptionSpecs = {{
     {"--spu-log", 1, SetPath<&Options::spu_log>},
     {"--digest-log", 1, SetPath<&Options::digest_log>},
     {"--log-level", 1, [](Options& o, std::span<const char* const> a) { o.log_level = a[0]; }},
+    {"--slot", 1, [](Options& o, std::span<const char* const> a)
+     { o.save_slot = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+    {"--format", 1, [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
     {"--internal-res", 1,
      [](Options& o, std::span<const char* const> a)
      {
@@ -234,6 +239,12 @@ unsigned NormalizeRewindMb(unsigned value)
 constexpr std::array<std::string_view, 3> kAspectNames = {"display", "native", "fill"};
 constexpr std::array<std::string_view, 3> kDitherNames = {"auto", "off", "on"};
 constexpr std::array<std::string_view, 3> kVsyncNames = {"auto", "off", "on"};
+constexpr std::array<std::string_view, 3> kTex3dFilterNames = {"nearest", "bilinear",
+                                                               "sharp_bilinear"};
+constexpr std::array<std::string_view, 4> kPostShaderNames = {"off", "scanlines", "crt", "lcd"};
+constexpr std::array<std::string_view, 3> kAudioLatencyNames = {"low", "balanced", "safe"};
+constexpr std::array<std::string_view, 4> kGlyphStyleNames = {"auto", "playstation", "xbox",
+                                                              "switch"};
 
 std::string_view NameOrFirst(std::span<const std::string_view> names, int index)
 {
@@ -243,14 +254,18 @@ std::string_view NameOrFirst(std::span<const std::string_view> names, int index)
     return names[idx];
 }
 
-void ReadVideoAudioGameplay(const toml::table& table, Settings& out)
+void ReadVideoSettings(const toml::table& table, Settings& out)
 {
     out.fullscreen = table["video"]["fullscreen"].value_or(false);
     out.aspect_mode = ParseChoice(table["video"]["aspect"], kAspectNames, 0);
     const std::string filter =
         core::LowerAscii(table["video"]["filter"].value_or(std::string{"nearest"}));
     out.linear_filter = (filter == "bilinear" || filter == "linear");
+    out.tex_3d_filter = ParseChoice(table["video"]["tex_3d_filter"], kTex3dFilterNames, 0);
     out.dither_mode = ParseChoice(table["video"]["dither"], kDitherNames, 0);
+    out.color_24bit = table["video"]["color_24bit"].value_or(false);
+    out.post_shader = ParseChoice(table["video"]["post_shader"], kPostShaderNames, 0);
+    out.flash_reduction = table["video"]["flash_reduction"].value_or(false);
     out.vsync_mode = ParseChoice(table["video"]["vsync"], kVsyncNames, 0);
     out.show_fps = table["video"]["show_fps"].value_or(false);
     constexpr std::int64_t kMaxMetricsHudMode = 3;
@@ -265,8 +280,16 @@ void ReadVideoAudioGameplay(const toml::table& table, Settings& out)
     }
     out.show_fps = (out.metrics_hud_mode > 0);
     out.debug_vram = table["video"]["debug_vram"].value_or(false);
+}
 
+void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
+{
     out.volume = std::clamp(static_cast<float>(table["audio"]["volume"].value_or(1.0)), 0.0F, 1.0F);
+    out.music_volume =
+        std::clamp(static_cast<float>(table["audio"]["music_volume"].value_or(1.0)), 0.0F, 1.0F);
+    out.sfx_volume =
+        std::clamp(static_cast<float>(table["audio"]["sfx_volume"].value_or(1.0)), 0.0F, 1.0F);
+    out.audio_latency_mode = ParseChoice(table["audio"]["latency"], kAudioLatencyNames, 1);
     out.muted = table["audio"]["muted"].value_or(false);
     out.mute_on_focus_loss = table["audio"]["mute_on_focus_loss"].value_or(true);
     out.pause_on_focus_loss = table["audio"]["pause_on_focus_loss"].value_or(false);
@@ -288,6 +311,10 @@ void ReadVideoAudioGameplay(const toml::table& table, Settings& out)
     out.rewind_buffer_mb =
         raw_rewind == 0U ? kDefaultRewindBufferMb : NormalizeRewindMb(raw_rewind);
     out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(true);
+    out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
+    out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
+    out.input_display = table["gameplay"]["input_display"].value_or(false);
+    out.suspend_on_quit = table["gameplay"]["suspend_on_quit"].value_or(false);
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -355,6 +382,10 @@ struct HelpLine
 constexpr HelpLine kHelp[] = {
     {"[DISC]", "Play", "The disc: a .cue image or a folder of extracted files (default: search)"},
     {"--disc PATH", "Play", "The same, as a switch"},
+    {"--mods DIR", "Play", "Load loose replacement files from DIR over the retail disc"},
+    {"--doctor", "Play", "Print a plain-English environment and disc diagnostic report, then exit"},
+    {"save export|import MCR FILE [--slot N] [--format toml|json]", "Play",
+     "Export or import a memory card save slot as human-readable TOML or JSON"},
     {"-h, --help", "Play", "Show this help"},
     {"--help-all", "Play", "Show this help with the Developer options"},
     {"--config FILE", "Settings",
@@ -429,10 +460,35 @@ std::string HelpText(bool all, const Game& game)
     return text;
 }
 
+namespace
+{
+int ParseSaveSubcommand(int argc, char** argv, Options& options)
+{
+    if (argc < 2 || std::string_view(argv[1]) != "save")
+    {
+        return 1;
+    }
+    int i = 2;
+    if (i < argc)
+    {
+        options.save_cmd = argv[i++];
+    }
+    if (i < argc && !std::string_view(argv[i]).starts_with("-"))
+    {
+        options.save_mcr = argv[i++];
+    }
+    if (i < argc && !std::string_view(argv[i]).starts_with("-"))
+    {
+        options.save_io = argv[i++];
+    }
+    return i;
+}
+} // namespace
+
 Options ParseOptions(int argc, char** argv)
 {
     Options options;
-    for (int i = 1; i < argc; ++i)
+    for (int i = ParseSaveSubcommand(argc, argv, options); i < argc; ++i)
     {
         const std::string_view arg = argv[i];
         if (const OptionSpec* spec = FindOption(arg))
@@ -480,7 +536,8 @@ Settings ReadSettings(const std::filesystem::path& file)
         .window_height = PositiveSetting(table["window"]["height"]),
         .log_level = table["log"]["level"].value_or(std::string{}),
     };
-    ReadVideoAudioGameplay(table, out);
+    ReadVideoSettings(table, out);
+    ReadAudioAndGameplaySettings(table, out);
     return out;
 }
 
@@ -505,49 +562,70 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                });
 }
 
+namespace
+{
+void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
+{
+    toml::table& video = SubTable(table, "video");
+    video.insert_or_assign("internal_res", static_cast<std::int64_t>(std::min(
+                                               settings.internal_res, kMaxInternalResSetting)));
+    video.insert_or_assign("fullscreen", settings.fullscreen);
+    video.insert_or_assign("aspect", NameOrFirst(kAspectNames, settings.aspect_mode));
+    video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
+    video.insert_or_assign("tex_3d_filter", NameOrFirst(kTex3dFilterNames, settings.tex_3d_filter));
+    video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
+    video.insert_or_assign("color_24bit", settings.color_24bit);
+    video.insert_or_assign("post_shader", NameOrFirst(kPostShaderNames, settings.post_shader));
+    video.insert_or_assign("flash_reduction", settings.flash_reduction);
+    video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
+    constexpr int kMaxHudMode = 3;
+    const int hud_mode = (settings.metrics_hud_mode == 0 && settings.show_fps)
+                             ? 1
+                             : std::clamp(settings.metrics_hud_mode, 0, kMaxHudMode);
+    video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
+    video.insert_or_assign("show_fps", hud_mode > 0);
+    video.insert_or_assign("debug_vram", settings.debug_vram);
+
+    toml::table& audio = SubTable(table, "audio");
+    audio.insert_or_assign("volume", static_cast<double>(std::clamp(settings.volume, 0.0F, 1.0F)));
+    audio.insert_or_assign("music_volume",
+                           static_cast<double>(std::clamp(settings.music_volume, 0.0F, 1.0F)));
+    audio.insert_or_assign("sfx_volume",
+                           static_cast<double>(std::clamp(settings.sfx_volume, 0.0F, 1.0F)));
+    audio.insert_or_assign("latency", NameOrFirst(kAudioLatencyNames, settings.audio_latency_mode));
+    audio.insert_or_assign("muted", settings.muted);
+    audio.insert_or_assign("mute_on_focus_loss", settings.mute_on_focus_loss);
+    audio.insert_or_assign("pause_on_focus_loss", settings.pause_on_focus_loss);
+}
+
+void WriteGameplayTable(toml::table& table, const Settings& settings)
+{
+    toml::table& gameplay = SubTable(table, "gameplay");
+    gameplay.insert_or_assign("fast_forward_speed",
+                              static_cast<std::int64_t>(NormalizeFastForwardSpeed(
+                                  static_cast<std::int64_t>(settings.fast_forward_speed))));
+    gameplay.insert_or_assign("fast_forward_mode",
+                              settings.fast_forward_toggle ? "toggle" : "hold");
+    gameplay.insert_or_assign("mute_fast_forward", settings.mute_fast_forward);
+    gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
+    gameplay.insert_or_assign("rewind_buffer_mb", static_cast<std::int64_t>(NormalizeRewindMb(
+                                                      settings.rewind_buffer_mb)));
+    gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
+    gameplay.insert_or_assign("glyph_style", NameOrFirst(kGlyphStyleNames, settings.glyph_style));
+    gameplay.insert_or_assign("turbo_confirm", settings.turbo_confirm);
+    gameplay.insert_or_assign("input_display", settings.input_display);
+    gameplay.insert_or_assign("suspend_on_quit", settings.suspend_on_quit);
+}
+} // namespace
+
 bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
 {
-    return UpdateSettingsFile(
-        file,
-        [&](toml::table& table)
-        {
-            toml::table& video = SubTable(table, "video");
-            video.insert_or_assign(
-                "internal_res",
-                static_cast<std::int64_t>(std::min(settings.internal_res, kMaxInternalResSetting)));
-            video.insert_or_assign("fullscreen", settings.fullscreen);
-            video.insert_or_assign("aspect", NameOrFirst(kAspectNames, settings.aspect_mode));
-            video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
-            video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
-            video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
-            constexpr int kMaxHudMode = 3;
-            const int hud_mode = (settings.metrics_hud_mode == 0 && settings.show_fps)
-                                     ? 1
-                                     : std::clamp(settings.metrics_hud_mode, 0, kMaxHudMode);
-            video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
-            video.insert_or_assign("show_fps", hud_mode > 0);
-            video.insert_or_assign("debug_vram", settings.debug_vram);
-
-            toml::table& audio = SubTable(table, "audio");
-            audio.insert_or_assign("volume",
-                                   static_cast<double>(std::clamp(settings.volume, 0.0F, 1.0F)));
-            audio.insert_or_assign("muted", settings.muted);
-            audio.insert_or_assign("mute_on_focus_loss", settings.mute_on_focus_loss);
-            audio.insert_or_assign("pause_on_focus_loss", settings.pause_on_focus_loss);
-
-            toml::table& gameplay = SubTable(table, "gameplay");
-            gameplay.insert_or_assign("fast_forward_speed",
-                                      static_cast<std::int64_t>(NormalizeFastForwardSpeed(
-                                          static_cast<std::int64_t>(settings.fast_forward_speed))));
-            gameplay.insert_or_assign("fast_forward_mode",
-                                      settings.fast_forward_toggle ? "toggle" : "hold");
-            gameplay.insert_or_assign("mute_fast_forward", settings.mute_fast_forward);
-            gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
-            gameplay.insert_or_assign(
-                "rewind_buffer_mb",
-                static_cast<std::int64_t>(NormalizeRewindMb(settings.rewind_buffer_mb)));
-            gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
-        });
+    return UpdateSettingsFile(file,
+                              [&](toml::table& table)
+                              {
+                                  WriteVideoAndAudioTable(table, settings);
+                                  WriteGameplayTable(table, settings);
+                              });
 }
 
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings)

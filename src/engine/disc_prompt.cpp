@@ -982,6 +982,13 @@ std::filesystem::path ExecutableDir()
     return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
+bool IsPortableMode()
+{
+    std::error_code ec;
+    const std::filesystem::path exe_dir = ExecutableDir();
+    return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
+}
+
 std::filesystem::path SettingsDir(std::string_view config_name)
 {
     std::error_code ec;

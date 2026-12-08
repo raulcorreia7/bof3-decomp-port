@@ -579,13 +579,82 @@ bool RebindState::PollGamepadCapture(const PadDeviceState& pad, Keybindings& bin
     return false;
 }
 
-bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings)
+namespace
+{
+void ApplyVisualPreset(Settings& settings, int preset)
+{
+    constexpr int kPresetSharp = 1;
+    constexpr int kPresetSmooth = 2;
+    constexpr int kPresetCrt = 3;
+    constexpr int kPostCrt = 2;
+    constexpr unsigned kScale4x = 4U;
+    settings.aspect_mode = 0;
+    if (preset == kPresetSharp)
+    {
+        settings.internal_res = kScale4x;
+        settings.linear_filter = false;
+        settings.tex_3d_filter = 0;
+        settings.dither_mode = 1;
+        settings.color_24bit = true;
+        settings.post_shader = 0;
+    }
+    else if (preset == kPresetSmooth)
+    {
+        settings.internal_res = kScale4x;
+        settings.linear_filter = true;
+        settings.tex_3d_filter = 1;
+        settings.dither_mode = 1;
+        settings.color_24bit = true;
+        settings.post_shader = 0;
+    }
+    else if (preset == kPresetCrt)
+    {
+        settings.internal_res = 2U;
+        settings.linear_filter = true;
+        settings.tex_3d_filter = 0;
+        settings.dither_mode = 0;
+        settings.color_24bit = false;
+        settings.post_shader = kPostCrt;
+    }
+    else
+    {
+        settings.internal_res = 1U;
+        settings.linear_filter = false;
+        settings.tex_3d_filter = 0;
+        settings.dither_mode = 0;
+        settings.color_24bit = false;
+        settings.post_shader = 0;
+    }
+}
+
+bool DrawVisualPresetRow(Settings& settings)
+{
+    constexpr float kPresetCount = 4.0F;
+    static constexpr std::array<const char*, 4> kPresetLabels = {"Faithful", "Sharp", "Smooth",
+                                                                 "CRT"};
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float btn_w = (avail - (kSlotBtnGap * (kPresetCount - 1.0F))) / kPresetCount;
+    bool changed = false;
+    for (std::size_t i = 0; i < kPresetLabels.size(); ++i)
+    {
+        if (i > 0U)
+        {
+            ImGui::SameLine(0.0F, kSlotBtnGap);
+        }
+        if (DrawSecondaryButton(kPresetLabels[i], ImVec2(btn_w, 0.0F)))
+        {
+            ApplyVisualPreset(settings, static_cast<int>(i));
+            changed = true;
+        }
+    }
+    ImGui::Dummy(ImVec2(0.0F, kRowGapY * kHalf));
+    return changed;
+}
+
+bool DrawVideoRenderCard(const UiFonts& fonts, Settings& settings)
 {
     bool changed = false;
-    DrawSectionHeader(fonts, "Video Settings",
-                      "Adjust internal rendering scale, aspect ratio, filtering and sync.");
-
-    if (BeginCard("##video_render", fonts, "RENDERING"))
+    if (BeginCard("##video_render", fonts, "RENDERING & POST-PROCESSING"))
     {
         static constexpr std::array<const char*, 9> kResLabels = {
             "Auto", "1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x",
@@ -602,15 +671,44 @@ bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings)
 
         int filter_idx = settings.linear_filter ? 1 : 0;
         static constexpr std::array<const char*, 2> kFilterLabels = {"Nearest", "Bilinear"};
-        if (DrawChoiceRow("Scaling Filter", &filter_idx, kFilterLabels))
+        if (DrawChoiceRow("Display Scaling", &filter_idx, kFilterLabels))
         {
             settings.linear_filter = (filter_idx == 1);
             changed = true;
         }
+        static constexpr std::array<const char*, 3> kTex3dLabels = {"Nearest (2D+3D)", "Bilinear",
+                                                                    "Sharp Bilinear"};
+        changed |= DrawChoiceRow("3D Texture Filter", &settings.tex_3d_filter, kTex3dLabels);
         static constexpr std::array<const char*, 3> kDitherLabels = {"Auto", "Off", "On"};
         changed |= DrawChoiceRow("Color Dithering", &settings.dither_mode, kDitherLabels);
+        changed |= DrawToggleRow("24-bit Color Output",
+                                 "Disable 15-bit PS1 color quantization for smooth gradients",
+                                 &settings.color_24bit);
+        static constexpr std::array<const char*, 4> kPostLabels = {"Off", "Scanlines", "CRT",
+                                                                   "LCD"};
+        changed |= DrawChoiceRow("Display Shader", &settings.post_shader, kPostLabels);
+        changed |= DrawToggleRow("Flash Reduction",
+                                 "Damp sudden full-screen white flashes for visual comfort",
+                                 &settings.flash_reduction);
     }
     EndCard();
+    return changed;
+}
+} // namespace
+
+bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings)
+{
+    bool changed = false;
+    DrawSectionHeader(fonts, "Video Settings",
+                      "Adjust presets, rendering scale, filtering, shaders and accessibility.");
+
+    if (BeginCard("##video_presets", fonts, "VISUAL PRESETS"))
+    {
+        changed |= DrawVisualPresetRow(settings);
+    }
+    EndCard();
+
+    changed |= DrawVideoRenderCard(fonts, settings);
 
     if (BeginCard("##video_display", fonts, "DISPLAY & DIAGNOSTICS"))
     {
@@ -646,6 +744,22 @@ bool DrawAudioSettingsView(const UiFonts& fonts, Settings& settings)
             settings.volume = std::clamp(vol_pct / kPercentScale, 0.0F, 1.0F);
             changed = true;
         }
+        float music_pct = settings.music_volume * kPercentScale;
+        if (DrawSliderRow("Music Volume (XA/CD)", &music_pct, 0.0F, kPercentScale, "%.0f%%"))
+        {
+            settings.music_volume = std::clamp(music_pct / kPercentScale, 0.0F, 1.0F);
+            changed = true;
+        }
+        float sfx_pct = settings.sfx_volume * kPercentScale;
+        if (DrawSliderRow("SFX & Voice Volume", &sfx_pct, 0.0F, kPercentScale, "%.0f%%"))
+        {
+            settings.sfx_volume = std::clamp(sfx_pct / kPercentScale, 0.0F, 1.0F);
+            changed = true;
+        }
+        static constexpr std::array<const char*, 3> kLatencyLabels = {
+            "Low (25ms)", "Balanced (35ms)", "Safe (50ms)"};
+        changed |=
+            DrawChoiceRow("Audio Latency Target", &settings.audio_latency_mode, kLatencyLabels);
         changed |= DrawToggleRow("Mute Audio", "Silence all game music and sound effects",
                                  &settings.muted);
         changed |= DrawToggleRow("Mute When Unfocused",
@@ -658,6 +772,32 @@ bool DrawAudioSettingsView(const UiFonts& fonts, Settings& settings)
     EndCard();
     return changed;
 }
+
+namespace
+{
+bool DrawQolSettingsCard(const UiFonts& fonts, Settings& settings)
+{
+    bool changed = false;
+    if (BeginCard("##gameplay_qol", fonts, "CONTROLS & QUALITY OF LIFE"))
+    {
+        static constexpr std::array<const char*, 4> kGlyphLabels = {"Auto", "PlayStation", "Xbox",
+                                                                    "Switch"};
+        changed |= DrawChoiceRow("Button Prompt Glyphs", &settings.glyph_style, kGlyphLabels);
+        changed |= DrawToggleRow("Turbo Confirm",
+                                 "Rapid-fire Confirm while held for fast dialogue and menus",
+                                 &settings.turbo_confirm);
+        changed |= DrawToggleRow("Input Display HUD",
+                                 "Show a compact live controller overlay in the bottom-left",
+                                 &settings.input_display);
+        changed |=
+            DrawToggleRow("Suspend & Resume on Quit",
+                          "Save a suspend state on exit and resume automatically next launch",
+                          &settings.suspend_on_quit);
+    }
+    EndCard();
+    return changed;
+}
+} // namespace
 
 bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
                               const RuntimeMetrics* metrics)
@@ -706,6 +846,8 @@ bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
         }
     }
     EndCard();
+
+    changed |= DrawQolSettingsCard(fonts, settings);
     return changed;
 }
 

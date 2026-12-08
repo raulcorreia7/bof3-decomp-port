@@ -117,6 +117,44 @@ void ApplyPaletteColors(ImGuiStyle& style)
     c[ImGuiCol_ModalWindowDimBg] = kModalDimColor;
 }
 
+int s_glyph_style = 0;
+
+const char* FaceOrShoulderLabel(std::string_view lower, int style)
+{
+    constexpr int kStyleXbox = 2;
+    constexpr int kStyleSwitch = 3;
+    if (style != kStyleXbox && style != kStyleSwitch)
+    {
+        return nullptr;
+    }
+
+    struct StyleRow
+    {
+        std::string_view key;
+        const char* xbox = nullptr;
+        const char* nintendo = nullptr;
+    };
+
+    static constexpr std::array<StyleRow, 8> kRows = {{
+        {"south", "A", "B"},
+        {"east", "B", "A"},
+        {"west", "X", "Y"},
+        {"north", "Y", "X"},
+        {"left_shoulder", "LB", "L"},
+        {"right_shoulder", "RB", "R"},
+        {"left_trigger", "LT", "ZL"},
+        {"right_trigger", "RT", "ZR"},
+    }};
+    for (const StyleRow& row : kRows)
+    {
+        if (row.key == lower)
+        {
+            return (style == kStyleXbox) ? row.xbox : row.nintendo;
+        }
+    }
+    return nullptr;
+}
+
 std::string MapSinglePadToken(std::string_view token)
 {
     struct Entry
@@ -154,6 +192,10 @@ std::string MapSinglePadToken(std::string_view token)
         {"right_stick_right", glyphs::kStickRRight, "R-Right"},
     }};
     const std::string lower = core::LowerAscii(core::TrimAscii(token));
+    if (const char* over = FaceOrShoulderLabel(lower, s_glyph_style); over != nullptr)
+    {
+        return over;
+    }
     for (const Entry& entry : kMap)
     {
         if (entry.key == lower)
@@ -510,6 +552,12 @@ void DrawFooterBar(const UiFonts& fonts, std::string_view text)
     dl->AddText(ImVec2(kWinPadX, p0.y + ((kFooterBarHeight - sz.y) * kHalf)),
                 ImGui::ColorConvertFloat4ToU32(theme::kTextSecondary), buf.c_str());
     PopUiFont(fonts.small);
+}
+
+void SetGlyphStyleOverride(int style) noexcept
+{
+    constexpr int kMaxGlyphStyle = 3;
+    s_glyph_style = std::clamp(style, 0, kMaxGlyphStyle);
 }
 
 std::string FormatPadSpecWithGlyphs(std::string_view spec)

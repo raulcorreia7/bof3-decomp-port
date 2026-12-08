@@ -83,6 +83,9 @@ public:
 
     void PullSamples(std::int16_t* out, int frames, SpuCdPullFn cd_pull);
 
+    void SetMusicVolume(float volume) noexcept;
+    void SetSfxVolume(float volume) noexcept;
+
     [[nodiscard]] std::uint8_t* Ram() { return m_ram.data(); }
 
     [[nodiscard]] const std::uint8_t* Ram() const { return m_ram.data(); }
@@ -148,6 +151,8 @@ private:
     VolumeSweep m_main_vol_l{};
     VolumeSweep m_main_vol_r{};
     SpuReverbState m_reverb{};
+    std::int32_t m_music_gain_q8 = 256;
+    std::int32_t m_sfx_gain_q8 = 256;
     bool m_initialized = false;
 };
 

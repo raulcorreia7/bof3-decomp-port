@@ -46,6 +46,10 @@ add_executable(disk_worker_test engine/disk_worker_test.cpp)
 target_link_libraries(disk_worker_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME disk_worker_test COMMAND disk_worker_test)
 
+add_executable(save_cli_test engine/save_cli_test.cpp)
+target_link_libraries(save_cli_test PRIVATE bof3_engine bof3_warnings)
+add_test(NAME save_cli_test COMMAND save_cli_test)
+
 add_executable(snapshot_test psx/snapshot_test.cpp)
 target_link_libraries(snapshot_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME snapshot_test COMMAND snapshot_test)
@@ -85,6 +89,10 @@ add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
 add_executable(disc_test psx/disc_test.cpp)
 target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME disc_test COMMAND disc_test)
+
+add_executable(override_disc_test psx/override_disc_test.cpp)
+target_link_libraries(override_disc_test PRIVATE bof3_psx bof3_warnings)
+add_test(NAME override_disc_test COMMAND override_disc_test)
 
 if(BOF3_HAS_SDL)
     add_executable(digest_log_test engine/digest_log_test.cpp)

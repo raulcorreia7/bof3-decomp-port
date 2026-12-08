@@ -164,6 +164,21 @@ void SetAudioVolume(float volume)
     s_audio.volume.store(std::clamp(volume, 0.0F, 1.0F), std::memory_order_release);
 }
 
+void SetAudioMusicVolume(float volume)
+{
+    GlobalSpu().SetMusicVolume(volume);
+}
+
+void SetAudioSfxVolume(float volume)
+{
+    GlobalSpu().SetSfxVolume(volume);
+}
+
+void SetAudioLatencyTargetMs(int target_ms)
+{
+    s_audio.resampler.SetLatencyTargetMs(target_ms);
+}
+
 void SetAudioMuted(bool muted)
 {
     s_audio.muted.store(muted, std::memory_order_release);

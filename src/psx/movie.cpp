@@ -269,10 +269,18 @@ bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec)
     int volume = 0;
     XaSetVolume({0, 0, 0, 0});
 
+    constexpr std::uint32_t kMinSkipFrames = 15U;
+    constexpr std::uint32_t kSkipButtons = PADstart | PADRdown;
     Stream stream(disc, *file, spec);
     FrameBuffer frame{};
-    while ((PadRead(0) & PADstart) == 0U && stream.Next(frame))
+    std::uint32_t decoded_frames = 0U;
+    while (stream.Next(frame))
     {
+        if (decoded_frames >= kMinSkipFrames && (PadRead(0) & kSkipButtons) != 0U)
+        {
+            break;
+        }
+        ++decoded_frames;
         if (!decoder.DecodeAndPresent(frame, spec.last_frame, volume))
         {
             break;

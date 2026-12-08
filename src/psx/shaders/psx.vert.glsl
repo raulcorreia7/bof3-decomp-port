@@ -39,7 +39,7 @@ void main()
     vertexColor = color;
     rawUV = vec2(uv);
     clut = tc.x;
-    tpage = texWord & 0x1FFu;
+    tpage = texWord & 0x21FFu;
     dither = (texWord & 0x4000u) != 0u ? 1u : 0u;
     subPixelMask = 0u;
     texelShift = 0u;

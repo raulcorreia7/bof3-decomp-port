@@ -118,6 +118,11 @@ void DrawOsdToasts(const UiFonts& fonts, std::span<const OsdToast> toasts);
 void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hud_mode,
                      bool fast_forward, unsigned ff_speed);
 
+void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader,
+                            float flash_damp_alpha);
+
+void DrawInputDisplayHud(const UiFonts& fonts, std::uint16_t pad_mask);
+
 void DrawPausedPill(const UiFonts& fonts);
 
 void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);

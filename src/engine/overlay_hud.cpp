@@ -1,3 +1,5 @@
+#include "psx/backend.h"
+
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay_views.h"
@@ -9,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
 #include <span>
 #include <string_view>
@@ -361,7 +364,6 @@ void DrawFrametimeHudPanel(const UiFonts& fonts, const RuntimeMetrics& metrics, 
 
     PopUiFont(fonts.small);
 }
-
 } // namespace
 
 void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker)
@@ -687,6 +689,165 @@ void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hu
     dl->AddText(ImVec2(p0.x + kHudPadX, p0.y + kHudPadY),
                 ImGui::ColorConvertFloat4ToU32(fast_forward ? kStoneAccent : theme::kTextPrimary),
                 text.CStr());
+    PopUiFont(fonts.small);
+}
+
+namespace
+{
+void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float alpha)
+{
+    if (disp_h <= 0 || p1.y <= p0.y)
+    {
+        return;
+    }
+    const float step = (p1.y - p0.y) / static_cast<float>(disp_h);
+    if (step < kDouble)
+    {
+        return;
+    }
+    constexpr float kScanlineThickFrac = 0.35F;
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha));
+    const float thick = std::max(1.0F, step * kScanlineThickFrac);
+    for (float y = p0.y + (step * kHalf); y < p1.y; y += step)
+    {
+        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), col, thick);
+    }
+}
+
+void DrawCrtVignetteAndMask(ImDrawList* dl, ImVec2 p0, ImVec2 p1)
+{
+    constexpr float kMaskStep = 3.0F;
+    constexpr float kMaskAlpha = 0.08F;
+    const ImU32 mask_col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kMaskAlpha));
+    for (float x = p0.x; x < p1.x; x += kMaskStep)
+    {
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), mask_col, 1.0F);
+    }
+    constexpr float kVignetteFrac = 0.06F;
+    constexpr float kVignetteAlpha = 0.32F;
+    const float edge = std::min(p1.x - p0.x, p1.y - p0.y) * kVignetteFrac;
+    const ImU32 dark = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kVignetteAlpha));
+    const ImU32 clear = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
+    dl->AddRectFilledMultiColor(p0, ImVec2(p1.x, p0.y + edge), dark, dark, clear, clear);
+    dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - edge), p1, clear, clear, dark, dark);
+    dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + edge, p1.y), dark, clear, clear, dark);
+    dl->AddRectFilledMultiColor(ImVec2(p1.x - edge, p0.y), p1, clear, dark, dark, clear);
+}
+
+void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_h)
+{
+    constexpr float kLcdAlpha = 0.16F;
+    DrawScanlinesPass(dl, p0, p1, disp_h, kLcdAlpha);
+    if (disp_w <= 0 || p1.x <= p0.x)
+    {
+        return;
+    }
+    const float step_x = (p1.x - p0.x) / static_cast<float>(disp_w);
+    if (step_x < kDouble)
+    {
+        return;
+    }
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kLcdAlpha));
+    for (float x = p0.x + step_x; x < p1.x; x += step_x)
+    {
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), col, 1.0F);
+    }
+}
+
+struct InputPadChip
+{
+    std::uint16_t bit = 0;
+    const char* label = nullptr;
+};
+
+constexpr std::array<InputPadChip, 14> kInputPadChips = {{
+    {0x1000U, "U"},
+    {0x4000U, "D"},
+    {0x8000U, "L"},
+    {0x2000U, "R"},
+    {0x0040U, "X"},
+    {0x0020U, "O"},
+    {0x0080U, "[]"},
+    {0x0010U, "/\\"},
+    {0x0004U, "L1"},
+    {0x0008U, "R1"},
+    {0x0001U, "L2"},
+    {0x0002U, "R2"},
+    {0x0100U, "SL"},
+    {0x0800U, "ST"},
+}};
+} // namespace
+
+void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, float flash_damp_alpha)
+{
+    if ((post_shader == 0 && flash_damp_alpha <= 0.0F) || vp.w <= 0 || vp.h <= 0)
+    {
+        return;
+    }
+    const ImVec2 p0(static_cast<float>(vp.x), static_cast<float>(vp.y));
+    const ImVec2 p1(static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h));
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->PushClipRect(p0, p1, true);
+
+    constexpr int kPostScanlines = 1;
+    constexpr int kPostCrt = 2;
+    constexpr int kPostLcd = 3;
+    constexpr float kScanlineAlpha = 0.22F;
+    constexpr float kCrtScanlineAlpha = 0.28F;
+    if (post_shader == kPostScanlines)
+    {
+        DrawScanlinesPass(dl, p0, p1, vp.disp_h, kScanlineAlpha);
+    }
+    else if (post_shader == kPostCrt)
+    {
+        DrawScanlinesPass(dl, p0, p1, vp.disp_h, kCrtScanlineAlpha);
+        DrawCrtVignetteAndMask(dl, p0, p1);
+    }
+    else if (post_shader == kPostLcd)
+    {
+        DrawLcdGridPass(dl, p0, p1, vp.disp_w, vp.disp_h);
+    }
+
+    if (flash_damp_alpha > 0.0F)
+    {
+        constexpr float kFlashDampScale = 0.55F;
+        const float damp = std::clamp(flash_damp_alpha * kFlashDampScale, 0.0F, 1.0F);
+        dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, damp)));
+    }
+    dl->PopClipRect();
+}
+
+void DrawInputDisplayHud(const UiFonts& fonts, std::uint16_t pad_mask)
+{
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    PushUiFont(fonts.small);
+    constexpr float kChipGap = 6.0F;
+    const float line_h = ImGui::GetTextLineHeight();
+    float total_w = kHudPadX * kDouble;
+    for (std::size_t i = 0; i < kInputPadChips.size(); ++i)
+    {
+        total_w += ImGui::CalcTextSize(kInputPadChips[i].label).x;
+        if (i + 1U < kInputPadChips.size())
+        {
+            total_w += kChipGap;
+        }
+    }
+    const float h = line_h + (kHudPadY * kDouble);
+    const ImVec2 p0(kHudMargin, display.y - kHudMargin - h);
+    const ImVec2 p1(p0.x + total_w, p0.y + h);
+    dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), kHudRounding);
+    dl->AddRect(p0, p1, ColAlpha(kGraphBorder, 1.0F), kHudRounding);
+
+    float x = p0.x + kHudPadX;
+    const float y = p0.y + kHudPadY;
+    for (const InputPadChip& chip : kInputPadChips)
+    {
+        const bool active = (pad_mask & chip.bit) != 0U;
+        const ImU32 col = ImGui::ColorConvertFloat4ToU32(active ? kStoneAccent : theme::kTextMuted);
+        dl->AddText(ImVec2(x, y), col, chip.label);
+        x += ImGui::CalcTextSize(chip.label).x + kChipGap;
+    }
     PopUiFont(fonts.small);
 }
 

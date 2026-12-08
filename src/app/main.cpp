@@ -6,7 +6,6 @@
 #include "base/log.h"
 #include "game/images.h"
 #include "game/interface.h"
-#include "psx/audio.h"
 #include "psx/backend.h"
 #include "psx/disc_source.h"
 #include "psx/memcard.h"
@@ -42,7 +41,6 @@ namespace
 {
 constexpr std::string_view kSettingsFile = "bof3.toml";
 constexpr std::string_view kLogFile = "bof3.log";
-constexpr int kVSyncClockChannel = 7;
 constexpr int kUsageExitCode = 2;
 
 std::optional<bof3::InputScript> ReadInputScript(const std::filesystem::path& path)
@@ -75,18 +73,9 @@ struct Session
     bof3::InputScript script;
     long frame = 0;
     long vsyncs = 0;
-    long last_audio_vsyncs = 0;
 };
 
 Session* s_session = nullptr;
-
-void CountVSync()
-{
-    if (s_session != nullptr)
-    {
-        ++s_session->vsyncs;
-    }
-}
 
 void Shutdown(int status, const char* why)
 {
@@ -157,18 +146,26 @@ bof3::Pads ScriptInput(const Session& app)
     return {.port1 = bof3::SampleInputScript(app.script, app.frame, app.vsyncs)};
 }
 
-bof3::Pads AfterFrame()
+bof3::Pads AfterVBlank(const bof3::VBlankStep& step)
 {
-    bof3::SetVSyncChannelCallback(kVSyncClockChannel, CountVSync);
+    s_session->vsyncs = static_cast<long>(step.vsync);
+    s_session->frame = step.frame;
     bof3::PollWindowState();
     bof3::Pads pads{.port1 = bof3::PollInputState()};
-    const long delta = s_session->vsyncs - s_session->last_audio_vsyncs;
-    const auto vsyncs = static_cast<std::uint64_t>(delta > 0 ? delta : 1);
-    s_session->last_audio_vsyncs = s_session->vsyncs;
-    bof3::PumpAudioOut(vsyncs);
-    bof3::PumpLiveAudio(vsyncs);
     bof3::AdvanceSpuLog();
-    bof3::ObserveOnFrame();
+    if (step.presented)
+    {
+        bof3::ObserveOnFrame();
+        long& frames_left = s_session->options.dump_after;
+        if (frames_left > 0)
+        {
+            --frames_left;
+            if (frames_left == 0)
+            {
+                DumpVram();
+            }
+        }
+    }
     if (s_session->options.soak_seed != 0)
     {
         pads = SoakInput(*s_session);
@@ -176,17 +173,6 @@ bof3::Pads AfterFrame()
     else if (!s_session->options.input_script.empty())
     {
         pads = ScriptInput(*s_session);
-    }
-    ++s_session->frame;
-
-    long& frames_left = s_session->options.dump_after;
-    if (frames_left > 0)
-    {
-        --frames_left;
-        if (frames_left == 0)
-        {
-            DumpVram();
-        }
     }
     return pads;
 }
@@ -428,13 +414,17 @@ bool LoadInputScript(Session& app)
 
 void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point started)
 {
-    bof3::SetVSyncChannelCallback(kVSyncClockChannel, CountVSync);
     bof3::Pads pads;
     bool first_frame = true;
-    while (machine.RunFrame(pads).running)
+    for (;;)
     {
-        pads = AfterFrame();
-        if (first_frame)
+        const bof3::VBlankStep step = machine.StepVBlank(pads);
+        if (!step.running)
+        {
+            break;
+        }
+        pads = AfterVBlank(step);
+        if (first_frame && step.presented)
         {
             first_frame = false;
             const auto elapsed = std::chrono::steady_clock::now() - started;

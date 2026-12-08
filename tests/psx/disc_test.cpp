@@ -74,7 +74,7 @@ std::vector<std::uint8_t> Bytes(const std::string& text)
 
 void WriteTree(const fs::path& root, bool upper)
 {
-    const std::vector<std::uint8_t> stream(2 * kXaSectorSize, kStreamFill);
+    const std::vector<std::uint8_t> stream(std::size_t{2U} * kXaSectorSize, kStreamFill);
     WriteFile(root / (upper ? "SYSTEM.CNF" : "system.cnf;1"), Bytes(kCnf));
     WriteFile(root / (upper ? "SLUS_004.22" : "slus_004.22;1"), ExeBytes());
     WriteFile(root / "BIN" / (upper ? "A.STR" : "a.str;1"), stream);
@@ -199,7 +199,7 @@ void CheckCustomBootExe()
 {
     const fs::path root = TempFolder("bof3-tree-custom-exe");
     const std::string cnf = "BOOT = cdrom:\\SLPS_009.90;1\n";
-    const std::vector<std::uint8_t> stream(2 * kXaSectorSize, kStreamFill);
+    const std::vector<std::uint8_t> stream(std::size_t{2U} * kXaSectorSize, kStreamFill);
     WriteFile(root / "SYSTEM.CNF", Bytes(cnf));
     WriteFile(root / "SLPS_009.90", ExeBytes());
     WriteFile(root / "BIN" / "A.STR", stream);

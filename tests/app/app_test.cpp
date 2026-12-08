@@ -136,7 +136,9 @@ void TestPsxExe()
 namespace
 {
 constexpr std::uint32_t kTable = 0x80120000U;
+#if BOF3_PTR32 && !defined(_WIN32)
 constexpr std::uint32_t kMidFunction = 8;
+#endif
 constexpr std::uint32_t kCodeSize = 2 * kFunctionSize;
 constexpr std::uint32_t kFirstWordA = 0x0000000AU;
 constexpr std::uint32_t kFirstWordB = 0x0000000BU;
@@ -241,6 +243,37 @@ void CheckLowRead()
 }
 #endif
 
+void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
+{
+    CHECK(registry.CanSnapshot());
+    CHECK(registry.ImageIndex(images[0]) == 0U);
+    CHECK(registry.ImageIndex(images[1]) == 1U);
+
+    registry.SetActiveExecImage(0U);
+    CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
+    const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
+    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
+    registry.SetActiveExecImage(std::nullopt);
+    CHECK(registry.CanSnapshot());
+
+    registry.SetPendingTransferImage(1U);
+    CHECK(!registry.CanSnapshot() && registry.PendingTransferImage() == 1U);
+    registry.SetPendingTransferImage(std::nullopt);
+    CHECK(registry.CanSnapshot());
+
+    registry.Activate(images[0]);
+    const std::vector<std::uint8_t> valid_chunk = registry.SerializeImagesChunk();
+    CHECK(registry.ValidateImagesChunk(valid_chunk, parsed));
+    CHECK(parsed.size() == 1U && parsed[0].index == 0U && parsed[0].first_word == kFirstWordA);
+
+    registry.ForgetAll();
+    CHECK(registry.Installed().empty() && ResolveNativeFunction(kWindow) == nullptr);
+    registry.RestoreInstalledImages(parsed, false);
+    CHECK(registry.IsInstalled(images[0]) && CallResolved(kWindow) == 1);
+    registry.ForgetAll();
+}
+
 }
 
 void TestProgramImages()
@@ -274,6 +307,7 @@ void TestProgramImages()
     CheckFirstImage(registry, registry.All()[0]);
     CheckReplacement(registry, registry.All());
     CheckForgotten(registry, registry.All());
+    CheckSnapshotGuardsAndRestore(registry, registry.All());
 #if BOF3_PTR32
     CheckLowRead();
 #endif
@@ -371,8 +405,10 @@ void CheckSettingsFile()
 
     const fs::path cached = folder / "cached.toml";
     CHECK(SaveDiscSetting(cached, "/discs/bof3"));
+    CHECK(!fs::exists(fs::path(cached.string() + ".tmp")));
     CHECK(ReadSettings(cached).disc == "/discs/bof3");
     CHECK(SaveWindowSize(cached, 800, 600));
+    CHECK(!fs::exists(fs::path(cached.string() + ".tmp")));
     const Settings resized = ReadSettings(cached);
     CHECK(resized.disc == "/discs/bof3" && resized.window_width == 800 &&
           resized.window_height == 600);

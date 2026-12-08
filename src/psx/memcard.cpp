@@ -60,12 +60,12 @@ constexpr unsigned kBlockCountMask = 0xFFFFU;
 
 constexpr std::int32_t kChanCardMask = 0x0F;
 constexpr unsigned kChanPortShift = 4U;
-constexpr unsigned int kMaxCardsPerPort = 4U;
+constexpr std::uint32_t kMaxCardsPerPort = 4U;
 
-constexpr unsigned int kHwCard = 0xF0000011U;
-constexpr unsigned int kSwCard = 0xF4000001U;
-constexpr unsigned int kEvSpIoe = 0x0004U;
-constexpr unsigned int kEvSpTimeout = 0x0100U;
+constexpr std::uint32_t kHwCard = 0xF0000011U;
+constexpr std::uint32_t kSwCard = 0xF4000001U;
+constexpr std::uint32_t kEvSpIoe = 0x0004U;
+constexpr std::uint32_t kEvSpTimeout = 0x0100U;
 
 struct CardImage
 {
@@ -483,19 +483,19 @@ std::size_t TransferFileData(CardImage& card, OpenFile& file, std::uint8_t* buf,
 
 bool ValidateChan(std::int32_t chan)
 {
-    const auto card_no = static_cast<unsigned int>(chan & kChanCardMask);
-    const auto port_no = static_cast<unsigned int>(chan >> kChanPortShift);
-    return card_no < kMaxCardsPerPort && port_no < static_cast<unsigned int>(kPortCount);
+    const auto card_no = static_cast<std::uint32_t>(chan & kChanCardMask);
+    const auto port_no = static_cast<std::uint32_t>(chan >> kChanPortShift);
+    return card_no < kMaxCardsPerPort && port_no < static_cast<std::uint32_t>(kPortCount);
 }
 
-std::int32_t RaiseCardOp(unsigned int sw_desc, std::int32_t chan)
+std::int32_t RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan)
 {
     if (!ValidateChan(chan))
     {
         return 0;
     }
     s_mc.last_chan = chan;
-    const unsigned int spec = (chan & kChanCardMask) != 0 ? kEvSpTimeout : kEvSpIoe;
+    const std::uint32_t spec = (chan & kChanCardMask) != 0 ? kEvSpTimeout : kEvSpIoe;
     if (sw_desc != 0)
     {
         Psyz_KernelRaise(sw_desc, spec);

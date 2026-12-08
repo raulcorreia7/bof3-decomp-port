@@ -1,17 +1,23 @@
 #include "machine.h"
 
 #include "app/overlay_registry.h"
+#include "base/endian.h"
 #include "base/log.h"
 #include "base/platform.h"
 #include "game/images.h"
 #include "game/interface.h"
 #include "psx/address_space.h"
+#include "psx/audio.h"
 #include "psx/backend.h"
+#include "psx/call_hooks.h"
 #include "psx/cd.h"
 #include "psx/disc_source.h"
 #include "psx/kernel.h"
 #include "psx/psx_exe.h"
+#include "psx/snapshot.h"
+#include "psx/vsync.h"
 
+#include "observe.h"
 #include "program_loader.h"
 #if BOF3_PTR32
 #include "app/call_redirect.h"
@@ -26,14 +32,67 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace bof3
 {
 namespace
 {
-constexpr int kCdVSyncChannel = 6;
 constexpr std::size_t kPort1HighButtonsByte = 3;
+constexpr std::size_t kSnapshotMetaBytes = 16U;
+constexpr std::size_t kMetaPointerWidthOffset = 4U;
+constexpr std::size_t kMetaImageCountOffset = 8U;
+constexpr std::size_t kMetaFrameOffset = 12U;
 const GameInterface* s_game = nullptr;
+
+std::array<std::uint8_t, kSnapshotMetaBytes> EncodeSnapshotMeta(std::uint32_t image_count,
+                                                                std::uint32_t frame)
+{
+    std::array<std::uint8_t, kSnapshotMetaBytes> bytes{};
+    WriteInt<std::uint32_t, false>(bytes.data(), BOF3_GAME_API_VERSION);
+    WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
+                                   static_cast<std::uint32_t>(sizeof(void*)));
+    WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, image_count);
+    WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, frame);
+    return bytes;
+}
+
+bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expected_images,
+                          std::uint32_t& out_frame)
+{
+    if (data.size() != kSnapshotMetaBytes)
+    {
+        return false;
+    }
+    const std::uint32_t abi = ReadLe32(data.data());
+    const std::uint32_t ptr_width = ReadLe32(data.data() + kMetaPointerWidthOffset);
+    const std::uint32_t image_count = ReadLe32(data.data() + kMetaImageCountOffset);
+    if (abi != BOF3_GAME_API_VERSION || ptr_width != static_cast<std::uint32_t>(sizeof(void*)) ||
+        image_count != expected_images)
+    {
+        return false;
+    }
+    out_frame = ReadLe32(data.data() + kMetaFrameOffset);
+    return true;
+}
+
+std::vector<std::uint8_t> CaptureCleanRam(const OverlayRegistry& overlays)
+{
+    std::vector<std::uint8_t> ram(kRamSize);
+    std::memcpy(ram.data(), HostPointer(kRamBase), kRamSize);
+    for (const ProgramImage* image : overlays.Installed())
+    {
+        for (const ImageFunction& fn : image->functions)
+        {
+            if (InRam(fn.address) && fn.size <= kRamBase + kRamSize - fn.address)
+            {
+                CopyRetailCode(fn.address, fn.size, ram.data() + (fn.address - kRamBase));
+            }
+        }
+    }
+    return ram;
+}
 
 bool MapAddressSpace()
 {
@@ -73,12 +132,6 @@ void SetPads(const Pads& pads)
     std::array<char, kPadBufferSize> disconnected{};
     disconnected.fill(static_cast<char>(kByteMask));
     SetPadBuffer(1, disconnected);
-}
-
-void OnVSync()
-{
-    SetVSyncChannelCallback(kCdVSyncChannel, DeliverCdSectors);
-    YieldAtVSync();
 }
 
 void RunGame()
@@ -145,23 +198,108 @@ std::unique_ptr<Machine> Machine::Boot(DiscSource& disc, ExitFn on_exit)
         Log::Error("game", "cannot create the game's stack; free some memory and start again");
         return nullptr;
     }
-    SetVSyncHook(OnVSync);
+    ResetVSyncState();
     return machine;
 }
 
-Frame Machine::RunFrame(const Pads& pads)
+VBlankStep Machine::StepVBlank(const Pads& pads)
 {
     if (!m_running)
     {
-        return {.number = m_frame, .running = false};
+        return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
     }
     SetPads(pads);
-    m_running = ResumeGame();
-    if (m_running)
+    RefreshPadBuffers();
+
+    bool presented = false;
+    if (PendingVBlanks() == 0)
     {
+        m_running = ResumeGame();
+        if (!m_running)
+        {
+            return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
+        }
+        presented = true;
         ++m_frame;
     }
-    return {.number = m_frame, .running = m_running};
+
+    PresentVBlank();
+    DeliverCdSectors();
+    RunKernelVBlank();
+    PumpAudioVBlank();
+    ConsumeOneVBlank();
+    m_vsync = VSyncCount();
+    return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = true};
+}
+
+bool Machine::CanSnapshot() const
+{
+    return m_overlays.CanSnapshot() && ActiveThreadIndex() == 0;
+}
+
+SnapshotError Machine::CaptureSnapshot(SnapshotArchive& out) const
+{
+    if (!CanSnapshot())
+    {
+        return SnapshotError::UnsafeState;
+    }
+    SnapshotArchive archive(m_vsync);
+    const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(m_overlays.All().size()),
+                                         static_cast<std::uint32_t>(m_frame));
+    if (const SnapshotError err = archive.AddChunk(kChunkMeta, meta); err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    const std::vector<std::uint8_t> images = m_overlays.SerializeImagesChunk();
+    if (const SnapshotError err = archive.AddChunk(kChunkImages, images); err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    const std::vector<std::uint8_t> ram = CaptureCleanRam(m_overlays);
+    if (const SnapshotError err = archive.AddChunk(kChunkRam, ram); err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    const std::span<const std::uint8_t> scratch(HostPointer(kScratchpadBase), kScratchpadSize);
+    if (const SnapshotError err = archive.AddChunk(kChunkScratch, scratch);
+        err != SnapshotError::Ok)
+    {
+        return err;
+    }
+    out = std::move(archive);
+    return SnapshotError::Ok;
+}
+
+SnapshotError Machine::RestoreSnapshot(const SnapshotArchive& archive)
+{
+    if (!CanSnapshot())
+    {
+        return SnapshotError::UnsafeState;
+    }
+    const SnapshotChunk* meta = archive.FindChunk(kChunkMeta);
+    const SnapshotChunk* images = archive.FindChunk(kChunkImages);
+    const SnapshotChunk* ram = archive.FindChunk(kChunkRam);
+    const SnapshotChunk* scratch = archive.FindChunk(kChunkScratch);
+    std::uint32_t restored_frame = 0;
+    std::vector<OverlayRegistry::InstalledImageRecord> records;
+    if (meta == nullptr || images == nullptr || ram == nullptr || scratch == nullptr ||
+        ram->data.size() != kRamSize || scratch->data.size() != kScratchpadSize ||
+        !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(m_overlays.All().size()),
+                              restored_frame) ||
+        !m_overlays.ValidateImagesChunk(images->data, records))
+    {
+        return SnapshotError::InvalidPayload;
+    }
+
+    m_overlays.ForgetAll();
+    std::memcpy(HostPointer(kRamBase), ram->data.data(), kRamSize);
+    std::memcpy(HostPointer(kScratchpadBase), scratch->data.data(), kScratchpadSize);
+    m_overlays.RestoreInstalledImages(records, true);
+    RebindEmiHandlers();
+    m_vsync = archive.Header().vsync_count;
+    m_frame = static_cast<long>(restored_frame);
+    ObserveImagesChanged(m_overlays);
+    return SnapshotError::Ok;
 }
 
 bool Machine::Read(std::uint32_t address, std::span<std::uint8_t> out)

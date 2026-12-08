@@ -18,7 +18,7 @@ Checks: >
   -readability-uppercase-literal-suffix,
   misc-include-cleaner
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(base|psx|app)/.*|src/game/[^/]+\\.h$"
+HeaderFilterRegex: "src/(base|app)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
     value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;bits/.*;sys/ucontext.h;signal.h"

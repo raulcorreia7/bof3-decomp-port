@@ -5,23 +5,24 @@
 #include "base/log.h"
 #include "base/platform.h"
 #include "game/images.h"
-#include "psx/address_space.h"
-#include "psx/call_hooks.h"
-
-#include "observe.h"
 #if BOF3_PTR32
 #include "app/difftest.h"
+#include "psx/address_space.h"
+#include "psx/call_hooks.h"
 #include "psx/memory.h"
-#endif
+
+#include "observe.h"
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <vector>
+#endif
+
 #include <span>
 #include <string_view>
-#include <vector>
 
 namespace bof3
 {

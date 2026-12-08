@@ -3,7 +3,8 @@ language: cpp
 severity: error
 message: Raw PS1 address literal outside a named constant; use psx/address_space.h or a constexpr.
 ignores:
-  - "src/game/compat/psyq/**"
+  - "src/psx/psyq/**"
+  - "src/psx/shaders/**"
   - "src/game/bof3_port.h"
 rule:
   kind: number_literal

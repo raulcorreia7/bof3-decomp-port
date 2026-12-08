@@ -17,7 +17,7 @@ constexpr unsigned kSpuFifoReg = 0x1A8U;
 std::FILE* s_log = nullptr;
 std::uint64_t s_frame = 0;
 
-void OnSpuWrite(unsigned int reg_offset, unsigned short value)
+void OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
 {
     if (s_log != nullptr && reg_offset != kSpuFifoReg)
     {

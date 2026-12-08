@@ -37,3 +37,9 @@
 #define SetTile16 psyz_SetTile16
 #define CdSearchFile psyz_CdSearchFile
 #define CdGetSector psyz_CdGetSector
+#define DrawSync psyz_DrawSync
+#define DrawSyncCallback psyz_DrawSyncCallback
+#define VSync psyz_VSync
+#define InitPAD psyz_InitPAD
+#define ApplyMatrix psyz_ApplyMatrix
+#define ApplyRotMatrix psyz_ApplyRotMatrix

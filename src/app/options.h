@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -21,7 +22,7 @@ struct Options
     std::string dump_path;
     unsigned internal_res = 0;
     bool internal_res_given = false;
-    unsigned long soak_seed = 0;
+    std::uint32_t soak_seed = 0;
     std::filesystem::path input_script;
 
     bool headless = false;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <span>
 
 namespace bof3
@@ -7,7 +8,7 @@ namespace bof3
 struct StubHit
 {
     const char* name;
-    unsigned long calls;
+    std::uint64_t calls;
 };
 
 void Stub(const char* name);

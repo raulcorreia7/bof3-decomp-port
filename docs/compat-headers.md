@@ -1,13 +1,13 @@
 # Clean-Room PsyQ Compatibility Headers
 
-`src/game/compat/psyq/` provides an MIT-licensed, clean-room PlayStation 1 / PsyQ header set written
-from scratch on standard C11/C++20 fixed-width types (`<stdint.h>`, `<stddef.h>`, `<stdarg.h>`,
+`src/psx/psyq/` provides an MIT-licensed, clean-room PlayStation 1 / PsyQ header set written from
+scratch on standard C11/C++20 fixed-width types (`<stdint.h>`, `<stddef.h>`, `<stdarg.h>`,
 `<string.h>`). It replaces both the decomp's staged Sony PsyQ 3.7 headers and the unlicensed
 `third_party/psyz/include/` surface for `game/` builds.
 
 ## `-isystem` Layering
 
-When `src/game/compat/psyq/` is placed on the compiler's `-isystem` search path instead of
+When `src/psx/psyq/` is placed on the compiler's `-isystem` search path instead of
 `decomp/include/psyq/`:
 
 1. **Standard C headers forward to the host toolchain.** `stddef.h`, `stdarg.h`, `stdlib.h`,
@@ -20,8 +20,8 @@ When `src/game/compat/psyq/` is placed on the compiler's `-isystem` search path 
    Forwarding to the host `<stddef.h>` eliminates those collisions permanently on GCC, Clang, Apple
    Clang, MinGW, and MSVC.
 1. **Fallback ordering.** If `decomp/include/psyq/` is ever kept as a fallback during a transition,
-   pass it via `-idirafter` rather than `-isystem` so `#include_next` from `src/game/compat/psyq/`
-   resolves to the host compiler headers first.
+   pass it via `-idirafter` rather than `-isystem` so `#include_next` from `src/psx/psyq/` resolves
+   to the host compiler headers first.
 
 ## Fixed-Width PS1 ABI Guarantees
 
@@ -47,7 +47,7 @@ VAB audio header, MDEC table, and kernel execution record uses explicit fixed-wi
 
 ## Status
 
-`src/game/CMakeLists.txt` wires `bof3_psyq_compat` (`-isystem src/game/compat/psyq`) onto every game
+`src/game/CMakeLists.txt` wires `bof3_psyq_compat` (`-isystem src/psx/psyq`) onto every game
 translation unit with `-DTARGET_PSX=0`, replacing `decomp/include/psyq` and the legacy
 `src/game/compat/inline_c.h` shim and `#ifdef _WIN32 #define _WCHAR_T #endif` workaround. Remaining
 `third_party/psyz/include/` references in `src/psx` will retire as the PSX layer migrates to the

@@ -19,7 +19,7 @@ struct ExecHeader
     std::uint32_t b_size;
 };
 
-using ProgramRunner = long (*)(const ExecHeader& header);
+using ProgramRunner = std::int32_t (*)(const ExecHeader& header);
 
 void SetProgramRunner(ProgramRunner runner);
 
@@ -28,5 +28,7 @@ bool StartGame(void (*entry)());
 bool ResumeGame();
 
 void YieldAtVSync();
+
+[[nodiscard]] int ActiveThreadIndex();
 
 }

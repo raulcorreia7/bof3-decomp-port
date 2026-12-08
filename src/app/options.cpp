@@ -1,5 +1,6 @@
 #include "app/options.h"
 
+#include "base/fs.h"
 #include "base/log.h"
 
 #include <array>
@@ -8,8 +9,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -94,9 +95,9 @@ constexpr std::array<OptionSpec, 28> kOptionSpecs = {{
          o.internal_res_given = true;
      }},
     {"--soak", 1, [](Options& o, std::span<const char* const> a)
-     { o.soak_seed = std::strtoul(a[0], nullptr, kDecimalBase); }},
+     { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--seed", 1, [](Options& o, std::span<const char* const> a)
-     { o.soak_seed = std::strtoul(a[0], nullptr, kDecimalBase); }},
+     { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--frames", 1, [](Options& o, std::span<const char* const> a)
      { o.frames = std::strtol(a[0], nullptr, kDecimalBase); }},
     {"--until", 1,
@@ -192,19 +193,20 @@ template <typename Fn> bool UpdateSettingsFile(const std::filesystem::path& file
         }
         table = std::move(parsed).table();
     }
-    if (file.has_parent_path())
-    {
-        std::filesystem::create_directories(file.parent_path(), ec);
-    }
     std::forward<Fn>(mutate)(table);
-    std::ofstream out(file);
-    if (!out)
+    std::ostringstream out;
+    out << table << '\n';
+    const std::string text = out.str();
+    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                              text.size());
+    std::string error;
+    if (!WriteFileAtomic(file, bytes, &error))
     {
-        Log::Warn("settings", "cannot write \"{}\"; the setting is not saved", file.string());
+        Log::Warn("settings", "cannot write \"{}\": {}; the setting is not saved", file.string(),
+                  error);
         return false;
     }
-    out << table << '\n';
-    return static_cast<bool>(out);
+    return true;
 }
 
 bool IsDiscArgument(std::string_view arg)

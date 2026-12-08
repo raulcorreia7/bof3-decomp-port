@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace bof3
@@ -19,5 +20,6 @@ void XaReset();
 void XaPlay(const std::uint8_t* raw_sector);
 void XaSetVolume(const XaVolume& volume);
 void XaSetMute(bool mute);
+std::size_t XaPullSamples(std::int16_t* out, std::size_t num_frames);
 
 }

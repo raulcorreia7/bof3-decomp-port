@@ -1,10 +1,10 @@
 #include "psx/psyq_ext.h"
 
 #include "base/log.h"
+#include "psx/psyq/libgte.h"
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <format>
 #include <span>
 #include <string>
@@ -19,10 +19,10 @@ extern "C"
     void SetAutoVol(short voice);
     extern void (*_autovol)(short voice);
     extern char _svm_auto_kof_mode;
-    void SetRotMatrix(void* m);
     void Psyz_GteLdv0(void* v);
     void Psyz_GteRtv0(void);
     void Psyz_GteStsv(void* out);
+    void Psyz_GteStlvnl(void* out);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -32,23 +32,9 @@ namespace
 constexpr short kVoiceCount = 24;
 constexpr std::size_t kMaxStubs = 32;
 constexpr int kMatrixDim = 3;
-constexpr std::size_t kMatrixBytes = 32;
 
 std::array<bof3::StubHit, kMaxStubs> s_stubs{};
 std::size_t s_stub_count = 0;
-
-struct Matrix
-{
-    std::int16_t m[kMatrixDim][kMatrixDim];
-    std::int32_t t[kMatrixDim];
-};
-
-static_assert(sizeof(Matrix) == kMatrixBytes);
-
-struct SVector
-{
-    std::int16_t vx, vy, vz, pad;
-};
 
 }
 
@@ -110,12 +96,12 @@ extern "C"
 
     void SetInitPadFlag(void) {}
 
-    Matrix* MulMatrix2(Matrix* m0, Matrix* m1)
+    MATRIX* MulMatrix2(MATRIX* m0, MATRIX* m1)
     {
         SetRotMatrix(m0);
         for (int j = 0; j < kMatrixDim; ++j)
         {
-            SVector column = {m1->m[0][j], m1->m[1][j], m1->m[2][j], 0};
+            SVECTOR column = {m1->m[0][j], m1->m[1][j], m1->m[2][j], 0};
             Psyz_GteLdv0(&column);
             Psyz_GteRtv0();
             Psyz_GteStsv(&column);
@@ -126,7 +112,24 @@ extern "C"
         return m1;
     }
 
-    SVector* ApplyMatrixSV(Matrix* m, SVector* v0, SVector* v1)
+    VECTOR* ApplyMatrix(MATRIX* m, SVECTOR* v0, VECTOR* v1)
+    {
+        SetRotMatrix(m);
+        Psyz_GteLdv0(v0);
+        Psyz_GteRtv0();
+        Psyz_GteStlvnl(v1);
+        return v1;
+    }
+
+    VECTOR* ApplyRotMatrix(SVECTOR* v0, VECTOR* v1)
+    {
+        Psyz_GteLdv0(v0);
+        Psyz_GteRtv0();
+        Psyz_GteStlvnl(v1);
+        return v1;
+    }
+
+    SVECTOR* ApplyMatrixSV(MATRIX* m, SVECTOR* v0, SVECTOR* v1)
     {
         SetRotMatrix(m);
         Psyz_GteLdv0(v0);

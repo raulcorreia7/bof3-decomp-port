@@ -3,6 +3,7 @@
 #include "base/endian.h"
 #include "base/fs.h"
 #include "base/log.h"
+#include "psx/audio.h"
 #include "psx/backend.h"
 
 #include <algorithm>
@@ -20,8 +21,6 @@ namespace bof3
 namespace
 {
 constexpr std::uint32_t kSampleRate = 44100;
-constexpr std::uint64_t kFrameRateNum = 60000;
-constexpr std::uint64_t kFrameRateDen = 1001;
 constexpr std::uint16_t kChannels = 2;
 constexpr std::uint16_t kBitsPerSample = 16;
 constexpr std::uint16_t kBitsPerByte = 8;
@@ -40,13 +39,11 @@ constexpr std::size_t kBlockAlignOffset = 32;
 constexpr std::size_t kBitsPerSampleOffset = 34;
 constexpr std::size_t kDataTagOffset = 36;
 constexpr std::size_t kDataSizeOffset = 40;
-constexpr int kChunkFrames = 1024;
-constexpr std::uint64_t kHeaderRefreshVsyncs = 60;
+constexpr std::uint64_t kHeaderRefreshFrames = kSampleRate;
 
 struct AudioOutState
 {
     std::ofstream file;
-    std::uint64_t vsyncs = 0;
     std::uint64_t frames_written = 0;
 };
 
@@ -54,7 +51,8 @@ AudioOutState s_audio_out;
 
 std::uint32_t DataBytes()
 {
-    return static_cast<std::uint32_t>(s_audio_out.frames_written * kChannels * sizeof(short));
+    return static_cast<std::uint32_t>(s_audio_out.frames_written * kChannels *
+                                      sizeof(std::int16_t));
 }
 
 void WriteHeader(std::uint32_t data_bytes)
@@ -76,6 +74,26 @@ void WriteHeader(std::uint32_t data_bytes)
     s_audio_out.file.write(reinterpret_cast<const char*>(header.data()),
                            static_cast<std::streamsize>(header.size()));
 }
+
+void WriteAudioTap(const std::int16_t* samples, int frames, [[maybe_unused]] void* userdata)
+{
+    if (!s_audio_out.file.is_open() || samples == nullptr || frames <= 0)
+    {
+        return;
+    }
+    const std::uint64_t prev_bucket = s_audio_out.frames_written / kHeaderRefreshFrames;
+    s_audio_out.file.seekp(0, std::ios::end);
+    const auto bytes = static_cast<std::streamsize>(static_cast<std::size_t>(frames) * kChannels *
+                                                    sizeof(std::int16_t));
+    s_audio_out.file.write(reinterpret_cast<const char*>(samples), bytes);
+    s_audio_out.frames_written += static_cast<std::uint64_t>(frames);
+    if (s_audio_out.frames_written / kHeaderRefreshFrames != prev_bucket)
+    {
+        WriteHeader(DataBytes());
+        s_audio_out.file.seekp(0, std::ios::end);
+    }
+}
+
 }
 
 bool OpenAudioOut(const std::filesystem::path& wav)
@@ -88,43 +106,16 @@ bool OpenAudioOut(const std::filesystem::path& wav)
         return false;
     }
     s_audio_out.file = std::move(*stream);
-    s_audio_out.vsyncs = 0;
     s_audio_out.frames_written = 0;
     WriteHeader(0);
     InitSpu();
+    SetAudioTap(WriteAudioTap, nullptr);
     return true;
-}
-
-void PumpAudioOut(std::uint64_t vsyncs)
-{
-    if (!s_audio_out.file.is_open() || vsyncs == 0)
-    {
-        return;
-    }
-    const std::uint64_t prev_bucket = s_audio_out.vsyncs / kHeaderRefreshVsyncs;
-    s_audio_out.vsyncs += vsyncs;
-    const std::uint64_t due = s_audio_out.vsyncs * kSampleRate * kFrameRateDen / kFrameRateNum;
-    std::array<short, kChunkFrames * kChannels> buffer{};
-    s_audio_out.file.seekp(0, std::ios::end);
-    while (s_audio_out.frames_written < due)
-    {
-        const auto frames = static_cast<int>(
-            std::min<std::uint64_t>(kChunkFrames, due - s_audio_out.frames_written));
-        PullSpuSamples(buffer.data(), frames);
-        const auto bytes = static_cast<std::streamsize>(static_cast<std::size_t>(frames) *
-                                                        kChannels * sizeof(short));
-        s_audio_out.file.write(reinterpret_cast<const char*>(buffer.data()), bytes);
-        s_audio_out.frames_written += static_cast<std::uint64_t>(frames);
-    }
-    if (s_audio_out.vsyncs / kHeaderRefreshVsyncs != prev_bucket)
-    {
-        WriteHeader(DataBytes());
-        s_audio_out.file.seekp(0, std::ios::end);
-    }
 }
 
 void CloseAudioOut()
 {
+    SetAudioTap(nullptr, nullptr);
     if (!s_audio_out.file.is_open())
     {
         return;

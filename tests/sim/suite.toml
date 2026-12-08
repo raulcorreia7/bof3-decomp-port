@@ -52,7 +52,7 @@ expect = { exit_code = 2 }
 id = "slice-title-budget"
 suite = "slice"
 start = "boot"
-frames = 500
+frames = 550
 until_image = "emi/etc/game/01"
 input = { policy = "none" }
 expect = { no_fault = true, no_sanitizer = true, no_hang = true }

@@ -1,5 +1,4 @@
 #include "core/bits.h"
-#include "core/crc32.h"
 #include "core/endian.h"
 #include "core/fs.h"
 #include "core/platform.h"
@@ -70,7 +69,7 @@ static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::XorChecksum(kSample) ==
                   (0x01U ^ 0x23U ^ 0x45U ^ 0x67U ^ 0x89U ^ 0xABU ^ 0xCDU ^ 0xEFU));
 
-CORE_NOINLINE void TestStringsCrc32AndFs()
+CORE_NOINLINE void TestStringsAndFs()
 {
     CHECK(u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty());
     CHECK(u::LowerAscii("AbC-1_z!") == "abc-1_z!" && u::UpperAscii("AbC-1_z!") == "ABC-1_Z!");
@@ -83,11 +82,6 @@ CORE_NOINLINE void TestStringsCrc32AndFs()
           u::SplitTrimmed("A ++ B", '+', false).size() == 3);
     const std::array<std::uint8_t, 4> hex = {0x00, 0x0A, 0xDE, 0xAF};
     CHECK(u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF");
-
-    const std::array<std::uint8_t, 9> vec = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
-    const std::uint32_t part = u::Crc32Update(0U, std::span<const std::uint8_t>(vec).first(4));
-    CHECK(u::Crc32({}) == 0U && u::Crc32(vec) == 0xCBF43926U &&
-          u::Crc32Update(part, std::span<const std::uint8_t>(vec).subspan(4)) == 0xCBF43926U);
 
     std::error_code ec;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -115,6 +109,6 @@ CORE_NOINLINE void TestStringsCrc32AndFs()
 
 int main()
 {
-    core::test::TestStringsCrc32AndFs();
+    core::test::TestStringsAndFs();
     return core::test::g_failures == 0 ? 0 : 1;
 }

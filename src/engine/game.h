@@ -8,7 +8,7 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 }
 
 namespace engine
@@ -30,7 +30,7 @@ struct Game
 
     std::span<const ProgramImage> overlays{};
     std::span<const StateRegion> resident_state{};
-    bool (*on_boot)(psx::DiscSource& disc, OverlayRegistry& overlays) = nullptr;
+    bool (*on_boot)(psx::IDiscSource& disc, OverlayRegistry& overlays) = nullptr;
     void (*main)() = nullptr;
     ISimSetup* sim_setup = nullptr;
 };

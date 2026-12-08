@@ -99,13 +99,13 @@ struct DiscFile
     std::uint32_t size;
 };
 
-class DiscSource
+class IDiscSource
 {
 public:
-    DiscSource() = default;
-    DiscSource(const DiscSource&) = delete;
-    DiscSource& operator=(const DiscSource&) = delete;
-    virtual ~DiscSource() = default;
+    IDiscSource() = default;
+    IDiscSource(const IDiscSource&) = delete;
+    IDiscSource& operator=(const IDiscSource&) = delete;
+    virtual ~IDiscSource() = default;
 
     virtual std::optional<DiscFile> Find(std::string_view path) = 0;
 
@@ -124,15 +124,15 @@ public:
     std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
 };
 
-std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue);
+std::unique_ptr<IDiscSource> OpenCueImage(const std::filesystem::path& cue);
 
 bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe);
 
-std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
-                                              std::string_view boot_exe);
+std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
+                                               std::string_view boot_exe);
 
-std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                       std::string_view boot_exe);
+std::unique_ptr<IDiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
+                                        std::string_view boot_exe);
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw);
 

@@ -67,24 +67,24 @@ void TestChunksAndCorruption()
         CHECK(v && v->data.size() == want.size() &&
               std::memcmp(v->data.data(), want.data(), want.size()) == 0);
     }
-    auto open_crc = [&](std::vector<std::uint8_t> b)
-    {
-        const std::uint32_t c = ComputeCrc32(std::span<const std::uint8_t>(b).subspan(32U));
-        std::memcpy(b.data() + 28U, &c, 4U);
-        return SnapshotReader::Open(b, r);
-    };
     auto bad_magic = blob;
     bad_magic[0] ^= 1U;
-    auto bad_crc = blob;
-    bad_crc[44U] ^= 1U;
+    auto legacy_v1 = blob;
+    const std::uint32_t legacy_crc = 0xDEADBEEFU;
+    std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
+    auto trailing = blob;
+    trailing.push_back(0xAAU);
     auto dup = blob;
     std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
-    CHECK(SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
+    CHECK(r.Header().payload_crc32 == 0U &&
+          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
               SnapshotError::TruncatedHeader &&
           SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
-          SnapshotReader::Open(bad_crc, r) == SnapshotError::CrcMismatch &&
-          open_crc({blob.begin(), blob.end() - 10}) == SnapshotError::TruncatedChunk &&
-          open_crc(dup) == SnapshotError::DuplicateChunk);
+          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
+              SnapshotError::TruncatedChunk &&
+          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
 }
 
 void TestXorRle()

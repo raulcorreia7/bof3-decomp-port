@@ -2,7 +2,6 @@
 
 #include "psx/disc_source.h"
 #include "psx/memcard.h"
-#include "psx/override_disc.h"
 
 #include "core/platform.h"
 #include "engine/disc_prompt.h"
@@ -12,7 +11,6 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_init.h>
 
-#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -100,28 +98,6 @@ std::string ProbeAudioDevice()
     return result;
 }
 
-std::filesystem::path ResolveModsCandidate(const Options& options,
-                                           const std::filesystem::path& settings_dir)
-{
-    if (!options.mods_dir.empty())
-    {
-        return options.mods_dir;
-    }
-    std::error_code ec;
-    if (!options.disc.empty())
-    {
-        const std::filesystem::path disc_parent = std::filesystem::is_directory(options.disc, ec)
-                                                      ? options.disc
-                                                      : options.disc.parent_path();
-        const std::filesystem::path beside_disc = disc_parent / "mods";
-        if (std::filesystem::is_directory(beside_disc, ec))
-        {
-            return beside_disc;
-        }
-    }
-    return settings_dir.empty() ? std::filesystem::path{} : settings_dir / "mods";
-}
-
 void PrintDiscStatus(const Options& options, const Settings& settings,
                      const std::filesystem::path& exe_dir, const Game& game)
 {
@@ -166,8 +142,6 @@ int RunDoctor(const Options& options, const Game& game)
         ResolveConfigPath(options, settings_dir, game.config_name);
     const Settings settings = ReadSettings(config_path);
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
-    const std::filesystem::path mods_dir = ResolveModsCandidate(options, settings_dir);
-    const std::size_t mod_count = psx::CountModFiles(mods_dir);
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
                 static_cast<int>(game.serial.size()), game.serial.data());
@@ -179,9 +153,6 @@ int RunDoctor(const Options& options, const Game& game)
                 config_path.empty() ? "(none)" : config_path.string().c_str());
     std::printf("Save dir:      %s\n",
                 save_dir.empty() ? "(in-memory)" : save_dir.string().c_str());
-    std::printf("Mods dir:      %s (%zu override file%s)\n",
-                mods_dir.empty() ? "(none)" : mods_dir.string().c_str(), mod_count,
-                mod_count == 1U ? "" : "s");
     PrintDiscStatus(options, settings, exe_dir, game);
     return 0;
 }

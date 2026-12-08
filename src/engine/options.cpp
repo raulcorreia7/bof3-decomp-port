@@ -92,7 +92,6 @@ constexpr std::array<OptionSpec, 45> kOptionSpecs = {{
     {"--quiet", 0, [](Options& o, std::span<const char* const>) { --o.verbosity; }},
     {"-q", 0, [](Options& o, std::span<const char* const>) { --o.verbosity; }},
     {"--disc", 1, SetPath<&Options::disc>},
-    {"--mods", 1, SetPath<&Options::mods_dir>},
     {"--config", 1, SetPath<&Options::config>},
     {"--log-file", 1, SetPath<&Options::log_file>},
     {"--input", 1, SetPath<&Options::input_script>},
@@ -385,7 +384,6 @@ struct HelpLine
 constexpr HelpLine kHelp[] = {
     {"[DISC]", "Play", "The disc: a .cue image or a folder of extracted files (default: search)"},
     {"--disc PATH", "Play", "The same, as a switch"},
-    {"--mods DIR", "Play", "Load loose replacement files from DIR over the retail disc"},
     {"--doctor", "Play", "Print a plain-English environment and disc diagnostic report, then exit"},
     {"save export|import MCR FILE [--slot N] [--format toml|json]", "Play",
      "Export or import a memory card save slot as human-readable TOML or JSON"},

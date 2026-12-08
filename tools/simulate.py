@@ -517,6 +517,7 @@ def build_isolated_env(case_dir: Path, watch: bool, mcr_path: Path | None = None
     env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
     if not watch:
         env["SDL_VIDEO_DRIVER"] = "offscreen"
+        env.pop("SDL_AUDIO_DRIVER", None)
     if mcr_path is not None:
         save_dir = case_dir / "saves"
         save_dir.mkdir(parents=True, exist_ok=True)

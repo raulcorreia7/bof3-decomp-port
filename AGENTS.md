@@ -14,10 +14,10 @@ The layer DAG is enforced by `arch_rules.txt` via `make lint`. Read [docs/archit
 - **Strict GPU boundary**: GPU code (`src/psx/gpu*`) performs only GPU work (VRAM, GP0/GP1/OT/primitive decoding & rasterization, display present) behind a narrow interface. Keep SDL event loops, window/app lifecycle, audio, CD, input/pads, scheduler, save states, and overlay/UI logic in their own modules outside GPU.
 - **Game-agnostic & prefix-agnostic runtime**: Keep `src/core/`, `src/psx/`, and `src/engine/` free of game names, disc/archive formats (`EMI`, `SLUS_004.22`), or symbol prefixes (`bof3_`, `Game_`, `Battle_`, `Area_`, `D_801`). Drive game-specific symbols and layouts from the declarative manifest (`exports/port_manifest.json`) and a thin `src/game/` adapter.
 - **Non-blocking & fast hot paths**: Keep every host subsystem non-blocking (disc/CD I/O, XA/ADPCM/SPU mixing, gamepad hotplug/polling, GPU staging/present, overlay loading, save I/O). Use fast inline helpers on hot paths (VRAM/SPU/GTE loops, lock-free SPSC rings, multi-buffered GPU staging) and keep code readable with intentional spacing.
-- **Shader & platform policy**: Target Vulkan SPIR-V as the single shader source of truth across Linux, macOS, and Windows (MinGW + MSVC/ClangCL). Keep cross-platform code minimal and centralize OS `#ifdef`s in `src/core/`.
+- **Shader & platform policy**: Target `SDL_GPU` with Vulkan SPIR-V (Linux/Windows) and Apple Metal (macOS) backends. Keep cross-platform code minimal and centralize OS `#ifdef`s in `src/core/`.
 - **Faithful defaults**: Keep vanilla PS1 behavior as the default; expose enhancements, debugging views, and silent/fast test modes behind explicit settings or CLI flags.
 - **Input & event routing**: Pump host events once per frame on the main thread, dispatch in deterministic consumer order (System/Lifecycle -> Window -> Input -> Overlay -> Game), keep Dear ImGui on manual gamepad handles owned by `InputManager`, and keep hotplug/focus transitions non-blocking.
-- **Overlay data integrity**: Let `EMI_LoadToRam` / `EMI_SectorCopy` populate `bof3_overlay_bss` for loaded overlays so `.rodata`/`.data` strings, fonts, and sprite tables stay intact alongside native C bindings until upstream `bof3-decomp` exports every symbol natively.
+- **Overlay data integrity**: Compile program images (resident + overlays) natively from C driven by `exports/port_manifest.json` and stream non-code asset arenas (textures, audio, scripts, maps) directly from the user's disc image.
 
 ## Testing & verification
 

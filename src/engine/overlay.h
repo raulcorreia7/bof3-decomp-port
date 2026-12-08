@@ -10,12 +10,12 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 }
 
 namespace engine
 {
-class InputManager;
+class IInput;
 class Machine;
 class WindowController;
 struct OverlayState;
@@ -24,10 +24,10 @@ struct OverlayConfig
 {
     const Game* game = nullptr;
     Machine* machine = nullptr;
-    psx::DiscSource* disc = nullptr;
+    psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     MetricsTracker* metrics = nullptr;
-    InputManager* input = nullptr;
+    IInput* input = nullptr;
     WindowController* window = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;

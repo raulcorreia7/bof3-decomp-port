@@ -30,7 +30,7 @@ You can also pass the disc on the command line or place it beside the executable
 bof3 "Breath of Fire III (USA).cue"   # pass a .cue image directly
 bof3 --disc /path/to/extracted        # pass an extracted folder
 bof3                                  # uses the disc beside bof3, in cwd, or in bof3.toml
-bof3 --doctor                         # check disc, mods, saves, audio, and video setup
+bof3 --doctor                         # check disc, saves, audio, and video setup
 ```
 
 **Portable mode.** Create an empty `portable.txt` file next to `bof3` to keep `bof3.toml`, logs,
@@ -91,23 +91,7 @@ Open the overlay to switch between four one-click visual presets or tune individ
 | `keybindings: unknown key name 'X'`           | Use an [SDL key name](https://wiki.libsdl.org/SDL3/SDL_Scancode) under `[input.keys]`.    |
 | Audio crackles or stutters                    | Switch Audio Latency Target to `Safe` (50 ms) in the overlay or run `bof3 --doctor`.      |
 
-## For modders
-
-### Loose file overrides (`mods/`)
-
-You can replace individual disc files without repacking your `.cue`/`.bin` image. The `OverrideDisc`
-layer wraps your untouched retail disc and serves matching loose files from a `mods/` folder.
-
-`bof3` checks for a mods directory in this order:
-
-1. `--mods /path/to/mods` on the command line
-1. `mods/` next to your `.cue` file (or extracted disc folder)
-1. `mods/` inside your `bof3` settings directory
-
-Mirror the disc's relative paths inside `mods/` (for example `mods/BIN/ETC/GAME.EMI` or a custom
-`.STR` / `.XA` stream). Run `bof3 --doctor` to verify how many override files `bof3` detected.
-
-### Save export and import CLI
+## Save export and import CLI
 
 `bof3` can export a Breath of Fire III save slot from a PlayStation `.mcr` memory card to an
 editable TOML or JSON file, and import an edited file back with its checksum recalculated:
@@ -129,10 +113,10 @@ The port is split into four flat libraries under `src/`. Each library declares a
 ```mermaid
 flowchart TD
     game["game (bof3 C units, EMI loader, entry)"]
-    engine["engine (Machine, FrameClock, overlay, save CLI, mods)"]
-    psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, OverrideDisc)"]
+    engine["engine (Machine, FrameClock, overlay, save CLI)"]
+    psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, IDiscSource)"]
     psyq["psx/psyq (clean-room C ABI headers)"]
-    core["core (logging, fs, endian, crc32, platform)"]
+    core["core (logging, fs, endian, platform)"]
 
     game --> engine
     game --> psx

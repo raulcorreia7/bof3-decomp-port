@@ -182,10 +182,10 @@ void TestXaHalfRateResampler()
     CHECK(std::abs(static_cast<int>(pcm[probe + 1]) - 1024) <= 2);
 }
 
-class MemoryDiscSource final : public DiscSource
+class CFakeDiscSource final : public IDiscSource
 {
 public:
-    explicit MemoryDiscSource(std::size_t sector_count) : m_sectors(sector_count)
+    explicit CFakeDiscSource(std::size_t sector_count) : m_sectors(sector_count)
     {
         for (std::size_t lba = 0; lba < sector_count; ++lba)
         {
@@ -233,7 +233,7 @@ void OnSyncCallback(unsigned char intr, unsigned char* result)
 
 void TestCdSeekGetlocLAndFlush()
 {
-    MemoryDiscSource disc(16);
+    CFakeDiscSource disc(16);
     AttachDisc(disc);
     CD_cbsync = OnSyncCallback;
     s_last_sync_intr = -1;
@@ -290,7 +290,7 @@ void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] un
     }
 }
 
-void BeginDoubleSpeedRead(MemoryDiscSource& disc)
+void BeginDoubleSpeedRead(CFakeDiscSource& disc)
 {
     AttachDisc(disc);
     ResetVSyncState();
@@ -304,7 +304,7 @@ void BeginDoubleSpeedRead(MemoryDiscSource& disc)
 
 void TestVanillaDefaultCdRate()
 {
-    MemoryDiscSource disc(64);
+    CFakeDiscSource disc(64);
     BeginDoubleSpeedRead(disc);
     CHECK(!IsFastCdLoadEnabled());
 
@@ -321,7 +321,7 @@ void TestVanillaDefaultCdRate()
 
 void TestFastCdBurstCapAndBackpressure()
 {
-    MemoryDiscSource disc(64);
+    CFakeDiscSource disc(64);
     BeginDoubleSpeedRead(disc);
     SetFastCdLoad(true);
     CHECK(IsFastCdLoadEnabled());

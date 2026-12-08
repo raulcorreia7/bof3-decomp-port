@@ -598,6 +598,322 @@ class SubAliasBoundsTests(unittest.TestCase):
             ("D_80147CFC", "sizeof(PanelSortItem) + offsetof(PanelSortItem, z)"),
         )
 
+    def test_direct_area_worldmap_and_scenario_binding_synthetic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decomp = root / "decomp"
+            (decomp / "include/area").mkdir(parents=True)
+            (decomp / "include/area/map.h").write_text(
+                "enum { AREA_ID_TEST_WM = 2 };\n"
+                "typedef struct AreaLoad { void* setup; } AreaLoad;\n"
+                "typedef struct WorldMapPoint { unsigned char x; } WorldMapPoint;\n"
+            )
+            (decomp / "src/engine/slus").mkdir(parents=True)
+            (decomp / "src/engine/slus/actor_owner_run_data_2.c").write_text(
+                "extern unsigned char D_801F3000, D_801F3100, D_801F3200;\n"
+                "void* const g_AreaLoads[AREA_COUNT] = {\n"
+                "    (void*)&D_801F3000, (void*)&D_801F3100, (void*)&D_801F3200,\n"
+                "};\n"
+            )
+            (decomp / "src/engine/game/00").mkdir(parents=True)
+            (decomp / "src/engine/game/00/data.c").write_text(
+                "extern unsigned char D_801F4DA0, D_801FE724, D_801FE734;\n"
+                "WorldMapRegion g_WorldMapRegions[WORLD_MAP_REGION_COUNT] = {\n"
+                "    {0, 0, 0, 0, 0, &D_801F4DA0, AREA_ID_TEST_WM, {0, 0, 0}},\n"
+                "};\n"
+                "Callback* D_801CD4C0[20] = {(Callback*)&D_801FE724};\n"
+                "Callback* D_801CD510[20] = {(Callback*)&D_801FE734};\n"
+            )
+            # Area 0: data-only zero-function area overlay with non-static AreaLoad.
+            (decomp / "src/overlays/area/area000/13").mkdir(parents=True)
+            (decomp / "src/overlays/area/area000/13/payload.c").write_text(
+                "AreaLoad g_AreaLoad = {0};\n"
+            )
+            # Area 1: static AreaLoad overlay.
+            (decomp / "src/overlays/area/area001/13").mkdir(parents=True)
+            (decomp / "src/overlays/area/area001/13/area001.c").write_text(
+                "static AreaLoad g_AreaLoad = {0};\n"
+            )
+            # Area 2: world-map overlay (0x801F2C00) + auxiliary image (0x800F5000).
+            (decomp / "src/overlays/area/area002/13").mkdir(parents=True)
+            (decomp / "src/overlays/area/area002/13/area002.c").write_text(
+                "AreaLoad D_801F3200 = {0};\nWorldMapPoint g_AreaMapPoints[4] = {{0}};\n"
+            )
+            (decomp / "src/overlays/area/area002/05").mkdir(parents=True)
+            (decomp / "src/overlays/area/area002/05/aux.c").write_text(
+                "AreaLoad g_AreaLoad = {0};\n"
+            )
+            # Scenario 0: Callback D_801FE724[5] not listed in manifest h.data.
+            (decomp / "src/overlays/scenario/scena00/00").mkdir(parents=True)
+            (decomp / "src/overlays/scenario/scena00/00/scena00.c").write_text(
+                "Callback D_801FE724[5] = {0};\n"
+            )
+            manifest = {
+                "schema": "test.port-manifest/v1",
+                "sdk_names": [],
+                "images": [
+                    {
+                        "id": "exe/slus_004_22",
+                        "disc_id": "SLUS_004.22",
+                        "load": 0x80140000,
+                        "code": [0x80140000, 0x80141000],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/engine/slus/actor_owner_run_data_2.c",
+                                "file": "src/engine/slus/actor_owner_run_data_2.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/etc/game/00",
+                        "disc_id": "BIN/ETC/GAME.EMI#0",
+                        "load": 0x80195800,
+                        "code": [0x80195800, 0x80196000],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/engine/game/00/data.c",
+                                "file": "src/engine/game/00/data.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/world00/area000/13",
+                        "disc_id": "BIN/WORLD00/AREA000.EMI#13",
+                        "load": 0x801F2C00,
+                        "code": [0, 0],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/area/area000/13/payload.c",
+                                "file": "src/overlays/area/area000/13/payload.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/world00/area001/13",
+                        "disc_id": "BIN/WORLD00/AREA001.EMI#13",
+                        "load": 0x801F2C00,
+                        "code": [0x801F2C04, 0x801F2D00],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/area/area001/13/area001.c",
+                                "file": "src/overlays/area/area001/13/area001.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/world00/area002/13",
+                        "disc_id": "BIN/WORLD00/AREA002.EMI#13",
+                        "load": 0x801F2C00,
+                        "code": [0x801F2C04, 0x801F2D00],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/area/area002/13/area002.c",
+                                "file": "src/overlays/area/area002/13/area002.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/world00/area002/05",
+                        "disc_id": "BIN/WORLD00/AREA002.EMI#5",
+                        "load": 0x800F5000,
+                        "code": [0x800F5004, 0x800F5100],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/area/area002/05/aux.c",
+                                "file": "src/overlays/area/area002/05/aux.c",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "emi/scenario/scena00/00",
+                        "disc_id": "BIN/SCENARIO/SCENA00.EMI#0",
+                        "load": 0x801F7000,
+                        "code": [0x801F7004, 0x801F7100],
+                        "funcs": [],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/scenario/scena00/00/scena00.c",
+                                "file": "src/overlays/scenario/scena00/00/scena00.c",
+                            }
+                        ],
+                    },
+                ],
+            }
+            (decomp / "exports").mkdir(parents=True)
+            (decomp / "exports/port_manifest.json").write_text(json.dumps(manifest))
+
+            gen_dir = root / "gen"
+            all_units = gen_units.load_units(decomp)
+            gen_units.emit_images(decomp, gen_dir / "images")
+            res_set = {"exe/slus_004_22", "emi/etc/game/00"}
+            ov_meta = native_gen.write_overlay_prefix_headers(
+                all_units, res_set, gen_dir, set(), decomp / "src", write_files=False
+            )
+            file_overrides: dict[str, str] = {}
+            native_gen.write_resident_addr_wrappers(
+                all_units, gen_dir, file_overrides, decomp, ov_meta, gen_dir / "images"
+            )
+            file_overrides.update(
+                native_gen.write_static_fn_wrappers(
+                    all_units, res_set, gen_dir, ov_meta, set(), decomp / "src", decomp=decomp
+                )
+            )
+            native_gen.write_if_changed(
+                gen_dir / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
+            )
+            native_gen.generate_native_sources(
+                decomp, gen_dir, ["exe/slus_004_22", "emi/etc/game/00"], set(), all_units
+            )
+
+            res_al = (gen_dir / "resident_wrappers/res_actor_owner_run_data_2.c").read_text()
+            self.assertIn("(void*)&ov_world00_area000_13__g_AreaLoad", res_al)
+            self.assertIn("(void*)&D_801F3100", res_al)  # static AreaLoad stays window-bound
+            self.assertIn("(void*)&ov_world00_area002_13__D_801F3200", res_al)
+            self.assertNotIn("area002_05", res_al)
+
+            res_wm = (gen_dir / "resident_wrappers/res_data.c").read_text()
+            self.assertIn("(WorldMapPoint*)&g_AreaMapPoints", res_wm)
+            self.assertNotIn("&D_801F4DA0", res_wm)
+
+            # Static AreaLoad + both scenario slots are bound; direct-linked slots vanished.
+            win_txt = (gen_dir / "overlay_windows.c").read_text()
+            self.assertNotIn("D_801F3000", win_txt)
+            self.assertNotIn("D_801F3200", win_txt)
+            self.assertNotIn("D_801F4DA0", win_txt)
+            self.assertIn("D_801F3100", win_txt)
+            self.assertIn("D_801FE724", win_txt)
+            self.assertIn("D_801FE734", win_txt)
+
+            a1_slots = {b[0] for b in ov_meta["emi/world00/area001/13"]["window_bindings"]}
+            self.assertEqual(a1_slots, {"D_801F3100"})
+            sc_slots = {b[0] for b in ov_meta["emi/scenario/scena00/00"]["window_bindings"]}
+            self.assertEqual(sc_slots, {"D_801FE724", "D_801FE734"})
+
+    def test_real_decomp_typed_areas_worldmaps_and_scenarios_all_bound(self) -> None:
+        decomp = Path(__file__).resolve().parents[2] / "third_party" / "bof3-decomp"
+        manifest_path = decomp / "exports" / "port_manifest.json"
+        if not manifest_path.is_file():
+            self.skipTest("bof3-decomp manifest not checked out")
+
+        manifest = json.loads(manifest_path.read_text())
+        all_units = [
+            u
+            for u in gen_units.load_units(decomp)
+            if not u["key"].startswith("src/engine/sdk/") and u["image"] != "exe/logo"
+        ]
+        res_set = {"exe/slus_004_22", "emi/etc/game/00"}
+        sdk = set(manifest.get("sdk_names", []))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_dir = Path(tmp)
+            gen_units.emit_images(decomp, gen_dir / "images")
+            ov_meta = native_gen.write_overlay_prefix_headers(
+                all_units, res_set, gen_dir, sdk, decomp / "src", write_files=False
+            )
+            file_overrides: dict[str, str] = {}
+            native_gen.write_resident_addr_wrappers(
+                all_units, gen_dir, file_overrides, decomp, ov_meta, gen_dir / "images"
+            )
+            native_gen.write_static_fn_wrappers(
+                all_units, res_set, gen_dir, ov_meta, sdk, decomp / "src", decomp=decomp
+            )
+
+            # 1. All 10 non-null g_WorldMapRegions map_points slots are direct-linked.
+            self.assertEqual(native_gen._scan_world_map_region_slots(decomp, gen_dir), {})
+
+            # 2. All 38 D_801CD4C0 / D_801CD510 scenario handler slots are bound by their scenario.
+            sc_expected = native_gen._scan_scenario_table_slots(decomp, gen_dir)
+            for sid, slot_list in sc_expected.items():
+                img = f"emi/scenario/scena{sid:02d}/00"
+                bound_syms = {b[0] for b in ov_meta[img]["window_bindings"]}
+                for slot_sym, _ in slot_list:
+                    self.assertIn(slot_sym, bound_syms, f"Unbound scenario slot {img} {slot_sym}")
+
+            # 3. Every area overlay with a typed AreaLoad (including all 19 data-only area overlays)
+            # is either direct-linked in res_actor_owner_run_data_2.c or bound via window_bindings.
+            remaining_area_slots = native_gen._scan_area_load_slots(decomp, gen_dir)
+            units_by_img: dict[str, list[Path]] = {}
+            for u in all_units:
+                units_by_img.setdefault(u["image"], []).append(Path(u["file"]))
+            typed_count = 0
+            data_only_count = 0
+            for m_img in manifest["images"]:
+                iid = m_img["id"]
+                am = native_gen._AREA_IMG_RE.match(iid)
+                if not am or int(m_img["load"]) != native_gen._AREA_LOAD_BASE:
+                    continue
+                aid = int(am.group(1))
+                has_typed = any(
+                    native_gen._AREA_LOAD_DEF_RE.search(
+                        native_gen.COMMENT_RE.sub(" ", p.read_text(errors="replace"))
+                    )
+                    for p in units_by_img.get(iid, ())
+                )
+                if not m_img.get("funcs"):
+                    data_only_count += 1
+                    self.assertNotIn(
+                        aid,
+                        remaining_area_slots,
+                        f"Data-only area overlay {iid} (area {aid}) must be direct-linked",
+                    )
+                if has_typed:
+                    typed_count += 1
+                    if aid in remaining_area_slots:
+                        slot_sym = remaining_area_slots[aid][0]
+                        bound_syms = {b[0] for b in ov_meta[iid]["window_bindings"]}
+                        self.assertIn(
+                            slot_sym,
+                            bound_syms,
+                            f"Typed AreaLoad overlay {iid} (area {aid}) slot {slot_sym} is unbound",
+                        )
+            self.assertGreaterEqual(typed_count, 152)
+            self.assertEqual(data_only_count, 19)
+            # Ratchet: remaining unbound area slots are strictly the upstream-untyped decomp areas.
+            unbound_areas = [
+                aid
+                for aid, (sym, _) in remaining_area_slots.items()
+                if not any(
+                    sym in {b[0] for b in ov_meta[img]["window_bindings"]}
+                    for img in ov_meta
+                    if img.startswith("emi/world") and f"/area{aid:03d}/" in img
+                )
+            ]
+            self.assertLessEqual(len(unbound_areas), 48)
+
     def test_grown_global_width_guard_catches_narrow_flat_bss_alias(self) -> None:
         grown_by_name = {name: (addr, decl) for addr, _, name, decl in native_gen.GROWN_GLOBALS}
         self.assertIn("g_GfxUploadCursor", grown_by_name)

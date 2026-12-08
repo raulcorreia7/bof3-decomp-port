@@ -441,7 +441,7 @@ Machine::~Machine()
     }
 }
 
-std::unique_ptr<Machine> Machine::Boot(psx::DiscSource& disc, const Game& game, ExitFn on_exit)
+std::unique_ptr<Machine> Machine::Boot(psx::IDiscSource& disc, const Game& game, ExitFn on_exit)
 {
     (void)on_exit;
     if (game.main == nullptr)
@@ -521,7 +521,7 @@ VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display, unsigned 
     return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = m_running};
 }
 
-bool Machine::SoftReset(psx::DiscSource& disc)
+bool Machine::SoftReset(psx::IDiscSource& disc)
 {
     if (s_game == nullptr)
     {

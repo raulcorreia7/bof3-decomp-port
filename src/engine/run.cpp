@@ -5,7 +5,6 @@
 #include "psx/host_platform.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
-#include "psx/override_disc.h"
 #include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
@@ -29,8 +28,8 @@
 #include "engine/overlay_registry.h"
 #include "engine/save_cli.h"
 #include "engine/save_states.h"
+#include "engine/sdl_input.h"
 #include "engine/sim_setup.h"
-#include "input_state.h"
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
@@ -180,7 +179,7 @@ struct Session
 
     psx::Console console;
     MetricsTracker metrics;
-    InputManager input;
+    CSdlInput input;
     WindowController window;
     AudioRecorder audio_out;
     SpuLogger spu_log;
@@ -418,7 +417,7 @@ void Fatal(const Session& app, std::string_view sentence)
     }
 }
 
-std::string Verify(psx::DiscSource& disc, const Game& game)
+std::string Verify(psx::IDiscSource& disc, const Game& game)
 {
     const auto system = disc.ReadFile("SYSTEM.CNF");
     if (!system)
@@ -439,8 +438,8 @@ std::string Verify(psx::DiscSource& disc, const Game& game)
     return {};
 }
 
-std::unique_ptr<psx::DiscSource> OpenChosen(const std::filesystem::path& path, const Game& game,
-                                            std::string& problem)
+std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path, const Game& game,
+                                             std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe);
@@ -487,10 +486,10 @@ void ConfigureLogging(const Session& app, const std::filesystem::path& settings_
     }
 }
 
-std::unique_ptr<psx::DiscSource> LocateVerifiedDisc(const Session& app,
-                                                    const std::filesystem::path& exe_dir,
-                                                    const std::filesystem::path& settings_dir,
-                                                    const Game& game, std::string& problem)
+std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
+                                                     const std::filesystem::path& exe_dir,
+                                                     const std::filesystem::path& settings_dir,
+                                                     const Game& game, std::string& problem)
 {
     std::error_code cwd_error;
     const auto candidates = DiscCandidates(app.options, app.settings, exe_dir,
@@ -514,26 +513,6 @@ std::unique_ptr<psx::DiscSource> LocateVerifiedDisc(const Session& app,
         return nullptr;
     }
     return disc;
-}
-
-std::filesystem::path ResolveModsDir(const Options& options, const psx::DiscSource& disc,
-                                     const std::filesystem::path& settings_dir)
-{
-    if (!options.mods_dir.empty())
-    {
-        return options.mods_dir;
-    }
-    std::error_code ec;
-    const std::filesystem::path cue = disc.Cue();
-    if (!cue.empty())
-    {
-        const std::filesystem::path beside_disc = cue.parent_path() / "mods";
-        if (std::filesystem::is_directory(beside_disc, ec))
-        {
-            return beside_disc;
-        }
-    }
-    return settings_dir.empty() ? std::filesystem::path{} : settings_dir / "mods";
 }
 
 bool TryRestoreSuspendState(const Session& app, Machine& machine)
@@ -585,7 +564,7 @@ void TrySaveSuspendState(const Session& app, const Machine& machine)
     }
 }
 
-std::unique_ptr<psx::DiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
+std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     std::error_code ec;
     const Game& game = *app.game;
@@ -626,14 +605,6 @@ std::unique_ptr<psx::DiscSource> OpenDisc(Session& app, const std::filesystem::p
         core::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
     }
-    const std::filesystem::path mods_dir = ResolveModsDir(app.options, *disc, settings_dir);
-    std::size_t mod_count = 0U;
-    disc = psx::WrapWithMods(std::move(disc), mods_dir, &mod_count);
-    if (mod_count > 0U)
-    {
-        core::Log::Info("disc", "loaded {} mod override file(s) from \"{}\"", mod_count,
-                        mods_dir.string());
-    }
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
 }
@@ -669,7 +640,7 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
-bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
+bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
 {
     (void)machine;
     ApplyRuntimeCliHints(app);
@@ -1070,7 +1041,7 @@ std::filesystem::path ResolveCrashRoot(const Session& app)
     return "crashes";
 }
 
-void StartFlightRecorder(Session& app, const psx::DiscSource& disc)
+void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
 {
     const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
     app.flight.Start(FlightRecorderConfig{

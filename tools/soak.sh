@@ -12,7 +12,7 @@ out=build/observe/soak
 mkdir -p "$out"
 while :; do
     run="$out/seed-$seed"
-    "$build/src/game/bof3" --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
+    "$build/bof3" --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
     status=$?
     if [ "$status" -eq 0 ]; then
         rm -rf "$run"

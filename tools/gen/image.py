@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_gen  # noqa: E402
-from units import emit_images, load_units  # noqa: E402
+from units import emit_images, load_manifest, load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK_UNITS = "src/engine/sdk/"
@@ -31,6 +31,10 @@ def sdk_names(decomp: Path) -> set[str]:
         if psyq_dir.is_dir():
             for h in psyq_dir.rglob("*.h"):
                 names |= set(proto.findall(h.read_text(errors="replace")))
+    manifest = load_manifest(decomp)
+    if manifest is not None and "sdk_names" in manifest:
+        names |= set(manifest["sdk_names"])
+        return names
     for line in (decomp / "config" / "sdk" / "library-units.jsonl").read_text().splitlines():
         row = json.loads(line)
         if row.get("symbol"):
@@ -102,12 +106,16 @@ def cmd_units(args: argparse.Namespace) -> None:
         n = names[base] = names.get(base, 0) + 1
         lines.append(f"{base}_{n}|{image}|{';'.join(opts)}|{';'.join(files)}")
 
-    deps = [
-        decomp / "tools" / "emit_images.py",
-        decomp / "config" / "sdk" / "library-units.jsonl",
-    ]
-    deps += sorted((decomp / "config" / "symbols").glob("*.toml"))
-    deps += sorted((decomp / "config").glob("**/splat.yaml"))
+    manifest_path = decomp / "exports" / "port_manifest.json"
+    if manifest_path.is_file():
+        deps = [manifest_path]
+    else:
+        deps = [
+            decomp / "tools" / "emit_images.py",
+            decomp / "config" / "sdk" / "library-units.jsonl",
+        ]
+        deps += sorted((decomp / "config" / "symbols").glob("*.toml"))
+        deps += sorted((decomp / "config").glob("**/splat.yaml"))
     lines += [f"DEP|{d}" for d in deps]
     native_gen.write_if_changed(args.gen / "units.txt", "\n".join(lines) + "\n")
     native_gen.write_if_changed(args.gen / "probe.json", json.dumps({"decomp": decomp.as_posix()}))

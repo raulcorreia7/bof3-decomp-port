@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 build=${BUILD_DIR:-build/linux-x64}
-exe=$(realpath "$build/src/game/bof3")
+exe=$(realpath "$build/bof3")
 : "${BOF3_DISC:?set BOF3_DISC to your Breath of Fire III (USA) .cue}"
 export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen}
 

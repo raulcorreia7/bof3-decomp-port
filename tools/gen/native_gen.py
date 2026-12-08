@@ -9,6 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import images as image_headers
+from units import load_manifest
 
 COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 INC_C_RE = re.compile(r'^\s*#\s*include\s*"([^"]+\.c)"', re.M)
@@ -46,233 +47,11 @@ FUNC_ADDR_RE = re.compile(r"^func_([0-9A-F]{8})$")
 # Resident decomp functions replaced by native port implementations in src/game/.
 PORT_RESIDENT_FUNCS: frozenset[str] = frozenset({"LZ77_DecodeBegin", "LZ77_DecodeStep"})
 
-# Upstream resident C units that cast a raw PS1 address macro directly to a pointer
-# instead of using MEM_PTR(). Wrapped cleanly until upstreamed to bof3-decomp.
-RESIDENT_ADDR_MACRO_WRAPS: dict[str, tuple[str, str, str]] = {
-    "src/engine/area/map/area_scene_record.c": (
-        "engine/slus/slus.h",
-        "SCENE_TABLE_BASE",
-        "MEM_PTR(u8, PSX_ARENA_SCENES)",
-    ),
-    "src/engine/ui/message/ui_message_get_text.c": (
-        "engine/slus/slus.h",
-        "RESOURCE_TABLE_BASE",
-        "MEM_PTR(u8, 0x8001A000u)",
-    ),
-}
-
-# Upstream resident C units with 32-bit pointer-stride arithmetic on grown 64-bit structs.
-# Replaced cleanly until upstreamed to bof3-decomp.
-RESIDENT_PORTABLE_OVERRIDES: dict[str, str] = {
-    "src/engine/area/map/area_cell_reset_packet_lists.c": (
-        '#include "engine/slus/slus.h"\n'
-        "\n"
-        "void Area_CellResetPacketLists(void) {\n"
-        "    u32 level;\n"
-        "    s32 row;\n"
-        "\n"
-        "    level = g_GfxBufferIndex & BYTE_MASK;\n"
-        "    for (row = 0; row < AREA_CELL_GRID_ROWS; ++row) {\n"
-        "        g_AreaCellPacketLists[row][level].head     = NULL;\n"
-        "        g_AreaCellPacketLists[row][level].tail     = (P_TAG*)&g_AreaCellPacketLists[row][level];\n"
-        "        g_AreaCellPacketLists[row][level + 2].head = NULL;\n"
-        "        g_AreaCellPacketLists[row][level + 2].tail = (P_TAG*)&g_AreaCellPacketLists[row][level + 2];\n"
-        "    }\n"
-        "}\n"
-    ),
-}
-
-
-# Upstream resident C units with hardcoded 32-bit Actor struct offsets/strides.
-# Patched into build/resident_wrappers/ until upstreamed to bof3-decomp.
-RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {
-    "src/engine/actor/motion/actor_turn.c": [
-        (
-            "Area_MoveActorRoute((ScriptState*)((u8*)entity + 0x74),",
-            "Area_MoveActorRoute((ScriptState*)&entity->interaction_flags,",
-        ),
-    ],
-    "src/engine/area/map/area_move_route.c": [
-        (
-            "slot  = (-((u32)((u8*)g_CurrentActor - (u8*)g_PartyActors) * 0xD79435E5u)) >> 3;",
-            "slot  = (u32)(g_CurrentActor - g_PartyActors);",
-        ),
-    ],
-    "src/engine/area/map/area_cell_draw_ring.c": [
-        (
-            "#define SCRATCH_AT(type, off) ((type*)((u8*)&g_ScratchPad + (off)))",
-            "#define SCRATCH_AT(type, off) SP_PTR(type, off)",
-        ),
-    ],
-    "src/engine/area/map/area_sprite_draw.c": [
-        (
-            "#define SPAD_CURSOR     ((Actor*)SPAD_CURSOR_REF)\n"
-            "#define SPAD_CURSOR_REF (scratch_base = (u8*)SP(0u), *((void* volatile*)(scratch_base + 0x44u)))",
-            "#define SPAD_CURSOR     SELF(Actor)",
-        ),
-    ],
-    "src/engine/area/map/area_draw_parts.c": [
-        (
-            "                    difference = 0x7FEFC000;\n"
-            "                    base       = raw_row * 0x38 + (uptr)table;\n"
-            "                    cell       = (s16*)((table_column * 2) + base);\n"
-            "                    /* FAKE: Preserve wrapped-index order. */\n"
-            "                    FAKE_BARRIER();\n"
-            "                    record_index = g_AreaMapBundle.cell_record_offset;\n"
-            "                    difference += record;\n"
-            "                    difference -= record_index * 4;",
-            "                    base         = raw_row * 0x38 + (uptr)table;\n"
-            "                    cell         = (s16*)((table_column * 2) + base);\n"
-            "                    record_index = g_AreaMapBundle.cell_record_offset;\n"
-            "                    difference   = (s32)(record - AREA_MAP_BYTES) - record_index * 4;",
-        ),
-    ],
-    "src/engine/area/map/area_scene_draw.c": [
-        (
-            "D_80147D0C[panel].depth     = *(s32*)(obj + 0x60) | WORD_SIGN_BIT;",
-            "*(s32*)&D_80147D08[panel].z = ((Actor*)obj)->screen_depth | WORD_SIGN_BIT;",
-        ),
-        (
-            "MATH_SwapVectors((Vec3S32*)&D_80147D08[other], (Vec3S32*)&D_80147D08[other - 1]);",
-            "{ PanelSortItem tmp_ = D_80147D08[other]; D_80147D08[other] = D_80147D08[other - 1]; D_80147D08[other - 1] = tmp_; }",
-        ),
-        (
-            "if (D_80147D0C[row].depth < 0) {",
-            "if ((*(s32*)&D_80147D08[row].z) < 0) {",
-        ),
-    ],
-    "src/overlays/title/game/01/title_update_start_button.c": [
-        (
-            "    u16* busy       = (u16*)(front_gate - 0xF3);\n"
-            "    u16* state      = (u16*)(front_gate - 0x23);\n"
-            "    u16* timer      = (u16*)(front_gate - 0x13);",
-            "    u16* busy       = (u16*)&g_SysThreads[0].state;\n"
-            "    u16* state      = (u16*)&g_UITitleState;\n"
-            "    u16* timer      = &g_UITitleTimer;",
-        ),
-    ],
-    "src/overlays/menu/start/08/menu_name_entry_screen.c": [
-        (
-            "g_NameEntryCommandLabels[row]",
-            '((u8* const[]){(u8*)"OK", (u8*)"Del", (u8*)"Next", (u8*)"Back", (u8*)"", (u8*)"", (u8*)""})[row]',
-        ),
-        (
-            "g_NameEntryGridDot",
-            '(u8*)">"',
-        ),
-    ],
-    "src/engine/state/scene/scene_setup_party.c": [
-        (
-            "lists   = GAME_TILE_RUN(g_GameAreaId)->party_setups;",
-            "lists   = ((AreaLoad*)g_AreaLoads[g_GameAreaId])->scripts_14;",
-        ),
-    ],
-    "src/engine/actor/motion/actor_route_request.c": [
-        (
-            "    TileRuns* entry;\n",
-            "    AreaLoad* entry;\n",
-        ),
-        (
-            "    entry = GAME_TILE_RUN(g_GameArea.area_id);\n"
-            "    index = entry->last_run;\n"
-            "    run   = entry->runs;",
-            "    entry = (AreaLoad*)g_AreaLoads[g_GameArea.area_id];\n"
-            "    index = (s8)entry->pad_31;\n"
-            "    run   = (TileRun*)entry->unk_2C;",
-        ),
-    ],
-}
-
-# scena00/00/scene_frame.c packs Callback arrays and byte tables into static Scene00Tables
-# D_801FC980_Tables; on 64-bit, Callback elements grow 4->8 bytes so sub-views must bind via C
-# field expressions rather than 32-bit byte offsets (reported to bof3-decomp PR D7).
-SCENA00_STATIC_TABLE_BINDINGS: list[tuple[str, int, str, str]] = [
-    ("D_801FC9FC", 0x801FC9FC, "&D_801FC980_Tables.unk_7C[0]", "sizeof(D_801FC980_Tables.unk_7C)"),
-    (
-        "g_SceneActorModeHandlers",
-        0x801FC980,
-        "&D_801FC980_Tables.handlers_00[0]",
-        "sizeof(D_801FC980_Tables.handlers_00)",
-    ),
-    (
-        "g_SceneActorStepHandlers",
-        0x801FC988,
-        "&D_801FC980_Tables.handlers_00[2]",
-        "sizeof(D_801FC980_Tables.handlers_00) - (2u * sizeof(Callback))",
-    ),
-    (
-        "g_SceneFuseStepHandlers",
-        0x801FC99C,
-        "&D_801FC980_Tables.handlers_00[7]",
-        "4u * sizeof(Callback)",
-    ),
-    (
-        "g_SceneBladesStepHandlers",
-        0x801FC9AC,
-        "&D_801FC980_Tables.handlers_00[11]",
-        "10u * sizeof(Callback)",
-    ),
-    (
-        "g_SceneSteamModeHandlers",
-        0x801FC9D4,
-        "&D_801FC980_Tables.handlers_00[21]",
-        "5u * sizeof(Callback)",
-    ),
-    (
-        "g_SceneSteamOffsetX",
-        0x801FC9E8,
-        "&D_801FC980_Tables.unk_68",
-        "sizeof(D_801FC980_Tables.unk_68)",
-    ),
-    (
-        "g_SceneSteamOffsetY",
-        0x801FC9E9,
-        "&D_801FC980_Tables.unk_69",
-        "sizeof(D_801FC980_Tables.unk_69)",
-    ),
-    (
-        "g_SceneSteamDriftY",
-        0x801FC9EC,
-        "&D_801FC980_Tables.unk_6C[0]",
-        "sizeof(D_801FC980_Tables.unk_6C)",
-    ),
-    (
-        "g_SceneFrameHandlers",
-        0x801FCA10,
-        "&D_801FC980_Tables.handlers_90[0]",
-        "sizeof(D_801FC980_Tables.handlers_90)",
-    ),
-    (
-        "g_SceneStateHandlers",
-        0x801FCA1C,
-        "&D_801FC980_Tables.handlers_90[3]",
-        "sizeof(D_801FC980_Tables.handlers_90) - (3u * sizeof(Callback))",
-    ),
-    (
-        "g_SceneQuakeOffsets",
-        0x801FCA4C,
-        "&D_801FC980_Tables.table_CC[0]",
-        "sizeof(D_801FC980_Tables.table_CC)",
-    ),
-    (
-        "g_SceneWhelpRoomSteps",
-        0x801FCA5C,
-        "&D_801FC980_Tables.table_DC[0]",
-        "sizeof(D_801FC980_Tables.table_DC)",
-    ),
-    (
-        "g_SceneCagePadActive",
-        0x801FCA64,
-        "&D_801FC980_Tables.pairs[0][0]",
-        "sizeof(D_801FC980_Tables.pairs)",
-    ),
-    (
-        "g_SceneCagePadDirs",
-        0x801FCA65,
-        "&D_801FC980_Tables.pairs[0][1]",
-        "sizeof(D_801FC980_Tables.pairs) - 1u",
-    ),
-]
+# Upstream workarounds retired: fixed in bof3-decomp D7a/D7b/D7c.
+RESIDENT_ADDR_MACRO_WRAPS: dict[str, tuple[str, str, str]] = {}
+RESIDENT_PORTABLE_OVERRIDES: dict[str, str] = {}
+RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {}
+SCENA00_STATIC_TABLE_BINDINGS: list[tuple[str, int, str, str]] = []
 
 
 def write_resident_addr_wrappers(
@@ -333,11 +112,13 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     ),
     (0x80143B40, 4 * 0x80, "g_SysThreads", "Thread g_SysThreads[SYS_THREAD_COUNT];"),
     (0x80143D40, 0x04, "g_SysCurrentThread", "Thread* g_SysCurrentThread;"),
+    (0x80143D48, 2 * 0x90, "g_GfxBuffers", "GfxFrame g_GfxBuffers[2];"),
     (0x80143E68, 0x04, "g_GfxCurrentBuffer", "GfxFrame* g_GfxCurrentBuffer;"),
     (0x80143F48, 0x80, "g_ScrollActor", "ScrollActor g_ScrollActor;"),
+    (0x80143FC8, 20 * 0x74, "g_SpawnedActors", "SpawnedActor g_SpawnedActors[ACTOR_SLOT_COUNT];"),
     (0x8014598C, 0x04, "g_GfxPrimCursor", "u8* g_GfxPrimCursor;"),
     (0x801459D0, 8 * 0x04, "g_GfxOTHeads", "u32* g_GfxOTHeads[GFX_LAYER_COUNT];"),
-    (0x801459F4, 0x04, "g_SceneActorDefs", "u8* g_SceneActorDefs;"),
+    (0x801459F4, 0x04, "g_SceneActorDefs", "struct AreaActorDef* g_SceneActorDefs;"),
     (0x801459F8, 0x04, "g_SysSectorBuffer", "void* g_SysSectorBuffer;"),
     (0x80145BD4, 16 * 0x0C, "g_PaletteFades", "PaletteFade g_PaletteFades[PALETTE_FADE_COUNT];"),
     (
@@ -353,7 +134,7 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x80146884, 0x04, "g_CurrentActor", "Actor* g_CurrentActor;"),
     (0x80146888, 34 * 0x98, "g_ActorPool", "ActorPool g_ActorPool;"),
     (0x80147CFC, 108 * 0x0C, "D_80147CFC", "PanelSortItem D_80147CFC[108];"),
-    (0x80148208, 0x04, "g_ScriptWorkRecord", "Actor* g_ScriptWorkRecord;"),
+    (0x80148208, 0x04, "g_ScriptActor", "Actor* g_ScriptActor;"),
     (0x80148210, 0x04, "g_ScriptState", "ScriptState* g_ScriptState;"),
     (0x80148214, 30 * 0x04, "g_AreaDrawActors", "Actor* g_AreaDrawActors[30];"),
     (0x8014828C, 40 * 0x04, "g_AreaGridActors", "sptr g_AreaGridActors[40];"),
@@ -422,7 +203,7 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x80145F00: ("g_Game", "offsetof(PartyMember, speed)"),
     0x80145F04: ("g_Game", "offsetof(PartyMember, chr)"),
     0x80145FAC: ("g_Game", "offsetof(PartyMember, u) + 0x04"),
-    0x80145FB8: ("g_Game", "offsetof(PartyMember, u) + 0x18"),
+    0x80145FB8: ("g_Game", "offsetof(PartyMember, u.field.pad_10)"),
     0x80145FBC: ("g_Game", "offsetof(PartyMember, status)"),
     0x80145FDB: ("g_Game", "sizeof(PartyMember) + 0x0B"),
     0x8014611B: ("g_Game", "2 * sizeof(PartyMember) + 0x0B"),
@@ -490,10 +271,10 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x801490B9: ("g_UIMessageState", "offsetof(MessageState, index)"),
     0x801490BA: ("g_UIMessageState", "offsetof(MessageState, index) + 1"),
     0x801490BB: ("g_UIMessageState", "offsetof(MessageState, index) + 2"),
-    0x801490BC: ("g_UIMessageState", "offsetof(MessageState, index) + 3"),
-    0x801490C7: ("g_UIMessageState", "offsetof(MessageState, scroll) - 1"),
-    0x801490C8: ("g_UIMessageState", "offsetof(MessageState, scroll)"),
-    0x801490CA: ("g_UIMessageState", "offsetof(MessageState, scroll) + 2"),
+    0x801490BC: ("g_UIMessageState", "offsetof(MessageState, window)"),
+    0x801490C7: ("g_UIMessageState", "offsetof(MessageState, window.selection_index)"),
+    0x801490C8: ("g_UIMessageState", "offsetof(MessageState, window.cue_counter)"),
+    0x801490CA: ("g_UIMessageState", "offsetof(MessageState, window.cue_timer)"),
     0x801490CE: ("g_UIMessageState", "offsetof(MessageState, panel_placement)"),
     0x801490CF: ("g_UIMessageState", "offsetof(MessageState, panel_placement) + 1"),
     # AreaMap (g_AreaMap at 0x8014931C)
@@ -1137,6 +918,33 @@ def _scan_referenced_identifiers(
     return refs
 
 
+def _load_manifest_or_toml_symbols(
+    decomp: Path, img: str, manifest_img: dict | None
+) -> tuple[dict[str, int], dict[str, int]]:
+    data: dict[str, int] = {}
+    sizes: dict[str, int] = {}
+    if manifest_img is not None and "data" in manifest_img:
+        for row in manifest_img["data"]:
+            name = str(row[1])
+            data[name] = int(row[0])
+            if len(row) > 2 and int(row[2]) > 0:
+                sizes[name] = int(row[2])
+        return data, sizes
+    import tomllib
+
+    toml_path = decomp / "config/symbols" / (img.replace("/", "+") + ".toml")
+    if toml_path.is_file():
+        for tbl in tomllib.loads(toml_path.read_text()).values():
+            if not isinstance(tbl, dict):
+                continue
+            for name, row in tbl.items():
+                if isinstance(row, dict) and "addr" in row and row.get("type") != "func":
+                    data[name] = int(row["addr"])
+                    if "size" in row and int(row["size"]) > 0:
+                        sizes[name] = int(row["size"])
+    return data, sizes
+
+
 def _load_image_toml_data(
     decomp: Path,
     img_dir: Path,
@@ -1145,23 +953,9 @@ def _load_image_toml_data(
     resident_images: set[str],
     slus_extra: dict[str, int],
     decomp_src: Path,
+    manifest_img: dict | None = None,
 ) -> tuple[dict[str, int], dict[str, int], image_headers.ImageHeader]:
-    import tomllib
-
-    toml_path = decomp / "config/symbols" / (img.replace("/", "+") + ".toml")
-    toml_data: dict[str, int] = {}
-    toml_sizes: dict[str, int] = {}
-    if toml_path.is_file():
-        for tbl in tomllib.loads(toml_path.read_text()).values():
-            if not isinstance(tbl, dict):
-                continue
-            for name, row in tbl.items():
-                if isinstance(row, dict) and "addr" in row and row.get("type") != "func":
-                    toml_data[name] = int(row["addr"])
-                    if "size" in row:
-                        sz = int(row["size"])
-                        if sz > 0:
-                            toml_sizes[name] = sz
+    toml_data, toml_sizes = _load_manifest_or_toml_symbols(decomp, img, manifest_img)
     h = image_headers.load(img_dir, img)
     for a, n in h.data:
         toml_data.setdefault(n, a)
@@ -1182,6 +976,7 @@ def _collect_image_file_defs(
     data_subs: list[tuple[int, int, str, str]],
     sdk: set[str],
     decomp_src: Path,
+    extra_parents: set[str] | None = None,
 ) -> tuple[
     dict[Path, set[str]],
     dict[Path, set[str]],
@@ -1194,6 +989,7 @@ def _collect_image_file_defs(
     file_raws: dict[Path, str] = {}
     defined_addrs: list[tuple[int, str, Path]] = []
     all_defined: set[str] = set()
+    wanted_parents = extra_parents or set()
     for f in files:
         _, vdefs, _ = scan_c_definitions([f], sdk, decomp_src)
         raw = COMMENT_RE.sub(" ", _read_with_inc_c(f, decomp_src, set()))
@@ -1222,7 +1018,7 @@ def _collect_image_file_defs(
                     toml_data[sole] = int(dm.group(1), 16)
                 elif len(matching) == 1:
                     toml_data[sole] = matching[0][0]
-        f_vdefs = {v for v in all_v if v in toml_data} | vdefs
+        f_vdefs = {v for v in all_v if v in toml_data or v in wanted_parents} | vdefs
         file_defs[f] = f_vdefs
         file_statics[f] = f_vdefs - vdefs
         all_defined |= f_vdefs
@@ -1289,7 +1085,7 @@ def _emit_file_sub_alias_wrapper(
     img: str,
     df: Path,
     include_target: str,
-    aliases: list[tuple[str, str, int, int]],
+    aliases: list[tuple[str, str, int, int, int | None]],
     is_resident: bool,
     ov_pref_vars: set[str],
     ov_unpref: set[str],
@@ -1310,7 +1106,7 @@ def _emit_file_sub_alias_wrapper(
     emitted_any = False
     kept_statics: set[str] = set()
     p = sym_prefix
-    for sym, parent_name, off, span_size in aliases:
+    for sym, parent_name, off, span_size, emit_off_override in aliases:
         is_local_static = False
         if is_resident:
             actual_parent = parent_name
@@ -1325,12 +1121,13 @@ def _emit_file_sub_alias_wrapper(
             continue
         if sym in emitted_sub_syms:
             continue
-        emit_off = (
-            off * 2
-            if off > 0 and off % 4 == 0 and df_raw and _is_pointer_table_decl(df_raw, parent_name)
-            else off
-        )
-        rhs = f"{p}{actual_parent}" if emit_off == 0 else f"{p}{actual_parent} + 0x{emit_off:X}"
+        if emit_off_override is not None:
+            emit_off = emit_off_override
+        elif off > 0 and off % 4 == 0 and df_raw and _is_pointer_table_decl(df_raw, parent_name):
+            emit_off = off * 2
+        else:
+            emit_off = off
+        rhs64 = f"{p}{actual_parent}" if emit_off == 0 else f"{p}{actual_parent} + 0x{emit_off:X}"
         if (is_local_static or parent_name in df_statics) and actual_parent not in kept_statics:
             kept_statics.add(actual_parent)
             lines.append(
@@ -1339,7 +1136,15 @@ def _emit_file_sub_alias_wrapper(
             )
         emitted_sub_syms.add(sym)
         emitted_any = True
-        lines.extend(_format_alias_asm(sym, rhs, emit_off, sym_prefix, is_global=True))
+        if emit_off != off:
+            rhs32 = f"{p}{actual_parent}" if off == 0 else f"{p}{actual_parent} + 0x{off:X}"
+            lines.append("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8")
+            lines.extend(_format_alias_asm(sym, rhs64, emit_off, sym_prefix, is_global=True))
+            lines.append("#else")
+            lines.extend(_format_alias_asm(sym, rhs32, off, sym_prefix, is_global=True))
+            lines.append("#endif")
+        else:
+            lines.extend(_format_alias_asm(sym, rhs64, emit_off, sym_prefix, is_global=True))
         emitted_meta[sym] = {
             "image": img,
             "file": df.as_posix(),
@@ -1355,14 +1160,57 @@ def _emit_file_sub_alias_wrapper(
     return wrap.as_posix()
 
 
+def _match_ptr_aliases(
+    ptr_aliases: list[list[int | str]],
+    file_defs: dict[Path, set[str]],
+    parent_spans: list[tuple[int, int, str, Path]],
+    file_raws: dict[Path, str],
+    toml_sizes: dict[str, int],
+    skip_syms: set[str],
+) -> tuple[dict[Path, list[tuple[str, str, int, int, int | None]]], set[str]]:
+    """Resolve manifest ptr_aliases [[addr, sym, parent, index], ...] to defining C files."""
+    per_file: dict[Path, list[tuple[str, str, int, int, int | None]]] = defaultdict(list)
+    matched_syms: set[str] = set()
+    if not ptr_aliases:
+        return per_file, matched_syms
+    owner_by_var: dict[str, Path] = {}
+    for df in sorted(file_defs):
+        for vname in file_defs[df]:
+            owner_by_var.setdefault(vname, df)
+    span_by_parent: dict[tuple[Path, str], int] = {
+        (df, dname): end - da for da, end, dname, df in parent_spans
+    }
+    for row in sorted(ptr_aliases, key=lambda r: (int(r[0]), str(r[1]))):
+        sym = str(row[1])
+        parent = str(row[2])
+        ptr_idx = int(row[3])
+        if sym in skip_syms or sym in matched_syms or ptr_idx < 0:
+            continue
+        df = owner_by_var.get(parent)
+        if df is None:
+            continue
+        ps1_off = ptr_idx * 4
+        emit_off = ptr_idx * 8
+        span_size = span_by_parent.get((df, parent))
+        if span_size is None:
+            span_size = max(
+                toml_sizes.get(parent, 0),
+                _estimate_ps1_decl_size(file_raws[df], parent) or 0,
+                ps1_off + 4,
+            )
+        per_file[df].append((sym, parent, ps1_off, span_size, emit_off))
+        matched_syms.add(sym)
+    return per_file, matched_syms
+
+
 def _match_sub_aliases(
     img: str,
     toml_data: dict[str, int],
     parent_spans: list[tuple[int, int, str, Path]],
     skip_syms: set[str],
     referenced_syms: set[str],
-) -> dict[Path, list[tuple[str, str, int, int]]]:
-    per_file: dict[Path, list[tuple[str, str, int, int]]] = defaultdict(list)
+) -> dict[Path, list[tuple[str, str, int, int, int | None]]]:
+    per_file: dict[Path, list[tuple[str, str, int, int, int | None]]] = defaultdict(list)
     for sym, addr in sorted(toml_data.items()):
         if (
             sym in skip_syms
@@ -1377,7 +1225,7 @@ def _match_sub_aliases(
             if da <= addr < end:
                 if img == "exe/slus_004_22" and dname == "g_AreaLoads":
                     break
-                per_file[df].append((sym, dname, addr - da, end - da))
+                per_file[df].append((sym, dname, addr - da, end - da, None))
                 break
     return per_file
 
@@ -1415,9 +1263,10 @@ def _scan_window_slot_syms(decomp: Path) -> dict[str, int]:
     code_ptrs = _scan_data_named_code_ptrs(decomp)
     slots: dict[str, int] = {}
     for rel in ("src/engine/slus/actor_owner_run_data_2.c", "src/engine/game/00/data.c"):
-        for m in re.finditer(
-            r"\bD_(801[CEFD][0-9A-F]{4})\b", (decomp / rel).read_text(errors="replace")
-        ):
+        path = decomp / rel
+        if not path.is_file():
+            continue
+        for m in re.finditer(r"\bD_(801[CEFD][0-9A-F]{4})\b", path.read_text(errors="replace")):
             addr = int(m[1], 16)
             if addr >= 0x801CE400 and m[0] not in code_ptrs:
                 slots[m[0]] = addr
@@ -1467,32 +1316,58 @@ def write_sub_alias_wrappers(
     emitted_sub_syms: set[str] = set()
     emitted_meta: dict[str, dict] = {}
     file_idx = 0
+    manifest = load_manifest(decomp)
+    manifest_imgs = (
+        {im["id"]: im for im in manifest.get("images", [])} if manifest is not None else {}
+    )
     for img, files in sorted(by_image.items()):
-        subsegments = parse_splat_subsegments(decomp / "config" / img / "splat.yaml")
+        m_img = manifest_imgs.get(img)
+        if m_img is not None and "subsegments" in m_img:
+            subsegments = [
+                (int(s[0]), int(s[1]), str(s[2]), str(s[3])) for s in m_img["subsegments"]
+            ]
+        else:
+            subsegments = parse_splat_subsegments(decomp / "config" / img / "splat.yaml")
         data_subs = [s for s in subsegments if s[2] in (".data", ".rodata", "data")]
         toml_data, toml_sizes, h = _load_image_toml_data(
-            decomp, img_dir, img, files, resident_images, slus_extra, decomp_src
+            decomp, img_dir, img, files, resident_images, slus_extra, decomp_src, m_img
         )
+        ptr_aliases = m_img.get("ptr_aliases", []) if m_img is not None else []
+        ptr_parents = {str(r[2]) for r in ptr_aliases}
         file_defs, file_statics, file_raws, defined_addrs, all_defined = _collect_image_file_defs(
-            files, toml_data, data_subs, sdk, decomp_src
+            files, toml_data, data_subs, sdk, decomp_src, ptr_parents
         )
-        if not defined_addrs:
+        if not defined_addrs and not ptr_aliases:
             continue
         func_addrs = sorted(a for a, _, _ in h.funcs)
-        parent_spans = _compute_parent_spans(
-            defined_addrs, subsegments, func_addrs, file_raws, toml_sizes
+        parent_spans = (
+            _compute_parent_spans(defined_addrs, subsegments, func_addrs, file_raws, toml_sizes)
+            if defined_addrs
+            else []
         )
-        if not parent_spans:
+        if not parent_spans and not ptr_aliases:
             continue
-        per_file_aliases = _match_sub_aliases(
-            img,
-            toml_data,
-            parent_spans,
-            all_defined | skip_global | {n for _, _, n in h.funcs},
-            referenced_syms,
+        base_skip = all_defined | skip_global | {n for _, _, n in h.funcs}
+        ptr_file_aliases, ptr_alias_syms = _match_ptr_aliases(
+            ptr_aliases, file_defs, parent_spans, file_raws, toml_sizes, base_skip
         )
+        per_file_aliases: dict[Path, list[tuple[str, str, int, int, int | None]]] = defaultdict(
+            list
+        )
+        for df, items in ptr_file_aliases.items():
+            per_file_aliases[df].extend(items)
+        if parent_spans:
+            sub_file_aliases = _match_sub_aliases(
+                img,
+                toml_data,
+                parent_spans,
+                base_skip | ptr_alias_syms,
+                referenced_syms,
+            )
+            for df, items in sub_file_aliases.items():
+                per_file_aliases[df].extend(items)
         ov_info = {} if img in resident_images else all_ov_meta.get(img, {})
-        for df, aliases in per_file_aliases.items():
+        for df, aliases in sorted(per_file_aliases.items()):
             file_idx += 1
             include_target = file_overrides.get(df.as_posix(), df.as_posix())
             wrap = _emit_file_sub_alias_wrapper(
@@ -1576,6 +1451,30 @@ def collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:
     return protos
 
 
+_SCRATCHPAD_FIELD_SPANS: tuple[tuple[int, int, str], ...] = (
+    (0x10, 0x14, "area_load_record"),
+    (0x14, 0x34, "vectors"),
+    (0x34, 0x38, "screen"),
+    (0x38, 0x3A, "emit_extent"),
+    (0x3A, 0x3C, "emit_mode"),
+    (0x3C, 0x40, "unk_3C"),
+    (0x40, 0x44, "rim_screen"),
+    (0x44, 0x48, "self"),
+    (0x48, 0x400, "unk_48"),
+)
+
+
+def _resolve_scratchpad_target(off: int) -> tuple[str, int | str]:
+    if off < 0x10:
+        return ("bof3_psx_scratchpad", off)
+    for start, end, field in _SCRATCHPAD_FIELD_SPANS:
+        if off < end:
+            delta = off - start
+            expr = f"offsetof(ScratchPad, {field})" + (f" + 0x{delta:X}" if delta else "")
+            return ("bof3_psx_scratchpad", expr)
+    return ("bof3_psx_scratchpad", off)
+
+
 def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
     """Map a PS1 BSS/arena address to (base_symbol, offset)."""
     if addr in GROWN_SUBFIELD_MAP:
@@ -1589,14 +1488,9 @@ def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
     # Check if addr falls inside MessageState before 0x801490AC (offsets < 0x0C are identical!)
     if 0x801490A0 <= addr < 0x801490AC:
         return ("g_UIMessageState", addr - 0x801490A0)
-    # Check if addr falls inside ScratchPad 0x1F800000..0x1F800400
+    # Check if addr falls inside ScratchPad 0x1F800000..0x1F800400 (portable LP64/LLP64 offsetof)
     if 0x1F800000 <= addr < 0x1F800400:
-        off = addr - 0x1F800000
-        if off >= 0x48:
-            return ("bof3_psx_scratchpad", off + 8)
-        if off >= 0x14:
-            return ("bof3_psx_scratchpad", off + 4)
-        return ("bof3_psx_scratchpad", off)
+        return _resolve_scratchpad_target(addr - 0x1F800000)
     # Arenas 0x80010000..0x80140000
     if 0x80010000 <= addr < 0x80140000:
         return ("bof3_psx_arenas", addr - 0x80010000)
@@ -1633,10 +1527,17 @@ def _scan_spelled_symbols(decomp: Path) -> tuple[dict[str, int], dict[str, int]]
 
 
 def _load_all_toml_data_addrs(decomp: Path) -> dict[str, int]:
-    """Load all non-func symbol addresses from config/symbols/*.toml."""
+    """Load all non-func symbol addresses from port_manifest.json or config/symbols/*.toml."""
+    manifest = load_manifest(decomp)
+    if manifest is not None:
+        out: dict[str, int] = {}
+        for img in manifest.get("images", []):
+            for row in img.get("data", []):
+                out.setdefault(str(row[1]), int(row[0]))
+        return out
     import tomllib
 
-    out: dict[str, int] = {}
+    out = {}
     for p in sorted((decomp / "config/symbols").glob("*.toml")):
         data = tomllib.loads(p.read_text())
         for tbl in data.values():
@@ -1684,7 +1585,7 @@ def _emit_resident_bss_c(
         "/* Verify wire-format POD structs remain PS1-exact on 64-bit. */",
         "DECOMP_STATIC_ASSERT(pod_SaveData, sizeof(SaveData) == 0x10B0);",
         "DECOMP_STATIC_ASSERT(pod_GfxFrame, sizeof(GfxFrame) == 0x90);",
-        "DECOMP_STATIC_ASSERT(pod_EMIStream, sizeof(EMIStream) == 0x50);",
+        "DECOMP_STATIC_ASSERT(pod_EMIStream, sizeof(EMIStream) == 0x32C);",
         "DECOMP_STATIC_ASSERT(pod_POLY_FT4, sizeof(POLY_FT4) == 0x28);",
         "",
         "uint8_t D_80150000;",
@@ -2188,18 +2089,18 @@ def _types_known(ret: str, params: str) -> bool:
 
 def _binding_copy_size(
     addr: int, name: str, sorted_addrs: list[int], addr_index: dict[int, int]
-) -> int:
-    """Compute safe byte size for an overlay window data binding without OOB reads."""
+) -> str:
+    """Compute portable byte-size expression for an overlay window data binding without OOB reads."""
     if name == "g_AreaLoad":
-        return 0x88
+        return "0x88u"
     idx = addr_index[addr]
     ps1_span = sorted_addrs[idx + 1] - addr if idx + 1 < len(sorted_addrs) else 0x88
     if ps1_span <= 0:
         ps1_span = 0x88
-    # Pointer-array tables (Callback[] / script pointer tables) double in size on 64-bit.
+    # Pointer-array tables (Callback[] / script pointer tables) scale with host pointer size.
     if name.endswith(("Handlers", "Scripts")):
-        return min(ps1_span * 2, 0x200)
-    return min(ps1_span, 0x200)
+        return f"std::min<std::size_t>(((0x{ps1_span:X}u / 4u) * sizeof(void*)), 0x200u)"
+    return f"0x{min(ps1_span, 0x200):X}u"
 
 
 def _collect_program_image_entries(
@@ -2244,11 +2145,11 @@ def _collect_program_image_entries(
                 fns.append((a, sz, pref + n, None, static_slots[n]))
         sorted_addrs = sorted({a for a, _ in h.data} | {a for a, _, _ in h.funcs} | {h.code[1]})
         addr_index = {a: i for i, a in enumerate(sorted_addrs)}
-        bindings: list[tuple[str, str | None, int, str | None, str | None]] = []
+        bindings: list[tuple[str, str | None, str, str | None, str | None]] = []
         bound_win_slots: set[str] = set()
         for slot_sym, dptr_sym, dsz_sym in window_bindings:
             bound_win_slots.add(slot_sym)
-            bindings.append((slot_sym, None, 0, dptr_sym, dsz_sym))
+            bindings.append((slot_sym, None, "0u", dptr_sym, dsz_sym))
         for a, n in sorted(h.data):
             if a not in addr_to_win_slot:
                 continue
@@ -2311,6 +2212,7 @@ def _emit_program_images_cpp(
         "// Generated by tools/gen.py; never edit.",
         '#include "engine/images.h"',
         "",
+        "#include <algorithm>",
         "#include <cstddef>",
         "#include <cstdint>",
         "",
@@ -2344,7 +2246,7 @@ def _emit_program_images_cpp(
                 if dptr is not None and dsz is not None:
                     lines.append(f"    {{{dest}, nullptr, 0u, &{dptr}, &{dsz}}},")
                 else:
-                    lines.append(f"    {{{dest}, {src}, 0x{sz:X}u, nullptr, nullptr}},")
+                    lines.append(f"    {{{dest}, {src}, {sz}, nullptr, nullptr}},")
             lines += ["};", ""]
 
     lines.append("const engine::ProgramImage kImages[] = {")

@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-DEFAULT_BINARY = Path("build/linux-x64/src/game/bof3")
+DEFAULT_BINARY = Path("build/linux-x64/bof3")
 DEFAULT_OUT = Path("build/simulate")
 DEFAULT_FRAMES = 1500
 DEFAULT_SHOTS = "650,1040,1480"

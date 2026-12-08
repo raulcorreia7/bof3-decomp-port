@@ -14,7 +14,7 @@ From a clean clone:
 
 ```sh
 make setup      # fetch PsyZ, SDL3, toml++, minicoro, ImGui, and bof3-decomp submodules
-make debug      # build build/linux-x64/src/game/bof3 (playable Debug, -Og -g3)
+make debug      # build build/linux-x64/bof3 (playable Debug, -Og -g3)
 make release    # build Release (-O2 -DNDEBUG)
 make package    # package a standalone release archive under build/linux-x64/dist/
 ```

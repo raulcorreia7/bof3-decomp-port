@@ -48,4 +48,4 @@ memory fault.
 | `log_tail`     | the last 20 lines of the log                                                                     |
 | `artifacts`    | `log`, `vram`, `shots`: paths                                                                    |
 
-`addr2line -f -i -e build/linux-x64/src/game/bof3 ADDR…` names the `stack` addresses.
+`addr2line -f -i -e build/linux-x64/bof3 ADDR…` names the `stack` addresses.

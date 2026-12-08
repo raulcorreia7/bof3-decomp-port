@@ -30,6 +30,10 @@ add_executable(frame_clock_test engine/frame_clock_test.cpp)
 target_link_libraries(frame_clock_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME frame_clock_test COMMAND frame_clock_test)
 
+add_executable(flight_recorder_test engine/flight_recorder_test.cpp)
+target_link_libraries(flight_recorder_test PRIVATE bof3_engine bof3_warnings)
+add_test(NAME flight_recorder_test COMMAND flight_recorder_test)
+
 add_executable(metrics_test engine/metrics_test.cpp)
 target_link_libraries(metrics_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME metrics_test COMMAND metrics_test)

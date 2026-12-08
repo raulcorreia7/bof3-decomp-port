@@ -1,0 +1,15 @@
+id: gpu-no-subsystem-leak
+valid:
+  - |
+    void Present() {
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+invalid:
+  - |
+    void Present() {
+        SDL_PollEvent(&ev);
+    }
+  - |
+    void OnBackground() {
+        Psyz_AudioPause();
+    }

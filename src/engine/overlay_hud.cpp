@@ -256,10 +256,10 @@ void DrawFrametimeHeaderRows(ImDrawList* dl, float x0, float x1, float& y,
                                            metrics.summary.p99_ms, metrics.summary.jitter_ms);
     DrawHudRow(dl, x0, x1, y, "AVG / 1% / P99 / J", stats_val.CStr());
 
-    const auto stage_val =
-        FormatStack<96>("{:.1f} | {:.1f} | {:.1f} ms", metrics.summary.sim_avg_ms,
-                        metrics.summary.gpu_avg_ms, metrics.summary.present_avg_ms);
-    DrawHudRow(dl, x0, x1, y, "SIM / GPU / PRES", stage_val.CStr());
+    const auto stage_val = FormatStack<96>(
+        "{:.1f} | {:.1f} | {:.1f} | {:.1f} ms", metrics.summary.sim_avg_ms,
+        metrics.summary.gpu_avg_ms, metrics.summary.present_avg_ms, metrics.summary.pace_avg_ms);
+    DrawHudRow(dl, x0, x1, y, "SIM/GPU/PRE/PAC", stage_val.CStr());
 }
 
 void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y,

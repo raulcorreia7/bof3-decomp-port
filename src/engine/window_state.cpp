@@ -1,6 +1,7 @@
 #include "window_state.h"
 
 #include "psx/backend.h"
+#include "psx/host_platform.h"
 
 #include "engine/options.h"
 #include <SDL3/SDL_events.h>
@@ -97,6 +98,10 @@ bool IsNormalWindow(SDL_Window* window)
 WindowController::~WindowController()
 {
     Flush();
+    if (m_installed)
+    {
+        psx::SetHostEventListener(psx::HostEventPriority::Window, nullptr, nullptr);
+    }
     if (s_active_window == this)
     {
         s_active_window = nullptr;
@@ -168,18 +173,10 @@ void WindowController::OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     self->ApplyInitialWindowSize(window);
 }
 
-void WindowController::OnSdlEvent(const SDL_Event* event)
+void WindowController::OnSdlEvent(const SDL_Event* event, void* userdata)
 {
-    WindowController* self = s_active_window;
-    if (self == nullptr)
-    {
-        return;
-    }
-    if (self->m_prev_event_cb != nullptr)
-    {
-        self->m_prev_event_cb(event);
-    }
-    if (event == nullptr)
+    auto* self = static_cast<WindowController*>(userdata);
+    if (self == nullptr || event == nullptr)
     {
         return;
     }
@@ -225,7 +222,7 @@ void WindowController::Install(std::filesystem::path settings_file, unsigned sav
     m_dirty = false;
     s_active_window = this;
     m_prev_init_cb = psx::SetOverlayGpuInitCallback(&WindowController::OnGpuInit);
-    m_prev_event_cb = psx::SetOverlaySdlEventCallback(&WindowController::OnSdlEvent);
+    psx::SetHostEventListener(psx::HostEventPriority::Window, &WindowController::OnSdlEvent, this);
     m_prev_destroy_cb = psx::SetOverlayDestroyCallback(&WindowController::OnDestroy);
 }
 

@@ -55,6 +55,7 @@ if(BOF3_HAS_SDL)
         gpu_sdl3_draw.cpp
         gpu_sdl3_present.cpp
         gpu_sdl3_vram.cpp
+        host_platform.cpp
         kernel.cpp
         movie.cpp
         psyq_ext.cpp
@@ -64,6 +65,7 @@ if(BOF3_HAS_SDL)
         APPEND _psx_headers
         audio.h
         backend.h
+        host_platform.h
         kernel.h
         movie.h
         psyq_ext.h

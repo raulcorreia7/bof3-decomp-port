@@ -1,6 +1,7 @@
 #include "input_state.h"
 
 #include "psx/backend.h"
+#include "psx/host_platform.h"
 
 #include "core/log.h"
 #include "core/strings.h"
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -255,6 +257,9 @@ void InputManager::AddGamepad(std::uint32_t id)
     std::string name = raw_name != nullptr ? raw_name : "Gamepad";
     core::Log::Info("input", "gamepad connected: \"{}\"", name);
     m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
+    PadDeviceState initial_state{};
+    MergeGamepad(pad, initial_state);
+    m_router.SuppressCurrentHeld(0U, initial_state);
 }
 
 void InputManager::RemoveGamepad(std::uint32_t id)
@@ -276,18 +281,10 @@ void InputManager::RemoveGamepad(std::uint32_t id)
     }
 }
 
-void InputManager::OnSdlEvent(const SDL_Event* event)
+void InputManager::OnSdlEvent(const SDL_Event* event, void* userdata)
 {
-    InputManager* self = s_active_input;
-    if (self == nullptr)
-    {
-        return;
-    }
-    if (self->m_prev_event_cb != nullptr)
-    {
-        self->m_prev_event_cb(event);
-    }
-    if (!self->m_active || event == nullptr)
+    auto* self = static_cast<InputManager*>(userdata);
+    if (self == nullptr || !self->m_active || event == nullptr)
     {
         return;
     }
@@ -404,7 +401,7 @@ void InputManager::Install(std::filesystem::path file)
         }
         SDL_free(ids);
     }
-    m_prev_event_cb = psx::SetOverlaySdlEventCallback(&InputManager::OnSdlEvent);
+    psx::SetHostEventListener(psx::HostEventPriority::Input, &InputManager::OnSdlEvent, this);
 
     if (m_file.empty())
     {
@@ -419,6 +416,7 @@ void InputManager::Close()
 {
     if (s_active_input == this)
     {
+        psx::SetHostEventListener(psx::HostEventPriority::Input, nullptr, nullptr);
         SharedDiskWorker().WatchFile({});
         s_active_input = nullptr;
     }
@@ -468,6 +466,19 @@ int InputManager::ConnectedGamepadCount() const
         }
     }
     return count;
+}
+
+std::size_t InputManager::CopyGamepadHandles(std::span<SDL_Gamepad*> out) const noexcept
+{
+    std::size_t written = 0U;
+    for (std::size_t i = 0; i < m_pad_count && written < out.size(); ++i)
+    {
+        if (m_pads[i].pad != nullptr && SDL_GamepadConnected(m_pads[i].pad))
+        {
+            out[written++] = m_pads[i].pad;
+        }
+    }
+    return written;
 }
 
 RouterOutput InputManager::PollRouter()

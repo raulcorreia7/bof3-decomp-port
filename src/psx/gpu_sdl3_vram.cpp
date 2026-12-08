@@ -439,32 +439,16 @@ void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h
 void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
                         const SDL_Rect& src_r, int dst_x, int dst_y)
 {
-    const SDL_Rect dst_r{dst_x, dst_y, src_r.w, src_r.h};
-    if (!RectsIntersect(src_r, dst_r))
-    {
-        const SDL_GPUTextureLocation src{
-            target, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y), 0};
-        const SDL_GPUTextureLocation bounce{
-            staging, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y), 0};
-        const SDL_GPUTextureLocation dst{
-            target, 0, 0, static_cast<Uint32>(dst_x), static_cast<Uint32>(dst_y), 0};
-        SDL_CopyGPUTextureToTexture(copy, &src, &bounce, static_cast<Uint32>(src_r.w),
-                                    static_cast<Uint32>(src_r.h), 1, false);
-        SDL_CopyGPUTextureToTexture(copy, &bounce, &dst, static_cast<Uint32>(src_r.w),
-                                    static_cast<Uint32>(src_r.h), 1, false);
-        return;
-    }
-    for (int row = 0; row < src_r.h; ++row)
-    {
-        const SDL_GPUTextureLocation src{
-            target, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y + row), 0};
-        const SDL_GPUTextureLocation bounce{
-            staging, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y + row), 0};
-        const SDL_GPUTextureLocation dst{
-            target, 0, 0, static_cast<Uint32>(dst_x), static_cast<Uint32>(dst_y + row), 0};
-        SDL_CopyGPUTextureToTexture(copy, &src, &bounce, static_cast<Uint32>(src_r.w), 1, 1, false);
-        SDL_CopyGPUTextureToTexture(copy, &bounce, &dst, static_cast<Uint32>(src_r.w), 1, 1, false);
-    }
+    const SDL_GPUTextureLocation src{
+        target, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y), 0};
+    const SDL_GPUTextureLocation bounce{
+        staging, 0, 0, static_cast<Uint32>(src_r.x), static_cast<Uint32>(src_r.y), 0};
+    const SDL_GPUTextureLocation dst{
+        target, 0, 0, static_cast<Uint32>(dst_x), static_cast<Uint32>(dst_y), 0};
+    SDL_CopyGPUTextureToTexture(copy, &src, &bounce, static_cast<Uint32>(src_r.w),
+                                static_cast<Uint32>(src_r.h), 1, false);
+    SDL_CopyGPUTextureToTexture(copy, &bounce, &dst, static_cast<Uint32>(src_r.w),
+                                static_cast<Uint32>(src_r.h), 1, false);
 }
 
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,

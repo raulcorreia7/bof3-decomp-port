@@ -267,7 +267,9 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         m_registry->SetPendingTransferImage(std::nullopt);
         m_registry->NotifyChanged();
     }
-    return 1;
+    // Let EMI_SectorCopy populate bof3_overlay_bss so overlay .rodata/.data tables
+    // (strings, sprite runs, UI labels) stay intact alongside native C bindings.
+    return 0;
 }
 
 bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::DiscSource& disc,

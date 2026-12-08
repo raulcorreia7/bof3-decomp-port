@@ -1,6 +1,7 @@
 #include "psx/backend.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
+#include "psx/host_platform.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/override_disc.h"
@@ -11,6 +12,7 @@
 #include "audio_out.h"
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/profile.h"
 #include "engine/digest_log.h"
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
@@ -781,15 +783,19 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
     return plan.vblanks;
 }
 
-FrameSample CaptureFrameSample(float total_ms, float sim_ms, float present_ms, unsigned vblanks)
+FrameSample CaptureFrameSample(float total_ms, float sim_ms, float present_wall_ms, float pace_ms,
+                               unsigned vblanks)
 {
     const psx::VideoStats vs = psx::GetVideoStats();
     const psx::AudioStats as = psx::GetAudioStats();
+    const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
+    const float present_overhead_ms = std::max(0.0F, present_wall_ms - gpu_ms);
     return FrameSample{
         .total_ms = total_ms,
         .sim_ms = sim_ms,
-        .gpu_ms = static_cast<float>(vs.draw_time_ms),
-        .present_ms = present_ms,
+        .gpu_ms = gpu_ms,
+        .present_ms = present_overhead_ms,
+        .pace_ms = pace_ms,
         .audio_fill_ms = as.ring_fill_ms,
         .spu_pull_us = as.spu_pull_us,
         .vblanks = vblanks,
@@ -811,16 +817,20 @@ FrameSample PresentPacedFrame(FrameClock& clock, const StepPlan& plan, bool unca
 {
     const auto present_start = std::chrono::steady_clock::now();
     psx::PresentDisplay();
+    const auto present_end = std::chrono::steady_clock::now();
     PaceDisplayIfNeeded(clock, plan, uncapped_ff, sim_start);
     const auto after_tp = std::chrono::steady_clock::now();
     const auto total_ms = static_cast<float>(
         std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
     const auto sim_ms = static_cast<float>(
         std::chrono::duration<double, std::milli>(present_start - sim_start).count());
-    const auto present_ms = static_cast<float>(
-        std::chrono::duration<double, std::milli>(after_tp - present_start).count());
+    const auto present_wall_ms = static_cast<float>(
+        std::chrono::duration<double, std::milli>(present_end - present_start).count());
+    const auto pace_ms = static_cast<float>(
+        std::chrono::duration<double, std::milli>(after_tp - present_end).count());
     prev_frame_tp = after_tp;
-    return CaptureFrameSample(total_ms, sim_ms, present_ms, vblanks);
+    BOF3_FRAME_MARK();
+    return CaptureFrameSample(total_ms, sim_ms, present_wall_ms, pace_ms, vblanks);
 }
 
 std::int64_t PacedClockDeltaNs(bool first_frame, const FrameClock& clock,
@@ -844,22 +854,37 @@ void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_rest
     }
 }
 
+void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latched_port1, Pads& pads,
+                          std::chrono::steady_clock::time_point& prev_clock_tp,
+                          std::chrono::steady_clock::time_point& prev_frame_tp)
+{
+    clock.SetPaused(true);
+    clock.Reset();
+    latched_port1 = 0U;
+    pads = Pads{};
+    app.overlay.StepPaused();
+    prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
+}
+
 void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     Pads pads;
+    std::uint16_t latched_port1 = 0U;
     bool first_frame = true;
     bool suspend_restore_pending = true;
     auto prev_clock_tp = std::chrono::steady_clock::now();
     auto prev_frame_tp = prev_clock_tp;
     while (!psx::QuitRequested())
     {
+        psx::PollHostEvents();
+        if (psx::QuitRequested())
+        {
+            break;
+        }
         if (app.overlay.IsPaused())
         {
-            clock.SetPaused(true);
-            clock.Reset();
-            app.overlay.StepPaused();
-            prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
+            StepPausedPacedFrame(app, clock, latched_port1, pads, prev_clock_tp, prev_frame_tp);
             continue;
         }
         clock.SetPaused(false);
@@ -884,7 +909,10 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         MaybeRestoreSuspendState(app, machine, suspend_restore_pending);
         const FrameSample sample =
             PresentPacedFrame(clock, plan, uncapped_ff, vblanks, sim_start, prev_frame_tp);
-        pads = AfterVBlank(app, step, true, sample);
+        const Pads sampled = AfterVBlank(app, step, true, sample);
+        latched_port1 = step.presented ? sampled.port1
+                                       : static_cast<std::uint16_t>(latched_port1 | sampled.port1);
+        pads = Pads{.port1 = latched_port1};
         LogFirstFrame(first_frame, step.presented, started);
     }
 }

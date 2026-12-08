@@ -244,6 +244,8 @@ public:
 
     void SetLayer(InputLayer layer);
 
+    void SuppressCurrentHeld(std::uint32_t keyboard_action_mask, const PadDeviceState& pad);
+
     [[nodiscard]] InputLayer Layer() const { return m_layer; }
 
     [[nodiscard]] RouterOutput Update(std::uint32_t keyboard_action_mask,

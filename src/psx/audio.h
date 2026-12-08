@@ -14,4 +14,6 @@ void PumpAudioVBlank(unsigned ff_substeps = 1U);
 
 void ArmAudioSmoothRamp();
 
+void ShutdownAudio();
+
 }

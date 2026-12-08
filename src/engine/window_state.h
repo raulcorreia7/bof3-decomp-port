@@ -26,7 +26,7 @@ public:
 
 private:
     static void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device);
-    static void OnSdlEvent(const SDL_Event* event);
+    static void OnSdlEvent(const SDL_Event* event, void* userdata);
     static void OnDestroy();
 
     void ApplyInitialWindowSize(SDL_Window* window);
@@ -45,7 +45,6 @@ private:
     bool m_initialized = false;
     bool m_dirty = false;
     psx::OverlayGpuInitFn m_prev_init_cb = nullptr;
-    psx::OverlaySdlEventFn m_prev_event_cb = nullptr;
     psx::OverlayDestroyFn m_prev_destroy_cb = nullptr;
 };
 

@@ -25,6 +25,7 @@ set(BOF3_GAME "AUTO" CACHE STRING "Build the game from the decomp: AUTO, ON, or 
 set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
+option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
 
 include(CTest)
@@ -147,6 +148,11 @@ endif()
 
 # 4 flat layers: core -> psx -> engine -> game
 add_subdirectory(src/core)
+if(BOF3_TRACY)
+    find_package(Tracy REQUIRED)
+    target_compile_definitions(bof3_core PUBLIC BOF3_ENABLE_TRACY=1)
+    target_link_libraries(bof3_core PUBLIC Tracy::TracyClient)
+endif()
 add_subdirectory(src/psx)
 add_subdirectory(src/engine)
 add_subdirectory(src/game)

@@ -405,6 +405,27 @@ void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionC
     }
 }
 
+std::uint16_t
+EvalRawGameButtons(const std::array<std::vector<PadChord>, kInputActionCount>& pad_chords,
+                   const std::array<bool, kPadTokenCount>& tokens,
+                   const std::array<bool, kPadTokenCount>& hidden,
+                   std::uint32_t keyboard_action_mask)
+{
+    auto raw_game = static_cast<std::uint16_t>(keyboard_action_mask & kLow16Mask);
+    for (std::size_t i = 0; i < kPadButtonCount; ++i)
+    {
+        for (const PadChord& chord : pad_chords[i])
+        {
+            if (ChordMatches(chord, tokens, true) && !ChordMatches(chord, hidden, false))
+            {
+                raw_game = static_cast<std::uint16_t>(raw_game | (1U << i));
+                break;
+            }
+        }
+    }
+    return raw_game;
+}
+
 std::uint16_t CancelOpposites(std::uint16_t pressed)
 {
     constexpr std::uint16_t kUpDown = (1U << static_cast<std::size_t>(PadButton::Up)) |
@@ -510,6 +531,18 @@ void InputRouter::SetLayer(InputLayer layer)
     m_layer = layer;
 }
 
+void InputRouter::SuppressCurrentHeld(std::uint32_t keyboard_action_mask, const PadDeviceState& pad)
+{
+    const auto tokens = EvaluatePadTokens(pad, m_sticks);
+    std::uint32_t shell_active = keyboard_action_mask & ~((1U << kPadButtonCount) - 1U);
+    std::array<bool, kPadTokenCount> hidden{};
+    CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
+    const std::uint16_t raw_game =
+        EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
+    m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits | raw_game);
+    m_prev_shell |= shell_active;
+}
+
 RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDeviceState& pad)
 {
     const auto tokens = EvaluatePadTokens(pad, m_sticks);
@@ -517,18 +550,7 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
     std::array<bool, kPadTokenCount> hidden{};
     CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
 
-    auto raw_game = static_cast<std::uint16_t>(keyboard_action_mask & kLow16Mask);
-    for (std::size_t i = 0; i < kPadButtonCount; ++i)
-    {
-        for (const PadChord& chord : m_pad_chords[i])
-        {
-            if (ChordMatches(chord, tokens, true) && !ChordMatches(chord, hidden, false))
-            {
-                raw_game = static_cast<std::uint16_t>(raw_game | (1U << i));
-                break;
-            }
-        }
-    }
+    std::uint16_t raw_game = EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
     raw_game = CancelOpposites(raw_game);
     m_last_raw_game_bits = raw_game;
 

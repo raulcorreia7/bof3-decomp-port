@@ -122,6 +122,7 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
     double sim_sum = 0.0;
     double gpu_sum = 0.0;
     double present_sum = 0.0;
+    double pace_sum = 0.0;
     double spu_sum = 0.0;
     std::uint64_t vblank_sum = 0U;
     out.min_ms = SampleAt(0U).total_ms;
@@ -134,6 +135,7 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
         sim_sum += static_cast<double>(s.sim_ms);
         gpu_sum += static_cast<double>(s.gpu_ms);
         present_sum += static_cast<double>(s.present_ms);
+        pace_sum += static_cast<double>(s.pace_ms);
         spu_sum += static_cast<double>(s.spu_pull_us);
         vblank_sum += s.vblanks;
         out.min_ms = std::min(out.min_ms, s.total_ms);
@@ -151,6 +153,7 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
     out.sim_avg_ms = static_cast<float>(sim_sum / count_d);
     out.gpu_avg_ms = static_cast<float>(gpu_sum / count_d);
     out.present_avg_ms = static_cast<float>(present_sum / count_d);
+    out.pace_avg_ms = static_cast<float>(pace_sum / count_d);
     out.spu_avg_us = static_cast<float>(spu_sum / count_d);
     out.jitter_ms = ComputeJitterMs(totals, m_count, avg_d);
     FillPercentiles(totals, m_count, out);

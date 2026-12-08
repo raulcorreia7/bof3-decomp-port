@@ -45,6 +45,8 @@ typedef struct {
     unsigned char lsb;
     unsigned char has_msb;
     unsigned char has_lsb;
+    unsigned char loop_count;
+    unsigned char has_loop_count;
 } SeqNrpnState;
 
 static SeqNrpnState s_nrpn[32][16];
@@ -166,6 +168,8 @@ void _SsInit(void) {
             s_nrpn[j][i].lsb = 0;
             s_nrpn[j][i].has_msb = 0;
             s_nrpn[j][i].has_lsb = 0;
+            s_nrpn[j][i].loop_count = 0;
+            s_nrpn[j][i].has_loop_count = 0;
             s_damper_mask[j][i] = 0;
         }
     }
@@ -434,8 +438,27 @@ void _SsContNrpn1(short access, short seq, unsigned char value) {
     if (value == NRPN_LOOP_START) {
         score->loop_pos = score->seq_ptr;
         score->unk21 = 0;
+        if (access >= 0 && access < 32 && seq >= 0 && seq < 16) {
+            s_nrpn[access][seq].has_loop_count = 0;
+        }
     } else if (value == NRPN_LOOP_END) {
-        Rewind(score);
+        if (access >= 0 && access < 32 && seq >= 0 && seq < 16 &&
+            s_nrpn[access][seq].has_loop_count) {
+            unsigned char count = s_nrpn[access][seq].loop_count;
+            if (count == 0) {
+                return;
+            }
+            if (count < 127) {
+                count--;
+                s_nrpn[access][seq].loop_count = count;
+                if (count == 0) {
+                    return;
+                }
+            }
+            score->seq_ptr = score->loop_pos;
+        } else {
+            Rewind(score);
+        }
     }
 }
 
@@ -458,7 +481,7 @@ void _SsContDamper(short access, short seq, unsigned char value) {
     }
     if (value >= 64) {
         s_damper_mask[access][seq] |= (unsigned short)(1u << channel);
-        _svm_damper = 1;
+        _svm_damper = 2;
         return;
     }
     s_damper_mask[access][seq] &= (unsigned short)~(1u << channel);
@@ -490,7 +513,8 @@ void _SsContDataEntry(short access, short seq, unsigned char value) {
     st = &s_nrpn[access][seq];
     if (st->has_msb) {
         if (st->msb == NRPN_LOOP_START) {
-            score->l_count = (value == 127) ? SSPLAY_INFINITY : value;
+            st->loop_count = value;
+            st->has_loop_count = 1;
             score->unk21 = 0;
         } else if (st->msb == NRPN_MARK_CALLBACK) {
             if (_SsMarkCallback[access][seq] != NULL) {

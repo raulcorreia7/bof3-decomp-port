@@ -50,13 +50,13 @@
 #define CC_MAINVOL 3
 #define CC_PANPOT 4
 #define CC_EXPRESSION 5
-#define CC_DAMPER 6
-#define CC_NRPN1 7
-#define CC_NRPN2 8
-#define CC_RPN1 9
-#define CC_RPN2 10
-#define CC_EXTERNAL 11
-#define CC_RESETALL 12
+#define CC_DAMPER 5
+#define CC_NRPN1 6
+#define CC_NRPN2 7
+#define CC_RPN1 8
+#define CC_RPN2 9
+#define CC_EXTERNAL 10
+#define CC_RESETALL 11
 
 typedef struct VabHdr
 {

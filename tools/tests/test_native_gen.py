@@ -1063,6 +1063,93 @@ class SubAliasBoundsTests(unittest.TestCase):
         self.assertNotIn("g_BattleSelections", mut)
         self.assertNotIn("s_PortConst", mut)
 
+    def test_no_leaked_grown_subfields_guard_and_manifest_audit(self) -> None:
+        # Guard must reject any flat-slab alias falling inside a GROWN_GLOBALS range.
+        with self.assertRaises(RuntimeError) as ctx:
+            native_gen._check_no_leaked_grown_subfields([("D_80148355", "bof3_slus_bss_1", 0x8355)])
+        self.assertIn("D_80148355", str(ctx.exception))
+        self.assertIn("g_UIPanelTasks", str(ctx.exception))
+
+        # Guard passes when alias targets the grown struct or sits outside GROWN_GLOBALS.
+        native_gen._check_no_leaked_grown_subfields(
+            [
+                ("D_80148355", "g_UIPanelTasks", "sizeof(MenuPanelTask) + 0x1"),
+                ("D_801481B8", "bof3_slus_bss_1", 0x81B8),
+            ]
+        )
+
+        # Spot-check structured stride & offsetof resolution across grown globals.
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148330),
+            ("g_UIPanelTasks", 0),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148355),
+            ("g_UIPanelTasks", "sizeof(MenuPanelTask) + 0x1"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148350),
+            ("g_UIPanelTasks", "offsetof(MenuPanelTask, item_table)"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80142F94),
+            (
+                "g_AreaCellPacketLists",
+                "90 * sizeof(AreaCellPacketList) + offsetof(AreaCellPacketList, tail)",
+            ),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80143BB4),
+            ("g_SysThreads", "offsetof(Thread, tail) + 0x2C"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80146386),
+            ("g_Battle", "offsetof(BattleState, target_selector) + 0x2"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80146888 + 0x98 + 0x5C, use_g_actors=True),
+            ("g_Actors", "sizeof(Actor) + offsetof(Actor, script_pc) + 0x4"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80143FC8 + 0x74 + 0x4C),
+            ("g_SpawnedActors", "sizeof(SpawnedActor) + offsetof(SpawnedActor, sprite_section)"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801490C5),
+            ("g_UIMessageState", "offsetof(MessageState, phase) + 0xD"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801EB4E8),
+            ("g_BattleCurrentEnemy", 0),
+        )
+        # D_801481B8 (MATRIX) is after D_80147CFC[101], not inside it.
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801481B8),
+            ("bof3_slus_bss_1", 0x81B8),
+        )
+
+        # Full real-manifest zero-leak audit across every known symbol address.
+        decomp = ROOT / "third_party" / "bof3-decomp"
+        manifest = gen_units.load_manifest(decomp)
+        if manifest is None:
+            return
+        all_addrs = native_gen._load_all_toml_data_addrs(decomp)
+        spelled_d, _ = native_gen._scan_spelled_symbols(decomp)
+        manifest_aliases = {
+            str(row["symbol"]): int(row["addr"])
+            for row in manifest.get("aliases", {}).values()
+            if row.get("symbol")
+        }
+        combined = {**all_addrs, **spelled_d, **manifest_aliases}
+        grown_list = native_gen._grown_globals_for_manifest(manifest)
+        use_g_actors = any(cname == "g_Actors" for _, _, cname, _ in grown_list)
+        alias_entries: list[tuple[str, str, int | str]] = []
+        for sym, addr in sorted(combined.items()):
+            target = native_gen._resolve_bss_target(addr, use_g_actors=use_g_actors)
+            if target is not None:
+                alias_entries.append((sym, target[0], target[1]))
+        native_gen._check_no_leaked_grown_subfields(alias_entries, grown_globals=grown_list)
+
 
 if __name__ == "__main__":
     unittest.main()

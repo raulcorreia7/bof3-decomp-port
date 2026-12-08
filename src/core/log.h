@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -30,6 +32,7 @@ struct Log
     static std::filesystem::path Path();
     static void Flush();
     static void Close();
+    static std::size_t CopyTailUnsafe(std::span<char> out) noexcept;
     static void Write(Level level, std::string_view category, std::string_view message);
 
     template <typename... Args>

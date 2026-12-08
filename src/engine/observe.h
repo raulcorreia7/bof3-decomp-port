@@ -34,6 +34,7 @@ public:
                AudioRecorder* audio_out = nullptr, DigestLogger* digest_log = nullptr);
     void OnFrame();
     void OnImagesChanged(const OverlayRegistry& registry);
+    void SetHangStack(std::span<const std::uintptr_t> stack);
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
 
@@ -49,7 +50,6 @@ private:
     void WriteShot(std::int64_t frame);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJson(int status, const char* reason) const;
-    static void WatchdogLoop(SessionObserver* self);
 
     const Options* m_options = nullptr;
     std::span<const ProgramImage> m_images;

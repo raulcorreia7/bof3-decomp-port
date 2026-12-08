@@ -140,8 +140,10 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x8014828C, 40 * 0x04, "g_AreaGridActors", "sptr g_AreaGridActors[40];"),
     (0x80148330, 22 * 0x24, "g_UIPanelTasks", "MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];"),
     (0x80148648, 0x04, "g_UIPanelCurrent", "MenuPanelTask* g_UIPanelCurrent;"),
+    (0x80148A50, 1376, "D_80148A50", "u8 D_80148A50[SND_SEQ_STATE_SIZE];"),
     (0x801490A0, 0x30, "g_UIMessageState", "MessageState g_UIMessageState;"),
     (0x8014931C, 0x0C, "g_AreaMap", "AreaMap g_AreaMap;"),
+    (0x8018E268, 1376, "D_8018E268", "u8 D_8018E268[SND_SEQ_STATE_SIZE];"),
     # Battle overlay shared BSS globals
     (0x801EB4D8, 0x04, "g_BattleActorTurn", "BattleTurn* g_BattleActorTurn;"),
     (0x801EB4DC, 0x04, "D_801EB4DC", "void* D_801EB4DC;"),

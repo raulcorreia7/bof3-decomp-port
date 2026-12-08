@@ -1,5 +1,6 @@
 set(_engine_sources
     disk_worker.cpp
+    flight_recorder.cpp
     frame_clock.cpp
     keybindings.cpp
     metrics.cpp
@@ -11,6 +12,7 @@ set(_engine_sources
 
 set(_engine_headers
     disk_worker.h
+    flight_recorder.h
     frame_clock.h
     game.h
     images.h

@@ -129,10 +129,10 @@ check:
 	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; fi
 
 slice: build
-	BUILD_DIR=$(BUILD_DIR) tools/slice.sh
+	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3 --out $(BUILD_DIR)/observe/slice
 
 soak: build
-	BUILD_DIR=$(BUILD_DIR) tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)
+	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 
 doctor:
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"

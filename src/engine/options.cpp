@@ -71,7 +71,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 42> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 45> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -102,6 +102,9 @@ constexpr std::array<OptionSpec, 42> kOptionSpecs = {{
     {"--digest-log", 1, SetPath<&Options::digest_log>},
     {"--crash-dir", 1, SetPath<&Options::crash_dir>},
     {"--record-input", 1, SetPath<&Options::record_input>},
+    {"--load-snapshot", 1, SetPath<&Options::load_snapshot>},
+    {"--save-snapshot", 1, SetPath<&Options::save_snapshot>},
+    {"--sim-setup", 1, SetPath<&Options::sim_setup>},
     {"--hang-timeout", 1, [](Options& o, std::span<const char* const> a)
      { o.hang_timeout = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--log-level", 1, [](Options& o, std::span<const char* const> a) { o.log_level = a[0]; }},
@@ -426,6 +429,10 @@ constexpr HelpLine kHelp[] = {
     {"--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles"},
     {"--record-input FILE", "Developer",
      "Save the session's VBlank pad input script on clean exit"},
+    {"--load-snapshot FILE", "Developer", "Restore a snapshot file right after boot"},
+    {"--save-snapshot FILE", "Developer", "Write a snapshot file on clean exit"},
+    {"--sim-setup FILE", "Developer",
+     "Apply a TOML simulation setup file after boot (non-Release builds only)"},
     {"--hang-timeout N", "Developer",
      "Seconds without a VBlank before dumping a hang bundle (default: 20, 0 disables)"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},

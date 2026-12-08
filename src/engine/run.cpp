@@ -29,6 +29,7 @@
 #include "engine/save_cli.h"
 #include "engine/save_states.h"
 #include "engine/sdl_input.h"
+#include "engine/sim_setup.h"
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
@@ -157,8 +158,12 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
 struct Session
 {
     const Game* game = nullptr;
+    const Machine* machine = nullptr;
     Options options;
     Settings settings;
+    SimSetup sim_setup;
+    bool load_snapshot_pending = false;
+    bool sim_setup_pending = false;
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
@@ -186,10 +191,33 @@ struct Session
 
 Session* s_session = nullptr;
 
+void TryWriteSaveSnapshot(const Session& app, int status)
+{
+    if (status != 0 || app.options.save_snapshot.empty() || app.machine == nullptr ||
+        !app.machine->CanSnapshot())
+    {
+        return;
+    }
+    std::vector<std::uint8_t> bytes;
+    if (app.machine->CaptureSnapshotBytes(bytes) != psx::SnapshotError::Ok)
+    {
+        core::Log::Warn("snapshot", "failed to capture snapshot for \"{}\"",
+                        app.options.save_snapshot.string());
+        return;
+    }
+    std::string error;
+    if (!core::WriteFileAtomic(app.options.save_snapshot, bytes, &error))
+    {
+        core::Log::Warn("snapshot", "cannot write \"{}\": {}", app.options.save_snapshot.string(),
+                        error);
+    }
+}
+
 void Shutdown(int status, const char* why)
 {
     if (s_session != nullptr)
     {
+        TryWriteSaveSnapshot(*s_session, status);
         s_session->flight.Stop();
         s_session->overlay.Close();
     }
@@ -318,6 +346,11 @@ Pads AfterVBlank(Session& app, const VBlankStep& step, bool display_presented,
     app.spu_log.Advance();
     if (step.presented)
     {
+        if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
+            step.frame >= app.options.frames)
+        {
+            TryWriteSaveSnapshot(app, 0);
+        }
         app.observer.OnFrame();
         std::int64_t& frames_left = app.options.dump_after;
         if (frames_left > 0)
@@ -676,6 +709,33 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
+void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
+{
+    if (app.load_snapshot_pending && machine.CanSnapshot())
+    {
+        app.load_snapshot_pending = false;
+        const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
+        psx::SnapshotArchive archive;
+        if (!bytes || psx::SnapshotArchive::Parse(*bytes, archive) != psx::SnapshotError::Ok ||
+            machine.RestoreSnapshot(archive) != psx::SnapshotError::Ok)
+        {
+            core::Log::Error("snapshot", "failed to restore snapshot \"{}\"",
+                             app.options.load_snapshot.string());
+            Shutdown(1, "failed to restore snapshot");
+        }
+    }
+    if (!app.load_snapshot_pending && app.sim_setup_pending && machine.CanSnapshot())
+    {
+        app.sim_setup_pending = false;
+        if (app.game->sim_setup == nullptr || !app.game->sim_setup->Apply(app.sim_setup))
+        {
+            core::Log::Error("sim", "failed to apply simulation setup \"{}\"",
+                             app.options.sim_setup.string());
+            Shutdown(1, "failed to apply simulation setup");
+        }
+    }
+}
+
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
 {
     if (!step.presented || step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
@@ -702,6 +762,10 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     {
         app.flight.RecordVBlank(machine.VSync(), pads.port1);
         step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), substeps);
+        if (step.running)
+        {
+            MaybeApplyStartSnapshotAndSimSetup(app, machine);
+        }
         app.flight.NoteFrame(step.frame);
         if (app.digest_log.IsOpen() && step.running)
         {
@@ -991,6 +1055,26 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
     });
 }
 
+bool PrepareInitialSimOptions(Session& app)
+{
+    if (!app.options.load_snapshot.empty())
+    {
+        app.load_snapshot_pending = true;
+    }
+    if (app.options.sim_setup.empty())
+    {
+        return true;
+    }
+    std::string sim_err;
+    if (!LoadSimSetupToml(app.options.sim_setup, app.sim_setup, sim_err))
+    {
+        core::Log::Error("sim", "cannot read \"{}\": {}", app.options.sim_setup.string(), sim_err);
+        return false;
+    }
+    app.sim_setup_pending = app.sim_setup.Active();
+    return true;
+}
+
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
@@ -1026,7 +1110,13 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
+    if (!PrepareInitialSimOptions(app))
+    {
+        return kUsageExitCode;
+    }
+    app.machine = machine.get();
     RunGame(app, *machine, started);
+    app.machine = nullptr;
     TrySaveSuspendState(app, *machine);
     Shutdown(0, "the game returned");
     return 0;

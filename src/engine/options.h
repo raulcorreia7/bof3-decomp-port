@@ -61,6 +61,9 @@ struct Options
     std::filesystem::path digest_log;
     std::filesystem::path crash_dir;
     std::filesystem::path record_input;
+    std::filesystem::path load_snapshot;
+    std::filesystem::path save_snapshot;
+    std::filesystem::path sim_setup;
     int hang_timeout = kDefaultHangTimeoutSec;
 };
 

@@ -262,6 +262,7 @@ GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
     0x80147A90: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.y)"),
     # PanelSortItem[108] (D_80147CFC at 0x80147CFC)
     0x80147D08: ("D_80147CFC", "sizeof(PanelSortItem)"),
+    0x80147D0C: ("D_80147CFC", "sizeof(PanelSortItem) + offsetof(PanelSortItem, z)"),
     # MenuPanelTask[22]
     0x80148334: ("g_UIPanelTasks", "0x04"),
     0x8014833A: ("g_UIPanelTasks", "0x0A"),

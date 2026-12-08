@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBCD_H
-#define BOF3_COMPAT_PSYQ_LIBCD_H
+#ifndef PSYQ_LIBCD_H
+#define PSYQ_LIBCD_H
 
 #include "_abi.h"
 
@@ -86,15 +86,15 @@ typedef struct
 
 typedef void (*CdlCB)(uint8_t status, uint8_t* result);
 
-BOF3_PSYQ_ASSERT_SIZE(CdlLOC, CdlLOC, 4);
-BOF3_PSYQ_ASSERT_SIZE(CdlFILTER, CdlFILTER, 4);
-BOF3_PSYQ_ASSERT_SIZE(CdlFILE, CdlFILE, 24);
-BOF3_PSYQ_ASSERT_SIZE(CdlATV, CdlATV, 4);
+PSYQ_ASSERT_SIZE(CdlLOC, CdlLOC, 4);
+PSYQ_ASSERT_SIZE(CdlFILTER, CdlFILTER, 4);
+PSYQ_ASSERT_SIZE(CdlFILE, CdlFILE, 24);
+PSYQ_ASSERT_SIZE(CdlATV, CdlATV, 4);
 
 #define CdPause() CdControl(CdlPause, 0, 0)
 #define CdSeekP(p) CdControl(CdlSeekP, (uint8_t*)(p), 0)
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 int CdInit(void);
 int CdReset(int mode);
@@ -138,6 +138,6 @@ void StCdInterrupt(void);
 int32_t StGetNext(uint32_t** addr, uint32_t** header);
 int32_t StGetNextS(uint32_t** addr, uint32_t** header);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

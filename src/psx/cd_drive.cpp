@@ -129,8 +129,8 @@ namespace
 {
 struct CdDrive
 {
-    bof3::DiscSource* source = nullptr;
-    std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
+    psx::DiscSource* source = nullptr;
+    std::array<std::uint8_t, psx::kRawSectorSize> raw{};
     std::array<std::uint8_t, kResultBytes> last_result{};
     std::size_t last_result_size = 0;
     int last_interrupt = kComplete;
@@ -188,7 +188,7 @@ struct CdDrive
 
     static void FlushAudioBuffers()
     {
-        bof3::XaReset();
+        psx::XaReset();
         Psyz_SpuFlushCdRing();
     }
 
@@ -278,7 +278,7 @@ struct CdDrive
         {
             if (PassesFilter())
             {
-                bof3::XaPlay(raw.data());
+                psx::XaPlay(raw.data());
             }
             valid = false;
             ++lba;
@@ -350,7 +350,7 @@ int ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param, std::uin
         return 0;
     case CdCommand::Mute:
     case CdCommand::Demute:
-        bof3::XaSetMute(command == CdCommand::Mute);
+        psx::XaSetMute(command == CdCommand::Mute);
         s_drive.StatusResult(result, kComplete);
         return 0;
     case CdCommand::GetLocL:
@@ -366,7 +366,7 @@ int ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param, std::uin
         s_drive.StatusResult(result, kComplete);
         return 0;
     }
-    std::fprintf(stderr, "bof3: CD command 0x%02X is not served\n", raw_command);
+    std::fprintf(stderr, "psx: CD command 0x%02X is not served\n", raw_command);
     s_drive.StatusResult(result, kComplete);
     return 0;
 }
@@ -386,7 +386,7 @@ void DeliverFastSectors()
 
 }
 
-namespace bof3
+namespace psx
 {
 void AttachDiscDrive(DiscSource& source)
 {
@@ -515,10 +515,10 @@ extern "C"
 
     int CD_vol(CdlATV* volume)
     {
-        bof3::XaSetVolume({.left_to_left = volume->val0,
-                           .left_to_right = volume->val1,
-                           .right_to_right = volume->val2,
-                           .right_to_left = volume->val3});
+        psx::XaSetVolume({.left_to_left = volume->val0,
+                          .left_to_right = volume->val1,
+                          .right_to_right = volume->val2,
+                          .right_to_left = volume->val3});
         return 0;
     }
 
@@ -584,7 +584,7 @@ extern "C"
         }
         const auto lba = static_cast<std::uint32_t>(CdPosToInt(&CD_pos));
         auto* out = reinterpret_cast<std::uint8_t*>(buffer);
-        std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
+        std::array<std::uint8_t, psx::kRawSectorSize> raw{};
         for (int i = 0; i < sectors; ++i)
         {
             if (!s_drive.source->ReadSector(lba + static_cast<std::uint32_t>(i), raw.data()))
@@ -606,7 +606,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3
+namespace psx
 {
 namespace
 {

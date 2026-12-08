@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <span>
 
-namespace bof3
+namespace psx
 {
 struct StubHit
 {

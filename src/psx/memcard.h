@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <span>
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr std::size_t kMemCardSize = 128U * 1024U;
@@ -32,4 +32,4 @@ std::span<const std::uint8_t> MemCardData(int port);
 // Compute the PS1 127-byte XOR checksum for a 128-byte memory card frame.
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 
-} // namespace bof3
+} // namespace psx

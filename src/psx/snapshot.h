@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr std::size_t kSnapshotMagicSize = 8;

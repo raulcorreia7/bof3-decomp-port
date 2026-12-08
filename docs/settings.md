@@ -72,37 +72,39 @@ right-stick camera turns from the game.
 
 <!-- BEGIN GENERATED:controls -->
 
-| action       | keyboard        | gamepad                           |
-| ------------ | --------------- | --------------------------------- |
-| up           | Up              | dpad_up, left_stick_up            |
-| down         | Down            | dpad_down, left_stick_down        |
-| left         | Left            | dpad_left, left_stick_left        |
-| right        | Right           | dpad_right, left_stick_right      |
-| cross        | Z               | south                             |
-| circle       | X               | east                              |
-| square       | A               | west                              |
-| triangle     | S               | north                             |
-| l1           | Q               | left_shoulder, right_stick_left   |
-| r1           | W               | right_shoulder, right_stick_right |
-| l2           | 1               | left_trigger                      |
-| r2           | 2               | right_trigger                     |
-| l3           | 3               | left_stick                        |
-| r3           | 4               | right_stick                       |
-| start        | Return          | start                             |
-| select       | Backspace       | back                              |
-| menu         | Escape          | guide, left_stick+right_stick     |
-| help         | F1              | guide+start                       |
-| radial       | (none)          | right_stick                       |
-| fast_forward | Tab             | (none)                            |
-| quick_save   | F5              | (none)                            |
-| quick_load   | F7              | (none)                            |
-| prev_slot    | F2              | (none)                            |
-| next_slot    | F3              | (none)                            |
-| rewind       | F4              | (none)                            |
-| fullscreen   | F11, Alt+Return | (none)                            |
-| screenshot   | F12             | (none)                            |
-| pause        | P               | (none)                            |
-| soft_reset   | Ctrl+R          | (none)                            |
+| action             | keyboard        | gamepad                           |
+| ------------------ | --------------- | --------------------------------- |
+| up                 | Up              | dpad_up, left_stick_up            |
+| down               | Down            | dpad_down, left_stick_down        |
+| left               | Left            | dpad_left, left_stick_left        |
+| right              | Right           | dpad_right, left_stick_right      |
+| cross              | Z               | south                             |
+| circle             | X               | east                              |
+| square             | A               | west                              |
+| triangle           | S               | north                             |
+| l1                 | Q               | left_shoulder, right_stick_left   |
+| r1                 | W               | right_shoulder, right_stick_right |
+| l2                 | 1               | left_trigger                      |
+| r2                 | 2               | right_trigger                     |
+| l3                 | 3               | left_stick                        |
+| r3                 | 4               | right_stick                       |
+| start              | Return          | start                             |
+| select             | Backspace       | back                              |
+| menu               | Escape          | guide, left_stick+right_stick     |
+| help               | F1              | guide+start                       |
+| radial             | G               | right_stick                       |
+| fast_forward       | Tab             | (none)                            |
+| quick_save         | F5              | (none)                            |
+| quick_load         | F7              | (none)                            |
+| prev_slot          | F2              | (none)                            |
+| next_slot          | F3              | (none)                            |
+| rewind             | F4              | (none)                            |
+| fullscreen         | F11, Alt+Return | (none)                            |
+| screenshot         | F12             | (none)                            |
+| pause              | P               | (none)                            |
+| soft_reset         | Ctrl+R          | (none)                            |
+| fast_forward_cycle | Shift+Tab       | (none)                            |
+| metrics_hud        | F8              | (none)                            |
 
 <!-- END GENERATED:controls -->
 

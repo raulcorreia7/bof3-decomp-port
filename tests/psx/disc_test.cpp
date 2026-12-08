@@ -12,9 +12,9 @@
 #include <string>
 #include <vector>
 
-#define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
 
-namespace bof3::test
+namespace psx::test
 {
 inline int g_failures = 0;
 
@@ -243,8 +243,8 @@ void TestDiscSources()
 
 int main()
 {
-    bof3::test::TestDiscSources();
-    if (bof3::test::g_failures != 0)
+    psx::test::TestDiscSources();
+    if (psx::test::g_failures != 0)
     {
         return 1;
     }

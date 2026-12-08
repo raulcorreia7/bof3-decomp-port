@@ -84,7 +84,7 @@ struct XaState
     std::array<Frame, kPolyTaps> poly_window{};
     std::size_t poly_phase = 0;
     bool poly_primed = false;
-    bof3::XaVolume volume;
+    psx::XaVolume volume;
     bool muted = false;
 };
 
@@ -273,7 +273,7 @@ Frame ApplyPolyphase(const std::array<Frame, kPolyTaps>& window, std::size_t pha
 
 }
 
-namespace bof3
+namespace psx
 {
 void XaReset()
 {
@@ -338,7 +338,7 @@ std::size_t XaPullSamples(std::int16_t* out, std::size_t num_frames)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" std::size_t Psyz_CdPullSamples(short* out, std::size_t num_frames)
 {
-    return bof3::XaPullSamples(out, num_frames);
+    return psx::XaPullSamples(out, num_frames);
 }
 
 // NOLINTEND(readability-identifier-naming)

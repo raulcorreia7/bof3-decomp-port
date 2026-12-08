@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr int kXaUnityVolume = 128;

@@ -1,6 +1,6 @@
 #include "psx/kernel.h"
 
-#include "base/log.h"
+#include "core/log.h"
 
 #include <array>
 #include <cstddef>
@@ -45,7 +45,7 @@ struct KernelState
     int current = 0;
     int next = 0;
     bool at_vsync = false;
-    bof3::ProgramRunner program_runner = nullptr;
+    psx::ProgramRunner program_runner = nullptr;
 };
 
 KernelState s_kernel;
@@ -89,7 +89,7 @@ bool CreateThread(int index)
 
 }
 
-namespace bof3
+namespace psx
 {
 void SetProgramRunner(ProgramRunner runner)
 {
@@ -184,7 +184,7 @@ extern "C"
             s_kernel.open[slot] = true;
             return static_cast<std::int32_t>(kThreadIdBase | static_cast<std::uint32_t>(i));
         }
-        bof3::Log::Warn(
+        core::Log::Warn(
             "game", "the game asked for a thread but all of them are in use; the request failed");
         return kInvalidThreadId;
     }
@@ -215,8 +215,8 @@ extern "C"
 
     std::int32_t Exec(void* exec, [[maybe_unused]] std::int32_t argc, [[maybe_unused]] char** argv)
     {
-        constexpr std::uintptr_t kHeaderToExec = offsetof(bof3::ExecHeader, pc0);
-        const auto* header = reinterpret_cast<const bof3::ExecHeader*>(
+        constexpr std::uintptr_t kHeaderToExec = offsetof(psx::ExecHeader, pc0);
+        const auto* header = reinterpret_cast<const psx::ExecHeader*>(
             reinterpret_cast<std::uintptr_t>(exec) - kHeaderToExec);
         if (s_kernel.program_runner == nullptr)
         {

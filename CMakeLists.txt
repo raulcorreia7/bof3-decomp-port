@@ -31,30 +31,11 @@ endif()
 set(BOF3_GAME "AUTO" CACHE STRING "Build the game from the decomp: AUTO, ON, or OFF")
 set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
-set(BOF3_PSX_BACKEND "psyz" CACHE STRING "PlayStation SDK backend: psyz, native, or mock")
-set_property(CACHE BOF3_PSX_BACKEND PROPERTY STRINGS psyz native mock)
-
 option(BOF3_DEV "Build 32-bit developer/difftest instrumentation" ${BOF3_32BIT})
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
-set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: ../bof3/decomp)")
+set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
 
 include(CTest)
-
-string(TOLOWER "${BOF3_PSX_BACKEND}" _bof3_backend_lower)
-if(_bof3_backend_lower STREQUAL "psyz")
-    set(BOF3_PSX_BACKEND_NORMALIZED "psyz")
-elseif(_bof3_backend_lower STREQUAL "native" OR _bof3_backend_lower STREQUAL "mock")
-    message(
-        FATAL_ERROR
-        "BOF3_PSX_BACKEND='${_bof3_backend_lower}' is not implemented yet; "
-        "currently only 'psyz' is available"
-    )
-else()
-    message(
-        FATAL_ERROR
-        "Invalid BOF3_PSX_BACKEND='${BOF3_PSX_BACKEND}'; expected psyz, native, or mock"
-    )
-endif()
 
 string(TOUPPER "${BOF3_GAME}" _bof3_game_upper)
 if(_bof3_game_upper STREQUAL "ON" OR _bof3_game_upper STREQUAL "TRUE" OR _bof3_game_upper STREQUAL "1")
@@ -80,7 +61,7 @@ if(BOF3_DEV AND NOT BOF3_32BIT)
 endif()
 
 if(BOF3_DECOMP_DIR STREQUAL "")
-    get_filename_component(_bof3_decomp_resolved "${CMAKE_CURRENT_SOURCE_DIR}/../bof3/decomp" ABSOLUTE)
+    get_filename_component(_bof3_decomp_resolved "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bof3-decomp" ABSOLUTE)
 else()
     get_filename_component(_bof3_decomp_resolved "${BOF3_DECOMP_DIR}" ABSOLUTE)
 endif()
@@ -174,11 +155,11 @@ if(BOF3_BUILD_GAME AND NOT BOF3_HAS_SDL)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz/external/SDL; run tools/bootstrap.sh")
 endif()
 
-# 4 flat layers: base -> psx -> game -> app
-add_subdirectory(src/base)
+# 4 flat layers: core -> psx -> engine -> game
+add_subdirectory(src/core)
 add_subdirectory(src/psx)
+add_subdirectory(src/engine)
 add_subdirectory(src/game)
-add_subdirectory(src/app)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

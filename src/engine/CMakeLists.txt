@@ -1,0 +1,82 @@
+set(_engine_sources
+    frame_clock.cpp
+    keybindings.cpp
+    options.cpp
+    overlay_registry.cpp
+    save_states.cpp
+)
+
+set(_engine_headers
+    frame_clock.h
+    game.h
+    images.h
+    keybindings.h
+    options.h
+    overlay_registry.h
+    save_states.h
+)
+
+if(BOF3_DEV)
+    if(WIN32)
+        set(_fault_src fault_windows.cpp)
+    else()
+        set(_fault_src fault_posix.cpp)
+    endif()
+    list(
+        APPEND _engine_sources
+        call_redirect.cpp
+        difftest.cpp
+        ${_fault_src}
+        x86_operand.cpp
+    )
+    list(
+        APPEND _engine_headers
+        call_redirect.h
+        difftest.h
+        fault.h
+    )
+endif()
+
+if(BOF3_HAS_SDL)
+    list(
+        APPEND _engine_sources
+        audio_out.cpp
+        diff_capture.cpp
+        disc_prompt.cpp
+        input_state.cpp
+        machine.cpp
+        observe.cpp
+        overlay.cpp
+        overlay_hud.cpp
+        overlay_views.cpp
+        run.cpp
+        spu_log.cpp
+        ui_fonts.cpp
+        ui_theme.cpp
+        window_state.cpp
+    )
+    list(
+        APPEND _engine_headers
+        disc_prompt.h
+        overlay.h
+        ui_fonts.h
+    )
+endif()
+
+add_library(bof3_engine STATIC ${_engine_sources})
+target_sources(
+    bof3_engine
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES ${_engine_headers}
+)
+target_link_libraries(
+    bof3_engine
+    PUBLIC bof3_psx bof3_core
+    PRIVATE bof3_toml bof3_warnings
+)
+target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
+if(BOF3_HAS_SDL)
+    target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
+endif()

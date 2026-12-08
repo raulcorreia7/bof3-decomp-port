@@ -1,7 +1,8 @@
 #include "psx/call_hooks.h"
 
-#include "base/platform.h"
 #include "psx/address_space.h"
+
+#include "core/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -10,14 +11,14 @@
 #include <cstring>
 #include <optional>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
 constexpr std::uint32_t kWordAlignMask = 3U;
 constexpr unsigned kWordShift = 2U;
 
-#if BOF3_PTR32
+#if CORE_PTR32
 constexpr std::uint8_t kJmpRel32 = 0xE9;
 
 using Thunk = std::array<std::uint8_t, kThunkSize>;
@@ -92,7 +93,7 @@ const void* ResolveNativeFunction(std::uint32_t address)
 void WriteHook(std::uint32_t address, std::uint32_t size, const void* native)
 {
     BindNativeFunction(address, native);
-#if BOF3_PTR32
+#if CORE_PTR32
     std::uint8_t* code = HostPointer(address);
     std::memset(code, kTrapOpcode, size);
     if (HasThunk(native, size))
@@ -121,7 +122,7 @@ extern "C"
 {
     const void* bof3_resolve_fn(std::uint32_t address)
     {
-        return bof3::ResolveNativeFunction(address);
+        return psx::ResolveNativeFunction(address);
     }
 }
 // NOLINTEND(readability-identifier-naming)

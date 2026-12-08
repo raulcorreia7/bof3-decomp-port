@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr std::uint32_t kGpuTermAddr = 0x00FFFFFFU;

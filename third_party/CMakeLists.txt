@@ -1,5 +1,4 @@
-if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
-    set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
+set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PSYZ_ROOT}/CMakeLists.txt")
 
     file(READ "${PSYZ_ROOT}/CMakeLists.txt" _psyz_cmake_text)
@@ -91,7 +90,6 @@ if(BOF3_PSX_BACKEND_NORMALIZED STREQUAL "psyz")
 
     add_library(bof3_psx_backend ALIAS psyz)
     add_library(bof3_psx_backend_headers ALIAS psyz_headers)
-endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/imgui/imgui.cpp")
     set(IMGUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/imgui")

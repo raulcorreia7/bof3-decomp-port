@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBETC_H
-#define BOF3_COMPAT_PSYQ_LIBETC_H
+#ifndef PSYQ_LIBETC_H
+#define PSYQ_LIBETC_H
 
 #include "_abi.h"
 
@@ -24,7 +24,7 @@
 #define PADLdown (1u << 14)
 #define PADLleft (1u << 15)
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 int ResetCallback(void);
 int StopCallback(void);
@@ -41,6 +41,6 @@ void PadInit(int mode);
 uint32_t PadRead(int id);
 void PadStop(void);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

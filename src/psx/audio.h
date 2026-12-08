@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 
 using AudioTapFn = void (*)(const std::int16_t* samples, int frames, void* userdata);

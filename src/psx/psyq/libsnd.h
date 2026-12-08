@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBSND_H
-#define BOF3_COMPAT_PSYQ_LIBSND_H
+#ifndef PSYQ_LIBSND_H
+#define PSYQ_LIBSND_H
 
 #include "_abi.h"
 #include "sys/types.h"
@@ -125,12 +125,12 @@ typedef struct
     void (*ccentry[20])(int16_t seq_access_num, int16_t seq_num, uint8_t val);
 } _SsFCALL;
 
-BOF3_PSYQ_ASSERT_SIZE(VabHdr, VabHdr, 32);
-BOF3_PSYQ_ASSERT_SIZE(ProgAtr, ProgAtr, 16);
-BOF3_PSYQ_ASSERT_SIZE(VagAtr, VagAtr, 32);
-BOF3_PSYQ_ASSERT_SIZE(SndVolume, SndVolume, 4);
+PSYQ_ASSERT_SIZE(VabHdr, VabHdr, 32);
+PSYQ_ASSERT_SIZE(ProgAtr, ProgAtr, 16);
+PSYQ_ASSERT_SIZE(VagAtr, VagAtr, 32);
+PSYQ_ASSERT_SIZE(SndVolume, SndVolume, 4);
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 extern _SsFCALL SsFCALL;
 
@@ -216,6 +216,6 @@ void _SsContNrpn2(int16_t seq_access_num, int16_t seq_num, uint8_t val);
 void _SsContRpn1(int16_t seq_access_num, int16_t seq_num, uint8_t val);
 void _SsContRpn2(int16_t seq_access_num, int16_t seq_num, uint8_t val);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

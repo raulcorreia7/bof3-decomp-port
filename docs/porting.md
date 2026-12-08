@@ -12,8 +12,8 @@ work is small and in a fixed order; each step has a check.
 1. **Memory mapping (`src/psx/`).** Write `src/psx/memory_<os>.cpp`: `MapFixed` (memory at a fixed
    address, read and write) and `SetExecutable` (page protection). Check: `make test` maps RAM and
    installs thunks.
-1. **Fault handler (`src/app/`).** Write `src/app/fault_<os>.cpp`: the access-fault and breakpoint
-   hook with the eight x86 registers and the pc. Check: the program-image tests pass.
+1. **Fault handler (`src/engine/`).** Write `src/engine/fault_<os>.cpp`: the access-fault and
+   breakpoint hook with the eight x86 registers and the pc. Check: the program-image tests pass.
 1. **Base and disc.** Nothing to do: they use only the C++ standard library. Check: `make test`
    passes.
 1. **PsyZ and SDL3.** Build them for the target; SDL3 owns windows, input and audio. Check:
@@ -29,7 +29,7 @@ differs, then fix the cause where it lives.
 
 1. **Reproduce.** `make soak DISC=GAME.cue` runs seeds of random input headless; a failure writes a
    report with the stack ([observe.md](observe.md)).
-   `addr2line -f -i -e build/linux-i686/src/app/bof3 ADDR` names the stack addresses.
+   `addr2line -f -i -e build/linux-i686/src/engine/bof3 ADDR` names the stack addresses.
 1. **Narrow to a function.** `make diff DISC=GAME.cue FUNC=Name SEED=1 FRAMES=1200` runs one
    function natively and as retail MIPS from the same RAM and registers, and compares the results.
    Walk down the callees until the results differ.

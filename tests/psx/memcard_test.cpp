@@ -33,9 +33,9 @@ extern "C"
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 
-#define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
 
-namespace bof3::test
+namespace psx::test
 {
 namespace
 {
@@ -248,22 +248,22 @@ void TestCardEventsAndRawSectors()
 }
 
 } // namespace
-} // namespace bof3::test
+} // namespace psx::test
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" void Psyz_KernelRaise(unsigned int desc, unsigned int spec)
 {
-    bof3::test::g_events.emplace_back(desc, spec);
+    psx::test::g_events.emplace_back(desc, spec);
 }
 
 // NOLINTEND(readability-identifier-naming)
 
 int main()
 {
-    bof3::test::TestFreshFormatAndChecksums();
-    bof3::test::TestMultiBlockReadWriteAndDirectory();
-    bof3::test::TestListingCapacityAndFragmentedErase();
-    bof3::test::TestDiskPersistenceRoundTrip();
-    bof3::test::TestCardEventsAndRawSectors();
-    return bof3::test::g_failures == 0 ? 0 : 1;
+    psx::test::TestFreshFormatAndChecksums();
+    psx::test::TestMultiBlockReadWriteAndDirectory();
+    psx::test::TestListingCapacityAndFragmentedErase();
+    psx::test::TestDiskPersistenceRoundTrip();
+    psx::test::TestCardEventsAndRawSectors();
+    return psx::test::g_failures == 0 ? 0 : 1;
 }

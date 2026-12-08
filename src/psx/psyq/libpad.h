@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBPAD_H
-#define BOF3_COMPAT_PSYQ_LIBPAD_H
+#ifndef PSYQ_LIBPAD_H
+#define PSYQ_LIBPAD_H
 
 #include "_abi.h"
 
@@ -19,7 +19,7 @@
 #define InfoModeCurExOffs 3
 #define InfoModeIdTable 4
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 void PadInitDirect(uint8_t* pad1, uint8_t* pad2);
 void PadInitMtap(uint8_t* pad1, uint8_t* pad2);
@@ -34,6 +34,6 @@ int PadSetMainMode(int port, int offs, int lock);
 void PadSetAct(int port, uint8_t* data, int len);
 int PadSetActAlign(int port, uint8_t* data);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

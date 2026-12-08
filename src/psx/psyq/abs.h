@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_ABS_H
-#define BOF3_COMPAT_PSYQ_ABS_H
+#ifndef PSYQ_ABS_H
+#define PSYQ_ABS_H
 
 #include <stdlib.h>
 

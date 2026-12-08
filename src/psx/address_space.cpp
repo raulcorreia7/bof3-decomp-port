@@ -1,29 +1,29 @@
 #include "psx/address_space.h"
 
-#include "base/platform.h"
+#include "core/platform.h"
 
-#if !BOF3_PTR32
+#if !CORE_PTR32
 #include <array>
 #include <cstddef>
 #endif
 #include <cstdint>
 #include <cstring>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
 constexpr std::uint32_t kTcbTablePointer = 0x80000110U;
 constexpr std::uint32_t kTcbTable = 0x8000E000U;
 
-#if !BOF3_PTR32
+#if !CORE_PTR32
 constexpr std::size_t kGuestRamAlign = 16;
 alignas(kGuestRamAlign) std::array<std::uint8_t, kRamSize> s_guest_ram{};
 alignas(kGuestRamAlign) std::array<std::uint8_t, kScratchpadSize> s_guest_scratchpad{};
 #endif
 }
 
-#if !BOF3_PTR32
+#if !CORE_PTR32
 std::uint8_t* HostPointer(std::uint32_t address)
 {
     if (InRam(address))
@@ -66,12 +66,12 @@ extern "C"
 {
     void* bof3_host_ptr(std::uint32_t address)
     {
-        return bof3::HostPointer(address);
+        return psx::HostPointer(address);
     }
 
     std::uint32_t bof3_guest_addr(const void* host)
     {
-        return bof3::GuestAddress(host);
+        return psx::GuestAddress(host);
     }
 }
 // NOLINTEND(readability-identifier-naming)

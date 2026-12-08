@@ -6,12 +6,12 @@ Dear ImGui (third_party/imgui)
 Copyright (c) 2014-2026 Omar Cornut
 Licensed under the MIT License. See third_party/imgui/LICENSE.txt.
 
-Inter Font Family (embedded in src/app/ui_fonts.cpp)
+Inter Font Family (embedded in src/engine/ui_fonts.cpp)
 ----------------------------------------------------
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
 Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).
 
-PromptFont (embedded in src/app/ui_fonts.cpp)
+PromptFont (embedded in src/engine/ui_fonts.cpp)
 ---------------------------------------------
 Created by Yukari Hafner (Shinmera, https://github.com/Shinmera/promptfont)
 Dedicated to the public domain under CC0 1.0 Universal (CC0-1.0).

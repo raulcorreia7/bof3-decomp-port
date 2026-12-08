@@ -17,12 +17,12 @@ extern "C"
 
 namespace
 {
-using bof3::GpuAddr24;
-using bof3::GpuSetAddr;
-using bof3::GpuSetLen;
-using bof3::GpuWords;
-using bof3::kGpuLenShift;
-using bof3::kGpuTermAddr;
+using psx::GpuAddr24;
+using psx::GpuSetAddr;
+using psx::GpuSetLen;
+using psx::GpuWords;
+using psx::kGpuLenShift;
+using psx::kGpuTermAddr;
 
 constexpr std::uint32_t kRamKseg0 = 0x80000000U;
 constexpr std::uint32_t kMaxPackets = 1U << 20U;
@@ -165,7 +165,7 @@ extern "C"
             {
                 break;
             }
-            p = reinterpret_cast<std::uint32_t*>(bof3::HostPointer(kRamKseg0 | next));
+            p = reinterpret_cast<std::uint32_t*>(psx::HostPointer(kRamKseg0 | next));
         }
     }
 

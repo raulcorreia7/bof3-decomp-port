@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3
+namespace psx
 {
 inline constexpr std::uint32_t kRawSectorSize = 2352;
 inline constexpr std::uint32_t kSectorSize = 2048;

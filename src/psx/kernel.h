@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 struct ExecHeader
 {

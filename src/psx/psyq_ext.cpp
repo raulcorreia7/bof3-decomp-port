@@ -1,7 +1,8 @@
 #include "psx/psyq_ext.h"
 
-#include "base/log.h"
 #include "psx/psyq/libgte.h"
+
+#include "core/log.h"
 
 #include <array>
 #include <cstddef>
@@ -33,12 +34,12 @@ constexpr short kVoiceCount = 24;
 constexpr std::size_t kMaxStubs = 32;
 constexpr int kMatrixDim = 3;
 
-std::array<bof3::StubHit, kMaxStubs> s_stubs{};
+std::array<psx::StubHit, kMaxStubs> s_stubs{};
 std::size_t s_stub_count = 0;
 
 }
 
-namespace bof3
+namespace psx
 {
 void Stub(const char* name)
 {
@@ -50,9 +51,9 @@ void Stub(const char* name)
             return;
         }
     }
-    Log::Debug("game",
-               "the port does not implement the SDK function \"{}\" yet; the call does nothing",
-               name);
+    core::Log::Debug(
+        "game", "the port does not implement the SDK function \"{}\" yet; the call does nothing",
+        name);
     if (s_stub_count < s_stubs.size())
     {
         s_stubs[s_stub_count++] = {name, 1};
@@ -75,7 +76,7 @@ void ReportStubs()
     {
         calls += std::format("{}{} x{}", i == 0 ? "" : ", ", s_stubs[i].name, s_stubs[i].calls);
     }
-    Log::Warn("game", "{} unimplemented SDK functions were called: {}", s_stub_count, calls);
+    core::Log::Warn("game", "{} unimplemented SDK functions were called: {}", s_stub_count, calls);
 }
 
 }
@@ -91,7 +92,7 @@ extern "C"
 
     void StCdInterrupt(void)
     {
-        bof3::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
+        psx::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
     }
 
     void SetInitPadFlag(void) {}

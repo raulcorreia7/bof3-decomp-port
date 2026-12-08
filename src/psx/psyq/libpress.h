@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBPRESS_H
-#define BOF3_COMPAT_PSYQ_LIBPRESS_H
+#ifndef PSYQ_LIBPRESS_H
+#define PSYQ_LIBPRESS_H
 
 #include "_abi.h"
 
@@ -27,9 +27,9 @@ typedef struct
     int16_t work_size;
 } ENCSPUENV;
 
-BOF3_PSYQ_ASSERT_SIZE(DECDCTENV, DECDCTENV, 256);
+PSYQ_ASSERT_SIZE(DECDCTENV, DECDCTENV, 256);
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 void DecDCTReset(int mode);
 DECDCTENV* DecDCTGetEnv(DECDCTENV* env);
@@ -47,6 +47,6 @@ int DecDCToutSync(int mode);
 int DecDCTinCallback(void (*func)(void));
 int DecDCToutCallback(void (*func)(void));
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

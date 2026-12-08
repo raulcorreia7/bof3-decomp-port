@@ -1,9 +1,9 @@
 id: port-no-raw-uintptr-max
 language: cpp
 severity: error
-message: Raw UINTPTR_MAX check; use BOF3_PTR32 from base/platform.h.
+message: Raw UINTPTR_MAX check; use CORE_PTR32 from core/platform.h.
 ignores:
-  - "src/base/platform.h"
+  - "src/core/platform.h"
   - "src/game/bof3_port.h"
   - "src/psx/psyq/**"
   - "src/psx/shaders/**"

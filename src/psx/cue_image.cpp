@@ -1,6 +1,6 @@
-#include "base/endian.h"
 #include "psx/disc_source.h"
 
+#include "core/endian.h"
 #include "disc_path.h"
 
 #include <array>
@@ -15,7 +15,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -39,7 +39,8 @@ using RawSector = std::array<std::uint8_t, kRawSectorSize>;
 
 DiscFile RecordExtent(const std::uint8_t* record)
 {
-    return {.lba = ReadLe32(record + kRecordLba), .size = ReadLe32(record + kRecordSize)};
+    return {.lba = core::ReadLe32(record + kRecordLba),
+            .size = core::ReadLe32(record + kRecordSize)};
 }
 
 std::string RecordName(const std::uint8_t* record)

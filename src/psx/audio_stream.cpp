@@ -1,7 +1,7 @@
-#include "base/log.h"
 #include "psx/audio.h"
 #include "psx/backend.h"
 
+#include "core/log.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_init.h>
@@ -55,7 +55,7 @@ extern "C" unsigned Psyz_SpuActiveVoiceCount(void);
 struct SpscAudioState
 {
     SDL_AudioStream* stream = nullptr;
-    bof3::AudioTapFn tap = nullptr;
+    psx::AudioTapFn tap = nullptr;
     void* tap_userdata = nullptr;
     bool initialized = false;
     std::uint64_t rate_remainder = 0;
@@ -93,7 +93,7 @@ std::int16_t ClampSample(float v)
 
 int FramesForOneVBlank()
 {
-    const bool pal = bof3::IsPalVideoMode();
+    const bool pal = psx::IsPalVideoMode();
     const std::uint64_t rate_num = pal ? kPalRateNum : kNtscRateNum;
     const std::uint64_t rate_den = pal ? kPalRateDen : kNtscRateDen;
     const std::uint64_t total = (kSampleRate * rate_den) + s_audio.rate_remainder;
@@ -311,7 +311,7 @@ void SDLCALL AudioPullCallback([[maybe_unused]] void* userdata, SDL_AudioStream*
 
 }
 
-namespace bof3
+namespace psx
 {
 
 void SetAudioTap(AudioTapFn tap, void* userdata)
@@ -414,7 +414,7 @@ extern "C"
         Psyz_SpuInit();
         if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
         {
-            bof3::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
+            core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
             return -1;
         }
         s_audio.write_pos.store(0U, std::memory_order_relaxed);
@@ -437,12 +437,12 @@ extern "C"
                                                    AudioPullCallback, &s_audio);
         if (s_audio.stream == nullptr)
         {
-            bof3::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
+            core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
             return -1;
         }
         if (!SDL_ResumeAudioStreamDevice(s_audio.stream))
         {
-            bof3::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
+            core::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
         }
         s_audio.rate_remainder = 0;
         s_audio.initialized = true;
@@ -465,17 +465,17 @@ extern "C"
 
     void Psyz_AudioPause(void)
     {
-        bof3::SetAudioPaused(true);
+        psx::SetAudioPaused(true);
     }
 
     void Psyz_AudioUnpause(void)
     {
-        bof3::SetAudioPaused(false);
+        psx::SetAudioPaused(false);
     }
 
     int Psyz_AudioIsPaused(void)
     {
-        return bof3::IsAudioPaused() ? 1 : 0;
+        return psx::IsAudioPaused() ? 1 : 0;
     }
 }
 // NOLINTEND(readability-identifier-naming)

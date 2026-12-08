@@ -1,8 +1,9 @@
 #include "psx/psx_exe.h"
 
-#include "base/endian.h"
-#include "base/log.h"
 #include "psx/address_space.h"
+
+#include "core/endian.h"
+#include "core/log.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +11,7 @@
 #include <span>
 #include <string_view>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -42,22 +43,22 @@ bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out)
 {
     if (!HasMagic(file))
     {
-        Log::Error("disc",
-                   "the game program is not a PS-X EXE file; check that the disc is intact");
+        core::Log::Error("disc",
+                         "the game program is not a PS-X EXE file; check that the disc is intact");
         return false;
     }
 
     out = {
-        .pc0 = ReadLe32(file.data() + kPc0),
-        .gp0 = ReadLe32(file.data() + kGp0),
-        .t_addr = ReadLe32(file.data() + kTextAddress),
-        .t_size = ReadLe32(file.data() + kTextSize),
-        .b_addr = ReadLe32(file.data() + kBssAddress),
-        .b_size = ReadLe32(file.data() + kBssSize),
+        .pc0 = core::ReadLe32(file.data() + kPc0),
+        .gp0 = core::ReadLe32(file.data() + kGp0),
+        .t_addr = core::ReadLe32(file.data() + kTextAddress),
+        .t_size = core::ReadLe32(file.data() + kTextSize),
+        .b_addr = core::ReadLe32(file.data() + kBssAddress),
+        .b_size = core::ReadLe32(file.data() + kBssSize),
     };
     if (!TextFits(file, out))
     {
-        Log::Error(
+        core::Log::Error(
             "disc",
             "the game program does not fit in the console's RAM; check that the disc is intact");
         return false;

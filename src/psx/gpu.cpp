@@ -2,6 +2,7 @@
 
 #include "gpu_tag.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -127,6 +128,28 @@ std::uint32_t* ClearOrderingTable(std::uint32_t* ot, int n, bool reverse)
     return ot;
 }
 
+std::uint32_t EncodeDrawEnvWords(const DRAWENV& env, std::uint32_t* out)
+{
+    const RECT& c = env.clip;
+    std::uint32_t count = 0;
+    out[count++] = CoordPairWord(kGp0AreaTopLeft, c.x, c.y, kAreaCoordMask, kAreaYShift);
+    out[count++] = CoordPairWord(kGp0AreaBottomRight, c.x + c.w - 1, c.y + c.h - 1, kAreaCoordMask,
+                                 kAreaYShift);
+    out[count++] =
+        CoordPairWord(kGp0DrawOffset, env.ofs[0], env.ofs[1], kOffsetCoordMask, kOffsetYShift);
+    out[count++] = DrawModeWord(env.dfe, env.dtd, env.tpage);
+    out[count++] = TexWindowWord(&env.tw);
+    out[count++] = kGp0MaskBit;
+    if (env.isbg != 0)
+    {
+        out[count++] = kGp0FillRect | (std::uint32_t{env.b0} << kColorBlueShift) |
+                       (std::uint32_t{env.g0} << kColorGreenShift) | env.r0;
+        out[count++] = PackXY(c.x, c.y);
+        out[count++] = PackXY(c.w, c.h);
+    }
+    return count;
+}
+
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -208,23 +231,24 @@ extern "C"
 
     DRAWENV* PutDrawEnv(DRAWENV* env)
     {
-        const RECT& c = env->clip;
-        Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaTopLeft, c.x, c.y, kAreaCoordMask, kAreaYShift));
-        Psyz_GpuWriteGP0(CoordPairWord(kGp0AreaBottomRight, c.x + c.w - 1, c.y + c.h - 1,
-                                       kAreaCoordMask, kAreaYShift));
-        Psyz_GpuWriteGP0(CoordPairWord(kGp0DrawOffset, env->ofs[0], env->ofs[1], kOffsetCoordMask,
-                                       kOffsetYShift));
-        Psyz_GpuWriteGP0(DrawModeWord(env->dfe, env->dtd, env->tpage));
-        Psyz_GpuWriteGP0(TexWindowWord(&env->tw));
-        Psyz_GpuWriteGP0(kGp0MaskBit);
-        if (env->isbg != 0)
+        constexpr std::size_t kMaxDrawEnvWords = 9U;
+        std::array<std::uint32_t, kMaxDrawEnvWords> words{};
+        const std::uint32_t count = EncodeDrawEnvWords(*env, words.data());
+        for (std::uint32_t i = 0; i < count; ++i)
         {
-            Psyz_GpuWriteGP0(kGp0FillRect | (std::uint32_t{env->b0} << kColorBlueShift) |
-                             (std::uint32_t{env->g0} << kColorGreenShift) | env->r0);
-            Psyz_GpuWriteGP0(PackXY(c.x, c.y));
-            Psyz_GpuWriteGP0(PackXY(c.w, c.h));
+            Psyz_GpuWriteGP0(words[i]);
         }
         return env;
+    }
+
+    void SetDrawEnv(DR_ENV* dr_env, DRAWENV* env)
+    {
+        if (dr_env == nullptr || env == nullptr)
+        {
+            return;
+        }
+        const std::uint32_t count = EncodeDrawEnvWords(*env, dr_env->code);
+        GpuSetLen(dr_env, count);
     }
 
     void DrawOTagEnv(std::uint32_t* p, DRAWENV* env)

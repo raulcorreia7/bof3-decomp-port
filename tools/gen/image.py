@@ -15,12 +15,7 @@ from units import emit_images, load_manifest, load_units  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SDK_UNITS = "src/engine/sdk/"
-PORT_REPLACED_UNITS = frozenset(
-    {
-        "src/engine/cd/lz77/lz77_decode_begin.c",
-        "src/engine/cd/lz77/lz77_decode_step.c",
-    }
-)
+PORT_REPLACED_UNITS: frozenset[str] = frozenset()
 SDK_SOURCE = re.compile(r"\bLIB(API|C|C2|CARD|CD|ETC|GPU|GTE|GS|MATH|PRESS|SND|SPU)\b")
 
 

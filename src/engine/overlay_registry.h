@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,14 @@ public:
     };
 
     explicit OverlayRegistry(std::span<const ProgramImage> images);
+    ~OverlayRegistry();
+    OverlayRegistry(const OverlayRegistry&) = delete;
+    OverlayRegistry& operator=(const OverlayRegistry&) = delete;
+    OverlayRegistry(OverlayRegistry&&) = delete;
+    OverlayRegistry& operator=(OverlayRegistry&&) = delete;
+
+    [[nodiscard]] static const OverlayRegistry* Active() noexcept;
+    [[nodiscard]] std::string FormatUnboundCall(std::uint32_t address, const char* name) const;
 
     [[nodiscard]] std::span<const ProgramImage> All() const { return m_images; }
 
@@ -38,7 +47,7 @@ public:
     [[nodiscard]] const ProgramImage* FindProgram(std::uint32_t first_word,
                                                   std::uint32_t entry) const;
     [[nodiscard]] const ProgramImage* Named(const char* name) const;
-    void Activate(const ProgramImage& image);
+    void Activate(const ProgramImage& image, bool reset_mutable = true);
     void ForgetOverlapping(std::uint32_t begin, std::uint32_t end);
     void ForgetAll();
     [[nodiscard]] const ImageFunction* FunctionAt(std::uint32_t address) const;
@@ -106,11 +115,16 @@ private:
 
     std::vector<ProgramImage> m_images;
     std::vector<const ProgramImage*> m_installed;
+    std::vector<std::vector<std::uint8_t>> m_initial_mutable;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> m_by_address;
     std::optional<std::uint32_t> m_active_exec_image;
     std::optional<std::uint32_t> m_pending_transfer_image;
     OnChangeFn m_on_change = nullptr;
     AfterRestoreFn m_after_restore = nullptr;
+    const OverlayRegistry* m_prev_active = nullptr;
 };
+
+[[nodiscard]] std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
+                                            const char* name);
 
 } // namespace engine

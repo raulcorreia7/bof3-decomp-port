@@ -5,7 +5,6 @@ if(BOF3_HAS_SDL)
         STATIC
         bof3_game.cpp
         emi_loader.cpp
-        lz77.cpp
     )
     target_sources(
         bof3_game
@@ -16,7 +15,6 @@ if(BOF3_HAS_SDL)
                 bof3_game.h
                 bof3_sim_setup.h
                 emi_loader.h
-                lz77.h
     )
     target_link_libraries(
         bof3_game
@@ -73,6 +71,7 @@ set(_game_c_args
     -fno-delete-null-pointer-checks
     -fdata-sections
     -DTARGET_PSX=0
+    -DBOF3_PORT=1
     "SHELL:-include \"${_prelude}\""
     "-I${_bof3_decomp_resolved}/src"
     "-I${_bof3_decomp_resolved}/include"

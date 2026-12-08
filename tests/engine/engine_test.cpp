@@ -1,5 +1,4 @@
 #include "psx/address_space.h"
-#include "psx/call_hooks.h"
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
@@ -32,6 +31,16 @@
 #include <system_error>
 #include <vector>
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char* name);
+
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
 
 namespace engine::test
@@ -55,18 +64,22 @@ void TestOptions();
 namespace
 {
 constexpr std::uint32_t kWindow = 0x80100000U;
+constexpr std::uint32_t kBossHookAddr = 0x800C18FCU;
 constexpr std::uint32_t kFunctionSize = 16;
-}
+
+const void* s_slot_first = nullptr;
+const void* s_slot_second = nullptr;
+const void* s_slot_boss_hook = nullptr;
+} // namespace
 
 const void* NoBody(std::uint32_t address)
 {
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(address));
 }
 
-int CallResolved(std::uint32_t address)
+int CallSlot(const void* slot)
 {
-    const void* fn = psx::ResolveNativeFunction(address);
-    return fn ? reinterpret_cast<int (*)()>(const_cast<void*>(fn))() : -1;
+    return slot != nullptr ? reinterpret_cast<int (*)()>(const_cast<void*>(slot))() : -1;
 }
 
 namespace
@@ -106,13 +119,13 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
 {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
-    CHECK(CallResolved(kWindow) == 1);
+    CHECK(CallSlot(s_slot_first) == 1);
 
     const std::uint32_t second = kWindow + kFunctionSize;
     std::memcpy(psx::HostPointer(kTable), &second, sizeof(second));
     std::uint32_t pointer = 0;
     std::memcpy(&pointer, psx::HostPointer(kTable), sizeof(pointer));
-    CHECK(CallResolved(pointer) == 2);
+    CHECK(pointer == second && CallSlot(s_slot_second) == 2);
 }
 
 void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images)
@@ -122,10 +135,11 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
 
     registry.ForgetOverlapping(kWindow + kCodeSize - 1, kWindow + kCodeSize);
     CHECK(!registry.IsInstalled(images[0]));
+    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
     registry.Activate(images[1]);
     CHECK(registry.IsInstalled(images[1]));
-    CHECK(CallResolved(kWindow) == 3);
-    CHECK(psx::ResolveNativeFunction(kWindow + kFunctionSize) == nullptr);
+    CHECK(CallSlot(s_slot_first) == 3);
+    CHECK(s_slot_second == nullptr);
     CHECK(registry.MissingBodies().size() == 1);
 }
 
@@ -133,7 +147,7 @@ void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> ima
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
-    CHECK(psx::ResolveNativeFunction(kWindow) == nullptr);
+    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
 }
 
 void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
@@ -161,10 +175,131 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
     CHECK(parsed.size() == 1U && parsed[0].index == 0U && parsed[0].first_word == kFirstWordA);
 
     registry.ForgetAll();
-    CHECK(registry.Installed().empty() && psx::ResolveNativeFunction(kWindow) == nullptr);
+    CHECK(registry.Installed().empty() && s_slot_first == nullptr && s_slot_second == nullptr);
     registry.RestoreInstalledImages(parsed);
-    CHECK(registry.IsInstalled(images[0]) && CallResolved(kWindow) == 1);
+    CHECK(registry.IsInstalled(images[0]) && CallSlot(s_slot_first) == 1 &&
+          CallSlot(s_slot_second) == 2);
     registry.ForgetAll();
+    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
+}
+
+void CheckUnboundAbort()
+{
+#ifndef _WIN32
+    std::array<int, 2> fds{-1, -1};
+    CHECK(::pipe(fds.data()) == 0);
+    const pid_t child = ::fork();
+    CHECK(child >= 0);
+    if (child == 0)
+    {
+        ::close(fds[0]);
+        ::dup2(fds[1], STDERR_FILENO);
+        ::close(fds[1]);
+        bof3_unbound_call(kBossHookAddr, "func_800C18FC");
+    }
+    ::close(fds[1]);
+    std::string child_err;
+    std::array<char, 256> buf{};
+    for (ssize_t n = 0; (n = ::read(fds[0], buf.data(), buf.size())) > 0;)
+    {
+        child_err.append(buf.data(), static_cast<std::size_t>(n));
+    }
+    ::close(fds[0]);
+    int status = 0;
+    CHECK(::waitpid(child, &status, 0) == child);
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT); // NOLINT(misc-include-cleaner)
+    CHECK(child_err.find("0x800C18FC") != std::string::npos);
+    CHECK(child_err.find("func_800C18FC") != std::string::npos);
+    CHECK(child_err.find("emi/battle/battle/03") != std::string::npos);
+#endif
+}
+
+void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const ProgramImage> images)
+{
+    registry.Activate(images[0]);
+    registry.Activate(images[1]);
+    CHECK(s_slot_boss_hook == reinterpret_cast<const void*>(&SecondA));
+    CHECK(CallSlot(s_slot_boss_hook) == 2);
+
+    const std::string loaded_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    CHECK(loaded_msg.find("0x800C18FC") != std::string::npos);
+    CHECK(loaded_msg.find("emi/battle/battle/03") != std::string::npos);
+    CHECK(loaded_msg.find("emi/boss/boss004/13") != std::string::npos);
+
+    registry.ForgetOverlapping(kBossHookAddr, kBossHookAddr + kCodeSize);
+    CHECK(s_slot_boss_hook == nullptr);
+
+    CheckUnboundAbort();
+
+    registry.Activate(images[2]);
+    CHECK(CallSlot(s_slot_boss_hook) == 3);
+    registry.ForgetAll();
+    CHECK(s_slot_boss_hook == nullptr);
+}
+
+ProgramImage MakeBossImage(const char* name, std::span<const ImageFunction> fns, std::uint32_t addr,
+                           std::uint32_t word)
+{
+    return ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
+}
+
+void CheckBossImportSlotAndUnboundCall()
+{
+    s_slot_boss_hook = nullptr;
+    const std::array battle_fns = {
+        ImageFunction{kTable, kFunctionSize, "BattleStep", reinterpret_cast<const void*>(&FirstA)},
+    };
+    const std::array boss_a_fns = {
+        ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
+                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
+    };
+    const std::array boss_b_fns = {
+        ImageFunction{kBossHookAddr, kFunctionSize, "BossB", reinterpret_cast<const void*>(&FirstB),
+                      nullptr, &s_slot_boss_hook},
+    };
+    const std::array images = {
+        MakeBossImage("emi/battle/battle/03", battle_fns, kTable, kFirstWordA),
+        MakeBossImage("emi/boss/boss004/13", boss_a_fns, kBossHookAddr, kFirstWordB),
+        MakeBossImage("emi/boss/boss013/16", boss_b_fns, kBossHookAddr, kAssetWord),
+    };
+    OverlayRegistry registry(images);
+    CHECK(OverlayRegistry::Active() == &registry);
+    CHECK(s_slot_boss_hook == nullptr);
+
+    const std::string empty_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    CHECK(empty_msg.find("0x800C18FC") != std::string::npos);
+    CHECK(empty_msg.find("func_800C18FC") != std::string::npos);
+    CHECK(empty_msg.find("none") != std::string::npos);
+
+    CheckBossImportSlotSwitch(registry, registry.All());
+}
+
+void CheckMutableStateResetAndSnapshotPreserve()
+{
+    std::array<std::uint8_t, 4> mut_state{0xAAU, 0xBBU, 0xCCU, 0xDDU};
+    const std::array mut_regions = {
+        StateRegion{mut_state.data(), mut_state.size()},
+    };
+    const std::array fns = {
+        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+    };
+    const std::array images = {
+        ProgramImage{
+            "mut", "", fns, {}, mut_regions, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+    };
+    OverlayRegistry registry(images);
+    registry.Activate(registry.All()[0], true);
+    mut_state = {0x11U, 0x22U, 0x33U, 0x44U};
+    const std::vector<std::uint8_t> chunk = registry.SerializeImagesChunk();
+    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    CHECK(registry.ValidateImagesChunk(chunk, parsed));
+
+    registry.RestoreInstalledImages(parsed);
+    CHECK((mut_state == std::array<std::uint8_t, 4>{0x11U, 0x22U, 0x33U, 0x44U}));
+
+    registry.ForgetAll();
+    registry.Activate(registry.All()[0], true);
+    CHECK((mut_state == std::array<std::uint8_t, 4>{0xAAU, 0xBBU, 0xCCU, 0xDDU}));
 }
 
 void CheckDataOnlyOverlay()
@@ -179,8 +314,8 @@ void CheckDataOnlyOverlay()
         OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
     };
     const std::array images = {
-        ProgramImage{"data_a", "", {}, binds_a, kWindow, kFirstWordA, 0, 0},
-        ProgramImage{"data_b", "", {}, binds_b, kWindow, kFirstWordB, 0, 0},
+        ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
+        ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
     };
     OverlayRegistry registry(images);
     CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
@@ -205,18 +340,24 @@ void CheckDataOnlyOverlay()
 
 void TestProgramImages()
 {
+    s_slot_first = nullptr;
+    s_slot_second = nullptr;
     const std::array functions_a = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA),
+                      nullptr, &s_slot_first},
         ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
-                      reinterpret_cast<const void*>(&SecondA)},
+                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
     };
     const std::array functions_b = {
-        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB)},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr},
+        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB),
+                      nullptr, &s_slot_first},
+        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
+                      &s_slot_second},
     };
     const std::array images = {
-        ProgramImage{"a", "", functions_a, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", "", functions_b, {}, 0, 0, kWindow, kWindow + kCodeSize},
+        ProgramImage{
+            "a", "", functions_a, {}, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+        ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
     OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
@@ -228,6 +369,8 @@ void TestProgramImages()
     CheckForgotten(registry, registry.All());
     CheckSnapshotGuardsAndRestore(registry, registry.All());
     CheckDataOnlyOverlay();
+    CheckBossImportSlotAndUnboundCall();
+    CheckMutableStateResetAndSnapshotPreserve();
 }
 
 namespace

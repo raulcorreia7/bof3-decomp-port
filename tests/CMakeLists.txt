@@ -139,4 +139,34 @@ if(BOF3_HAS_SDL)
     add_executable(gfx_arena_test psx/gfx_arena_test.cpp)
     target_link_libraries(gfx_arena_test PRIVATE bof3_psx bof3_warnings)
     add_test(NAME gfx_arena_test COMMAND gfx_arena_test)
+
+    add_executable(gpu_uv_sampling_test psx/gpu_uv_sampling_test.cpp)
+    target_link_libraries(gpu_uv_sampling_test PRIVATE bof3_warnings)
+    add_test(NAME gpu_uv_sampling_test COMMAND gpu_uv_sampling_test)
+
+    add_executable(gpu_conformance_test psx/gpu_conformance_test.cpp)
+    target_link_libraries(gpu_conformance_test PRIVATE ${_engine_psx_link} bof3_warnings)
+    add_test(NAME gpu_conformance_test COMMAND gpu_conformance_test)
+    set_tests_properties(
+        gpu_conformance_test
+        PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+    )
+endif()
+
+if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
+    find_program(_bof3_nm nm)
+    if(_bof3_nm)
+        add_test(
+            NAME symbol_check
+            COMMAND
+                "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/gen.py"
+                check-symbols
+                --decomp "${_bof3_decomp_resolved}"
+                --gen "${CMAKE_BINARY_DIR}/src/game"
+                --binary "$<TARGET_FILE:bof3>"
+                --sym-prefix "${BOF3_SYM_PREFIX}"
+                --nm "${_bof3_nm}"
+        )
+    endif()
 endif()

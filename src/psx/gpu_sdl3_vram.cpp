@@ -451,6 +451,24 @@ void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTe
                                 static_cast<Uint32>(src_r.h), 1, false);
 }
 
+void CopyMoveImageTarget(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
+                         const SDL_Rect& src_r, int dst_x, int dst_y, bool overlaps, int scale)
+{
+    if (!overlaps)
+    {
+        CopyTextureBounced(copy, target, staging,
+                           {src_r.x * scale, src_r.y * scale, src_r.w * scale, src_r.h * scale},
+                           dst_x * scale, dst_y * scale);
+        return;
+    }
+    for (int row = 0; row < src_r.h; ++row)
+    {
+        CopyTextureBounced(copy, target, staging,
+                           {src_r.x * scale, (src_r.y + row) * scale, src_r.w * scale, scale},
+                           dst_x * scale, (dst_y + row) * scale);
+    }
+}
+
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect)
 {
@@ -1007,14 +1025,15 @@ extern "C"
             return;
         }
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        CopyTextureBounced(copy, ActiveGpu().vram_1x, ActiveGpu().vram_sample, {sx, sy, cw, ch}, dx,
-                           dy);
+        const SDL_Rect src_r{sx, sy, cw, ch};
+        const bool overlaps = RectsIntersect(src_r, {dx, dy, cw, ch});
+        CopyMoveImageTarget(copy, ActiveGpu().vram_1x, ActiveGpu().vram_sample, src_r, dx, dy,
+                            overlaps, 1);
         if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx != nullptr &&
             ActiveGpu().dst_nx != nullptr)
         {
-            const int n = static_cast<int>(ActiveGpu().internal_res);
-            CopyTextureBounced(copy, ActiveGpu().display_nx, ActiveGpu().dst_nx,
-                               {sx * n, sy * n, cw * n, ch * n}, dx * n, dy * n);
+            CopyMoveImageTarget(copy, ActiveGpu().display_nx, ActiveGpu().dst_nx, src_r, dx, dy,
+                                overlaps, static_cast<int>(ActiveGpu().internal_res));
         }
         SDL_EndGPUCopyPass(copy);
         ActiveGpu().rgb24_shadow_valid = false;

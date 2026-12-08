@@ -241,11 +241,18 @@ extern "C"
         {
             return psx::GfxPacketArena::kTermAddr;
         }
-        if (ptr_or_addr <= psx::GfxPacketArena::kAddrMask)
+        psx::GfxPacketArena* const arena = psx::ActiveGfxArena();
+        const auto* const ptr = reinterpret_cast<const void*>(ptr_or_addr);
+        const bool is_encoded_tag =
+            ptr_or_addr <= psx::GfxPacketArena::kAddrMask && !arena->Contains(ptr) &&
+            (ptr_or_addr < arena->UsedBytes() ||
+             (ptr_or_addr >= psx::GfxPacketArena::kRegionBase &&
+              arena->Decode(static_cast<std::uint32_t>(ptr_or_addr)) != nullptr));
+        if (is_encoded_tag)
         {
             return static_cast<std::uint32_t>(ptr_or_addr);
         }
-        return psx::ActiveGfxArena()->Encode(reinterpret_cast<const void*>(ptr_or_addr));
+        return arena->Encode(ptr);
     }
 
     void* Psyq_DecodePrimAddr(std::uint32_t addr24)

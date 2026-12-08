@@ -113,10 +113,39 @@ std::span<const std::uint8_t> MemoryArenas::Scratchpad() const noexcept
     return {ScratchpadData(), kArenaScratchpadBytes};
 }
 
+std::span<const std::uint8_t> MemoryArenas::ExternalScratchpad() const noexcept
+{
+    if (m_external_scratchpad == nullptr)
+    {
+        return {};
+    }
+    return {m_external_scratchpad, kArenaScratchpadBytes + kArenaAlign};
+}
+
 std::uint8_t* MemoryArenas::Resolve(std::uint32_t ps1_addr) noexcept
 {
     return const_cast<std::uint8_t*>(static_cast<const MemoryArenas*>(this)->Resolve(ps1_addr));
 }
+
+namespace
+{
+std::uint32_t ScratchGuestToHostOffset(std::uint32_t off, bool external) noexcept
+{
+    if (!external || off == kArenaScratchpadBytes)
+    {
+        return off;
+    }
+    if (off >= kScratchAfterSelfPs1Offset)
+    {
+        return off + kScratchPtrDelta2;
+    }
+    if (off >= kScratchAfterAreaLoadPs1Offset)
+    {
+        return off + kScratchPtrDelta1;
+    }
+    return off;
+}
+} // namespace
 
 const std::uint8_t* MemoryArenas::Resolve(std::uint32_t ps1_addr) const noexcept
 {
@@ -124,21 +153,11 @@ const std::uint8_t* MemoryArenas::Resolve(std::uint32_t ps1_addr) const noexcept
     {
         return SlabData() + (ps1_addr - kArenaRangeBase);
     }
-    if (ps1_addr >= kArenaScratchpadBase && ps1_addr - kArenaScratchpadBase < kArenaScratchpadBytes)
+    if (ps1_addr >= kArenaScratchpadBase &&
+        ps1_addr - kArenaScratchpadBase <= kArenaScratchpadBytes)
     {
         const std::uint32_t off = ps1_addr - kArenaScratchpadBase;
-        if (m_external_scratchpad != nullptr)
-        {
-            if (off >= kScratchAfterSelfPs1Offset)
-            {
-                return ScratchpadData() + off + kScratchPtrDelta2;
-            }
-            if (off >= kScratchAfterAreaLoadPs1Offset)
-            {
-                return ScratchpadData() + off + kScratchPtrDelta1;
-            }
-        }
-        return ScratchpadData() + off;
+        return ScratchpadData() + ScratchGuestToHostOffset(off, m_external_scratchpad != nullptr);
     }
     return nullptr;
 }
@@ -175,7 +194,7 @@ std::uint32_t MemoryArenas::GuestAddress(const void* host) const noexcept
     const bool external = m_external_scratchpad != nullptr;
     const std::size_t sp_limit =
         external ? (kArenaScratchpadBytes + kScratchPtrDelta2) : kArenaScratchpadBytes;
-    if (addr >= sp_base && addr - sp_base < sp_limit)
+    if (addr >= sp_base && addr - sp_base <= sp_limit)
     {
         const auto host_off = static_cast<std::uint32_t>(addr - sp_base);
         return kArenaScratchpadBase + ScratchHostToGuestOffset(host_off, external);

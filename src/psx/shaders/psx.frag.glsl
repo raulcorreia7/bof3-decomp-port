@@ -75,11 +75,18 @@ void main()
     vec4 texColor = vec4(1.0, 1.0, 1.0, 0.0);
     if (textureMode != 0u)
     {
-        ivec2 nearestCoord = ivec2(floor(rawUV + vec2(1.0 / 65536.0)));
+        vec2 stableUV = rawUV + vec2(1.0 / 512.0);
+        if ((tpage & 0x2000u) != 0u && fragCtrl.w > 1u)
+        {
+            float maxFix = float(fragCtrl.w - 1u) / float(fragCtrl.w);
+            vec2 negStep = max(-dFdx(rawUV), vec2(0.0)) + max(-dFdy(rawUV), vec2(0.0));
+            stableUV += min(float(fragCtrl.w - 1u) * negStep, vec2(maxFix));
+        }
+        ivec2 nearestCoord = ivec2(floor(stableUV));
         texColor = fetchTexelAt(nearestCoord);
         if (use3dFilter)
         {
-            vec2 uvPos = rawUV - vec2(0.5);
+            vec2 uvPos = stableUV - vec2(0.5);
             ivec2 baseUV = ivec2(floor(uvPos));
             vec2 f = clamp(uvPos - vec2(baseUV), vec2(0.0), vec2(1.0));
             if (tex3dFilter == 2u)

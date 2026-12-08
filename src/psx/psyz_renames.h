@@ -8,6 +8,7 @@
 #define DrawOTagEnv psyz_DrawOTagEnv
 #define PutDrawEnv psyz_PutDrawEnv
 #define SetDefDrawEnv psyz_SetDefDrawEnv
+#define SetDrawEnv psyz_SetDrawEnv
 #define SetDrawArea psyz_SetDrawArea
 #define SetDrawMode psyz_SetDrawMode
 #define SetDrawMove psyz_SetDrawMove

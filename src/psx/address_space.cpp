@@ -65,26 +65,6 @@ std::uint8_t* HostPointer(std::uint32_t address)
     {
         return s_guest_ram.data() + (address - kRamBase);
     }
-    for (std::size_t i = 0; i < s_bss_slab_count; ++i)
-    {
-        const BssSlab& slab = s_bss_slabs[i];
-        const auto base_lo =
-            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(slab.host_base));
-        const std::uint32_t diff = address - base_lo;
-        if (diff < slab.size)
-        {
-            return slab.host_base + diff;
-        }
-    }
-    if (std::uint8_t* slab = ActiveArenas()->Resolve(kArenaRangeBase); slab != nullptr)
-    {
-        const auto slab_lo = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(slab));
-        const std::uint32_t diff = address - slab_lo;
-        if (diff < kArenaTotalBytes)
-        {
-            return slab + diff;
-        }
-    }
     return nullptr;
 }
 

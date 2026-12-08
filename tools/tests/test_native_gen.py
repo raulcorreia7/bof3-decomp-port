@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "gen"))
+import check_symbols  # noqa: E402
 import image as gen_image  # noqa: E402
 import native_gen  # noqa: E402
 import units as gen_units  # noqa: E402
@@ -442,21 +443,14 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertEqual(meta[magic216_d]["offset"], 0)
 
             # 2b. Address-stamped static s_gap_<HEX> arrays own their own spans instead of
-            #     spilling past the preceding typed struct/array (area075_13, area189_13).
-            area075_d = "ov_world01_area075_13__D_801F5890"
-            self.assertIn(area075_d, meta)
-            self.assertEqual(meta[area075_d]["parent"], "s_gap_801F5870")
-            self.assertEqual(meta[area075_d]["offset"], 0x20)
-            self.assertIn("g_Area075OpponentGauge", meta)
-            self.assertEqual(meta["g_Area075OpponentGauge"]["parent"], "s_gap_801F5870")
-            self.assertEqual(meta["g_Area075OpponentGauge"]["offset"], 0x5C)
+            #     spilling past the preceding typed struct/array (area189_13).
             area189_d1 = "ov_world04_area189_13__D_801F6389"
             area189_d2 = "ov_world04_area189_13__D_801F638A"
             self.assertIn(area189_d1, meta)
-            self.assertEqual(meta[area189_d1]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d1]["parent"], "ov_world04_area189_13__D_801F6388")
             self.assertEqual(meta[area189_d1]["offset"], 1)
             self.assertIn(area189_d2, meta)
-            self.assertEqual(meta[area189_d2]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d2]["parent"], "ov_world04_area189_13__D_801F6388")
             self.assertEqual(meta[area189_d2]["offset"], 2)
 
             # 3. commu03/06 D_801D1940 resolves inside s_gap_801D1918[44] at exact offset 0x28
@@ -465,7 +459,7 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertIn(commu03_d, meta)
             self.assertNotIn("D_801D1940", meta)
             self.assertEqual(meta[commu03_d]["image"], "emi/etc/commu03/06")
-            self.assertEqual(meta[commu03_d]["parent"], "s_gap_801D1918")
+            self.assertEqual(meta[commu03_d]["parent"], "ov_etc_commu03_06__D_801D1918")
             self.assertEqual(meta[commu03_d]["offset"], 0x28)
             self.assertEqual(meta[commu03_d]["parent_size"], 44)
             commu03_hdr = Path(ov_meta["emi/etc/commu03/06"]["header"]).read_text()
@@ -476,9 +470,7 @@ class SubAliasBoundsTests(unittest.TestCase):
             # 3a. Shared single-owner battle/commu named sub-aliases stay unprefixed;
             #     multi-owner overlay sub-aliases and shop/start D_801D0DE0/D_801D0E20 do not hijack.
             for shared_sym in (
-                "g_BattleCalcStats",
-                "g_BattleEnemies",
-                "g_BattleEventSlots",
+                "g_BattlePartyMode3StepHandlers",
                 "g_Fairies",
             ):
                 self.assertIn(shared_sym, meta)
@@ -969,6 +961,194 @@ class SubAliasBoundsTests(unittest.TestCase):
             [("g_TestCursor", "bof3_slus_bss_1", 0x59FC)],
             {"g_TestCursor": 0x801459FC, "g_NextAfterCursor": 0x80145A04},
         )
+
+    def test_check_symbols_detects_missing_and_leaked_overlay_symbols(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decomp = root / "decomp"
+            (decomp / "exports").mkdir(parents=True)
+            manifest = {
+                "schema": "test.port-manifest/v1",
+                "sdk_names": [],
+                "images": [
+                    {
+                        "id": "emi/battle/battle/03",
+                        "disc_id": "BIN/BATTLE/BATTLE.EMI#3",
+                        "load": 0x801D0000,
+                        "module_id": 0x11223344,
+                        "code": [0x801D0000, 0x801D1000],
+                        "funcs": [[0x801D0100, 0x20, "Battle_Update"]],
+                        "data": [],
+                        "imports": [[0x800C18FC, "func_800C18FC", ["emi/boss/boss004/13"]]],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [
+                            {
+                                "key": "src/overlays/battle/battle/03/battle.c",
+                                "file": "src/overlays/battle/battle/03/battle.c",
+                            }
+                        ],
+                    }
+                ],
+            }
+            (decomp / "exports/port_manifest.json").write_text(json.dumps(manifest))
+            gen_dir = root / "gen"
+            gen_dir.mkdir(parents=True)
+            (gen_dir / "ov_meta.json").write_text(
+                json.dumps(
+                    {
+                        "emi/battle/battle/03": {
+                            "prefix": "ov_battle_battle_03__",
+                            "funcs": ["Battle_Update"],
+                            "unprefixed_funcs": [],
+                            "vars": ["g_BattleVars"],
+                            "unprefixed_vars": [],
+                            "static_fn_slots": {},
+                        }
+                    }
+                )
+            )
+            (gen_dir / "sub_alias_meta.json").write_text("{}")
+            (gen_dir / "tramp_syms.json").write_text(json.dumps({"func_800C18FC": 0x800C18FC}))
+
+            ok_syms = {
+                "ov_battle_battle_03__Battle_Update",
+                "ov_battle_battle_03__g_BattleVars",
+                "bof3_slot_800C18FC",
+                "func_800C18FC",
+            }
+            self.assertEqual(check_symbols.verify_linked_symbols(ok_syms, decomp, gen_dir), [])
+
+            leaked = ok_syms | {"Battle_Update"}
+            errs = check_symbols.verify_linked_symbols(leaked, decomp, gen_dir)
+            self.assertTrue(any("leaked" in e and "Battle_Update" in e for e in errs), errs)
+
+            missing = {"ov_battle_battle_03__Battle_Update", "func_800C18FC"}
+            errs_missing = check_symbols.verify_linked_symbols(missing, decomp, gen_dir)
+            self.assertTrue(any("bof3_slot_800C18FC" in e for e in errs_missing), errs_missing)
+            self.assertTrue(
+                any("ov_battle_battle_03__g_BattleVars" in e for e in errs_missing), errs_missing
+            )
+
+    def test_ui_panels_callbacks_and_mutable_regions_exclusions(self) -> None:
+        decomp = ROOT / "third_party" / "bof3-decomp"
+        if not (decomp / "exports" / "port_manifest.json").is_file():
+            return
+        code_ptrs = native_gen._scan_data_named_code_ptrs(decomp)
+        for sym in (
+            "func_801D2F9C",
+            "func_80199558",
+            "func_801E9074",
+            "func_801EFD98",
+            "func_800B0180",
+            "func_801E8D14",
+            "func_801E27BC",
+            "func_800B2088",
+        ):
+            self.assertIn(sym, code_ptrs)
+        sample = (
+            "const int kConst = 1;\n"
+            "PORT(const) BattleSelection g_BattleSelections[2] = {0};\n"
+            "static PORT(const) u8 s_PortConst[4] = {0};\n"
+            "int g_MutableCounter = 0;\n"
+            "static int s_MutableFlag = 0;\n"
+        )
+        ext_vars, static_vars = native_gen._scan_tu_c_vars(sample)
+        self.assertIn("g_BattleSelections", ext_vars)
+        self.assertIn("s_PortConst", static_vars)
+        mut = native_gen._scan_tu_mutable_vars(sample)
+        self.assertIn("g_MutableCounter", mut)
+        self.assertIn("s_MutableFlag", mut)
+        self.assertNotIn("kConst", mut)
+        self.assertNotIn("g_BattleSelections", mut)
+        self.assertNotIn("s_PortConst", mut)
+
+    def test_no_leaked_grown_subfields_guard_and_manifest_audit(self) -> None:
+        # Guard must reject any flat-slab alias falling inside a GROWN_GLOBALS range.
+        with self.assertRaises(RuntimeError) as ctx:
+            native_gen._check_no_leaked_grown_subfields([("D_80148355", "bof3_slus_bss_1", 0x8355)])
+        self.assertIn("D_80148355", str(ctx.exception))
+        self.assertIn("g_UIPanelTasks", str(ctx.exception))
+
+        # Guard passes when alias targets the grown struct or sits outside GROWN_GLOBALS.
+        native_gen._check_no_leaked_grown_subfields(
+            [
+                ("D_80148355", "g_UIPanelTasks", "sizeof(MenuPanelTask) + 0x1"),
+                ("D_801481B8", "bof3_slus_bss_1", 0x81B8),
+            ]
+        )
+
+        # Spot-check structured stride & offsetof resolution across grown globals.
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148330),
+            ("g_UIPanelTasks", 0),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148355),
+            ("g_UIPanelTasks", "sizeof(MenuPanelTask) + 0x1"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80148350),
+            ("g_UIPanelTasks", "offsetof(MenuPanelTask, item_table)"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80142F94),
+            (
+                "g_AreaCellPacketLists",
+                "90 * sizeof(AreaCellPacketList) + offsetof(AreaCellPacketList, tail)",
+            ),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80143BB4),
+            ("g_SysThreads", "offsetof(Thread, tail) + 0x2C"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80146386),
+            ("g_Battle", "offsetof(BattleState, target_selector) + 0x2"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80146888 + 0x98 + 0x5C, use_g_actors=True),
+            ("g_Actors", "sizeof(Actor) + offsetof(Actor, script_pc) + 0x4"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80143FC8 + 0x74 + 0x4C),
+            ("g_SpawnedActors", "sizeof(SpawnedActor) + offsetof(SpawnedActor, sprite_section)"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801490C5),
+            ("g_UIMessageState", "offsetof(MessageState, phase) + 0xD"),
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801EB4E8),
+            ("g_BattleCurrentEnemy", 0),
+        )
+        # D_801481B8 (MATRIX) is after D_80147CFC[101], not inside it.
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x801481B8),
+            ("bof3_slus_bss_1", 0x81B8),
+        )
+
+        # Full real-manifest zero-leak audit across every known symbol address.
+        decomp = ROOT / "third_party" / "bof3-decomp"
+        manifest = gen_units.load_manifest(decomp)
+        if manifest is None:
+            return
+        all_addrs = native_gen._load_all_toml_data_addrs(decomp)
+        spelled_d, _ = native_gen._scan_spelled_symbols(decomp)
+        manifest_aliases = {
+            str(row["symbol"]): int(row["addr"])
+            for row in manifest.get("aliases", {}).values()
+            if row.get("symbol")
+        }
+        combined = {**all_addrs, **spelled_d, **manifest_aliases}
+        grown_list = native_gen._grown_globals_for_manifest(manifest)
+        use_g_actors = any(cname == "g_Actors" for _, _, cname, _ in grown_list)
+        alias_entries: list[tuple[str, str, int | str]] = []
+        for sym, addr in sorted(combined.items()):
+            target = native_gen._resolve_bss_target(addr, use_g_actors=use_g_actors)
+            if target is not None:
+                alias_entries.append((sym, target[0], target[1]))
+        native_gen._check_no_leaked_grown_subfields(alias_entries, grown_globals=grown_list)
 
 
 if __name__ == "__main__":

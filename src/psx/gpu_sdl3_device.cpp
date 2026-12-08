@@ -171,14 +171,14 @@ bool SetDriverVsync(bool enable)
     if (!enable)
     {
         if (SDL_WindowSupportsGPUPresentMode(ActiveGpu().device, ActiveGpu().window,
-                                             SDL_GPU_PRESENTMODE_IMMEDIATE))
-        {
-            mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
-        }
-        else if (SDL_WindowSupportsGPUPresentMode(ActiveGpu().device, ActiveGpu().window,
-                                                  SDL_GPU_PRESENTMODE_MAILBOX))
+                                             SDL_GPU_PRESENTMODE_MAILBOX))
         {
             mode = SDL_GPU_PRESENTMODE_MAILBOX;
+        }
+        else if (SDL_WindowSupportsGPUPresentMode(ActiveGpu().device, ActiveGpu().window,
+                                                  SDL_GPU_PRESENTMODE_IMMEDIATE))
+        {
+            mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
         }
     }
     if (static_cast<int>(mode) == ActiveGpu().applied_present_mode)

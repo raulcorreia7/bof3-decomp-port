@@ -385,8 +385,7 @@ void TestAudioRingResamplerSteadyState()
     r.Configure(48000U, 512U);
     std::array<std::int16_t, std::size_t{1024U} * 2U> push_buf{};
     std::array<std::int16_t, std::size_t{1024U} * 2U> pull_buf{};
-    r.Push(push_buf.data(), 736U);
-    r.Push(push_buf.data(), 736U);
+    r.Push(push_buf.data(), 1024U);
 
     double prod_rem = 0.0;
     double cons_rem = 0.0;

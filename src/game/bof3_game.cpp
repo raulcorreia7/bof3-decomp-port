@@ -1,7 +1,6 @@
 #include "game/bof3_game.h"
 
 #include "game/emi_loader.h"
-#include "game/lz77.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
@@ -35,6 +34,7 @@ extern "C"
     extern const engine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
     void bof3_zero_resident_bss(void);
+    void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
 }
 
@@ -56,12 +56,12 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
 {
     psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
     psx::ActiveArenas()->Reset();
-    ResetLz77Decoder();
     psx::ClearBssSlabs();
     psx::RegisterBssSlab(kSlusBss1Ps1Base, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
     psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));
     psx::RegisterBssSlab(kGameBssPs1Base, bof3_game_bss, sizeof(bof3_game_bss));
     psx::RegisterBssSlab(kOverlayBssPs1Base, bof3_overlay_bss, sizeof(bof3_overlay_bss));
+    bof3_fixup_overlay_entries();
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,

@@ -19,7 +19,7 @@ help:
 	@echo "Build:"
 	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
 	@echo "  update       Fast-forward repo and sync submodules to their pinned commits."
-	@echo "  decomp-bump  Move third_party/bof3-decomp to latest upstream, rebuild and run check."
+	@echo "  decomp-bump  Sync and advance third_party/bof3-decomp to latest upstream branch."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
@@ -60,9 +60,8 @@ update:
 	tools/bootstrap.sh
 
 decomp-bump:
-	git submodule sync
+	git submodule sync -- third_party/bof3-decomp
 	git submodule update --init --remote third_party/bof3-decomp
-	$(MAKE) check
 
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)

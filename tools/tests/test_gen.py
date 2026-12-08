@@ -21,6 +21,17 @@ class NativeGenTests(unittest.TestCase):
                 "AreaLoad g_AreaLoad = {0};\n"
                 "MATCH void func_801F2C04(void) { ResidentFn(); HelperFn(); }\n"
             )
+            img_dir = root / "gen" / "images"
+            img_dir.mkdir(parents=True)
+            (img_dir / "exe+slus_004_22.image.h").write_text(
+                'IMAGE("exe/slus_004_22", "SLUS_004.22", 0x80140000, 0x80141000)\n'
+                'FUNC(0x80140010, 0x10, "ResidentFn")\n'
+            )
+            (img_dir / "emi+world00+area000+13.image.h").write_text(
+                'IMAGE("emi/world00/area000/13", "BIN/WORLD00/AREA000.EMI#13", 0x801F2C00, 0x801F2C40)\n'
+                'FUNC(0x801F2C04, 0x10, "func_801F2C04")\n'
+                'FUNC(0x801F2C20, 0x10, "HelperFn")\n'
+            )
             units = [{"image": "emi/world00/area000/13", "file": str(src)}]
             meta = native_gen.write_overlay_prefix_headers(
                 units, {"exe/slus_004_22"}, root / "gen", {"printf"}
@@ -48,7 +59,7 @@ class NativeGenTests(unittest.TestCase):
         )
         self.assertEqual(
             native_gen._resolve_bss_target(0x80147A58),
-            ("g_ActorPool", "offsetof(ActorPool, split.party)"),
+            ("g_ActorPool", "30 * sizeof(Actor)"),
         )
         self.assertEqual(native_gen._resolve_bss_target(0x80143F00), ("bof3_slus_bss_1", 0x3F00))
 
@@ -57,7 +68,9 @@ class NativeGenTests(unittest.TestCase):
             native_gen._emit_trampoline("Menu_DispatchStep", 0x801D1740, "void", "void")
         )
         self.assertIn("void Menu_DispatchStep(void)", void_lines)
-        self.assertIn("bof3_resolve_fn(0x801D1740u)", void_lines)
+        self.assertIn("const void* target = bof3_slot_801D1740;", void_lines)
+        self.assertIn('bof3_unbound_call(0x801D1740u, "Menu_DispatchStep")', void_lines)
+        self.assertNotIn("bof3_resolve_fn", void_lines)
 
         typed_lines = "\n".join(
             native_gen._emit_trampoline(
@@ -66,6 +79,8 @@ class NativeGenTests(unittest.TestCase):
         )
         self.assertIn("s32 func_801F2C64(s32 a0, s32 a1)", typed_lines)
         self.assertIn("typedef s32 (*Fn)(s32, s32);", typed_lines)
+        self.assertIn("const void* target = bof3_slot_801F2C64;", typed_lines)
+        self.assertIn("return ((Fn)target)(a0, a1);", typed_lines)
 
     def test_static_data_slot_wrapper_and_binding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,10 +177,8 @@ class NativeGenTests(unittest.TestCase):
             )
 
     def test_port_replaced_lz77_resident_funcs(self) -> None:
-        self.assertIn("src/engine/cd/lz77/lz77_decode_begin.c", image.PORT_REPLACED_UNITS)
-        self.assertIn("src/engine/cd/lz77/lz77_decode_step.c", image.PORT_REPLACED_UNITS)
-        self.assertIn("LZ77_DecodeBegin", native_gen.PORT_RESIDENT_FUNCS)
-        self.assertIn("LZ77_DecodeStep", native_gen.PORT_RESIDENT_FUNCS)
+        self.assertEqual(image.PORT_REPLACED_UNITS, frozenset())
+        self.assertEqual(native_gen.PORT_RESIDENT_FUNCS, frozenset())
 
 
 if __name__ == "__main__":

@@ -619,7 +619,10 @@ bool OpenTelemetryOutputs(Session& app)
     {
         return false;
     }
-    if (!app.options.digest_log.empty() && !app.digest_log.Open(app.options.digest_log))
+    if (!app.options.digest_log.empty() &&
+        !app.digest_log.Open(app.options.digest_log, app.game != nullptr
+                                                         ? app.game->resident_state
+                                                         : std::span<const StateRegion>{}))
     {
         return false;
     }
@@ -942,14 +945,13 @@ void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_rest
     }
 }
 
-void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latched_port1, Pads& pads,
+void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latched_port1,
                           std::chrono::steady_clock::time_point& prev_clock_tp,
                           std::chrono::steady_clock::time_point& prev_frame_tp)
 {
     clock.SetPaused(true);
     clock.Reset();
     latched_port1 = 0U;
-    pads = Pads{};
     app.overlay.StepPaused();
     prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
 }
@@ -959,10 +961,61 @@ bool IsUncappedPacedMode(const Session& app)
     return app.options.unthrottled || app.overlay.IsUncappedFastForward();
 }
 
+Pads ResolveLivePads(Session& app, const RouterOutput& router)
+{
+    Pads live_pads{.port1 = router.game_pad};
+    ApplyTurboConfirm(app, live_pads);
+    if (app.options.soak_seed != 0)
+    {
+        return SoakInput(app);
+    }
+    if (!app.options.input_script.empty())
+    {
+        return ScriptInput(app);
+    }
+    return live_pads;
+}
+
+void FinishPacedVBlank(Session& app, const VBlankStep& step, const RouterOutput& router,
+                       const FrameSample& sample)
+{
+    app.vsyncs = static_cast<std::int64_t>(step.vsync);
+    app.frame = step.frame;
+    app.overlay.AfterVBlank(router, true, sample);
+    app.spu_log.Advance();
+    if (step.presented)
+    {
+        if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
+            step.frame >= app.options.frames)
+        {
+            TryWriteSaveSnapshot(app, 0);
+        }
+        app.observer.OnFrame();
+        std::int64_t& frames_left = app.options.dump_after;
+        if (frames_left > 0)
+        {
+            --frames_left;
+            if (frames_left == 0)
+            {
+                DumpVram();
+            }
+        }
+    }
+}
+
+Pads PollAndLatchPacedInput(Session& app, std::uint16_t& latched_port1, RouterOutput& router)
+{
+    psx::PollHostEvents();
+    app.window.Poll();
+    router = app.input.PollRouter();
+    const Pads live_pads = ResolveLivePads(app, router);
+    latched_port1 = static_cast<std::uint16_t>(latched_port1 | live_pads.port1);
+    return Pads{.port1 = latched_port1};
+}
+
 void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
-    Pads pads;
     std::uint16_t latched_port1 = 0U;
     bool first_frame = true;
     bool suspend_restore_pending = true;
@@ -978,7 +1031,7 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         if (app.overlay.IsPaused())
         {
             app.flight.SetPaused(true);
-            StepPausedPacedFrame(app, clock, latched_port1, pads, prev_clock_tp, prev_frame_tp);
+            StepPausedPacedFrame(app, clock, latched_port1, prev_clock_tp, prev_frame_tp);
             continue;
         }
         app.flight.SetPaused(false);
@@ -996,18 +1049,18 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
             SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
             continue;
         }
-        const VBlankStep step = StepBatch(app, machine, pads, vblanks, false);
+        RouterOutput router{};
+        const Pads step_pads = PollAndLatchPacedInput(app, latched_port1, router);
+        const VBlankStep step = StepBatch(app, machine, step_pads, vblanks, false);
         if (!step.running)
         {
             break;
         }
+        latched_port1 = step.presented ? 0U : latched_port1;
         MaybeRestoreSuspendState(app, machine, suspend_restore_pending);
         const FrameSample sample =
             PresentPacedFrame(clock, plan, uncapped_ff, vblanks, sim_start, prev_frame_tp);
-        const Pads sampled = AfterVBlank(app, step, true, sample);
-        latched_port1 = step.presented ? sampled.port1
-                                       : static_cast<std::uint16_t>(latched_port1 | sampled.port1);
-        pads = Pads{.port1 = latched_port1};
+        FinishPacedVBlank(app, step, router, sample);
         LogFirstFrame(first_frame, step.presented, started);
     }
 }

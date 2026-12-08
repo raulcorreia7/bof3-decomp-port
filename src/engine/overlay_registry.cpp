@@ -1,18 +1,20 @@
 #include "engine/overlay_registry.h"
 
-#include "psx/call_hooks.h"
-
 #include "core/endian.h"
+#include "core/log.h"
 #include "engine/images.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -24,6 +26,8 @@ constexpr std::size_t kImagesHeaderBytes = 8U;
 constexpr std::size_t kImagesRecordBytes = 8U;
 constexpr std::size_t kImagesExecOffset = 4U;
 
+const OverlayRegistry* s_active_registry = nullptr;
+
 void AppendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
 {
     std::array<std::uint8_t, sizeof(value)> bytes{};
@@ -31,19 +35,116 @@ void AppendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
+std::vector<std::uint8_t> CaptureInitialMutable(std::span<const StateRegion> regions)
+{
+    std::size_t total = 0U;
+    for (const StateRegion& region : regions)
+    {
+        if (region.ResolvedPtr() != nullptr)
+        {
+            total += region.ResolvedSize();
+        }
+    }
+    std::vector<std::uint8_t> out;
+    if (total == 0U)
+    {
+        return out;
+    }
+    out.reserve(total);
+    for (const StateRegion& region : regions)
+    {
+        const std::size_t rsize = region.ResolvedSize();
+        const auto* bytes = static_cast<const std::uint8_t*>(region.ResolvedPtr());
+        if (bytes != nullptr && rsize > 0U)
+        {
+            out.insert(out.end(), bytes, bytes + rsize);
+        }
+    }
+    return out;
+}
+
+void RestoreInitialMutable(std::span<const StateRegion> regions,
+                           std::span<const std::uint8_t> snapshot)
+{
+    if (snapshot.empty())
+    {
+        return;
+    }
+    std::size_t off = 0U;
+    for (const StateRegion& region : regions)
+    {
+        void* const dst = region.ResolvedPtr();
+        const std::size_t rsize = region.ResolvedSize();
+        if (dst != nullptr && rsize > 0U)
+        {
+            std::memcpy(dst, snapshot.data() + off, rsize);
+            off += rsize;
+        }
+    }
+}
+
 } // namespace
 
 OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images)
-    : m_images(images.begin(), images.end())
+    : m_images(images.begin(), images.end()), m_initial_mutable(m_images.size()),
+      m_prev_active(s_active_registry)
 {
-    for (const ProgramImage& image : m_images)
+    s_active_registry = this;
+    for (std::size_t i = 0; i < m_images.size(); ++i)
     {
+        const ProgramImage& image = m_images[i];
+        m_initial_mutable[i] = CaptureInitialMutable(image.mutable_regions);
         for (const ImageFunction& f : image.functions)
         {
             m_by_address.emplace_back(&f, &image);
         }
     }
     std::ranges::sort(m_by_address, {}, [](const auto& entry) { return entry.first->address; });
+}
+
+OverlayRegistry::~OverlayRegistry()
+{
+    if (s_active_registry == this)
+    {
+        s_active_registry = m_prev_active;
+    }
+}
+
+const OverlayRegistry* OverlayRegistry::Active() noexcept
+{
+    return s_active_registry;
+}
+
+std::string OverlayRegistry::FormatUnboundCall(std::uint32_t address, const char* name) const
+{
+    std::string loaded;
+    for (const ProgramImage* image : m_installed)
+    {
+        if (!loaded.empty())
+        {
+            loaded += ", ";
+        }
+        loaded += (image != nullptr && image->name != nullptr) ? image->name : "<unnamed>";
+    }
+    if (loaded.empty())
+    {
+        loaded = "none";
+    }
+    const char* sym = (name != nullptr && name[0] != '\0') ? name : "<unknown>";
+    return std::format("unbound overlay call to {} (0x{:08X}); loaded images: [{}]", sym, address,
+                       loaded);
+}
+
+std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
+                              const char* name)
+{
+    if (registry != nullptr)
+    {
+        return registry->FormatUnboundCall(address, name);
+    }
+    const char* sym = (name != nullptr && name[0] != '\0') ? name : "<unknown>";
+    return std::format("unbound overlay call to {} (0x{:08X}); loaded images: [none]", sym,
+                       address);
 }
 
 std::optional<std::uint32_t> OverlayRegistry::ImageIndex(const ProgramImage& image) const
@@ -103,15 +204,25 @@ const ProgramImage* OverlayRegistry::Named(const char* name) const
                      { return std::string_view(image.name) == name; });
 }
 
-void OverlayRegistry::Activate(const ProgramImage& image)
+void OverlayRegistry::Activate(const ProgramImage& image, bool reset_mutable)
 {
     if (IsInstalled(image))
     {
         return;
     }
+    if (reset_mutable)
+    {
+        if (const auto idx = ImageIndex(image); idx.has_value())
+        {
+            RestoreInitialMutable(image.mutable_regions, m_initial_mutable[*idx]);
+        }
+    }
     for (const ImageFunction& f : image.functions)
     {
-        psx::BindNativeFunction(f.address, f.ResolvedNative());
+        if (f.import_slot != nullptr)
+        {
+            *f.import_slot = f.ResolvedNative();
+        }
     }
     for (const OverlayDataBinding& binding : image.data_bindings)
     {
@@ -216,7 +327,7 @@ void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecor
         {
             continue;
         }
-        Activate(m_images[record.index]);
+        Activate(m_images[record.index], false);
     }
     if (m_after_restore != nullptr)
     {
@@ -278,11 +389,25 @@ std::vector<const ImageFunction*> OverlayRegistry::MissingBodies() const
 
 void OverlayRegistry::Forget(const ProgramImage& image)
 {
-    if (image.HasCodeRange())
+    for (const ImageFunction& f : image.functions)
     {
-        psx::ClearNativeRange(image.code_begin, image.code_end);
+        if (f.import_slot != nullptr && *f.import_slot == f.ResolvedNative())
+        {
+            *f.import_slot = nullptr;
+        }
     }
     std::erase(m_installed, &image);
 }
 
 } // namespace engine
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char* name)
+{
+    core::Log::Error("game", "{}",
+                     engine::FormatUnboundCall(engine::OverlayRegistry::Active(), address, name));
+    core::Log::Flush();
+    std::abort();
+}
+
+// NOLINTEND(readability-identifier-naming)

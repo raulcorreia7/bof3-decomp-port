@@ -78,6 +78,7 @@ public:
     [[nodiscard]] std::span<const std::uint8_t> Region(ArenaId id) const noexcept;
     [[nodiscard]] std::span<std::uint8_t> Scratchpad() noexcept;
     [[nodiscard]] std::span<const std::uint8_t> Scratchpad() const noexcept;
+    [[nodiscard]] std::span<const std::uint8_t> ExternalScratchpad() const noexcept;
 
     [[nodiscard]] std::uint8_t* Resolve(std::uint32_t ps1_addr) noexcept;
     [[nodiscard]] const std::uint8_t* Resolve(std::uint32_t ps1_addr) const noexcept;

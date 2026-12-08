@@ -24,8 +24,12 @@ trap 'rm -rf "$tmp"' EXIT
         stage=${shader##*.}
         glslangValidator -V --target-env vulkan1.0 -S "$stage" \
             "src/psx/shaders/${shader}.glsl" -o "$tmp/${shader}.spv" >/dev/null
+        if command -v spirv-opt >/dev/null 2>&1; then
+            spirv-opt -Os --strip-debug "$tmp/${shader}.spv" -o "$tmp/${shader}.opt.spv"
+            mv "$tmp/${shader}.opt.spv" "$tmp/${shader}.spv"
+        fi
         echo "inline constexpr std::uint8_t ${sym}[] = {"
-        xxd -i < "$tmp/${shader}.spv"
+        xxd -i -c 32 < "$tmp/${shader}.spv"
         echo "};"
         echo "inline constexpr std::size_t ${sym}Len = sizeof(${sym});"
         echo ""

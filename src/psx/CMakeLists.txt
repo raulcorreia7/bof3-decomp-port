@@ -10,7 +10,6 @@ set(_psx_sources
     address_space.cpp
     arena.cpp
     audio_resampler.cpp
-    call_hooks.cpp
     cd.cpp
     cd_xa.cpp
     console.cpp
@@ -28,7 +27,6 @@ set(_psx_headers
     address_space.h
     arena.h
     audio_resampler.h
-    call_hooks.h
     cd.h
     cd_xa.h
     console.h

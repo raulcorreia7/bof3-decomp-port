@@ -13,3 +13,4 @@
 [submodule "third_party/bof3-decomp"]
 	path = third_party/bof3-decomp
 	url = https://github.com/raulcorreia7/bof3-decomp.git
+	branch = port

@@ -173,7 +173,6 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
     if (options.headless)
     {
         SDL_setenv_unsafe("SDL_VIDEO_DRIVER", "offscreen", 1);
-        SDL_setenv_unsafe("SDL_AUDIO_DRIVER", "dummy", 1);
     }
     if (options.out_dir.empty())
     {

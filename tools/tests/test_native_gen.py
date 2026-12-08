@@ -157,7 +157,10 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertTrue(meta["g_LocalSubHandlers"]["static"])
 
             res_wrap = Path(file_overrides[res_c.as_posix()]).read_text()
-            self.assertIn("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8", res_wrap)
+            self.assertIn(
+                "#if (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8) || defined(_WIN64)",
+                res_wrap,
+            )
             self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x10", res_wrap)
             self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x8", res_wrap)
             ov_a_wrap = Path(file_overrides[ov_a_c.as_posix()]).read_text()
@@ -891,6 +894,62 @@ class SubAliasBoundsTests(unittest.TestCase):
                 )
             ]
             self.assertLessEqual(len(unbound_areas), 48)
+
+    def test_grown_global_width_guard_catches_narrow_flat_bss_alias(self) -> None:
+        grown_by_name = {name: (addr, decl) for addr, _, name, decl in native_gen.GROWN_GLOBALS}
+        self.assertIn("g_GfxUploadCursor", grown_by_name)
+        self.assertEqual(grown_by_name["g_GfxUploadCursor"][0], 0x801459FC)
+
+        manifest = {
+            "grown_globals": [
+                {"addr": 0x801459FC, "name": "g_TestCursor", "size": 4, "type": "u8*"},
+                {"addr": 0x80145B00, "name": "g_TestTable", "size": 16, "type": "u32*[4]"},
+                {"addr": 0x80145C00, "name": "g_TestStruct", "size": 0x90, "type": "GfxFrame"},
+            ]
+        }
+        all_addrs = {
+            "g_TestCursor": 0x801459FC,
+            "g_NextAfterCursor": 0x80145A00,
+            "g_TestTable": 0x80145B00,
+            "g_NextAfterTable": 0x80145B10,
+            "g_TestStruct": 0x80145C00,
+            "g_NextAfterStruct": 0x80145C90,
+        }
+
+        with self.assertRaises(RuntimeError) as ctx:
+            native_gen._validate_grown_globals_coverage(
+                manifest,
+                [("g_TestCursor", "bof3_slus_bss_1", 0x59FC)],
+                all_addrs,
+            )
+        self.assertIn("g_TestCursor", str(ctx.exception))
+        self.assertIn("0x801459FC", str(ctx.exception))
+        self.assertIn("gap 4B", str(ctx.exception))
+
+        with self.assertRaises(RuntimeError) as ctx:
+            native_gen._validate_grown_globals_coverage(
+                manifest,
+                [("g_TestTable", "bof3_slus_bss_1", 0x5B00)],
+                all_addrs,
+            )
+        self.assertIn("g_TestTable", str(ctx.exception))
+        self.assertIn("32B", str(ctx.exception))
+
+        with self.assertRaises(RuntimeError) as ctx:
+            native_gen._validate_grown_globals_coverage(
+                manifest,
+                [("g_TestStruct", "bof3_slus_bss_1", 0x5C00)],
+                all_addrs,
+            )
+        self.assertIn("g_TestStruct", str(ctx.exception))
+
+        # Promoted globals (not aliased into a flat BSS slab) and wider-gap slots pass.
+        native_gen._validate_grown_globals_coverage(manifest, [], all_addrs)
+        native_gen._validate_grown_globals_coverage(
+            manifest,
+            [("g_TestCursor", "bof3_slus_bss_1", 0x59FC)],
+            {"g_TestCursor": 0x801459FC, "g_NextAfterCursor": 0x80145A04},
+        )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,3 @@
-#include "psx/address_space.h"
 #include "psx/psyq/libgpu.h"
 
 #include "gpu_tag.h"
@@ -149,7 +148,6 @@ extern "C"
         {
             return;
         }
-        const bool use_ram_direct = psx::InRam(psx::GuestAddress(p));
         std::uint32_t queued = 0;
         for (std::uint32_t n = 0; p != nullptr && n < kMaxPackets; ++n)
         {
@@ -170,7 +168,7 @@ extern "C"
             {
                 break;
             }
-            p = static_cast<std::uint32_t*>(GpuDecodeAddr24(next, use_ram_direct));
+            p = static_cast<std::uint32_t*>(GpuDecodeAddr24(next));
         }
     }
 

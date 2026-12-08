@@ -1,5 +1,7 @@
 #include "psx/arena.h"
 
+#include "core/platform.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -14,10 +16,17 @@ namespace
 MemoryArenas* s_active_arenas = nullptr;
 constexpr std::uint32_t kScratchAfterAreaLoadPs1Offset = 0x14U;
 constexpr std::uint32_t kScratchAfterSelfPs1Offset = 0x48U;
-constexpr std::uint32_t kScratchAfterAreaLoadHostOffset = 0x18U;
-constexpr std::uint32_t kScratchAfterSelfHostOffset = 0x50U;
+#if CORE_PTR32
+constexpr std::uint32_t kScratchPtrDelta1 = 0U;
+constexpr std::uint32_t kScratchPtrDelta2 = 0U;
+#else
 constexpr std::uint32_t kScratchPtrDelta1 = 4U;
 constexpr std::uint32_t kScratchPtrDelta2 = 8U;
+#endif
+constexpr std::uint32_t kScratchAfterAreaLoadHostOffset =
+    kScratchAfterAreaLoadPs1Offset + kScratchPtrDelta1;
+constexpr std::uint32_t kScratchAfterSelfHostOffset =
+    kScratchAfterSelfPs1Offset + kScratchPtrDelta2;
 } // namespace
 
 MemoryArenas& DefaultArenas()

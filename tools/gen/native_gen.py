@@ -120,6 +120,7 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x801459D0, 8 * 0x04, "g_GfxOTHeads", "u32* g_GfxOTHeads[GFX_LAYER_COUNT];"),
     (0x801459F4, 0x04, "g_SceneActorDefs", "struct AreaActorDef* g_SceneActorDefs;"),
     (0x801459F8, 0x04, "g_SysSectorBuffer", "void* g_SysSectorBuffer;"),
+    (0x801459FC, 0x04, "g_GfxUploadCursor", "u8* g_GfxUploadCursor;"),
     (0x80145BD4, 16 * 0x0C, "g_PaletteFades", "PaletteFade g_PaletteFades[PALETTE_FADE_COUNT];"),
     (
         0x80145D94,
@@ -1180,7 +1181,9 @@ def _emit_file_sub_alias_wrapper(
         emitted_any = True
         if emit_off != off:
             rhs32 = f"{p}{actual_parent}" if off == 0 else f"{p}{actual_parent} + 0x{off:X}"
-            lines.append("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8")
+            lines.append(
+                "#if (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8) || defined(_WIN64)"
+            )
             lines.extend(_format_alias_asm(emit_sym, rhs64, emit_off, sym_prefix, is_global=True))
             lines.append("#else")
             lines.extend(_format_alias_asm(emit_sym, rhs32, off, sym_prefix, is_global=True))
@@ -1627,6 +1630,79 @@ def _resolve_scratchpad_target(off: int) -> tuple[str, int | str]:
             expr = f"offsetof(ScratchPad, {field})" + (f" + 0x{delta:X}" if delta else "")
             return ("bof3_psx_scratchpad", expr)
     return ("bof3_psx_scratchpad", off)
+
+
+_FLAT_BSS_SLABS: dict[str, tuple[int, int]] = {
+    "bof3_slus_bss_1": (0x80140000, 0x80149C00),
+    "bof3_slus_bss_2": (0x80183B78, 0x80195800),
+    "bof3_game_bss": (0x80195800, 0x801CE400),
+    "bof3_overlay_bss": (0x801CE400, 0x801FF000),
+}
+
+
+def _estimate_host_type_size_64(type_str: str, ps1_size: int) -> int:
+    """Return a conservative lower bound on the 64-bit host byte width of a manifest grown type."""
+    dims = [int(d, 0) for d in re.findall(r"\[\s*(\d+|0x[0-9a-fA-F]+)\s*\]", type_str)]
+    count = 1
+    for d in dims:
+        count *= d
+    base = re.sub(r"\[[^\]]*\]", "", type_str).strip()
+    if "*" in base or re.search(
+        r"\b(?:sptr|uptr|Callback|AreaActionCallback|ActorStepCallback)\b", base
+    ):
+        return max(ps1_size, count * 8)
+    # Any non-pointer type listed in manifest grown_globals contains at least one 4->8 byte pointer.
+    return ps1_size + (count * 4)
+
+
+def _validate_grown_globals_coverage(
+    manifest: dict | None,
+    alias_entries: list[tuple[str, str, int | str]],
+    all_symbol_addrs: dict[str, int],
+) -> None:
+    """Fail codegen if any flat-slab BSS alias has a manifest type wider on 64-bit than its gap."""
+    if not manifest or not manifest.get("grown_globals"):
+        return
+    grown_by_name: dict[str, tuple[int, int, str]] = {}
+    for g in manifest["grown_globals"]:
+        addr = int(g["addr"])
+        ps1_size = int(g.get("size", 4))
+        ty = str(g.get("type", ""))
+        name = str(g["name"])
+        grown_by_name[name] = (addr, ps1_size, ty)
+
+    slab_addrs: dict[str, set[int]] = {slab: set() for slab in _FLAT_BSS_SLABS}
+    for addr in (*all_symbol_addrs.values(), *(a for a, _, _, _ in GROWN_GLOBALS)):
+        for slab, (lo, hi) in _FLAT_BSS_SLABS.items():
+            if lo <= addr < hi:
+                slab_addrs[slab].add(addr)
+                break
+    sorted_slab_addrs = {slab: sorted(addrs) for slab, addrs in slab_addrs.items()}
+
+    errors: list[str] = []
+    for name, base, off in alias_entries:
+        if base not in _FLAT_BSS_SLABS or not isinstance(off, int):
+            continue
+        entry = grown_by_name.get(name)
+        if entry is None:
+            continue
+        slab_lo, slab_hi = _FLAT_BSS_SLABS[base]
+        addr = slab_lo + off
+        _, ps1_size, ty = entry
+        host_size = _estimate_host_type_size_64(ty, ps1_size)
+        addrs = sorted_slab_addrs[base]
+        next_addr = next((a for a in addrs if a > addr), slab_hi)
+        gap = next_addr - addr
+        if host_size > gap:
+            errors.append(
+                f"{name} at 0x{addr:08X} ({ty}, 64-bit size >= {host_size}B > gap {gap}B in {base})"
+            )
+    if errors:
+        joined = "\n  - ".join(errors)
+        raise RuntimeError(
+            "Flat BSS alias(es) narrower than their 64-bit manifest type; add to GROWN_GLOBALS:\n"
+            f"  - {joined}"
+        )
 
 
 def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
@@ -2105,10 +2181,11 @@ def generate_native_sources(
                 emitted_aliases.add(name)
                 alias_entries.append((name, target[0], target[1]))
 
+    all_toml_addrs = _load_all_toml_data_addrs(decomp)
     add_aliases(res_data_addrs)
     add_aliases(ov_all_imports)
     add_aliases(spelled_d)
-    add_aliases(_load_all_toml_data_addrs(decomp))
+    add_aliases(all_toml_addrs)
     add_aliases(
         {
             "g_ScratchPad": 0x1F800000,
@@ -2117,6 +2194,9 @@ def generate_native_sources(
             "g_Self": 0x1F800044,
         }
     )
+
+    all_symbol_addrs = {**all_toml_addrs, **spelled_d, **ov_all_imports, **res_data_addrs}
+    _validate_grown_globals_coverage(load_manifest(decomp), alias_entries, all_symbol_addrs)
 
     _emit_resident_bss_c(
         gen_dir / "resident_bss.c", alias_entries, emitted_window_slots, sym_prefix

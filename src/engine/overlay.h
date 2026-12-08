@@ -2,9 +2,11 @@
 
 #include "engine/game.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 
 #include <filesystem>
+#include <memory>
 
 namespace psx
 {
@@ -13,7 +15,10 @@ class DiscSource;
 
 namespace engine
 {
+class InputManager;
 class Machine;
+class WindowController;
+struct OverlayState;
 
 struct OverlayConfig
 {
@@ -21,25 +26,36 @@ struct OverlayConfig
     Machine* machine = nullptr;
     psx::DiscSource* disc = nullptr;
     Settings* settings = nullptr;
+    MetricsTracker* metrics = nullptr;
+    InputManager* input = nullptr;
+    WindowController* window = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
 };
 
-void InstallOverlay(const OverlayConfig& config);
+class OverlayController
+{
+public:
+    OverlayController();
+    ~OverlayController();
 
-void CloseOverlay();
+    OverlayController(const OverlayController&) = delete;
+    OverlayController& operator=(const OverlayController&) = delete;
 
-[[nodiscard]] bool OverlayIsPaused();
+    void Install(const OverlayConfig& config);
+    void Close();
 
-[[nodiscard]] unsigned OverlayFastForwardSteps();
+    [[nodiscard]] bool IsPaused() const;
+    [[nodiscard]] unsigned FastForwardSteps() const;
+    [[nodiscard]] bool IsUncappedFastForward() const;
 
-[[nodiscard]] bool OverlayIsUncappedFastForward();
+    void StepPaused();
+    void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
-void StepOverlayPaused();
-
-void OverlayAfterVBlank(const RouterOutput& router, bool presented, float frame_ms, float sim_ms,
-                        float gpu_ms, float present_ms, float sim_rate);
+private:
+    std::unique_ptr<OverlayState> m_state;
+};
 
 void ApplyRuntimeSettings(const Settings& settings);
 
-}
+} // namespace engine

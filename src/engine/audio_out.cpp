@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <ios>
 #include <string>
 #include <utility>
@@ -41,22 +40,19 @@ constexpr std::size_t kBitsPerSampleOffset = 34;
 constexpr std::size_t kDataTagOffset = 36;
 constexpr std::size_t kDataSizeOffset = 40;
 constexpr std::uint64_t kHeaderRefreshFrames = kSampleRate;
+} // namespace
 
-struct AudioOutState
+AudioRecorder::~AudioRecorder()
 {
-    std::ofstream file;
-    std::uint64_t frames_written = 0;
-};
-
-AudioOutState s_audio_out;
-
-std::uint32_t DataBytes()
-{
-    return static_cast<std::uint32_t>(s_audio_out.frames_written * kChannels *
-                                      sizeof(std::int16_t));
+    Close();
 }
 
-void WriteHeader(std::uint32_t data_bytes)
+std::uint32_t AudioRecorder::DataBytes() const noexcept
+{
+    return static_cast<std::uint32_t>(m_frames_written * kChannels * sizeof(std::int16_t));
+}
+
+void AudioRecorder::WriteHeader(std::uint32_t data_bytes)
 {
     std::array<std::uint8_t, kHeaderSize> header = {'R', 'I', 'F', 'F', 0,   0,   0,   0,
                                                     'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
@@ -71,34 +67,41 @@ void WriteHeader(std::uint32_t data_bytes)
     constexpr std::array<std::uint8_t, 4> kDataTag = {'d', 'a', 't', 'a'};
     std::ranges::copy(kDataTag, header.begin() + kDataTagOffset);
     core::WriteLe32(header.data() + kDataSizeOffset, data_bytes);
-    s_audio_out.file.seekp(0, std::ios::beg);
-    s_audio_out.file.write(reinterpret_cast<const char*>(header.data()),
-                           static_cast<std::streamsize>(header.size()));
+    m_file.seekp(0, std::ios::beg);
+    m_file.write(reinterpret_cast<const char*>(header.data()),
+                 static_cast<std::streamsize>(header.size()));
 }
 
-void WriteAudioTap(const std::int16_t* samples, int frames, [[maybe_unused]] void* userdata)
+void AudioRecorder::WriteAudioTap(const std::int16_t* samples, int frames, void* userdata)
 {
-    if (!s_audio_out.file.is_open() || samples == nullptr || frames <= 0)
+    if (auto* self = static_cast<AudioRecorder*>(userdata))
+    {
+        self->OnSamples(samples, frames);
+    }
+}
+
+void AudioRecorder::OnSamples(const std::int16_t* samples, int frames)
+{
+    if (!m_file.is_open() || samples == nullptr || frames <= 0)
     {
         return;
     }
-    const std::uint64_t prev_bucket = s_audio_out.frames_written / kHeaderRefreshFrames;
-    s_audio_out.file.seekp(0, std::ios::end);
+    const std::uint64_t prev_bucket = m_frames_written / kHeaderRefreshFrames;
+    m_file.seekp(0, std::ios::end);
     const auto bytes = static_cast<std::streamsize>(static_cast<std::size_t>(frames) * kChannels *
                                                     sizeof(std::int16_t));
-    s_audio_out.file.write(reinterpret_cast<const char*>(samples), bytes);
-    s_audio_out.frames_written += static_cast<std::uint64_t>(frames);
-    if (s_audio_out.frames_written / kHeaderRefreshFrames != prev_bucket)
+    m_file.write(reinterpret_cast<const char*>(samples), bytes);
+    m_frames_written += static_cast<std::uint64_t>(frames);
+    if (m_frames_written / kHeaderRefreshFrames != prev_bucket)
     {
         WriteHeader(DataBytes());
-        s_audio_out.file.seekp(0, std::ios::end);
+        m_file.seekp(0, std::ios::end);
     }
 }
 
-}
-
-bool OpenAudioOut(const std::filesystem::path& wav)
+bool AudioRecorder::Open(const std::filesystem::path& wav)
 {
+    Close();
     std::string error;
     auto stream = core::OpenBinaryOutput(wav, &error);
     if (!stream)
@@ -107,23 +110,23 @@ bool OpenAudioOut(const std::filesystem::path& wav)
                          error);
         return false;
     }
-    s_audio_out.file = std::move(*stream);
-    s_audio_out.frames_written = 0;
+    m_file = std::move(*stream);
+    m_frames_written = 0;
     WriteHeader(0);
     psx::InitSpu();
-    psx::SetAudioTap(WriteAudioTap, nullptr);
+    psx::SetAudioTap(&AudioRecorder::WriteAudioTap, this);
     return true;
 }
 
-void CloseAudioOut()
+void AudioRecorder::Close()
 {
     psx::SetAudioTap(nullptr, nullptr);
-    if (!s_audio_out.file.is_open())
+    if (!m_file.is_open())
     {
         return;
     }
     WriteHeader(DataBytes());
-    s_audio_out.file.close();
+    m_file.close();
 }
 
-}
+} // namespace engine

@@ -16,11 +16,14 @@ set(_psx_sources
     address_space.cpp
     audio_resampler.cpp
     call_hooks.cpp
+    cd.cpp
     cd_xa.cpp
+    console.cpp
     cue_image.cpp
     disc_path.cpp
     disc_source.cpp
     extracted_tree.cpp
+    memcard.cpp
     ${_mem_src}
     psx_exe.cpp
     snapshot.cpp
@@ -31,12 +34,16 @@ set(_psx_headers
     address_space.h
     audio_resampler.h
     call_hooks.h
+    cd.h
     cd_xa.h
+    console.h
     disc_source.h
+    memcard.h
     memory.h
     psx_exe.h
     snapshot.h
     spu.h
+    vsync.h
 )
 
 if(BOF3_HAS_SDL)
@@ -44,14 +51,14 @@ if(BOF3_HAS_SDL)
         APPEND _psx_sources
         audio_stream.cpp
         backend.cpp
-        cd.cpp
-        cd_drive.cpp
         events.cpp
         gpu.cpp
         gpu_primitives.cpp
-        gpu_sdl3.cpp
+        gpu_sdl3_device.cpp
+        gpu_sdl3_draw.cpp
+        gpu_sdl3_present.cpp
+        gpu_sdl3_vram.cpp
         kernel.cpp
-        memcard.cpp
         movie.cpp
         psyq_ext.cpp
         vsync.cpp
@@ -60,12 +67,9 @@ if(BOF3_HAS_SDL)
         APPEND _psx_headers
         audio.h
         backend.h
-        cd.h
         kernel.h
-        memcard.h
         movie.h
         psyq_ext.h
-        vsync.h
     )
 endif()
 

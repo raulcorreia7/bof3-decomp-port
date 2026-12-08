@@ -1,0 +1,357 @@
+#include "psx/psyq/libgpu.h"
+
+#include "gpu_sdl3_internal.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+namespace psx
+{
+namespace gpu_detail
+{
+namespace
+{
+SDL_Rect FitToWindow(float aspect, int win_w, int win_h)
+{
+    if (aspect <= 0.0F || win_w <= 0 || win_h <= 0)
+    {
+        return {0, 0, win_w, win_h};
+    }
+    const float win_aspect = static_cast<float>(win_w) / static_cast<float>(win_h);
+    constexpr float kRoundHalf = 0.5F;
+    SDL_Rect r{};
+    if (win_aspect > aspect)
+    {
+        r.h = win_h;
+        r.w = static_cast<int>((static_cast<float>(win_h) * aspect) + kRoundHalf);
+    }
+    else
+    {
+        r.w = win_w;
+        r.h = static_cast<int>((static_cast<float>(win_w) / aspect) + kRoundHalf);
+    }
+    r.x = (win_w - r.w) / 2;
+    r.y = (win_h - r.h) / 2;
+    return r;
+}
+
+} // namespace
+
+unsigned char* AllocRgb24Region(int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0 || w > kVramWidth || h > kVramHeight)
+    {
+        return nullptr;
+    }
+    const auto width_u = static_cast<std::size_t>(w);
+    const auto height_u = static_cast<std::size_t>(h);
+    auto* pixels =
+        static_cast<unsigned char*>(std::calloc(width_u * height_u, kRgb24BytesPerPixel));
+    if (pixels == nullptr || x < 0 || x >= kVramWidth || y >= kVramHeight || y <= -h)
+    {
+        return pixels;
+    }
+    const int words = std::min(((w * kRgb24BytesPerPixel) + 1) / 2, kVramWidth - x);
+    const auto words_u = static_cast<std::size_t>(words);
+    const int first = y < 0 ? -y : 0;
+    const int last = std::min(h, kVramHeight - y);
+    const auto count = words_u * static_cast<std::size_t>(last - first);
+    std::vector<std::uint16_t> raw((count + 1U) & ~std::size_t{1U}, 0);
+    RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y + first),
+              static_cast<std::int16_t>(words), static_cast<std::int16_t>(last - first)};
+    StoreImage(&rect, reinterpret_cast<std::uint32_t*>(raw.data()));
+    DrawSync(0);
+    const std::size_t row_bytes = std::min(words_u * 2U, width_u * kRgb24BytesPerPixel);
+    for (int row = first; row < last; ++row)
+    {
+        const auto row_u = static_cast<std::size_t>(row);
+        const auto src_row = static_cast<std::size_t>(row - first);
+        for (std::size_t b = 0; b < row_bytes; ++b)
+        {
+            const std::uint16_t word = raw[(src_row * words_u) + (b / 2U)];
+            pixels[(row_u * width_u * kRgb24BytesPerPixel) + b] =
+                static_cast<unsigned char>(word >> ((b & 1U) * kByteShift));
+        }
+    }
+    return pixels;
+}
+
+namespace
+{
+
+SDL_GPUTexture* StagePresentCrop(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src_tex,
+                                 const SDL_Rect& src_rect, unsigned scale, SDL_Rect& out_rect)
+{
+    const int tex_w = kVramWidth * static_cast<int>(scale);
+    const int tex_h = kVramHeight * static_cast<int>(scale);
+    if (ActiveGpu().present_tex == nullptr || src_rect.x < 0 || src_rect.y < 0 ||
+        src_rect.x + src_rect.w > tex_w || src_rect.y + src_rect.h > tex_h ||
+        std::cmp_not_equal(src_rect.w, ActiveGpu().present_tex_w) ||
+        std::cmp_not_equal(src_rect.h, ActiveGpu().present_tex_h))
+    {
+        out_rect = src_rect;
+        return src_tex;
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const SDL_GPUTextureLocation src{
+        src_tex, 0, 0, static_cast<Uint32>(src_rect.x), static_cast<Uint32>(src_rect.y), 0};
+    const SDL_GPUTextureLocation dst{ActiveGpu().present_tex, 0, 0, 0, 0, 0};
+    SDL_CopyGPUTextureToTexture(copy, &src, &dst, static_cast<Uint32>(src_rect.w),
+                                static_cast<Uint32>(src_rect.h), 1, false);
+    SDL_EndGPUCopyPass(copy);
+    out_rect = {0, 0, src_rect.w, src_rect.h};
+    return ActiveGpu().present_tex;
+}
+
+void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
+                            Uint32 sc_h, SDL_GPUTexture* rgb24)
+{
+    const unsigned n = (rgb24 != nullptr) ? 1U : ActiveGpu().internal_res;
+    SDL_GPUTexture* default_tex = (n > 1U) ? ActiveGpu().display_nx : ActiveGpu().vram_1x;
+    SDL_GPUTexture* src_tex = (rgb24 != nullptr) ? rgb24 : default_tex;
+    const int scale = static_cast<int>(n);
+    SDL_Rect src_rect{
+        rgb24 != nullptr ? 0 : ActiveGpu().disp_x * scale,
+        rgb24 != nullptr ? 0 : ActiveGpu().disp_y * scale,
+        ActiveGpu().disp_w * scale,
+        ActiveGpu().disp_h * scale,
+    };
+    float aspect =
+        ActiveGpu().aspect_mode == PSYZ_ASPECT_DISPLAY
+            ? (kAspectFourThirds * (static_cast<float>(ActiveGpu().disp_horiz) / kBaseHorizRange))
+            : (static_cast<float>(ActiveGpu().disp_w) /
+               static_cast<float>(std::max(1, ActiveGpu().disp_h)));
+    if (ActiveGpu().debug_show_vram)
+    {
+        src_rect = {0, 0, kVramWidth * scale, kVramHeight * scale};
+        aspect = static_cast<float>(kVramWidth) / static_cast<float>(kVramHeight);
+    }
+    else if (rgb24 == nullptr)
+    {
+        src_tex = StagePresentCrop(cmd, src_tex, src_rect, n, src_rect);
+    }
+    const SDL_Rect dst_rect =
+        (ActiveGpu().aspect_fill && !ActiveGpu().debug_show_vram)
+            ? SDL_Rect{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)}
+            : FitToWindow(aspect, static_cast<int>(sc_w), static_cast<int>(sc_h));
+    BlitTexture(src_tex, src_rect, swapchain, dst_rect, true, ActiveGpu().present_linear);
+}
+
+void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
+{
+    if (ActiveGpu().overlay_prepare_cb != nullptr)
+    {
+        ActiveGpu().overlay_prepare_cb(cmd);
+    }
+    if (ActiveGpu().overlay_render_cb != nullptr)
+    {
+        SDL_GPUColorTargetInfo target{};
+        target.texture = swapchain;
+        target.load_op = SDL_GPU_LOADOP_LOAD;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+        ActiveGpu().overlay_render_cb(cmd, pass);
+        SDL_EndGPURenderPass(pass);
+    }
+}
+
+void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, Uint32 sc_w,
+                        Uint32 sc_h, SDL_GPUTexture* rgb24)
+{
+    if (!ActiveGpu().disp_on)
+    {
+        SDL_GPUColorTargetInfo blank{};
+        blank.texture = swapchain;
+        blank.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
+        blank.load_op = SDL_GPU_LOADOP_CLEAR;
+        blank.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &blank, 1, nullptr));
+    }
+    else
+    {
+        BlitDisplayToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
+    }
+    RenderSwapchainOverlay(cmd, swapchain);
+}
+
+SDL_GPUTexture* PrepareFrameTargets()
+{
+    Draw_FlushBuffer();
+    ApplyPendingInternalRes();
+    ApplyPendingDisplaySettings();
+    if (ActiveGpu().overlay_frame_cb != nullptr)
+    {
+        ActiveGpu().overlay_frame_cb();
+        ApplyPendingInternalRes();
+        ApplyPendingDisplaySettings();
+    }
+    SDL_GPUTexture* rgb24 =
+        (ActiveGpu().disp_on && ActiveGpu().display_rgb24 && !ActiveGpu().debug_show_vram)
+            ? PrepareRgb24()
+            : nullptr;
+    if (ActiveGpu().disp_on && !ActiveGpu().debug_show_vram && rgb24 == nullptr &&
+        ActiveGpu().disp_w > 0 && ActiveGpu().disp_h > 0)
+    {
+        EnsurePresentTexture(static_cast<unsigned>(ActiveGpu().disp_w) * ActiveGpu().internal_res,
+                             static_cast<unsigned>(ActiveGpu().disp_h) * ActiveGpu().internal_res);
+    }
+    return rgb24;
+}
+
+unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h)
+{
+    if (ActiveGpu().device == nullptr || tex == nullptr || w <= 0 || h <= 0)
+    {
+        return nullptr;
+    }
+    const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    auto* out = static_cast<unsigned char*>(std::malloc(pixels * kRgb24BytesPerPixel));
+    std::vector<std::uint8_t> rgba(pixels * kRgbaBytesPerPixel);
+    if (out == nullptr || !DownloadTextureRegion(tex, x, y, w, h, rgba.data()))
+    {
+        std::free(out);
+        return nullptr;
+    }
+    for (std::size_t i = 0; i < pixels; ++i)
+    {
+        out[i * kRgb24BytesPerPixel] = rgba[i * kRgbaBytesPerPixel];
+        out[(i * kRgb24BytesPerPixel) + 1] = rgba[(i * kRgbaBytesPerPixel) + 1];
+        out[(i * kRgb24BytesPerPixel) + 2] = rgba[(i * kRgbaBytesPerPixel) + 2];
+    }
+    return out;
+}
+
+}
+
+void PresentFrame()
+{
+    if (ActiveGpu().window == nullptr && !InitPlatform())
+    {
+        return;
+    }
+    if (SDL_GetAtomicInt(&ActiveGpu().in_background) != 0)
+    {
+        ActiveGpu().finish_time = SDL_GetPerformanceCounter();
+        return;
+    }
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets();
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (cmd == nullptr)
+    {
+        return;
+    }
+    if (ActiveGpu().swapchain_ok)
+    {
+        SDL_GPUTexture* swapchain = nullptr;
+        Uint32 sc_w = 0;
+        Uint32 sc_h = 0;
+        if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w,
+                                                  &sc_h) &&
+            swapchain != nullptr)
+        {
+            PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
+        }
+    }
+    ActiveGpu().last_batches = ActiveGpu().frame_batches;
+    ActiveGpu().last_triangles = ActiveGpu().frame_triangles;
+    ActiveGpu().last_hazard_flushes = ActiveGpu().frame_hazard_flushes;
+    ActiveGpu().frame_batches = 0;
+    ActiveGpu().frame_triangles = 0;
+    ActiveGpu().frame_hazard_flushes = 0;
+    ActiveGpu().finish_time = SDL_GetPerformanceCounter();
+    SubmitFrame();
+}
+
+} // namespace gpu_detail
+
+namespace
+{
+constexpr Uint64 kPausedFallbackNs = 16666667ULL;
+}
+
+using namespace gpu_detail;
+
+void PresentDisplay()
+{
+    if (SDL_GetAtomicInt(&ActiveGpu().timing_reset) != 0)
+    {
+        SDL_SetAtomicInt(&ActiveGpu().timing_reset, 0);
+        ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
+        ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
+        ActiveGpu().finish_time = ActiveGpu().last_frame_time;
+        if (ActiveGpu().init_ok)
+        {
+            ConfigureVSync(ActiveGpu().target_fps);
+        }
+    }
+    PresentFrame();
+    PollEvents();
+    if (ActiveGpu().perf_freq == 0)
+    {
+        return;
+    }
+    const std::uint64_t end = SDL_GetPerformanceCounter();
+    const auto to_us = [](std::uint64_t a, std::uint64_t b)
+    {
+        return static_cast<double>(b - a) * kMicrosPerSecond /
+               static_cast<double>(ActiveGpu().perf_freq);
+    };
+    ActiveGpu().stats.last_frame_time_us = to_us(ActiveGpu().last_frame_time, end);
+    ActiveGpu().stats.last_draw_time_us =
+        to_us(ActiveGpu().last_frame_time, ActiveGpu().finish_time);
+    ActiveGpu().stats.target_frame_time_us = ActiveGpu().target_frame_us;
+    ++ActiveGpu().stats.total_frames;
+    ActiveGpu().stats.using_driver_vsync = ActiveGpu().use_driver_vsync;
+    ActiveGpu().last_frame_time = end;
+}
+
+void PresentPausedFrame()
+{
+    PresentFrame();
+    PollEvents();
+    if (ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
+    {
+        SDL_DelayPrecise(kPausedFallbackNs);
+        return;
+    }
+    PaceOneVBlank();
+}
+
+} // namespace psx
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    using namespace psx::gpu_detail;
+
+    unsigned char* Psyz_VideoAllocVramDump(int* w, int* h)
+    {
+        Draw_FlushBuffer();
+        *w = kVramWidth;
+        *h = kVramHeight;
+        return AllocRgb888Region(ActiveGpu().vram_1x, 0, 0, kVramWidth, kVramHeight);
+    }
+
+    unsigned char* Psyz_VideoAllocCapturedFrame(int* w, int* h)
+    {
+        Draw_FlushBuffer();
+        if (ActiveGpu().display_rgb24)
+        {
+            *w = ActiveGpu().disp_w;
+            *h = ActiveGpu().disp_h;
+            return AllocRgb24Region(ActiveGpu().disp_x, ActiveGpu().disp_y, *w, *h);
+        }
+        const unsigned n = ActiveGpu().internal_res;
+        *w = ActiveGpu().disp_w * static_cast<int>(n);
+        *h = ActiveGpu().disp_h * static_cast<int>(n);
+        SDL_GPUTexture* src = n > 1U ? ActiveGpu().display_nx : ActiveGpu().vram_1x;
+        return AllocRgb888Region(src, ActiveGpu().disp_x * static_cast<int>(n),
+                                 ActiveGpu().disp_y * static_cast<int>(n), *w, *h);
+    }
+}
+// NOLINTEND(readability-identifier-naming)

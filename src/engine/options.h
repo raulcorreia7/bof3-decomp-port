@@ -68,7 +68,7 @@ struct Settings
     bool linear_filter = false;
     int dither_mode = 0; // 0 = Auto, 1 = Off, 2 = On
     int vsync_mode = 0; // 0 = Auto, 1 = Off, 2 = On
-    int metrics_hud_mode = 0; // 0 = Off, 1 = Compact, 2 = Full Systems
+    int metrics_hud_mode = 0; // 0 = Off, 1 = Compact, 2 = Frametime Graph, 3 = Full Systems
     bool show_fps = false;
     bool debug_vram = false;
 

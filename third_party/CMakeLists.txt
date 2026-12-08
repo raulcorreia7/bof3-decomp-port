@@ -30,7 +30,6 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         APPEND PSYZ_SOURCES
         "${PROJECT_SOURCE_DIR}/src/psx/snd/libsnd.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
-        "${PSYZ_ROOT}/src/platform/sdl3_log.c"
     )
 
     if(WIN32)

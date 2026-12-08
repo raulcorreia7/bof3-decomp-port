@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -39,6 +40,7 @@ struct AudioStreamState
     std::atomic<float> volume{1.0F};
     std::atomic<bool> muted{false};
     std::atomic<bool> paused{false};
+    std::atomic<float> last_spu_pull_us{0.0F};
 
     psx::AudioRingResampler resampler;
 };
@@ -122,10 +124,14 @@ void PumpAudioVBlank(unsigned ff_substeps)
                static_cast<std::size_t>(kChunkFrames) * static_cast<std::size_t>(kChannels)>
         buffer{};
     const bool muted = s_audio.muted.load(std::memory_order_acquire);
+    std::int64_t spu_ns = 0;
     while (remaining > 0)
     {
         const int frames = std::min(kChunkFrames, remaining);
+        const auto t0 = std::chrono::steady_clock::now();
         PullSpuSamples(buffer.data(), frames);
+        const auto t1 = std::chrono::steady_clock::now();
+        spu_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
         if (s_audio.tap != nullptr)
         {
             s_audio.tap(buffer.data(), frames, s_audio.tap_userdata);
@@ -136,6 +142,9 @@ void PumpAudioVBlank(unsigned ff_substeps)
         }
         remaining -= frames;
     }
+    constexpr float kNsPerUs = 1000.0F;
+    s_audio.last_spu_pull_us.store(static_cast<float>(spu_ns) / kNsPerUs,
+                                   std::memory_order_release);
 }
 
 void SetAudioVolume(float volume)
@@ -171,6 +180,8 @@ AudioStats GetAudioStats()
         .hardware_period_ms = rs.hardware_period_ms,
         .total_latency_ms = rs.total_latency_ms,
         .drc_ratio = rs.drc_ratio,
+        .spu_pull_us = s_audio.last_spu_pull_us.load(std::memory_order_acquire),
+        .device_sample_rate = s_audio.resampler.DeviceFreq(),
         .underruns = rs.underruns,
         .overflows = rs.overflows,
         .active_voices = GlobalSpu().ActiveVoiceCount(),

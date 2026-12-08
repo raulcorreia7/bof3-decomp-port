@@ -1,5 +1,7 @@
 #include "psx/cd_xa.h"
 
+#include "psx/console.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,8 +122,6 @@ std::int16_t DecodeSample(const std::uint8_t* group, std::size_t block, std::siz
     return eight_bit ? DecodeSample8Bit(group, block, index, newer, older)
                      : DecodeSample4Bit(group, block, index, newer, older);
 }
-
-XaDecoder s_xa;
 
 }
 
@@ -393,27 +393,27 @@ std::size_t XaDecoder::PullSamples(std::int16_t* out, std::size_t num_frames)
 
 void XaReset()
 {
-    s_xa.Reset();
+    ActiveConsole()->xa.Reset();
 }
 
 void XaPlay(const std::uint8_t* raw_sector)
 {
-    s_xa.DecodeSector(raw_sector);
+    ActiveConsole()->xa.DecodeSector(raw_sector);
 }
 
 void XaSetVolume(const XaVolume& volume)
 {
-    s_xa.SetVolume(volume);
+    ActiveConsole()->xa.SetVolume(volume);
 }
 
 void XaSetMute(bool mute)
 {
-    s_xa.SetMute(mute);
+    ActiveConsole()->xa.SetMute(mute);
 }
 
 std::size_t XaPullSamples(std::int16_t* out, std::size_t num_frames)
 {
-    return s_xa.PullSamples(out, num_frames);
+    return ActiveConsole()->xa.PullSamples(out, num_frames);
 }
 
 }

@@ -18,7 +18,6 @@
 #include <SDL3/SDL_surface.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -52,30 +51,7 @@ constexpr double kMsPerSecond = 1000.0;
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
-struct LoadedImage
-{
-    long frame;
-    const char* image;
-};
-
-struct ObserveState
-{
-    const Options* options = nullptr;
-    std::span<const ProgramImage> images;
-    const OverlayRegistry* registry = nullptr;
-    std::vector<bool> installed;
-    std::vector<LoadedImage> loaded;
-    std::atomic<long> frame{0};
-    std::clock_t last_clock = 0;
-    std::vector<double> frame_cpu_ms;
-    std::vector<std::string> shots;
-    std::filesystem::path log;
-    std::string vram;
-    std::vector<std::uintptr_t> hang_stack;
-    std::atomic<bool> finishing{false};
-};
-
-ObserveState s_observe;
+SessionObserver* s_active_observer = nullptr;
 
 template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& range, Fn&& map)
 {
@@ -112,22 +88,48 @@ bool WriteVramPng(const std::filesystem::path& path)
     return SavePng(path, rgb, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
 }
 
-void WriteShot(long frame)
+double Percentile(std::vector<double> samples, double p)
+{
+    if (samples.empty())
+    {
+        return 0;
+    }
+    const auto at = static_cast<std::size_t>(p * static_cast<double>(samples.size() - 1));
+    std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(at));
+    return samples[at];
+}
+
+} // namespace
+
+SessionObserver::~SessionObserver()
+{
+    if (s_active_observer == this)
+    {
+        s_active_observer = nullptr;
+    }
+}
+
+SessionObserver* SessionObserver::Active() noexcept
+{
+    return s_active_observer;
+}
+
+void SessionObserver::WriteShot(long frame)
 {
     int width = 0;
     int height = 0;
     unsigned char* rgb = psx::AllocCapturedFrame(width, height);
-    const auto path = s_observe.options->out_dir / ("shot-" + std::to_string(frame) + ".png");
+    const auto path = m_options->out_dir / ("shot-" + std::to_string(frame) + ".png");
     if (rgb != nullptr && SavePng(path, rgb, width, 0, 0, width, height))
     {
-        s_observe.shots.push_back(path.string());
+        m_shots.push_back(path.string());
     }
 }
 
-std::vector<std::string> LogTail()
+std::vector<std::string> SessionObserver::LogTail() const
 {
     std::deque<std::string> tail;
-    std::ifstream in(s_observe.log);
+    std::ifstream in(m_log);
     for (std::string line; std::getline(in, line);)
     {
         tail.push_back(std::move(line));
@@ -140,11 +142,11 @@ std::vector<std::string> LogTail()
 }
 
 #if CORE_PTR32
-const char* NativeFunctionAt(std::uint32_t host_pc)
+const char* SessionObserver::NativeFunctionAt(std::uint32_t host_pc) const
 {
     const char* name = "?";
     std::uint32_t best = 0;
-    for (const ProgramImage& image : s_observe.images)
+    for (const ProgramImage& image : m_images)
     {
         for (const ImageFunction& function : image.functions)
         {
@@ -161,101 +163,34 @@ const char* NativeFunctionAt(std::uint32_t host_pc)
 }
 #endif
 
-toml::array LowReadsHit()
-{
-#if CORE_PTR32
-    return MapToTomlArray(LowReads(),
-                          [](const LowRead& site)
-                          {
-                              return toml::table{{"function", NativeFunctionAt(site.host_pc)},
-                                                 {"host_pc", std::format("0x{:08X}", site.host_pc)},
-                                                 {"address", std::format("0x{:08X}", site.address)},
-                                                 {"hits", static_cast<std::int64_t>(site.hits)}};
-                          });
-#else
-    return {};
-#endif
-}
-
-double Percentile(std::vector<double> samples, double p)
-{
-    if (samples.empty())
-    {
-        return 0;
-    }
-    const auto at = static_cast<std::size_t>(p * static_cast<double>(samples.size() - 1));
-    std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(at));
-    return samples[at];
-}
-
-void Watchdog()
+void SessionObserver::WatchdogLoop(SessionObserver* self)
 {
     long seen = -1;
     int still = 0;
     for (;;)
     {
         std::this_thread::sleep_for(std::chrono::seconds(1));
-        const long now = s_observe.frame.load();
+        const long now = self->m_frame.load();
         still = (now == seen) ? still + 1 : 0;
         seen = now;
         if (still >= kHangSeconds)
         {
             const auto frames = core::SampleObservedThreadStack();
-            s_observe.hang_stack.assign(frames.begin(), frames.end());
-            ObserveFinish(kObserveTimeout, "hang: no frame for 20 s");
+            self->m_hang_stack.assign(frames.begin(), frames.end());
+            self->Finish(kObserveTimeout, "hang: no frame for 20 s");
         }
     }
 }
 
-toml::table BuildReportTable(int status, const char* reason)
+void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
+                            AudioRecorder* audio_out)
 {
-    const Options& options = *s_observe.options;
-    const auto missing =
-        s_observe.registry != nullptr ? s_observe.registry->MissingBodies().size() : 0;
-#if CORE_PTR32
-    const auto low_read_sites = static_cast<std::int64_t>(LowReads().size());
-#else
-    const std::int64_t low_read_sites = 0;
-#endif
-    const auto to_string = [](const std::string& line) { return line; };
-    return toml::table{
-        {"schema", 1},
-        {"status", status},
-        {"reason", reason},
-        {"frames", s_observe.frame.load()},
-        {"seed", static_cast<std::int64_t>(options.soak_seed)},
-        {"images",
-         MapToTomlArray(s_observe.loaded, [](const LoadedImage& item)
-                        { return toml::table{{"frame", item.frame}, {"image", item.image}}; })},
-        {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
-                               {"low_read_sites", low_read_sites}}},
-        {"low_reads", LowReadsHit()},
-        {"stubs", MapToTomlArray(psx::StubHits(),
-                                 [](const psx::StubHit& stub)
-                                 {
-                                     return toml::table{
-                                         {"name", stub.name},
-                                         {"calls", static_cast<std::int64_t>(stub.calls)}};
-                                 })},
-        {"frame_cpu_ms", toml::table{{"p50", Percentile(s_observe.frame_cpu_ms, kP50)},
-                                     {"p99", Percentile(s_observe.frame_cpu_ms, kP99)}}},
-        {"stack", MapToTomlArray(s_observe.hang_stack, [](std::uintptr_t addr)
-                                 { return std::format("0x{:08X}", addr); })},
-        {"log_tail", MapToTomlArray(LogTail(), to_string)},
-        {"artifacts", toml::table{{"log", s_observe.log.string()},
-                                  {"vram", s_observe.vram},
-                                  {"shots", MapToTomlArray(s_observe.shots, to_string)}}},
-    };
-}
-
-}
-
-void ObserveStart(const Options& options, std::span<const ProgramImage> images)
-{
-    s_observe.options = &options;
-    s_observe.images = images;
-    s_observe.installed.assign(images.size(), false);
-    s_observe.hang_stack.clear();
+    s_active_observer = this;
+    m_options = &options;
+    m_images = images;
+    m_audio_out = audio_out;
+    m_installed.assign(images.size(), false);
+    m_hang_stack.clear();
     core::RecordObservedThread();
     if (options.headless)
     {
@@ -269,29 +204,33 @@ void ObserveStart(const Options& options, std::span<const ProgramImage> images)
 
     std::error_code ec;
     std::filesystem::create_directories(options.out_dir, ec);
-    s_observe.log = options.out_dir / "log.txt";
-    const std::ofstream truncate(s_observe.log, std::ios::trunc);
-    if (std::freopen(s_observe.log.string().c_str(), "a", stdout) == nullptr ||
-        std::freopen(s_observe.log.string().c_str(), "a", stderr) == nullptr)
+    m_log = options.out_dir / "log.txt";
+    const std::ofstream truncate(m_log, std::ios::trunc);
+    if (std::freopen(m_log.string().c_str(), "a", stdout) == nullptr ||
+        std::freopen(m_log.string().c_str(), "a", stderr) == nullptr)
     {
-        s_observe.log.clear();
+        m_log.clear();
     }
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::thread(Watchdog).detach();
+    std::thread(&SessionObserver::WatchdogLoop, this).detach();
 }
 
-void ObserveOnFrame()
+void SessionObserver::OnFrame()
 {
-    const long frame = ++s_observe.frame;
+    const long frame = ++m_frame;
     const std::clock_t now = std::clock();
-    if (s_observe.last_clock != 0)
+    if (m_last_clock != 0)
     {
-        s_observe.frame_cpu_ms.push_back(static_cast<double>(now - s_observe.last_clock) *
-                                         kMsPerSecond / CLOCKS_PER_SEC);
+        m_frame_cpu_ms.push_back(static_cast<double>(now - m_last_clock) * kMsPerSecond /
+                                 CLOCKS_PER_SEC);
     }
-    s_observe.last_clock = now;
+    m_last_clock = now;
 
-    const Options& options = *s_observe.options;
+    if (m_options == nullptr)
+    {
+        return;
+    }
+    const Options& options = *m_options;
     if (std::ranges::find(options.shots, frame) != options.shots.end())
     {
         WriteShot(frame);
@@ -300,69 +239,135 @@ void ObserveOnFrame()
     {
         if (options.until_image.empty())
         {
-            ObserveFinish(kObserveReached, "frames reached");
+            Finish(kObserveReached, "frames reached");
         }
-        ObserveFinish(kObserveTimeout, "timeout before the --until image installed");
+        Finish(kObserveTimeout, "timeout before the --until image installed");
     }
 }
 
-void ObserveImagesChanged(const OverlayRegistry& registry)
+void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
 {
-    s_observe.registry = &registry;
+    m_registry = &registry;
     const auto images = registry.All();
-    if (s_observe.installed.size() != images.size())
+    if (m_installed.size() != images.size())
     {
-        s_observe.installed.assign(images.size(), false);
+        m_installed.assign(images.size(), false);
     }
     for (std::size_t i = 0; i < images.size(); ++i)
     {
         const ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
-        if (now && !s_observe.installed[i])
+        if (now && !m_installed[i])
         {
-            s_observe.loaded.push_back({s_observe.frame.load(), image.name});
-            if (s_observe.options != nullptr && s_observe.options->until_image == image.name)
+            m_loaded.push_back({m_frame.load(), image.name});
+            if (m_options != nullptr && m_options->until_image == image.name)
             {
-                s_observe.installed[i] = now;
-                ObserveFinish(kObserveReached, "the --until image installed");
+                m_installed[i] = now;
+                Finish(kObserveReached, "the --until image installed");
             }
         }
-        s_observe.installed[i] = now;
+        m_installed[i] = now;
     }
 }
 
-void ObserveWriteReport(int status, const char* reason)
+void SessionObserver::WriteReportJson(int status, const char* reason) const
 {
-    if (s_observe.options == nullptr || s_observe.options->report.empty() ||
-        s_observe.finishing.exchange(true))
+    const Options& options = *m_options;
+    const auto missing = m_registry != nullptr ? m_registry->MissingBodies().size() : 0;
+#if CORE_PTR32
+    const auto low_read_sites = static_cast<std::int64_t>(LowReads().size());
+    toml::array low_reads =
+        MapToTomlArray(LowReads(),
+                       [this](const LowRead& s)
+                       {
+                           return toml::table{{"function", NativeFunctionAt(s.host_pc)},
+                                              {"host_pc", std::format("0x{:08X}", s.host_pc)},
+                                              {"address", std::format("0x{:08X}", s.address)},
+                                              {"hits", static_cast<std::int64_t>(s.hits)}};
+                       });
+#else
+    const std::int64_t low_read_sites = 0;
+    toml::array low_reads{};
+#endif
+    const auto id = [](const std::string& s) { return s; };
+    const toml::table report{
+        {"schema", 1},
+        {"status", status},
+        {"reason", reason},
+        {"frames", m_frame.load()},
+        {"seed", static_cast<std::int64_t>(options.soak_seed)},
+        {"images", MapToTomlArray(m_loaded, [](const LoadedImage& x)
+                                  { return toml::table{{"frame", x.frame}, {"image", x.image}}; })},
+        {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
+                               {"low_read_sites", low_read_sites}}},
+        {"low_reads", std::move(low_reads)},
+        {"stubs", MapToTomlArray(psx::StubHits(),
+                                 [](const psx::StubHit& s)
+                                 {
+                                     return toml::table{
+                                         {"name", s.name},
+                                         {"calls", static_cast<std::int64_t>(s.calls)}};
+                                 })},
+        {"frame_cpu_ms", toml::table{{"p50", Percentile(m_frame_cpu_ms, kP50)},
+                                     {"p99", Percentile(m_frame_cpu_ms, kP99)}}},
+        {"stack",
+         MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
+        {"log_tail", MapToTomlArray(LogTail(), id)},
+        {"artifacts", toml::table{{"log", m_log.string()},
+                                  {"vram", m_vram},
+                                  {"shots", MapToTomlArray(m_shots, id)}}},
+    };
+    std::ofstream out(options.report);
+    out << toml::json_formatter{report} << "\n";
+}
+
+void SessionObserver::WriteReport(int status, const char* reason)
+{
+    if (m_options == nullptr || m_options->report.empty() || m_finishing.exchange(true))
     {
         return;
     }
-    const Options& options = *s_observe.options;
-    if (options.vram_dump)
+    if (m_options->vram_dump)
     {
-        const auto path = options.out_dir / "vram.png";
+        const auto path = m_options->out_dir / "vram.png";
         if (WriteVramPng(path))
         {
-            s_observe.vram = path.string();
+            m_vram = path.string();
         }
     }
     std::fflush(nullptr);
-
-    const toml::table report = BuildReportTable(status, reason);
-    std::ofstream out(options.report);
-    auto json = toml::json_formatter{report};
-    out << json << "\n";
+    WriteReportJson(status, reason);
 }
 
-void ObserveFinish(int status, const char* reason)
+void SessionObserver::Finish(int status, const char* reason)
 {
-    core::Log::Info("game", "{} after {} frames", reason, s_observe.frame.load());
+    core::Log::Info("game", "{} after {} frames", reason, m_frame.load());
     psx::ReportStubs();
-    ObserveWriteReport(status, reason);
-    CloseAudioOut();
+    WriteReport(status, reason);
+    if (m_audio_out != nullptr)
+    {
+        m_audio_out->Close();
+    }
     std::fflush(nullptr);
     std::_Exit(status);
 }
 
+void ObserveImagesChanged(const OverlayRegistry& registry)
+{
+    if (SessionObserver* observer = SessionObserver::Active())
+    {
+        observer->OnImagesChanged(registry);
+    }
 }
+
+void ObserveFinish(int status, const char* reason)
+{
+    if (SessionObserver* observer = SessionObserver::Active())
+    {
+        observer->Finish(status, reason);
+    }
+    std::fflush(nullptr);
+    std::_Exit(status);
+}
+
+} // namespace engine

@@ -25,8 +25,6 @@ namespace engine
 {
 namespace
 {
-constexpr float kMsPerSecond = 1000.0F;
-constexpr float kP99Quantile = 0.99F;
 constexpr float kCardPad = 16.0F;
 constexpr float kCardGapY = 14.0F;
 constexpr float kRowGapY = 8.0F;
@@ -42,44 +40,14 @@ constexpr float kSlotMinCardWidth = 225.0F;
 constexpr float kSlotCardExtraHeight = 112.0F;
 constexpr float kSlotBtnGap = 6.0F;
 constexpr float kGraphHeight = 110.0F;
-constexpr float kGraphMaxMs = 33.34F;
-constexpr float kTargetFrameMs = 16.68F;
+constexpr float kAudioGraphHeight = 64.0F;
 constexpr float kPerfBarHeight = 10.0F;
 constexpr float kHalf = 0.5F;
 constexpr float kThumbRounding = 6.0F;
-constexpr float kSlotBorderThickness = 2.0F;
 constexpr float kCardRounding = 12.0F;
 constexpr float kSlotBadgePad = 8.0F;
 constexpr int kRewindOptionCount = 3;
 constexpr std::array<unsigned, kRewindOptionCount> kRewindSizes = {32U, 64U, 128U};
-
-float MeanOf(const std::array<float, RuntimeMetrics::kHistorySize>& buf, std::size_t count)
-{
-    if (count == 0U)
-    {
-        return 0.0F;
-    }
-    float sum = 0.0F;
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        sum += buf[i];
-    }
-    return sum / static_cast<float>(count);
-}
-
-float QuantileP99(const std::array<float, RuntimeMetrics::kHistorySize>& buf, std::size_t count)
-{
-    if (count == 0U)
-    {
-        return 0.0F;
-    }
-    std::array<float, RuntimeMetrics::kHistorySize> sorted = buf;
-    const std::size_t idx =
-        std::min(count - 1U, static_cast<std::size_t>(static_cast<float>(count) * kP99Quantile));
-    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(idx),
-                     sorted.begin() + static_cast<std::ptrdiff_t>(count));
-    return sorted[idx];
-}
 
 bool BeginCard(const char* id, const UiFonts& fonts, const char* title)
 {
@@ -324,35 +292,16 @@ void DrawFrameTimeGraph(const RuntimeMetrics& metrics)
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     const ImVec2 end(pos.x + w, pos.y + kGraphHeight);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-
-    dl->AddRectFilled(pos, end, ImGui::ColorConvertFloat4ToU32(theme::kRail), kThumbRounding);
-    dl->AddRect(pos, end, ImGui::ColorConvertFloat4ToU32(theme::kBorder), kThumbRounding);
-
-    // 16.68 ms (60 Hz) target line.
-    const float target_y = end.y - ((kTargetFrameMs / kGraphMaxMs) * kGraphHeight);
-    dl->AddLine(ImVec2(pos.x + 1.0F, target_y), ImVec2(end.x - 1.0F, target_y),
-                ImGui::ColorConvertFloat4ToU32(theme::kAccentTint), 1.0F);
-
-    if (metrics.count > 1U)
+    if (metrics.tracker != nullptr)
     {
-        const float step_x = w / static_cast<float>(RuntimeMetrics::kHistorySize - 1U);
-        const std::size_t start = (metrics.head + RuntimeMetrics::kHistorySize - metrics.count) %
-                                  RuntimeMetrics::kHistorySize;
-        for (std::size_t i = 1U; i < metrics.count; ++i)
-        {
-            const std::size_t a = (start + i - 1U) % RuntimeMetrics::kHistorySize;
-            const std::size_t b = (start + i) % RuntimeMetrics::kHistorySize;
-            const float x0 = pos.x + (static_cast<float>(i - 1U) * step_x);
-            const float x1 = pos.x + (static_cast<float>(i) * step_x);
-            const float y0 =
-                end.y - (std::clamp(metrics.frame_ms[a] / kGraphMaxMs, 0.0F, 1.0F) * kGraphHeight);
-            const float y1 =
-                end.y - (std::clamp(metrics.frame_ms[b] / kGraphMaxMs, 0.0F, 1.0F) * kGraphHeight);
-            dl->AddLine(ImVec2(x0, y0), ImVec2(x1, y1),
-                        ImGui::ColorConvertFloat4ToU32(theme::kAccent), kSlotBorderThickness);
-        }
+        DrawFrametimeOscilloscope(dl, pos, end, *metrics.tracker);
     }
     ImGui::Dummy(ImVec2(w, kGraphHeight));
+    ImGui::Dummy(ImVec2(0.0F, kRowGapY * kHalf));
+    const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
+    DrawStageBudgetBar(dl, bar_pos, ImVec2(bar_pos.x + w, bar_pos.y + kPerfBarHeight),
+                       metrics.summary);
+    ImGui::Dummy(ImVec2(w, kPerfBarHeight));
 }
 
 void DrawSlotThumbnail(const SaveSlotCard& card, float width)
@@ -503,6 +452,15 @@ void DrawPerfAudioCard(const UiFonts& fonts, const RuntimeMetrics& metrics)
 {
     if (BeginCard("##perf_audio", fonts, "AUDIO SPSC RING & SPU"))
     {
+        if (metrics.tracker != nullptr)
+        {
+            const float w = ImGui::GetContentRegionAvail().x;
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            DrawAudioLatencyGraph(ImGui::GetWindowDrawList(), pos,
+                                  ImVec2(pos.x + w, pos.y + kAudioGraphHeight), *metrics.tracker);
+            ImGui::Dummy(ImVec2(w, kAudioGraphHeight));
+            ImGui::Dummy(ImVec2(0.0F, kRowGapY * kHalf));
+        }
         DrawMetricLine("Ring Fill",
                        std::format("{:.1f} ms  ({:.0f}%)", metrics.audio.ring_fill_ms,
                                    metrics.audio.ring_fill_pct),
@@ -512,8 +470,12 @@ void DrawPerfAudioCard(const UiFonts& fonts, const RuntimeMetrics& metrics)
                            ImVec2(-1.0F, kPerfBarHeight), "");
         ImGui::PopStyleColor();
         DrawMetricLine("Latency (Ring + HW)",
-                       std::format("{:.1f} ms  (HW {:.1f} ms)", metrics.audio.total_latency_ms,
-                                   metrics.audio.hardware_period_ms));
+                       std::format("{:.1f} ms  (HW {:.1f} ms, {} Hz)",
+                                   metrics.audio.total_latency_ms, metrics.audio.hardware_period_ms,
+                                   metrics.audio.device_sample_rate));
+        DrawMetricLine("SPU Render (Avg / Max)",
+                       std::format("{:.0f} us  /  {:.0f} us", metrics.summary.spu_avg_us,
+                                   metrics.summary.spu_max_us));
         DrawMetricLine("PI Rate Control Ratio", std::format("{:.4f}x", metrics.audio.drc_ratio));
         DrawMetricLine("Active SPU Voices", std::format("{} / 24", metrics.audio.active_voices));
         const ImVec4 pop_col = (metrics.audio.underruns + metrics.audio.overflows) == 0U
@@ -526,23 +488,6 @@ void DrawPerfAudioCard(const UiFonts& fonts, const RuntimeMetrics& metrics)
     EndCard();
 }
 
-}
-
-void RuntimeMetrics::PushFrame(float frame, float sim, float gpu, float present, float sim_rate)
-{
-    frame_ms[head] = frame;
-    sim_ms[head] = sim;
-    gpu_ms[head] = gpu;
-    head = (head + 1U) % kHistorySize;
-    count = std::min(count + 1U, kHistorySize);
-
-    frame_avg_ms = MeanOf(frame_ms, count);
-    frame_p99_ms = QuantileP99(frame_ms, count);
-    sim_avg_ms = MeanOf(sim_ms, count);
-    gpu_avg_ms = MeanOf(gpu_ms, count);
-    present_ms = present;
-    display_fps = frame_avg_ms > 0.0F ? (kMsPerSecond / frame_avg_ms) : 0.0F;
-    sim_vblanks_per_sec = sim_rate;
 }
 
 void RebindState::Begin(InputAction target, bool pad_mode)
@@ -673,7 +618,8 @@ bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings)
                                  &settings.fullscreen);
         static constexpr std::array<const char*, 3> kVsyncLabels = {"Auto", "Off", "On"};
         changed |= DrawChoiceRow("VSync", &settings.vsync_mode, kVsyncLabels);
-        static constexpr std::array<const char*, 3> kHudLabels = {"Off", "Compact", "Full Systems"};
+        static constexpr std::array<const char*, 4> kHudLabels = {
+            "Off", "Compact", "Frametime Graph", "Full Systems"};
         if (DrawChoiceRow("Live Metrics HUD (F8)", &settings.metrics_hud_mode, kHudLabels))
         {
             settings.show_fps = (settings.metrics_hud_mode > 0);
@@ -802,20 +748,25 @@ void DrawPerformanceView(const UiFonts& fonts, const RuntimeMetrics& metrics)
 {
     DrawSectionHeader(fonts, "Performance & Telemetry",
                       "Live zero-allocation frame timing, audio ring health and GPU statistics.");
-    if (BeginCard("##perf_timing", fonts, "FRAME TIMING (128-FRAME HISTORY)"))
+    if (BeginCard("##perf_timing", fonts, "FRAME TIMING (240-FRAME HISTORY)"))
     {
         DrawFrameTimeGraph(metrics);
         ImGui::Dummy(ImVec2(0.0F, kRowGapY));
-        DrawMetricLine("Display FPS", std::format("{:.1f} fps", metrics.display_fps),
+        DrawMetricLine("Display FPS / 1% Low",
+                       std::format("{:.1f} fps  /  {:.1f} fps", metrics.summary.display_fps,
+                                   metrics.summary.one_pct_low_fps),
                        theme::kAccent);
-        DrawMetricLine("Simulation Rate",
-                       std::format("{:.1f} VBlanks/s", metrics.sim_vblanks_per_sec));
-        DrawMetricLine(
-            "Frame Time (Avg / P99)",
-            std::format("{:.2f} ms  /  {:.2f} ms", metrics.frame_avg_ms, metrics.frame_p99_ms));
+        DrawMetricLine("Simulation Rate", std::format("{:.1f} VBlanks/s", metrics.summary.sim_hz));
+        DrawMetricLine("Frame Time (Avg / P95 / P99)",
+                       std::format("{:.2f} / {:.2f} / {:.2f} ms", metrics.summary.avg_ms,
+                                   metrics.summary.p95_ms, metrics.summary.p99_ms));
+        DrawMetricLine("Min / Max / Jitter",
+                       std::format("{:.2f} / {:.2f} / {:.2f} ms", metrics.summary.min_ms,
+                                   metrics.summary.max_ms, metrics.summary.jitter_ms));
         DrawMetricLine("Sim / GPU / Present",
-                       std::format("{:.2f} ms  /  {:.2f} ms  /  {:.2f} ms", metrics.sim_avg_ms,
-                                   metrics.gpu_avg_ms, metrics.present_ms));
+                       std::format("{:.2f} ms  /  {:.2f} ms  /  {:.2f} ms",
+                                   metrics.summary.sim_avg_ms, metrics.summary.gpu_avg_ms,
+                                   metrics.summary.present_avg_ms));
     }
     EndCard();
     DrawPerfAudioCard(fonts, metrics);

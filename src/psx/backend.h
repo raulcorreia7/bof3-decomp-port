@@ -35,6 +35,8 @@ struct AudioStats
     float hardware_period_ms = 0.0F;
     float total_latency_ms = 0.0F;
     float drc_ratio = 1.0F;
+    float spu_pull_us = 0.0F;
+    std::uint32_t device_sample_rate = 0;
     std::uint32_t underruns = 0;
     std::uint32_t overflows = 0;
     std::uint32_t active_voices = 0;

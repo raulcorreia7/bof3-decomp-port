@@ -36,26 +36,7 @@ constexpr Size kPresetMedium{800, 600};
 constexpr Size kPresetSmall{640, 480};
 constexpr std::array<Size, 3> kWindowPresets = {kPresetLarge, kPresetMedium, kPresetSmall};
 
-struct WindowState
-{
-    std::filesystem::path settings_file;
-    unsigned saved_w = 0;
-    unsigned saved_h = 0;
-    SDL_Window* window = nullptr;
-    int last_saved_w = 0;
-    int last_saved_h = 0;
-    int pending_w = 0;
-    int pending_h = 0;
-    int settle_frames = 0;
-    bool installed = false;
-    bool initialized = false;
-    bool dirty = false;
-    psx::OverlayGpuInitFn prev_init_cb = nullptr;
-    psx::OverlaySdlEventFn prev_event_cb = nullptr;
-    psx::OverlayDestroyFn prev_destroy_cb = nullptr;
-};
-
-WindowState s_window;
+WindowController* s_active_window = nullptr;
 
 bool QueryUsableBounds(SDL_Window* window, SDL_Rect& usable)
 {
@@ -100,30 +81,6 @@ Size ClampToDisplay(SDL_Window* window, int width, int height)
     return {w, h};
 }
 
-void ApplyInitialWindowSize(SDL_Window* window)
-{
-    if (window == nullptr || s_window.initialized)
-    {
-        return;
-    }
-    s_window.window = window;
-    s_window.initialized = true;
-
-    const bool has_saved = s_window.saved_w >= static_cast<unsigned>(kMinWindowWidth) &&
-                           s_window.saved_h >= static_cast<unsigned>(kMinWindowHeight);
-    const Size target = has_saved ? ClampToDisplay(window, static_cast<int>(s_window.saved_w),
-                                                   static_cast<int>(s_window.saved_h))
-                                  : ChooseDefaultSize(window);
-
-    SDL_SetWindowSize(window, target.w, target.h);
-    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    s_window.last_saved_w = target.w;
-    s_window.last_saved_h = target.h;
-    s_window.pending_w = target.w;
-    s_window.pending_h = target.h;
-    s_window.dirty = false;
-}
-
 bool IsNormalWindow(SDL_Window* window)
 {
     if (window == nullptr)
@@ -135,9 +92,44 @@ bool IsNormalWindow(SDL_Window* window)
                      SDL_WINDOW_MINIMIZED)) == 0;
 }
 
-void RecordResize(SDL_Window* window, int w, int h)
+} // namespace
+
+WindowController::~WindowController()
 {
-    if (!s_window.initialized || window != s_window.window || !IsNormalWindow(window))
+    Flush();
+    if (s_active_window == this)
+    {
+        s_active_window = nullptr;
+    }
+}
+
+void WindowController::ApplyInitialWindowSize(SDL_Window* window)
+{
+    if (window == nullptr || m_initialized)
+    {
+        return;
+    }
+    m_window = window;
+    m_initialized = true;
+
+    const bool has_saved = m_saved_w >= static_cast<unsigned>(kMinWindowWidth) &&
+                           m_saved_h >= static_cast<unsigned>(kMinWindowHeight);
+    const Size target =
+        has_saved ? ClampToDisplay(window, static_cast<int>(m_saved_w), static_cast<int>(m_saved_h))
+                  : ChooseDefaultSize(window);
+
+    SDL_SetWindowSize(window, target.w, target.h);
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    m_last_saved_w = target.w;
+    m_last_saved_h = target.h;
+    m_pending_w = target.w;
+    m_pending_h = target.h;
+    m_dirty = false;
+}
+
+void WindowController::RecordResize(SDL_Window* window, int w, int h)
+{
+    if (!m_initialized || window != m_window || !IsNormalWindow(window))
     {
         return;
     }
@@ -151,31 +143,41 @@ void RecordResize(SDL_Window* window, int w, int h)
     {
         return;
     }
-    if (w == s_window.last_saved_w && h == s_window.last_saved_h)
+    if (w == m_last_saved_w && h == m_last_saved_h)
     {
-        s_window.dirty = false;
+        m_dirty = false;
         return;
     }
-    s_window.pending_w = w;
-    s_window.pending_h = h;
-    s_window.settle_frames = kSettleFrames;
-    s_window.dirty = true;
+    m_pending_w = w;
+    m_pending_h = h;
+    m_settle_frames = kSettleFrames;
+    m_dirty = true;
 }
 
-void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
+void WindowController::OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
 {
-    if (s_window.prev_init_cb != nullptr)
+    WindowController* self = s_active_window;
+    if (self == nullptr)
     {
-        s_window.prev_init_cb(window, device);
+        return;
     }
-    ApplyInitialWindowSize(window);
+    if (self->m_prev_init_cb != nullptr)
+    {
+        self->m_prev_init_cb(window, device);
+    }
+    self->ApplyInitialWindowSize(window);
 }
 
-void OnSdlEvent(const SDL_Event* event)
+void WindowController::OnSdlEvent(const SDL_Event* event)
 {
-    if (s_window.prev_event_cb != nullptr)
+    WindowController* self = s_active_window;
+    if (self == nullptr)
     {
-        s_window.prev_event_cb(event);
+        return;
+    }
+    if (self->m_prev_event_cb != nullptr)
+    {
+        self->m_prev_event_cb(event);
     }
     if (event == nullptr)
     {
@@ -184,45 +186,56 @@ void OnSdlEvent(const SDL_Event* event)
     if (event->type == SDL_EVENT_WINDOW_RESIZED)
     {
         SDL_Window* window = SDL_GetWindowFromID(event->window.windowID);
-        RecordResize(window, event->window.data1, event->window.data2);
+        self->RecordResize(window, event->window.data1, event->window.data2);
     }
     else if (event->type == SDL_EVENT_QUIT || event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
     {
-        FlushWindowState();
+        self->Flush();
     }
 }
 
-void OnDestroy()
+void WindowController::OnDestroy()
 {
-    FlushWindowState();
-    if (s_window.prev_destroy_cb != nullptr)
-    {
-        s_window.prev_destroy_cb();
-    }
-}
-
-}
-
-void InstallWindowState(std::filesystem::path settings_file, unsigned saved_w, unsigned saved_h)
-{
-    s_window = WindowState{
-        .settings_file = std::move(settings_file),
-        .saved_w = saved_w,
-        .saved_h = saved_h,
-        .installed = true,
-    };
-    s_window.prev_init_cb = psx::SetOverlayGpuInitCallback(OnGpuInit);
-    s_window.prev_event_cb = psx::SetOverlaySdlEventCallback(OnSdlEvent);
-    s_window.prev_destroy_cb = psx::SetOverlayDestroyCallback(OnDestroy);
-}
-
-void PollWindowState()
-{
-    if (!s_window.installed)
+    WindowController* self = s_active_window;
+    if (self == nullptr)
     {
         return;
     }
-    if (!s_window.initialized)
+    self->Flush();
+    if (self->m_prev_destroy_cb != nullptr)
+    {
+        self->m_prev_destroy_cb();
+    }
+}
+
+void WindowController::Install(std::filesystem::path settings_file, unsigned saved_w,
+                               unsigned saved_h)
+{
+    m_settings_file = std::move(settings_file);
+    m_saved_w = saved_w;
+    m_saved_h = saved_h;
+    m_window = nullptr;
+    m_last_saved_w = 0;
+    m_last_saved_h = 0;
+    m_pending_w = 0;
+    m_pending_h = 0;
+    m_settle_frames = 0;
+    m_installed = true;
+    m_initialized = false;
+    m_dirty = false;
+    s_active_window = this;
+    m_prev_init_cb = psx::SetOverlayGpuInitCallback(&WindowController::OnGpuInit);
+    m_prev_event_cb = psx::SetOverlaySdlEventCallback(&WindowController::OnSdlEvent);
+    m_prev_destroy_cb = psx::SetOverlayDestroyCallback(&WindowController::OnDestroy);
+}
+
+void WindowController::Poll()
+{
+    if (!m_installed)
+    {
+        return;
+    }
+    if (!m_initialized)
     {
         int count = 0;
         if (SDL_Window** windows = SDL_GetWindows(&count))
@@ -234,25 +247,25 @@ void PollWindowState()
             SDL_free(static_cast<void*>(windows));
         }
     }
-    if (s_window.dirty && --s_window.settle_frames <= 0)
+    if (m_dirty && --m_settle_frames <= 0)
     {
-        FlushWindowState();
+        Flush();
     }
 }
 
-void FlushWindowState()
+void WindowController::Flush()
 {
-    if (!s_window.dirty || s_window.settings_file.empty())
+    if (!m_dirty || m_settings_file.empty())
     {
         return;
     }
-    if (SaveWindowSize(s_window.settings_file, static_cast<unsigned>(s_window.pending_w),
-                       static_cast<unsigned>(s_window.pending_h)))
+    if (SaveWindowSize(m_settings_file, static_cast<unsigned>(m_pending_w),
+                       static_cast<unsigned>(m_pending_h)))
     {
-        s_window.last_saved_w = s_window.pending_w;
-        s_window.last_saved_h = s_window.pending_h;
-        s_window.dirty = false;
+        m_last_saved_w = m_pending_w;
+        m_last_saved_h = m_pending_h;
+        m_dirty = false;
     }
 }
 
-}
+} // namespace engine

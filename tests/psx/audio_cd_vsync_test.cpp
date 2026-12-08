@@ -1,5 +1,4 @@
 #include "psx/cd.h"
-#include "psx/cd_drive.h"
 #include "psx/cd_xa.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libcd.h"
@@ -237,7 +236,7 @@ void OnSyncCallback(unsigned char intr, unsigned char* result)
 void TestCdSeekGetlocLAndFlush()
 {
     MemoryDiscSource disc(16);
-    AttachDiscDrive(disc);
+    AttachDisc(disc);
     CD_cbsync = OnSyncCallback;
     s_last_sync_intr = -1;
 
@@ -292,7 +291,7 @@ void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] un
 void TestFastCdBurstCapAndBackpressure()
 {
     MemoryDiscSource disc(64);
-    AttachDiscDrive(disc);
+    AttachDisc(disc);
     SetFastCdLoad(true);
     CD_cbready = OnFastReadyConsume;
 

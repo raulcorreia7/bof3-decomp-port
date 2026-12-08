@@ -19,6 +19,14 @@ add_executable(frame_clock_test engine/frame_clock_test.cpp)
 target_link_libraries(frame_clock_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME frame_clock_test COMMAND frame_clock_test)
 
+add_executable(metrics_test engine/metrics_test.cpp)
+target_link_libraries(metrics_test PRIVATE bof3_engine bof3_warnings)
+add_test(NAME metrics_test COMMAND metrics_test)
+
+add_executable(console_test psx/console_test.cpp)
+target_link_libraries(console_test PRIVATE bof3_psx bof3_warnings)
+add_test(NAME console_test COMMAND console_test)
+
 add_executable(disk_worker_test engine/disk_worker_test.cpp)
 target_link_libraries(disk_worker_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME disk_worker_test COMMAND disk_worker_test)

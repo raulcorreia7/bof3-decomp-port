@@ -47,22 +47,213 @@ FUNC_ADDR_RE = re.compile(r"^func_([0-9A-F]{8})$")
 # Resident decomp functions replaced by native port implementations in src/game/.
 PORT_RESIDENT_FUNCS: frozenset[str] = frozenset({"LZ77_DecodeBegin", "LZ77_DecodeStep"})
 
+WINDOW_SLOT_BYTES = 0x400
+_AREA_LOAD_BASE = 0x801F2C00
+_AREA_LOAD_DEF_RE = re.compile(r"^\s*((?:static\s+|const\s+)*)AreaLoad\s+([A-Za-z_]\w*)\b", re.M)
+
 # Upstream workarounds retired: fixed in bof3-decomp D7a/D7b/D7c.
 RESIDENT_ADDR_MACRO_WRAPS: dict[str, tuple[str, str, str]] = {}
 RESIDENT_PORTABLE_OVERRIDES: dict[str, str] = {}
 RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {}
-SCENA00_STATIC_TABLE_BINDINGS: list[tuple[str, int, str, str]] = []
+SCENA_STATIC_TABLE_BINDINGS: dict[str, tuple[tuple[str, int, str, str], ...]] = {
+    "src/overlays/scenario/scena16/00/scene_setup.c": (
+        (
+            "D_801F8570",
+            0x801F8570,
+            "&s_SceneEventHandlers[1]",
+            "sizeof(s_SceneEventHandlers) - sizeof(s_SceneEventHandlers[0])",
+        ),
+        (
+            "D_801F8574",
+            0x801F8574,
+            "&s_SceneEventHandlers[2]",
+            "sizeof(s_SceneEventHandlers) - (2u * sizeof(s_SceneEventHandlers[0]))",
+        ),
+    ),
+}
+
+
+def _resident_table_path(decomp: Path, rel: str, gen_dir: Path | None = None) -> Path:
+    if gen_dir is not None:
+        wrapped = gen_dir / "resident_wrappers" / f"res_{Path(rel).stem}.c"
+        if wrapped.is_file():
+            return wrapped
+    return decomp / rel
+
+
+def _exported_overlay_sym(info: dict, var_name: str) -> str | None:
+    if var_name in info.get("vars", []):
+        return str(info["prefix"]) + var_name
+    if var_name in info.get("unprefixed_vars", []):
+        return var_name
+    return None
+
+
+def _collect_direct_overlay_bindings(
+    units: list[dict],
+    ov_meta: dict[str, dict],
+    decomp: Path,
+    img_dir: Path,
+) -> tuple[dict[int, str], dict[str, str]]:
+    """Map typed non-static area AreaLoads and world-map point tables to direct C symbols."""
+    units_by_img: dict[str, list[Path]] = defaultdict(list)
+    for u in units:
+        units_by_img[u["image"]].append(Path(u["file"]))
+
+    area_imgs: dict[int, str] = {}
+    for img in sorted(ov_meta):
+        am = _AREA_IMG_RE.match(img)
+        if not am:
+            continue
+        h = image_headers.load(img_dir, img)
+        if h.load == _AREA_LOAD_BASE:
+            area_imgs[int(am.group(1))] = img
+
+    direct_area_loads: dict[int, str] = {}
+    for aid in _scan_area_load_slots(decomp):
+        img = area_imgs.get(aid)
+        if img is None:
+            continue
+        info = ov_meta[img]
+        for path in units_by_img.get(img, ()):
+            txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
+            m = _AREA_LOAD_DEF_RE.search(txt)
+            if not m or "static" in m.group(1):
+                continue
+            c_sym = _exported_overlay_sym(info, m.group(2))
+            if c_sym is not None:
+                direct_area_loads[aid] = c_sym
+                break
+
+    direct_worldmap_points: dict[str, str] = {}
+    for aid, (slot_sym, _addr) in _scan_world_map_region_slots(decomp).items():
+        img = area_imgs.get(aid)
+        if img is None:
+            continue
+        info = ov_meta[img]
+        for cand in (
+            slot_sym,
+            "g_AreaMapPoints",
+            f"area{aid:03d}_13_payload",
+            f"area{aid:03d}_14_payload",
+        ):
+            c_sym = _exported_overlay_sym(info, cand)
+            if c_sym is not None:
+                direct_worldmap_points[slot_sym] = c_sym
+                break
+
+    return direct_area_loads, direct_worldmap_points
+
+
+def _rewrite_area_loads_source(src_text: str, direct_area_loads: dict[int, str]) -> str:
+    """Replace D_801Fxxxx entries in g_AreaLoads[...] with direct native AreaLoad symbols."""
+    if not direct_area_loads:
+        return src_text
+    m = re.search(r"(\bg_AreaLoads\[[^\]]+\]\s*=\s*\{)(.*?)(\};)", src_text, re.S)
+    if not m:
+        return src_text
+    entries = [x for x in m.group(2).split(",")]
+    used_syms: list[str] = []
+    out_entries: list[str] = []
+    aid = 0
+    for raw_entry in entries:
+        stripped = COMMENT_RE.sub(" ", raw_entry).strip()
+        if not stripped:
+            out_entries.append(raw_entry)
+            continue
+        c_sym = direct_area_loads.get(aid)
+        if c_sym is not None and re.search(r"\bD_801[CEFD][0-9A-F]{4}\b", stripped):
+            used_syms.append(c_sym)
+            out_entries.append(re.sub(r"\bD_801[CEFD][0-9A-F]{4}\b", c_sym, raw_entry, count=1))
+        else:
+            out_entries.append(raw_entry)
+        aid += 1
+    if not used_syms:
+        return src_text
+    decls = "\n".join(f"extern unsigned char {sym}[];" for sym in sorted(set(used_syms)))
+    line_start = src_text.rfind("\n", 0, m.start()) + 1
+    rewritten_table = m.group(1) + ",".join(out_entries) + m.group(3)
+    return (
+        src_text[:line_start]
+        + decls
+        + "\n"
+        + src_text[line_start : m.start()]
+        + rewritten_table
+        + src_text[m.end() :]
+    )
+
+
+def _rewrite_worldmap_regions_source(src_text: str, direct_worldmap_points: dict[str, str]) -> str:
+    """Replace &D_801Fxxxx map_points entries in g_WorldMapRegions[...] with direct symbols."""
+    if not direct_worldmap_points:
+        return src_text
+    m = re.search(r"(\bg_WorldMapRegions\[[^\]]+\]\s*=\s*\{)(.*?)(\};)", src_text, re.S)
+    if not m:
+        return src_text
+    body = m.group(2)
+    used_syms: list[str] = []
+
+    def _repl(dm: re.Match[str]) -> str:
+        c_sym = direct_worldmap_points.get(dm.group(1))
+        if c_sym is None:
+            return dm.group(0)
+        used_syms.append(c_sym)
+        return f"(WorldMapPoint*)&{c_sym}"
+
+    new_body = re.sub(r"&\s*(D_801[CEFD][0-9A-F]{4})\b", _repl, body)
+    if not used_syms:
+        return src_text
+    decls = "\n".join(f"extern unsigned char {sym}[];" for sym in sorted(set(used_syms)))
+    line_start = src_text.rfind("\n", 0, m.start()) + 1
+    return (
+        src_text[:line_start]
+        + decls
+        + "\n"
+        + src_text[line_start : m.start()]
+        + m.group(1)
+        + new_body
+        + m.group(3)
+        + src_text[m.end() :]
+    )
 
 
 def write_resident_addr_wrappers(
-    units: list[dict], gen_dir: Path, file_overrides: dict[str, str]
+    units: list[dict],
+    gen_dir: Path,
+    file_overrides: dict[str, str],
+    decomp: Path | None = None,
+    ov_meta: dict[str, dict] | None = None,
+    img_dir: Path | None = None,
 ) -> None:
-    """Wrap resident units that cast raw PS1 address macros or assume 32-bit struct strides."""
+    """Wrap resident units for direct overlay table binding and portable overrides."""
     wrap_dir = gen_dir / "resident_wrappers"
     wrap_dir.mkdir(parents=True, exist_ok=True)
+    direct_area_loads: dict[int, str] = {}
+    direct_worldmap_points: dict[str, str] = {}
+    if decomp is not None and ov_meta and img_dir is not None:
+        direct_area_loads, direct_worldmap_points = _collect_direct_overlay_bindings(
+            units, ov_meta, decomp, img_dir
+        )
     for u in units:
-        stem = Path(u["key"]).stem
-        override_body = RESIDENT_PORTABLE_OVERRIDES.get(u["key"])
+        key = u["key"]
+        stem = Path(key).stem
+        if key == "src/engine/slus/actor_owner_run_data_2.c" and direct_area_loads:
+            orig = u["file"]
+            src_text = _rewrite_area_loads_source(Path(orig).read_text(), direct_area_loads)
+            wrap_path = wrap_dir / f"res_{stem}.c"
+            write_if_changed(wrap_path, src_text)
+            file_overrides[orig] = wrap_path.as_posix()
+            continue
+        if key == "src/engine/game/00/data.c" and direct_worldmap_points:
+            orig = u["file"]
+            src_text = _rewrite_worldmap_regions_source(
+                Path(orig).read_text(), direct_worldmap_points
+            )
+            wrap_path = wrap_dir / f"res_{stem}.c"
+            write_if_changed(wrap_path, src_text)
+            file_overrides[orig] = wrap_path.as_posix()
+            continue
+        override_body = RESIDENT_PORTABLE_OVERRIDES.get(key)
         if override_body is not None:
             wrap_path = wrap_dir / f"res_{stem}.c"
             write_if_changed(wrap_path, override_body)
@@ -435,13 +626,13 @@ _SCENA_IMG_RE = re.compile(r"^emi/scenario/scena(\d{2})/00$")
 _PTR_TABLE_TYPE_RE = re.compile(r"\b\w*Callback\b|\bScenarioCallbacks\b|\*\s*$")
 
 
-def _scan_area_load_slots(decomp: Path) -> dict[int, tuple[str, int]]:
+def _scan_area_load_slots(decomp: Path, gen_dir: Path | None = None) -> dict[int, tuple[str, int]]:
     """Parse g_AreaLoads[area_id] -> (D_xxxxxxxx, addr) from actor_owner_run_data_2.c."""
-    path = decomp / "src/engine/slus/actor_owner_run_data_2.c"
+    path = _resident_table_path(decomp, "src/engine/slus/actor_owner_run_data_2.c", gen_dir)
     if not path.is_file():
         return {}
     txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
-    m = re.search(r"\bg_AreaLoads\[\d+\]\s*=\s*\{(.*?)\};", txt, re.S)
+    m = re.search(r"\bg_AreaLoads\[[^\]]+\]\s*=\s*\{(.*?)\};", txt, re.S)
     if not m:
         return {}
     out: dict[int, tuple[str, int]] = {}
@@ -454,16 +645,56 @@ def _scan_area_load_slots(decomp: Path) -> dict[int, tuple[str, int]]:
     return out
 
 
-def _scan_scenario_table_slots(decomp: Path) -> dict[int, list[tuple[str, int]]]:
+def _scan_area_id_constants(decomp: Path) -> dict[str, int]:
+    """Parse AREA_ID_* enum constants from include/area/map.h."""
+    path = decomp / "include/area/map.h"
+    if not path.is_file():
+        return {}
+    txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
+    return {
+        m.group(1): int(m.group(2), 0)
+        for m in re.finditer(r"\b(AREA_ID_\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\b", txt)
+    }
+
+
+def _scan_world_map_region_slots(
+    decomp: Path, gen_dir: Path | None = None
+) -> dict[int, tuple[str, int]]:
+    """Parse g_WorldMapRegions[...] area_id -> (D_xxxxxxxx, addr) map_points slots."""
+    path = _resident_table_path(decomp, "src/engine/game/00/data.c", gen_dir)
+    if not path.is_file():
+        return {}
+    txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
+    m = re.search(r"\bg_WorldMapRegions\[[^\]]+\]\s*=\s*\{(.*?)\};", txt, re.S)
+    if not m:
+        return {}
+    area_ids = _scan_area_id_constants(decomp)
+    out: dict[int, tuple[str, int]] = {}
+    for row in re.findall(r"\{[^{}]*\{[^{}]*\}[^{}]*\}", m.group(1)):
+        dm = re.search(r"&\s*D_(801[CEFD][0-9A-F]{4})\b", row)
+        am = re.search(r",\s*(AREA_ID_\w+|\d+)\s*,\s*\{", row)
+        if not dm or not am:
+            continue
+        aid_tok = am.group(1)
+        aid = int(aid_tok, 0) if aid_tok.isdigit() else area_ids.get(aid_tok)
+        addr = int(dm.group(1), 16)
+        if aid is not None and addr >= 0x801CE400:
+            out[aid] = (f"D_{dm.group(1)}", addr)
+    return out
+
+
+def _scan_scenario_table_slots(
+    decomp: Path, gen_dir: Path | None = None
+) -> dict[int, list[tuple[str, int]]]:
     """Parse D_801CD4C0[20] and D_801CD510[20] per-scenario window slots from game/00/data.c."""
-    path = decomp / "src/engine/game/00/data.c"
+    path = _resident_table_path(decomp, "src/engine/game/00/data.c", gen_dir)
     if not path.is_file():
         return {}
     txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
     out: dict[int, list[tuple[str, int]]] = defaultdict(list)
     seen: dict[int, set[str]] = defaultdict(set)
     for tbl in ("D_801CD4C0", "D_801CD510", "g_ScenarioHandlers"):
-        m = re.search(rf"\b{tbl}\[20\]\s*=\s*\{{(.*?)\}};", txt, re.S)
+        m = re.search(rf"\b{tbl}\[[^\]]+\]\s*=\s*\{{(.*?)\}};", txt, re.S)
         if not m:
             continue
         for sid, entry in enumerate(x.strip() for x in m.group(1).split(",") if x.strip()):
@@ -530,41 +761,66 @@ def _collect_scena_interior_targets(
 
 
 def _collect_overlay_wrapper_targets(
-    img_dir: Path, ov_meta: dict[str, dict], sdk: set[str], decomp: Path | None
+    img_dir: Path,
+    ov_meta: dict[str, dict],
+    sdk: set[str],
+    decomp: Path | None,
+    gen_dir: Path | None = None,
 ) -> tuple[
     dict[str, set[str]],
     dict[str, list[tuple[str, str]]],
     dict[str, tuple[str, int]],
     dict[str, list[tuple[str, str, int]]],
+    dict[str, list[tuple[str, int]]],
 ]:
-    window_slot_syms = _scan_window_slot_syms(decomp) if decomp is not None else {}
+    window_slot_syms = _scan_window_slot_syms(decomp, gen_dir) if decomp is not None else {}
     addr_to_win_slot = {addr: sym for sym, addr in window_slot_syms.items()}
-    area_load_slots = _scan_area_load_slots(decomp) if decomp is not None else {}
-    scena_table_slots = _scan_scenario_table_slots(decomp) if decomp is not None else {}
+    area_load_slots = _scan_area_load_slots(decomp, gen_dir) if decomp is not None else {}
+    scena_table_slots = _scan_scenario_table_slots(decomp, gen_dir) if decomp is not None else {}
 
     wanted_by_img: dict[str, set[str]] = {}
     exact_data_by_img: dict[str, list[tuple[str, str]]] = {}
     area_slot_by_img: dict[str, tuple[str, int]] = {}
     scena_interior_by_img: dict[str, list[tuple[str, str, int]]] = {}
+    scena_slots_by_img: dict[str, list[tuple[str, int]]] = {}
     for img, info in ov_meta.items():
         h = image_headers.load(img_dir, img)
         ext = set(info["funcs"]) | set(info.get("unprefixed_funcs", []))
         func_names = {n for _, _, n in h.funcs}
         wanted_by_img[img] = {n for _, _, n in h.funcs if n not in ext and n not in sdk}
+        am = _AREA_IMG_RE.match(img)
+        sm = _SCENA_IMG_RE.match(img)
+        own_addrs: set[int] | None = None
+        if am:
+            aid = int(am.group(1))
+            if h.load == _AREA_LOAD_BASE and aid in area_load_slots:
+                area_slot_by_img[img] = area_load_slots[aid]
+                own_addrs = {area_load_slots[aid][1]}
+            else:
+                own_addrs = set()
+        elif sm:
+            sid = int(sm.group(1))
+            sc_slots = scena_table_slots.get(sid, [])
+            if sc_slots:
+                scena_slots_by_img[img] = sc_slots
+
         exact_list = [
             (addr_to_win_slot[a], n)
             for a, n in sorted(h.data)
             if a in addr_to_win_slot
+            and (own_addrs is None or a in own_addrs)
             and not n.startswith("jtbl_")
             and n not in func_names
             and n not in sdk
         ]
         exact_data_by_img[img] = exact_list
-        exact_addrs = {a for a, n in h.data if a in addr_to_win_slot and n not in func_names}
-
-        am = _AREA_IMG_RE.match(img)
-        if am and int(am.group(1)) in area_load_slots:
-            area_slot_by_img[img] = area_load_slots[int(am.group(1))]
+        exact_addrs = {
+            a
+            for a, n in h.data
+            if a in addr_to_win_slot
+            and (own_addrs is None or a in own_addrs)
+            and n not in func_names
+        }
 
         interior = _collect_scena_interior_targets(
             img, h, func_names, exact_addrs, scena_table_slots, sdk
@@ -574,7 +830,13 @@ def _collect_overlay_wrapper_targets(
 
         info["static_fn_slots"] = {}
         info["window_bindings"] = []
-    return wanted_by_img, exact_data_by_img, area_slot_by_img, scena_interior_by_img
+    return (
+        wanted_by_img,
+        exact_data_by_img,
+        area_slot_by_img,
+        scena_interior_by_img,
+        scena_slots_by_img,
+    )
 
 
 def _find_tu_defined_vars(txt: str) -> set[str]:
@@ -610,8 +872,9 @@ def _find_tu_window_bindings(
     area_target: tuple[str, int] | None,
     scena_targets: list[tuple[str, str, int]],
     bound: set[str],
+    scena_slots: list[tuple[str, int]] = (),
 ) -> list[tuple[str, str, int]]:
-    if not exact_targets and area_target is None and not scena_targets:
+    if not exact_targets and area_target is None and not scena_targets and not scena_slots:
         return []
     defined_vars = _find_tu_defined_vars(txt)
     bindings: list[tuple[str, str, int]] = []
@@ -621,12 +884,10 @@ def _find_tu_window_bindings(
             bindings.append((slot_sym, var_name, 0))
     if area_target is not None and area_target[0] not in bound:
         slot_sym = area_target[0]
-        if "g_AreaLoad" in defined_vars and re.search(r"\bAreaLoad\s+g_AreaLoad\b", txt):
+        al_match = _AREA_LOAD_DEF_RE.search(txt)
+        if al_match and al_match.group(2) in defined_vars:
             bound.add(slot_sym)
-            bindings.append((slot_sym, "g_AreaLoad", 0))
-        elif slot_sym in defined_vars:
-            bound.add(slot_sym)
-            bindings.append((slot_sym, slot_sym, 0))
+            bindings.append((slot_sym, al_match.group(2), 0))
     for slot_sym, parent_name, ptr_idx in scena_targets:
         if (
             slot_sym not in bound
@@ -635,6 +896,23 @@ def _find_tu_window_bindings(
         ):
             bound.add(slot_sym)
             bindings.append((slot_sym, parent_name, ptr_idx))
+    if scena_slots:
+        tu_ptr_tables = sorted(
+            (int(dm.group(1), 16), vn)
+            for vn in defined_vars
+            if (dm := D_ADDR_RE.match(vn)) and _is_pointer_table_decl(txt, vn)
+        )
+        for slot_sym, slot_addr in scena_slots:
+            if slot_sym in bound:
+                continue
+            prev = [(pa, pn) for pa, pn in tu_ptr_tables if pa <= slot_addr]
+            if not prev:
+                continue
+            pa, pn = prev[-1]
+            diff = slot_addr - pa
+            if 0 <= diff <= 0x100 and (diff % 4) == 0:
+                bound.add(slot_sym)
+                bindings.append((slot_sym, pn, diff // 4))
     return bindings
 
 
@@ -666,7 +944,8 @@ def _emit_static_wrapper_file(
         if ptr_idx == 0:
             lines.append(f"const void* const {dptr_sym} = (const void*)&{var_name};")
             lines.append(
-                f"const size_t {dsz_sym} = sizeof({var_name}) <= 0x200u ? sizeof({var_name}) : 0x200u;"
+                f"const size_t {dsz_sym} = sizeof({var_name}) <= 0x{WINDOW_SLOT_BYTES:X}u "
+                f"? sizeof({var_name}) : 0x{WINDOW_SLOT_BYTES:X}u;"
             )
         else:
             off = f"({ptr_idx}u * sizeof(void*))"
@@ -675,7 +954,8 @@ def _emit_static_wrapper_file(
             )
             lines.append(
                 f"const size_t {dsz_sym} = sizeof({var_name}) > {off} "
-                f"? ((sizeof({var_name}) - {off}) <= 0x200u ? (sizeof({var_name}) - {off}) : 0x200u) "
+                f"? ((sizeof({var_name}) - {off}) <= 0x{WINDOW_SLOT_BYTES:X}u "
+                f"? (sizeof({var_name}) - {off}) : 0x{WINDOW_SLOT_BYTES:X}u) "
                 f": 0u;"
             )
     for slot_sym, _addr, ptr_expr, sz_expr in expr_bindings:
@@ -683,7 +963,10 @@ def _emit_static_wrapper_file(
         dsz_sym = f"{pref}dsz_{slot_sym}"
         meta_entry["window_bindings"].append([slot_sym, dptr_sym, dsz_sym])
         lines.append(f"const void* const {dptr_sym} = (const void*)({ptr_expr});")
-        lines.append(f"const size_t {dsz_sym} = ({sz_expr}) <= 0x200u ? ({sz_expr}) : 0x200u;")
+        lines.append(
+            f"const size_t {dsz_sym} = ({sz_expr}) <= 0x{WINDOW_SLOT_BYTES:X}u "
+            f"? ({sz_expr}) : 0x{WINDOW_SLOT_BYTES:X}u;"
+        )
     write_if_changed(wrap_path, "\n".join(lines) + "\n")
 
 
@@ -701,9 +984,13 @@ def write_static_fn_wrappers(
     wrap_dir.mkdir(parents=True, exist_ok=True)
     file_overrides: dict[str, str] = {}
 
-    wanted_by_img, exact_data_by_img, area_slot_by_img, scena_interior_by_img = (
-        _collect_overlay_wrapper_targets(gen_dir / "images", ov_meta, sdk, decomp)
-    )
+    (
+        wanted_by_img,
+        exact_data_by_img,
+        area_slot_by_img,
+        scena_interior_by_img,
+        scena_slots_by_img,
+    ) = _collect_overlay_wrapper_targets(gen_dir / "images", ov_meta, sdk, decomp, gen_dir)
     exported_by_img: dict[str, set[str]] = defaultdict(set)
     bound_slots_by_img: dict[str, set[str]] = defaultdict(set)
     for idx, u in enumerate(units):
@@ -714,25 +1001,26 @@ def write_static_fn_wrappers(
         exact_targets = exact_data_by_img.get(img, [])
         area_target = area_slot_by_img.get(img)
         scena_targets = scena_interior_by_img.get(img, [])
-        expr_bindings = (
-            SCENA00_STATIC_TABLE_BINDINGS
-            if u.get("key") == "src/overlays/scenario/scena00/00/scene_frame.c"
-            else ()
-        )
+        scena_slots = scena_slots_by_img.get(img, [])
+        expr_bindings = SCENA_STATIC_TABLE_BINDINGS.get(u.get("key", ""), ())
         if (
             not wanted
             and not exact_targets
             and area_target is None
             and not scena_targets
+            and not scena_slots
             and not expr_bindings
         ):
             continue
         src_path = Path(u["file"])
         raw = _read_with_inc_c(src_path, decomp_src or src_path.parent, set())
         txt = COMMENT_RE.sub(" ", raw)
+        if expr_bindings:
+            tu_vars = _find_tu_defined_vars(txt)
+            expr_bindings = tuple(b for b in expr_bindings if any(v in b[2] for v in tu_vars))
         found_static = _find_tu_static_funcs(txt, wanted, exported_by_img[img])
         found_bindings = _find_tu_window_bindings(
-            txt, exact_targets, area_target, scena_targets, bound_slots_by_img[img]
+            txt, exact_targets, area_target, scena_targets, bound_slots_by_img[img], scena_slots
         )
         if expr_bindings:
             expr_syms = {s for s, _, _, _ in expr_bindings}
@@ -1305,19 +1593,21 @@ def _scan_data_named_code_ptrs(decomp: Path) -> dict[str, tuple[int, str, str]]:
     return out
 
 
-def _scan_window_slot_syms(decomp: Path) -> dict[str, int]:
+def _scan_window_slot_syms(decomp: Path, gen_dir: Path | None = None) -> dict[str, int]:
     code_ptrs = _scan_data_named_code_ptrs(decomp)
     slots: dict[str, int] = {}
     for rel in ("src/engine/slus/actor_owner_run_data_2.c", "src/engine/game/00/data.c"):
-        path = decomp / rel
+        path = _resident_table_path(decomp, rel, gen_dir)
         if not path.is_file():
             continue
-        for m in re.finditer(r"\bD_(801[CEFD][0-9A-F]{4})\b", path.read_text(errors="replace")):
+        txt = _EXTERN_DECL_RE.sub("", COMMENT_RE.sub(" ", path.read_text(errors="replace")))
+        for m in re.finditer(r"\bD_(801[CEFD][0-9A-F]{4})\b", txt):
             addr = int(m[1], 16)
             if addr >= 0x801CE400 and m[0] not in code_ptrs:
                 slots[m[0]] = addr
-    for slot_sym, addr, _, _ in SCENA00_STATIC_TABLE_BINDINGS:
-        slots[slot_sym] = addr
+    for bindings in SCENA_STATIC_TABLE_BINDINGS.values():
+        for slot_sym, addr, _, _ in bindings:
+            slots[slot_sym] = addr
     return slots
 
 
@@ -1430,7 +1720,7 @@ def write_sub_alias_wrappers(
         | {v for info in all_ov_meta.values() for v in info.get("unprefixed_vars", [])}
         | {f for info in all_ov_meta.values() for f in info.get("unprefixed_funcs", [])}
         | {f for info in all_ov_meta.values() for f in info.get("funcs", [])}
-        | set(_scan_window_slot_syms(decomp))
+        | set(_scan_window_slot_syms(decomp, gen_dir))
         | set(_scan_data_named_code_ptrs(decomp))
     )
 
@@ -1845,7 +2135,7 @@ def _emit_resident_bss_c(
         lines.append("")
         lines.append("/* Mutable overlay window data slots (defined in overlay_windows.c). */")
         for wname in window_slot_names:
-            lines.append(f"extern uint8_t {wname}[0x200];")
+            lines.append(f"extern uint8_t {wname}[0x{WINDOW_SLOT_BYTES:X}];")
 
     lines += [
         "",
@@ -2042,7 +2332,9 @@ def _emit_overlay_windows_and_trampolines(
     emitted_window_slots: list[str] = []
     for name in sorted(window_slot_syms):
         if name not in res_defined and name not in grown_names and name not in ov_unprefixed_vars:
-            win_lines.append(f"uint8_t {name}[0x200] __attribute__((aligned(16)));")
+            win_lines.append(
+                f"uint8_t {name}[0x{WINDOW_SLOT_BYTES:X}] __attribute__((aligned(16)));"
+            )
             emitted_window_slots.append(name)
     write_if_changed(gen_dir / "overlay_windows.c", "\n".join(win_lines) + "\n")
 
@@ -2123,7 +2415,7 @@ def generate_native_sources(
         _collect_symbol_maps(img_dir, resident_images, ov_meta, sdk)
     )
     spelled_d, spelled_f = _scan_spelled_symbols(decomp)
-    window_slot_syms = _scan_window_slot_syms(decomp)
+    window_slot_syms = _scan_window_slot_syms(decomp, gen_dir)
 
     tramp_syms, emitted_window_slots = _emit_overlay_windows_and_trampolines(
         decomp,
@@ -2326,15 +2618,18 @@ def _binding_copy_size(
 ) -> str:
     """Compute portable byte-size expression for an overlay window data binding without OOB reads."""
     if name == "g_AreaLoad":
-        return "0x88u"
+        return "(17u * sizeof(void*))"
     idx = addr_index[addr]
     ps1_span = sorted_addrs[idx + 1] - addr if idx + 1 < len(sorted_addrs) else 0x88
     if ps1_span <= 0:
         ps1_span = 0x88
     # Pointer-array tables (Callback[] / script pointer tables) scale with host pointer size.
     if name.endswith(("Handlers", "Scripts")):
-        return f"std::min<std::size_t>(((0x{ps1_span:X}u / 4u) * sizeof(void*)), 0x200u)"
-    return f"0x{min(ps1_span, 0x200):X}u"
+        return (
+            f"std::min<std::size_t>(((0x{ps1_span:X}u / 4u) * sizeof(void*)), "
+            f"0x{WINDOW_SLOT_BYTES:X}u)"
+        )
+    return f"0x{min(ps1_span, WINDOW_SLOT_BYTES):X}u"
 
 
 def _collect_program_image_entries(
@@ -2386,6 +2681,8 @@ def _collect_program_image_entries(
             bindings.append((slot_sym, None, "0u", dptr_sym, dsz_sym))
         for a, n in sorted(h.data):
             if a not in addr_to_win_slot:
+                continue
+            if _AREA_IMG_RE.match(im) or _SCENA_IMG_RE.match(im):
                 continue
             slot_sym = addr_to_win_slot[a]
             if slot_sym not in bound_win_slots and n in def_vars:

@@ -64,6 +64,8 @@ struct ProgramImage
     std::uint32_t code_end = 0;
 
     [[nodiscard]] bool HasCodeRange() const { return code_end > code_begin; }
+
+    [[nodiscard]] bool IsActivatable() const { return HasCodeRange() || !data_bindings.empty(); }
 };
 
 } // namespace engine

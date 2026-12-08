@@ -80,7 +80,7 @@ const ProgramImage* OverlayRegistry::Find(std::uint32_t destination, std::uint32
     return FindImage(
         [&](const ProgramImage& image)
         {
-            return image.HasCodeRange() && image.destination == destination &&
+            return image.IsActivatable() && image.destination == destination &&
                    image.first_word == first_word;
         });
 }
@@ -129,7 +129,11 @@ void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
 {
     for (const ProgramImage* image : std::vector(m_installed))
     {
-        if (image->HasCodeRange() && begin < image->code_end && image->code_begin < end)
+        const bool overlaps_code =
+            image->HasCodeRange() && begin < image->code_end && image->code_begin < end;
+        const bool overlaps_data = !image->HasCodeRange() && !image->data_bindings.empty() &&
+                                   image->destination >= begin && image->destination < end;
+        if (overlaps_code || overlaps_data)
         {
             Forget(*image);
         }

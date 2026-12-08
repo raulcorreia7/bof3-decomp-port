@@ -40,6 +40,15 @@ kind = "no_disc"
 expect = { exit_code = 2 }
 
 [[cases]]
+id = "slice-title-budget"
+suite = "slice"
+start = "boot"
+frames = 500
+until_image = "emi/etc/game/01"
+input = { policy = "none" }
+expect = { no_fault = true, no_sanitizer = true, no_hang = true }
+
+[[cases]]
 id = "slice-boot-cue"
 suite = "slice"
 kind = "vram_reference"

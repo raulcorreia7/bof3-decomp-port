@@ -24,8 +24,13 @@ class SimulateSuiteTest(unittest.TestCase):
         self.assertIn("frontier-new-game", ids)
         self.assertIn("frontier-idle-title", ids)
         self.assertIn("slice-no-disc", ids)
+        self.assertIn("slice-title-budget", ids)
         self.assertIn("slice-boot-cue", ids)
         self.assertIn("slice-quiet-log", ids)
+
+        title_budget = next(c for c in cases if c.case_id == "slice-title-budget")
+        self.assertEqual(title_budget.frames, 500)
+        self.assertEqual(title_budget.until_image, "emi/etc/game/01")
 
         area_lead = [c for c in cases if c.case_id.startswith("extreme-area-lead__")]
         self.assertEqual(len(area_lead), 200 * 8)

@@ -60,7 +60,7 @@ class SubAliasBoundsTests(unittest.TestCase):
             ]
             gen_units.emit_images(decomp, gen_dir / "images")
             sdk = gen_image.sdk_names(decomp)
-            res_set = {"exe/slus_004_22", "emi/game/00"}
+            res_set = {"exe/slus_004_22", "emi/etc/game/00"}
 
             ov_meta = native_gen.write_overlay_prefix_headers(
                 all_units, res_set, gen_dir, sdk, decomp / "src"
@@ -103,6 +103,14 @@ class SubAliasBoundsTests(unittest.TestCase):
             assert bss_target is not None
             self.assertEqual(bss_target[0], "bof3_overlay_bss")
 
+            # 3b. emi/etc/shop/00 g_ShopItemId is capped by g_ShopPortraitAtlas TOML size (0x30)
+            #     and routed cleanly to bof3_overlay_bss instead of emitted as a sub-alias.
+            self.assertNotIn("g_ShopItemId", meta)
+            shop_bss = native_gen._resolve_bss_target(0x801E604C)
+            self.assertIsNotNone(shop_bss)
+            assert shop_bss is not None
+            self.assertEqual(shop_bss[0], "bof3_overlay_bss")
+
             # 4. Every emitted sub-alias strictly satisfies 0 <= offset < parent_size.
             for sym, info in meta.items():
                 off = info["offset"]
@@ -114,10 +122,20 @@ class SubAliasBoundsTests(unittest.TestCase):
                     f"{sym} offset 0x{off:X} exceeds parent {info['parent']} size 0x{size:X}",
                 )
 
-            # 5. Every sub-alias wrapper emits #include before all __asm__ directives.
+            # 5. Every sub-alias wrapper emits #include before all __asm__ directives,
+            #    and the 7 previously-malformed bmagic TUs emit 0 local-only .set aliases.
             alias_dir = gen_dir / "sub_aliases"
             wrappers = sorted(alias_dir.glob("*.c"))
             self.assertGreater(len(wrappers), 0)
+            malformed_stems = {
+                "snap",
+                "enlighten",
+                "ovum",
+                "lavaburst",
+                "rotten_breath",
+                "holocaust",
+                "magma_breath",
+            }
             for wrap in wrappers:
                 txt = wrap.read_text()
                 inc_pos = txt.find("#include ")
@@ -125,6 +143,41 @@ class SubAliasBoundsTests(unittest.TestCase):
                 self.assertNotEqual(inc_pos, -1, f"{wrap.name} missing #include")
                 self.assertNotEqual(asm_pos, -1, f"{wrap.name} missing __asm__")
                 self.assertLess(inc_pos, asm_pos, f"{wrap.name} has __asm__ before #include")
+                if any(wrap.stem.endswith("_" + stem) for stem in malformed_stems):
+                    self.assertNotIn(
+                        '__asm__(".set ',
+                        txt,
+                        f"{wrap.name} should not emit local-only .set aliases",
+                    )
+
+            # 6. Generated resident_bss.c uses BOF3_BSS_SLAB_ATTR + = {0} and Mach-O .alt_entry.
+            native_gen.generate_native_sources(
+                decomp,
+                gen_dir,
+                ["exe/slus_004_22", "emi/etc/game/00"],
+                sdk,
+                all_units,
+                sym_prefix="_",
+            )
+            rbss = (gen_dir / "resident_bss.c").read_text()
+            self.assertIn(
+                '#define BOF3_BSS_SLAB_ATTR __attribute__((section("__DATA,__data"), aligned(16)))',
+                rbss,
+            )
+            for slab in (
+                "bof3_psx_arenas",
+                "bof3_psx_scratchpad",
+                "bof3_slus_bss_1",
+                "bof3_slus_bss_2",
+                "bof3_game_bss",
+                "bof3_overlay_bss",
+            ):
+                self.assertIn(f"{slab}[", rbss)
+                self.assertRegex(rbss, rf"{slab}\[[^\]]+\] BOF3_BSS_SLAB_ATTR = \{{0\}};")
+            self.assertIn("GameState g_Game BOF3_BSS_SLAB_ATTR = {0};", rbss)
+            self.assertIn(
+                '#ifdef __APPLE__\n__asm__(".globl _D_1F800002\\n.alt_entry _D_1F800002\\n', rbss
+            )
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ set(_engine_sources
     metrics.cpp
     options.cpp
     overlay_registry.cpp
+    save_cli.cpp
     save_states.cpp
 )
 
@@ -17,6 +18,7 @@ set(_engine_headers
     metrics.h
     options.h
     overlay_registry.h
+    save_cli.h
     save_states.h
 )
 
@@ -26,6 +28,7 @@ if(BOF3_HAS_SDL)
         audio_out.cpp
         digest_log.cpp
         disc_prompt.cpp
+        doctor.cpp
         input_state.cpp
         machine.cpp
         observe.cpp
@@ -42,6 +45,7 @@ if(BOF3_HAS_SDL)
         APPEND _engine_headers
         digest_log.h
         disc_prompt.h
+        doctor.h
         overlay.h
         ui_fonts.h
     )

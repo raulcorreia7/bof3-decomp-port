@@ -13,7 +13,7 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup debug release build run test format lint check slice soak diff doctor clean
+.PHONY: help presets setup debug release build package run test format lint check slice soak diff doctor clean
 
 help:
 	@echo "Build:"
@@ -21,6 +21,7 @@ help:
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
+	@echo "  package  Package the standalone bof3 release archive via CPack."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
@@ -68,6 +69,9 @@ release:
 build: $(BUILD_DIR)/build.ninja
 	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+
+package: build
+	cpack --config $(BUILD_DIR)/CPackConfig.cmake -B $(BUILD_DIR)/dist
 
 run: build
 	$(BUILD_DIR)/src/game/bof3 $(if $(DISC),--disc "$(DISC)")

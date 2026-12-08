@@ -3,7 +3,9 @@
 #include "psx/disc_source.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
+#include "psx/override_disc.h"
 #include "psx/psyq_ext.h"
+#include "psx/snapshot.h"
 
 #include "audio_out.h"
 #include "core/fs.h"
@@ -11,6 +13,7 @@
 #include "engine/digest_log.h"
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
+#include "engine/doctor.h"
 #include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
@@ -19,6 +22,8 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_registry.h"
+#include "engine/save_cli.h"
+#include "engine/save_states.h"
 #include "input_state.h"
 #include "machine.h"
 #include "observe.h"
@@ -151,6 +156,7 @@ struct Session
     Settings settings;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
+    std::filesystem::path data_dir;
     std::uint32_t soak_state = 0;
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
@@ -258,6 +264,25 @@ Pads ScriptInput(const Session& app)
     return {.port1 = SampleInputScript(app.script, app.frame, app.vsyncs)};
 }
 
+bool Windowed(const Options& options)
+{
+    return !options.headless && options.dump_after <= 0 && options.soak_seed == 0 &&
+           options.input_script.empty() && !options.load_only && !options.list_missing;
+}
+
+void ApplyTurboConfirm(const Session& app, Pads& pads)
+{
+    if (!Windowed(app.options) || !app.settings.turbo_confirm)
+    {
+        return;
+    }
+    constexpr std::uint16_t kPs1CrossBit = 0x0040U;
+    if ((pads.port1 & kPs1CrossBit) != 0U && (app.vsyncs & 1L) != 0L)
+    {
+        pads.port1 = static_cast<std::uint16_t>(pads.port1 & ~kPs1CrossBit);
+    }
+}
+
 Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample)
 {
     app.vsyncs = static_cast<long>(step.vsync);
@@ -266,6 +291,7 @@ Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample
     const RouterOutput router = app.input.PollRouter();
     app.overlay.AfterVBlank(router, step.presented, sample);
     Pads pads{.port1 = router.game_pad};
+    ApplyTurboConfirm(app, pads);
     app.spu_log.Advance();
     if (step.presented)
     {
@@ -324,12 +350,6 @@ std::filesystem::path SettingsIn(const Options& options, const Game& game,
         return options.config;
     }
     return dir.empty() ? dir : dir / std::format("{}.toml", game.config_name);
-}
-
-bool Windowed(const Options& options)
-{
-    return !options.headless && options.dump_after <= 0 && options.soak_seed == 0 &&
-           options.input_script.empty() && !options.load_only && !options.list_missing;
 }
 
 void Fatal(const Session& app, std::string_view sentence)
@@ -439,6 +459,70 @@ std::unique_ptr<psx::DiscSource> LocateVerifiedDisc(const Session& app,
     return disc;
 }
 
+std::filesystem::path ResolveModsDir(const Options& options, const psx::DiscSource& disc,
+                                     const std::filesystem::path& settings_dir)
+{
+    if (!options.mods_dir.empty())
+    {
+        return options.mods_dir;
+    }
+    std::error_code ec;
+    const std::filesystem::path cue = disc.Cue();
+    if (!cue.empty())
+    {
+        const std::filesystem::path beside_disc = cue.parent_path() / "mods";
+        if (std::filesystem::is_directory(beside_disc, ec))
+        {
+            return beside_disc;
+        }
+    }
+    return settings_dir.empty() ? std::filesystem::path{} : settings_dir / "mods";
+}
+
+void TryRestoreSuspendState(const Session& app, Machine& machine)
+{
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit)
+    {
+        return;
+    }
+    const std::filesystem::path path = SuspendStatePath(app.data_dir);
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::exists(path, ec))
+    {
+        return;
+    }
+    psx::SnapshotArchive archive;
+    std::string err;
+    if (ReadSaveSlotArchive(path, archive, err) == psx::SnapshotError::Ok &&
+        machine.RestoreSnapshot(archive) == psx::SnapshotError::Ok)
+    {
+        core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
+    }
+    (void)DeleteSaveSlotFile(path);
+}
+
+void TrySaveSuspendState(const Session& app, const Machine& machine)
+{
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit || !machine.CanSnapshot())
+    {
+        return;
+    }
+    const std::filesystem::path path = SuspendStatePath(app.data_dir);
+    if (path.empty())
+    {
+        return;
+    }
+    psx::SnapshotArchive archive;
+    if (machine.CaptureSnapshot(archive) == psx::SnapshotError::Ok)
+    {
+        std::string err;
+        if (WriteSaveSlotArchive(path, archive, err) == psx::SnapshotError::Ok)
+        {
+            core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
+        }
+    }
+}
+
 std::unique_ptr<psx::DiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     std::error_code ec;
@@ -479,6 +563,14 @@ std::unique_ptr<psx::DiscSource> OpenDisc(Session& app, const std::filesystem::p
     {
         core::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
+    }
+    const std::filesystem::path mods_dir = ResolveModsDir(app.options, *disc, settings_dir);
+    std::size_t mod_count = 0U;
+    disc = psx::WrapWithMods(std::move(disc), mods_dir, &mod_count);
+    if (mod_count > 0U)
+    {
+        core::Log::Info("disc", "loaded {} mod override file(s) from \"{}\"", mod_count,
+                        mods_dir.string());
     }
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
@@ -536,6 +628,7 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
             .window = &app.window,
             .settings_file = app.settings_file,
             .save_dir = app.save_dir,
+            .data_dir = app.data_dir,
         });
     }
     if (!OpenTelemetryOutputs(app))
@@ -757,6 +850,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
     app.save_dir = psx::ResolveSaveDir(settings_dir, !Windowed(app.options));
+    app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
     psx::ConfigureMemCards(app.save_dir);
     const auto disc = OpenDisc(app, settings_dir);
     if (!disc)
@@ -785,7 +879,9 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
+    TryRestoreSuspendState(app, *machine);
     RunGame(app, *machine, started);
+    TrySaveSuspendState(app, *machine);
     Shutdown(0, "the game returned");
     return 0;
 }
@@ -824,6 +920,14 @@ int Run(int argc, char** argv, const Game& game)
     {
         std::fputs(HelpText(app->options.help_all, game).c_str(), stdout);
         return 0;
+    }
+    if (!app->options.save_cmd.empty())
+    {
+        return RunSaveCli(app->options);
+    }
+    if (app->options.doctor)
+    {
+        return RunDoctor(app->options, game);
     }
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
     const ScopedSessionGuard guard(*app);

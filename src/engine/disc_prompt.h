@@ -20,6 +20,8 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const Gam
 
 std::filesystem::path ExecutableDir();
 
+[[nodiscard]] bool IsPortableMode();
+
 std::filesystem::path SettingsDir(std::string_view config_name);
 
 bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,

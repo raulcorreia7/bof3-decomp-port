@@ -52,7 +52,7 @@ VsOut main(VsIn input)
     o.vertexColor = input.color;
     o.rawUV = float2(input.uv);
     o.clut = input.tc.x;
-    o.tpage = texWord & 0x1FFu;
+    o.tpage = texWord & 0x21FFu;
     o.dither = (texWord & 0x4000u) != 0u ? 1u : 0u;
     o.subPixelMask = 0u;
     o.texelShift = 0u;
@@ -143,35 +143,68 @@ int2 wrapVram(int2 pos)
     return pos & int2(1023, 511);
 }
 
-uint2 resolveTexel(PsIn input)
+uint2 resolveTexelAt(PsIn input, int2 coord)
 {
-    int2 snapped = clamp(int2(floor(input.rawUV + float2(1.0 / 65536.0, 1.0 / 65536.0))),
-                         input.uvBounds.xy, input.uvBounds.zw);
+    int2 snapped = clamp(coord, input.uvBounds.xy, input.uvBounds.zw);
     uint2 wrapped = uint2(snapped) & 255u;
     return (wrapped & input.texWindow.xy) | input.texWindow.zw;
 }
 
-float4 main(PsIn input) : SV_Target0
+float4 fetchTexelAt(PsIn input, int2 coord)
 {
-    float4 texColor = float4(1.0, 1.0, 1.0, 0.0);
+    int2 texel = int2(resolveTexelAt(input, coord));
     if (input.textureMode == 1u)
     {
-        texColor = texVram.Load(int3(wrapVram(input.pageBase + int2(resolveTexel(input))), 0));
+        return texVram.Load(int3(wrapVram(input.pageBase + texel), 0));
     }
-    else if (input.textureMode == 2u)
-    {
-        int2 texel = int2(resolveTexel(input));
-        uint subPixel = uint(texel.x) & input.subPixelMask;
-        int2 texelPos = int2(texel.x >> input.texelShift, texel.y);
-        uint word16 = rgb5551ToU16(texVram.Load(int3(wrapVram(input.pageBase + texelPos), 0)));
-        uint colorIdx = (word16 >> (subPixel * input.indexShift)) & input.indexMask;
-        int2 clutBase = int2(int(input.clut & 63u) * 16, int((input.clut >> 6u) & 511u));
-        texColor = texVram.Load(int3(wrapVram(clutBase + int2(int(colorIdx), 0)), 0));
-    }
+    uint subPixel = uint(texel.x) & input.subPixelMask;
+    int2 texelPos = int2(texel.x >> input.texelShift, texel.y);
+    uint word16 = rgb5551ToU16(texVram.Load(int3(wrapVram(input.pageBase + texelPos), 0)));
+    uint colorIdx = (word16 >> (subPixel * input.indexShift)) & input.indexMask;
+    int2 clutBase = int2(int(input.clut & 63u) * 16, int((input.clut >> 6u) & 511u));
+    return texVram.Load(int3(wrapVram(clutBase + int2(int(colorIdx), 0)), 0));
+}
 
-    if (input.textureMode != 0u && rgb5551ToU16(texColor) == 0u)
+float4 main(PsIn input) : SV_Target0
+{
+    bool color24 = (fragCtrl.z & 1u) != 0u;
+    uint tex3dFilter = (fragCtrl.z >> 1u) & 3u;
+    bool use3dFilter = (tex3dFilter != 0u) && ((input.tpage & 0x2000u) != 0u) && (input.textureMode != 0u);
+
+    float4 texColor = float4(1.0, 1.0, 1.0, 0.0);
+    if (input.textureMode != 0u)
     {
-        discard;
+        int2 nearestCoord = int2(floor(input.rawUV + float2(1.0 / 65536.0, 1.0 / 65536.0)));
+        texColor = fetchTexelAt(input, nearestCoord);
+        if (use3dFilter)
+        {
+            float2 uvPos = input.rawUV - float2(0.5, 0.5);
+            int2 baseUV = int2(floor(uvPos));
+            float2 f = clamp(uvPos - float2(baseUV), float2(0.0, 0.0), float2(1.0, 1.0));
+            if (tex3dFilter == 2u)
+            {
+                f = smoothstep(float2(0.25, 0.25), float2(0.75, 0.75), f);
+            }
+            float4 c00 = fetchTexelAt(input, baseUV);
+            float4 c10 = fetchTexelAt(input, baseUV + int2(1, 0));
+            float4 c01 = fetchTexelAt(input, baseUV + int2(0, 1));
+            float4 c11 = fetchTexelAt(input, baseUV + int2(1, 1));
+            float w00 = rgb5551ToU16(c00) != 0u ? (1.0 - f.x) * (1.0 - f.y) : 0.0;
+            float w10 = rgb5551ToU16(c10) != 0u ? f.x * (1.0 - f.y) : 0.0;
+            float w01 = rgb5551ToU16(c01) != 0u ? (1.0 - f.x) * f.y : 0.0;
+            float w11 = rgb5551ToU16(c11) != 0u ? f.x * f.y : 0.0;
+            float totalW = w00 + w10 + w01 + w11;
+            if (totalW < 0.5)
+            {
+                discard;
+            }
+            float3 blended = (c00.rgb * w00 + c10.rgb * w10 + c01.rgb * w01 + c11.rgb * w11) / totalW;
+            texColor = float4(blended, texColor.a);
+        }
+        else if (rgb5551ToU16(texColor) == 0u)
+        {
+            discard;
+        }
     }
 
     int3 col8 = int3(floor(input.vertexColor.rgb * 255.0 + 0.5));
@@ -180,13 +213,18 @@ float4 main(PsIn input) : SV_Target0
     {
         rgb8 = col8;
     }
+    else if (color24)
+    {
+        int3 tex8 = int3(floor(texColor.rgb * 255.0 + 0.5));
+        rgb8 = min((tex8 * col8) >> 7, int3(255, 255, 255));
+    }
     else
     {
         int3 tex5 = int3(floor(texColor.rgb * 31.0 + 0.5));
         rgb8 = min((tex5 * col8) >> 4, int3(255, 255, 255));
     }
 
-    if (input.dither != 0u)
+    if (input.dither != 0u && !color24)
     {
         int scale = max(int(fragCtrl.w), 1);
         int dx = (int(input.position.x) / scale) & 3;
@@ -209,29 +247,53 @@ float4 main(PsIn input) : SV_Target0
         }
         if (doBlend)
         {
-            int3 b5 = int3(floor(dst.rgb * 31.0 + 0.5));
             uint abr = (input.tpage >> 5u) & 3u;
-            if (abr == 0u)
+            if (color24)
             {
-                c5 = (b5 + c5) >> 1;
-            }
-            else if (abr == 1u)
-            {
-                c5 = min(int3(31, 31, 31), b5 + c5);
-            }
-            else if (abr == 2u)
-            {
-                c5 = max(int3(0, 0, 0), b5 - c5);
+                int3 b8 = int3(floor(dst.rgb * 255.0 + 0.5));
+                if (abr == 0u)
+                {
+                    rgb8 = (b8 + rgb8) >> 1;
+                }
+                else if (abr == 1u)
+                {
+                    rgb8 = min(int3(255, 255, 255), b8 + rgb8);
+                }
+                else if (abr == 2u)
+                {
+                    rgb8 = max(int3(0, 0, 0), b8 - rgb8);
+                }
+                else
+                {
+                    rgb8 = min(int3(255, 255, 255), b8 + (rgb8 >> 2));
+                }
             }
             else
             {
-                c5 = min(int3(31, 31, 31), b5 + (c5 >> 2));
+                int3 b5 = int3(floor(dst.rgb * 31.0 + 0.5));
+                if (abr == 0u)
+                {
+                    c5 = (b5 + c5) >> 1;
+                }
+                else if (abr == 1u)
+                {
+                    c5 = min(int3(31, 31, 31), b5 + c5);
+                }
+                else if (abr == 2u)
+                {
+                    c5 = max(int3(0, 0, 0), b5 - c5);
+                }
+                else
+                {
+                    c5 = min(int3(31, 31, 31), b5 + (c5 >> 2));
+                }
             }
         }
     }
 
     float outStp = (fragCtrl.x != 0u || texStp) ? 1.0 : 0.0;
-    return float4(float3(c5) / 31.0, outStp);
+    float3 outRgb = color24 ? (float3(rgb8) / 255.0) : (float3(c5) / 31.0);
+    return float4(outRgb, outStp);
 }
 )hlsl";
 

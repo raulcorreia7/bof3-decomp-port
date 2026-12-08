@@ -20,6 +20,16 @@ inline constexpr std::size_t kCanonicalVramHeight = 512U;
 inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
 
+struct DisplayViewport
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int disp_w = 320;
+    int disp_h = 240;
+};
+
 struct VideoStats
 {
     double frame_time_ms = 0.0;
@@ -60,6 +70,9 @@ void InitSpu();
 void PullSpuSamples(std::int16_t* dst, int frames);
 void FlushSpuCdRing();
 void SetAudioVolume(float volume);
+void SetAudioMusicVolume(float volume);
+void SetAudioSfxVolume(float volume);
+void SetAudioLatencyTargetMs(int target_ms);
 void SetAudioMuted(bool muted);
 void SetAudioPaused(bool paused);
 [[nodiscard]] bool IsAudioPaused();
@@ -75,6 +88,12 @@ void SetFullscreen(bool fullscreen);
 void SetAspectMode(int mode);
 void SetPresentLinearFilter(bool linear);
 void SetDitherMode(int mode);
+void SetColor24Bit(bool enabled);
+void SetTexture3DFilter(int mode);
+void SetFlashReduction(bool enabled);
+[[nodiscard]] float GetFlashDampAlpha();
+[[nodiscard]] DisplayViewport GetDisplayViewport();
+[[nodiscard]] const char* GetGpuDriverName();
 inline constexpr int kVsyncAuto = 0;
 inline constexpr int kVsyncOff = 1;
 inline constexpr int kVsyncOn = 2;

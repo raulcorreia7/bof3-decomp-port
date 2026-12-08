@@ -139,6 +139,7 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
         (ActiveGpu().aspect_fill && !ActiveGpu().debug_show_vram)
             ? SDL_Rect{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)}
             : FitToWindow(aspect, static_cast<int>(sc_w), static_cast<int>(sc_h));
+    ActiveGpu().last_dst_rect = dst_rect;
     BlitTexture(src_tex, src_rect, swapchain, dst_rect, true, ActiveGpu().present_linear);
 }
 
@@ -226,6 +227,29 @@ unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h
     return out;
 }
 
+void UpdateFlashDamping()
+{
+    if (ActiveGpu().flash_reduction)
+    {
+        constexpr float kFlashDecayPerFrame = 0.08F;
+        if (ActiveGpu().frame_flash_peak > 0.0F)
+        {
+            ActiveGpu().flash_damp_alpha =
+                std::max(ActiveGpu().flash_damp_alpha, ActiveGpu().frame_flash_peak);
+        }
+        else
+        {
+            ActiveGpu().flash_damp_alpha =
+                std::max(0.0F, ActiveGpu().flash_damp_alpha - kFlashDecayPerFrame);
+        }
+    }
+    else
+    {
+        ActiveGpu().flash_damp_alpha = 0.0F;
+    }
+    ActiveGpu().frame_flash_peak = 0.0F;
+}
+
 }
 
 void PresentFrame()
@@ -257,6 +281,7 @@ void PresentFrame()
             PresentToSwapchain(cmd, swapchain, sc_w, sc_h, rgb24);
         }
     }
+    UpdateFlashDamping();
     ActiveGpu().last_batches = ActiveGpu().frame_batches;
     ActiveGpu().last_triangles = ActiveGpu().frame_triangles;
     ActiveGpu().last_hazard_flushes = ActiveGpu().frame_hazard_flushes;

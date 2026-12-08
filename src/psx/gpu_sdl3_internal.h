@@ -186,7 +186,7 @@ struct FragUbo
 {
     std::uint32_t set_mask = 0;
     std::uint32_t check_mask = 0;
-    std::uint32_t use_dst = 0;
+    std::uint32_t flags = 0;
     std::uint32_t dither_scale = 1;
 };
 
@@ -222,6 +222,12 @@ struct GpuContext
     bool present_linear = false;
     bool aspect_fill = false;
     bool dither_force_on = false;
+    bool color_24bit = false;
+    int tex_3d_filter = 0;
+    bool flash_reduction = false;
+    float frame_flash_peak = 0.0F;
+    float flash_damp_alpha = 0.0F;
+    SDL_Rect last_dst_rect{0, 0, 0, 0};
     bool event_watch_installed = false;
 
     SDL_AtomicInt quit_requested{0};

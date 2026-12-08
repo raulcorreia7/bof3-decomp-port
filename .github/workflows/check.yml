@@ -39,6 +39,10 @@ jobs:
             ccache-linux-x64-
       - name: make check (linux-x64, BOF3_GAME=ON, no disc)
         run: make check PRESET=linux-x64 CMAKE_ARGS="-DBOF3_GAME=ON"
+      - name: Package smoke check (CPack TGZ)
+        run: |
+          make package PRESET=linux-x64 CMAKE_ARGS="-DBOF3_GAME=ON"
+          tar -tzf build/linux-x64/dist/bof3-*.tar.gz | grep -E '/bof3$'
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64-asan -DBOF3_GAME=ON

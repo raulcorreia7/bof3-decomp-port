@@ -90,6 +90,15 @@ std::filesystem::path SaveStatePath(const std::filesystem::path& save_dir, int s
     return save_dir / "states" / std::format("slot_{}.b3s", slot);
 }
 
+std::filesystem::path SuspendStatePath(const std::filesystem::path& save_dir)
+{
+    if (save_dir.empty())
+    {
+        return {};
+    }
+    return save_dir / "states" / "suspend.b3s";
+}
+
 std::vector<std::uint8_t> DownscaleRgb24(std::span<const std::uint8_t> src_rgb, int src_w,
                                          int src_h, std::uint32_t dst_w, std::uint32_t dst_h)
 {

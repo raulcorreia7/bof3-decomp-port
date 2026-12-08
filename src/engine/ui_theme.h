@@ -84,6 +84,8 @@ void DrawBadgePill(const char* text, ImVec4 fill, ImVec4 text_col);
 
 void DrawFooterBar(const UiFonts& fonts, std::string_view text);
 
+void SetGlyphStyleOverride(int style) noexcept;
+
 [[nodiscard]] std::string FormatPadSpecWithGlyphs(std::string_view spec);
 
 }

@@ -163,6 +163,8 @@ constexpr int kReverbFirPairs = 10;
 constexpr int kReverbUpTaps = 20;
 constexpr int kReverbUpShift = 14;
 constexpr std::uint32_t kNoiseTimerBase = 0x20000U;
+constexpr std::int32_t kMixGainUnityQ8 = 256;
+constexpr unsigned kMixGainShiftQ8 = 8U;
 constexpr std::uint16_t kNoiseStepBias = 4U;
 constexpr unsigned kNoiseStepShift = 8U;
 constexpr unsigned kNoiseFreqShift = 10U;
@@ -1109,15 +1111,47 @@ void Spu::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ct
     }
 }
 
+namespace
+{
+std::int32_t VolumeToQ8(float volume) noexcept
+{
+    constexpr float kRoundHalf = 0.5F;
+    const float clamped = std::clamp(volume, 0.0F, 1.0F);
+    return static_cast<std::int32_t>((clamped * static_cast<float>(kMixGainUnityQ8)) + kRoundHalf);
+}
+} // namespace
+
+void Spu::SetMusicVolume(float volume) noexcept
+{
+    m_music_gain_q8 = VolumeToQ8(volume);
+}
+
+void Spu::SetSfxVolume(float volume) noexcept
+{
+    m_sfx_gain_q8 = VolumeToQ8(volume);
+}
+
 void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, std::int32_t dry_l, std::int32_t dry_r,
                       std::int32_t rev_l, std::int32_t rev_r, std::int16_t cd_l, std::int16_t cd_r,
                       std::int16_t cap_v1, std::int16_t cap_v3)
 {
+    if (m_sfx_gain_q8 != kMixGainUnityQ8)
+    {
+        dry_l = (dry_l * m_sfx_gain_q8) >> kMixGainShiftQ8;
+        dry_r = (dry_r * m_sfx_gain_q8) >> kMixGainShiftQ8;
+        rev_l = (rev_l * m_sfx_gain_q8) >> kMixGainShiftQ8;
+        rev_r = (rev_r * m_sfx_gain_q8) >> kMixGainShiftQ8;
+    }
     const std::uint16_t spucnt = m_regs[kRegSpuCnt];
     if ((spucnt & kCntCdEnable) != 0U)
     {
-        const std::int32_t cm_l = Mul15(cd_l, m_regs[kRegCdVolL]);
-        const std::int32_t cm_r = Mul15(cd_r, m_regs[kRegCdVolR]);
+        std::int32_t cm_l = Mul15(cd_l, m_regs[kRegCdVolL]);
+        std::int32_t cm_r = Mul15(cd_r, m_regs[kRegCdVolR]);
+        if (m_music_gain_q8 != kMixGainUnityQ8)
+        {
+            cm_l = (cm_l * m_music_gain_q8) >> kMixGainShiftQ8;
+            cm_r = (cm_r * m_music_gain_q8) >> kMixGainShiftQ8;
+        }
         dry_l += cm_l;
         dry_r += cm_r;
         if ((spucnt & kCntCdReverb) != 0U)

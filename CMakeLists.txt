@@ -158,3 +158,25 @@ if(NOT BOF3_BUILD_GAME AND NOT _bof3_game_mode STREQUAL "OFF")
         "No decomp at ${_bof3_decomp_resolved} (or 64-bit target): building port layers and tests only"
     )
 endif()
+
+# Cross-platform standalone release packaging (CPack).
+if(BOF3_BUILD_GAME)
+    install(TARGETS bof3 RUNTIME DESTINATION .)
+endif()
+install(FILES README.md DESTINATION .)
+install(FILES LICENSE DESTINATION . OPTIONAL)
+
+set(CPACK_PACKAGE_NAME "bof3")
+set(CPACK_PACKAGE_VENDOR "bof3-decomp-port")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III native port")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME
+    "bof3-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}"
+)
+if(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+else()
+    set(CPACK_GENERATOR "TGZ")
+endif()
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+include(CPack)

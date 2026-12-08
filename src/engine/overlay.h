@@ -31,6 +31,7 @@ struct OverlayConfig
     WindowController* window = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
+    std::filesystem::path data_dir;
 };
 
 class OverlayController

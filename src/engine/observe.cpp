@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/platform.h"
 #include "engine/digest_log.h"
+#include "engine/flight_recorder.h"
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
@@ -15,7 +16,6 @@
 #include <SDL3/SDL_surface.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -29,7 +29,6 @@
 #include <span>
 #include <string>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -40,7 +39,6 @@ namespace engine
 {
 namespace
 {
-constexpr int kHangSeconds = 20;
 constexpr std::size_t kLogTailLines = 20;
 constexpr int kVramWidth = 1024;
 constexpr int kBytesPerPixel = 3;
@@ -96,6 +94,24 @@ double Percentile(std::vector<double> samples, double p)
     return samples[at];
 }
 
+std::string FormatActiveImages(const OverlayRegistry& registry)
+{
+    std::string active;
+    for (const ProgramImage& image : registry.All())
+    {
+        if (!registry.IsInstalled(image))
+        {
+            continue;
+        }
+        if (!active.empty())
+        {
+            active += ", ";
+        }
+        active += image.name;
+    }
+    return active;
+}
+
 } // namespace
 
 SessionObserver::~SessionObserver()
@@ -138,23 +154,9 @@ std::vector<std::string> SessionObserver::LogTail() const
     return {tail.begin(), tail.end()};
 }
 
-void SessionObserver::WatchdogLoop(SessionObserver* self)
+void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
 {
-    std::int64_t seen = -1;
-    int still = 0;
-    for (;;)
-    {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-        const std::int64_t now = self->m_frame.load();
-        still = (now == seen) ? still + 1 : 0;
-        seen = now;
-        if (still >= kHangSeconds)
-        {
-            const auto frames = core::SampleObservedThreadStack();
-            self->m_hang_stack.assign(frames.begin(), frames.end());
-            self->Finish(kObserveTimeout, "hang: no frame for 20 s");
-        }
-    }
+    m_hang_stack.assign(stack.begin(), stack.end());
 }
 
 void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
@@ -188,7 +190,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
         m_log.clear();
     }
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::thread(&SessionObserver::WatchdogLoop, this).detach();
+    std::setvbuf(stderr, nullptr, _IOLBF, 0);
 }
 
 void SessionObserver::OnFrame()
@@ -243,6 +245,10 @@ void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
             }
         }
         m_installed[i] = now;
+    }
+    if (FlightRecorder* recorder = FlightRecorder::Active())
+    {
+        recorder->SetLoadedImages(FormatActiveImages(registry));
     }
 }
 
@@ -305,6 +311,10 @@ void SessionObserver::WriteReport(int status, const char* reason)
 void SessionObserver::Finish(int status, const char* reason)
 {
     core::Log::Info("game", "{} after {} frames", reason, m_frame.load());
+    if (FlightRecorder* recorder = FlightRecorder::Active())
+    {
+        recorder->Stop();
+    }
     psx::ReportStubs();
     WriteReport(status, reason);
     if (m_audio_out != nullptr)

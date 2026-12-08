@@ -71,7 +71,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 37> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 40> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -99,6 +99,10 @@ constexpr std::array<OptionSpec, 37> kOptionSpecs = {{
     {"--audio-out", 1, SetPath<&Options::audio_out>},
     {"--spu-log", 1, SetPath<&Options::spu_log>},
     {"--digest-log", 1, SetPath<&Options::digest_log>},
+    {"--crash-dir", 1, SetPath<&Options::crash_dir>},
+    {"--record-input", 1, SetPath<&Options::record_input>},
+    {"--hang-timeout", 1, [](Options& o, std::span<const char* const> a)
+     { o.hang_timeout = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--log-level", 1, [](Options& o, std::span<const char* const> a) { o.log_level = a[0]; }},
     {"--slot", 1, [](Options& o, std::span<const char* const> a)
      { o.save_slot = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
@@ -412,6 +416,11 @@ constexpr HelpLine kHelp[] = {
     {"--digest-log FILE", "Developer",
      "Write per-VBlank 64-bit state digests (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
+    {"--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles"},
+    {"--record-input FILE", "Developer",
+     "Save the session's VBlank pad input script on clean exit"},
+    {"--hang-timeout N", "Developer",
+     "Seconds without a VBlank before dumping a hang bundle (default: 20, 0 disables)"},
     {"--list-missing", "Developer", "List game functions with no native code, then exit"},
     {"--load-only", "Developer", "Stop after loading the executable"},
 };

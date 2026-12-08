@@ -6,12 +6,6 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/psyq"
 )
 
-if(WIN32)
-    set(_mem_src memory_windows.cpp)
-else()
-    set(_mem_src memory_posix.cpp)
-endif()
-
 set(_psx_sources
     address_space.cpp
     arena.cpp
@@ -26,8 +20,6 @@ set(_psx_sources
     extracted_tree.cpp
     gfx_arena.cpp
     memcard.cpp
-    ${_mem_src}
-    psx_exe.cpp
     snapshot.cpp
     spu.cpp
 )
@@ -43,8 +35,6 @@ set(_psx_headers
     disc_source.h
     gfx_arena.h
     memcard.h
-    memory.h
-    psx_exe.h
     snapshot.h
     spu.h
     vsync.h

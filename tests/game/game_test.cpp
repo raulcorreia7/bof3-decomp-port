@@ -3,6 +3,7 @@
 #include "engine/game.h"
 #include "engine/images.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <span>
@@ -12,29 +13,22 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    std::uint32_t g_SysStartupReturn = 0;
-    std::uint32_t D_80190C60 = 0;
     extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
+    std::uint32_t g_EmiStep = 0;
+    std::uint8_t bof3_psx_arenas[1]{};
+    std::uint8_t bof3_psx_scratchpad[1]{};
+    std::uint8_t bof3_slus_bss_1[0x9C00]{};
+    extern const engine::StateRegion bof3_resident_bss_regions[1] = {
+        {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
+    };
+    extern const std::size_t bof3_resident_bss_region_count = 1;
+
+    void bof3_zero_resident_bss(void) {}
 
     void SYS_Main(void) {}
-
-    volatile std::uint32_t g_EmiBytesLeft = 0;
-    volatile std::uint32_t g_EmiLoadArg = 0;
-    volatile std::uint32_t g_EmiFirstWord = 0;
-    std::uint32_t g_EmiStep = 0;
-    std::uint32_t g_EmiEntryTypes[3] = {0, 0, 0};
-
-    void EMI_LoadToRam(void) {}
-
-    void EMI_LoadCompressed(void) {}
 }
 
 // NOLINTEND(readability-identifier-naming)
-
-namespace psx
-{
-void RouteCodeBytes(std::uint32_t /*begin*/, std::uint32_t /*end*/) {}
-}
 
 namespace bof3::generated
 {
@@ -61,7 +55,6 @@ void TestGameDescriptor()
     CHECK(game.short_name == "BOF III");
     CHECK(game.serial == "SLUS-00422");
     CHECK(game.region == "USA");
-    CHECK(game.boot_exe == "SLUS_004.22");
     CHECK(game.config_name == "bof3");
     CHECK(!game.is_pal);
     CHECK(game.logo_movie_path == "LOGO/CAPCOM30.STR");
@@ -70,7 +63,7 @@ void TestGameDescriptor()
     CHECK(game.main != nullptr);
 }
 
-}
+} // namespace bof3::test
 
 int main()
 {

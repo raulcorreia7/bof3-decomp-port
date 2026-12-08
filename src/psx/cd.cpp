@@ -1,7 +1,5 @@
 #include "psx/cd.h"
 
-#include "psx/address_space.h"
-#include "psx/call_hooks.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
@@ -15,7 +13,6 @@
 #include <cstring>
 #include <optional>
 #include <span>
-#include <utility>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -50,7 +47,6 @@ namespace psx
 {
 namespace
 {
-constexpr std::uint32_t kSectorWords = 0x200U;
 constexpr std::uint32_t kWordBytes = 4U;
 constexpr std::uint32_t kDecimalBase = 10;
 constexpr unsigned kBcdHighShift = 4U;
@@ -231,16 +227,12 @@ void CdDrive::Reset()
     const RaiseEventFn saved_raise = m_raise_event;
     const FlushSpuFn saved_flush = m_flush_spu;
     const bool saved_fast = m_fast_cd_load;
-    const std::uint32_t saved_begin = m_code_begin;
-    const std::uint32_t saved_end = m_code_end;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
     m_raise_event = saved_raise;
     m_flush_spu = saved_flush;
     m_fast_cd_load = saved_fast;
-    m_code_begin = saved_begin;
-    m_code_end = saved_end;
 }
 
 void CdDrive::AttachDisc(DiscSource& source)
@@ -707,11 +699,6 @@ DiscSource* AttachedDisc()
     return ActiveCd().AttachedDisc();
 }
 
-void RouteCodeBytes(std::uint32_t begin, std::uint32_t end)
-{
-    ActiveCd().RouteCodeBytes(begin, end);
-}
-
 void SetFastCdLoad(bool enabled)
 {
     ActiveCd().SetFastCdLoad(enabled);
@@ -756,27 +743,7 @@ extern "C"
 {
     int CdGetSector(void* madr, int size)
     {
-        const psx::CdDrive& drive = psx::ActiveConsole()->cd;
-        const std::uint32_t code_begin_cfg = drive.CodeBegin();
-        const std::uint32_t code_end_cfg = drive.CodeEnd();
-        const std::uint32_t begin = psx::GuestAddress(madr);
-        const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * psx::kWordBytes);
-        if (size <= 0 || std::cmp_greater(size, psx::kSectorWords) || end <= code_begin_cfg ||
-            code_end_cfg <= begin)
-        {
-            return psx::ActiveCd().GetSector(madr, size) == 0 ? 1 : 0;
-        }
-
-        std::array<std::uint8_t, std::size_t{psx::kSectorWords} * psx::kWordBytes> sector{};
-        const int ok = psx::ActiveCd().GetSector(sector.data(), size) == 0 ? 1 : 0;
-        const std::uint32_t code_begin = std::max(begin, code_begin_cfg);
-        const std::uint32_t code_end = std::min(end, code_end_cfg);
-        auto* ram = static_cast<std::uint8_t*>(madr);
-        std::memcpy(ram, sector.data(), code_begin - begin);
-        psx::SaveRetailCode(code_begin, sector.data() + (code_begin - begin),
-                            code_end - code_begin);
-        std::memcpy(ram + (code_end - begin), sector.data() + (code_end - begin), end - code_end);
-        return ok;
+        return psx::ActiveCd().GetSector(madr, size) == 0 ? 1 : 0;
     }
 
     CdlFILE* CdSearchFile(CdlFILE* fp, char* name)

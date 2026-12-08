@@ -1,29 +1,23 @@
 #include "machine.h"
 
 #include "psx/address_space.h"
+#include "psx/arena.h"
 #include "psx/audio.h"
 #include "psx/backend.h"
-#include "psx/call_hooks.h"
 #include "psx/cd.h"
 #include "psx/disc_source.h"
+#include "psx/gfx_arena.h"
 #include "psx/kernel.h"
 #include "psx/movie.h"
-#include "psx/psx_exe.h"
 #include "psx/snapshot.h"
 #include "psx/vsync.h"
 
 #include "core/endian.h"
 #include "core/log.h"
-#include "core/platform.h"
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/overlay_registry.h"
 #include "observe.h"
-#if CORE_PTR32
-#include "psx/memory.h"
-
-#include "engine/call_redirect.h"
-#endif
 
 #include <array>
 #include <cstddef>
@@ -33,7 +27,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -81,13 +74,6 @@ std::int32_t RunProgram(const psx::ExecHeader& header)
 {
     if (s_overlays == nullptr || s_game == nullptr || s_game->logo_movie_path.empty() ||
         psx::AttachedDisc() == nullptr)
-    {
-        std::fprintf(stderr, "engine: Exec of 0x%08X: no native replacement for that program\n",
-                     header.pc0);
-        return 0;
-    }
-    const ProgramImage* image = s_overlays->FindProgram(header.key[0], header.pc0);
-    if (image == nullptr)
     {
         std::fprintf(stderr, "engine: Exec of 0x%08X: no native replacement for that program\n",
                      header.pc0);
@@ -165,7 +151,8 @@ bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expe
 
 struct SnapshotScratch
 {
-    std::vector<std::uint8_t> ram;
+    std::vector<std::uint8_t> arenas;
+    std::vector<std::uint8_t> resident;
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     std::vector<std::uint8_t> spu;
@@ -176,20 +163,47 @@ struct SnapshotScratch
 
 SnapshotScratch s_snap_scratch;
 
-void CaptureCleanRamInto(const OverlayRegistry& overlays, std::vector<std::uint8_t>& ram)
+std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexcept
 {
-    ram.resize(psx::kRamSize);
-    std::memcpy(ram.data(), psx::HostPointer(psx::kRamBase), psx::kRamSize);
-    for (const ProgramImage* image : overlays.Installed())
+    std::size_t total = 0U;
+    for (const StateRegion& region : regions)
     {
-        for (const ImageFunction& fn : image->functions)
-        {
-            if (psx::InRam(fn.address) && fn.size <= psx::kRamBase + psx::kRamSize - fn.address)
-            {
-                psx::CopyRetailCode(fn.address, fn.size, ram.data() + (fn.address - psx::kRamBase));
-            }
-        }
+        total += region.size;
     }
+    return total;
+}
+
+void CaptureResidentStateInto(std::span<const StateRegion> regions, std::vector<std::uint8_t>& out)
+{
+    out.resize(ResidentStateTotalBytes(regions));
+    std::size_t offset = 0U;
+    for (const StateRegion& region : regions)
+    {
+        if (region.ptr != nullptr && region.size > 0U)
+        {
+            std::memcpy(out.data() + offset, region.ptr, region.size);
+        }
+        offset += region.size;
+    }
+}
+
+bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
+                              std::span<const std::uint8_t> in) noexcept
+{
+    if (in.size() != ResidentStateTotalBytes(regions))
+    {
+        return false;
+    }
+    std::size_t offset = 0U;
+    for (const StateRegion& region : regions)
+    {
+        if (region.ptr != nullptr && region.size > 0U)
+        {
+            std::memcpy(region.ptr, in.data() + offset, region.size);
+        }
+        offset += region.size;
+    }
+    return true;
 }
 
 template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
@@ -253,30 +267,6 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
     }
 }
 
-bool MapAddressSpace()
-{
-#if CORE_PTR32
-    constexpr std::uint32_t kPage = 0x1000U;
-    return psx::MapFixed(psx::kRamBase, psx::kRamSize, "main RAM") &&
-           psx::MapFixed(psx::kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
-#else
-    return true;
-#endif
-}
-
-bool LoadExecutable(psx::DiscSource& disc, std::string_view boot_exe)
-{
-    const auto file = disc.ReadFile(boot_exe);
-    psx::PsxExe exe{};
-    if (!file || !MapAddressSpace() || !psx::LoadPsxExe(*file, exe))
-    {
-        return false;
-    }
-    core::Log::Debug("game", "loaded \"{}\" ({} bytes) at 0x{:08X}, entry 0x{:08X}", boot_exe,
-                     exe.t_size, exe.t_addr, exe.pc0);
-    return true;
-}
-
 void SetPads(const Pads& pads)
 {
     constexpr char kDigitalPad = 0x41;
@@ -313,19 +303,12 @@ std::uint8_t* HostAddress(std::uint32_t address, std::size_t size)
     return nullptr;
 }
 
-}
+} // namespace
 
-#if CORE_PTR32
-Machine::Machine(std::span<const ProgramImage> overlays) : m_overlays{overlays, psx::SetExecutable}
+Machine::Machine(std::span<const ProgramImage> overlays) : m_overlays{overlays}
 {
     s_overlays = &m_overlays;
 }
-#else
-Machine::Machine(std::span<const ProgramImage> overlays) : m_overlays{overlays, nullptr}
-{
-    s_overlays = &m_overlays;
-}
-#endif
 
 Machine::~Machine()
 {
@@ -337,37 +320,35 @@ Machine::~Machine()
 
 std::unique_ptr<Machine> Machine::Boot(psx::DiscSource& disc, const Game& game, ExitFn on_exit)
 {
+    (void)on_exit;
     if (game.main == nullptr)
     {
         core::Log::Error("game", "game descriptor has no entry point");
         return nullptr;
     }
     s_game = &game;
-    if (!LoadExecutable(disc, game.boot_exe))
-    {
-        return nullptr;
-    }
+    psx::ActiveArenas()->Reset();
     std::unique_ptr<Machine> machine{new Machine(game.overlays)};
     machine->m_overlays.SetOnChange(&ObserveImagesChanged);
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
         return nullptr;
     }
+    if (psx::GfxPacketArena* gfx = psx::ActiveGfxArena(); gfx != nullptr)
+    {
+        gfx->ClearRegions();
+        gfx->RegisterRegion(psx::ActiveArenas()->Resolve(psx::kArenaRangeBase),
+                            psx::kArenaTotalBytes);
+        for (const StateRegion& region : game.resident_state)
+        {
+            gfx->RegisterRegion(region.ptr, region.size);
+        }
+    }
     psx::SetProgramRunner(&RunProgram);
     if (!psx::AttachDisc(disc))
     {
         return nullptr;
     }
-#if CORE_PTR32
-    if (!InstallCallRedirect(machine->m_overlays, on_exit))
-    {
-        core::Log::Error(
-            "game", "cannot install the call redirect on this platform; the game cannot run here");
-        return nullptr;
-    }
-#else
-    (void)on_exit;
-#endif
     if (!psx::StartGame(RunGame))
     {
         core::Log::Error("game",
@@ -427,13 +408,11 @@ bool Machine::SoftReset(psx::DiscSource& disc)
     m_overlays.ForgetAll();
     m_overlays.SetActiveExecImage(std::nullopt);
     m_overlays.SetPendingTransferImage(std::nullopt);
-    std::memset(psx::HostPointer(psx::kRamBase), 0, psx::kRamSize);
-    std::memset(psx::HostPointer(psx::kScratchpadBase), 0, psx::kScratchpadSize);
+    psx::ActiveArenas()->Reset();
     psx::ResetGpuForSoftReset();
     psx::FlushSpuCdRing();
     psx::ArmAudioSmoothRamp();
-    if (!LoadExecutable(disc, s_game->boot_exe) ||
-        (s_game->on_boot != nullptr && !s_game->on_boot(disc, m_overlays)) ||
+    if ((s_game->on_boot != nullptr && !s_game->on_boot(disc, m_overlays)) ||
         !psx::AttachDisc(disc) || !psx::StartGame(RunGame))
     {
         return false;
@@ -471,18 +450,21 @@ psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overl
     {
         return err;
     }
-    CaptureCleanRamInto(overlays, s_snap_scratch.ram);
-    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, s_snap_scratch.ram);
+    (void)psx::ActiveArenas()->CaptureSnapshot(s_snap_scratch.arenas);
+    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, s_snap_scratch.arenas);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    const std::span<const std::uint8_t> scratch(psx::HostPointer(psx::kScratchpadBase),
-                                                psx::kScratchpadSize);
-    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkScratch, scratch);
-        err != psx::SnapshotError::Ok)
+    if (s_game != nullptr && !s_game->resident_state.empty())
     {
-        return err;
+        CaptureResidentStateInto(s_game->resident_state, s_snap_scratch.resident);
+        if (const psx::SnapshotError err =
+                sink.AddChunk(psx::kChunkResident, s_snap_scratch.resident);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
     }
     return AppendHardwareChunksTo(sink);
 }
@@ -530,23 +512,32 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     }
     const psx::SnapshotChunk* meta = archive.FindChunk(psx::kChunkMeta);
     const psx::SnapshotChunk* images = archive.FindChunk(psx::kChunkImages);
-    const psx::SnapshotChunk* ram = archive.FindChunk(psx::kChunkRam);
-    const psx::SnapshotChunk* scratch = archive.FindChunk(psx::kChunkScratch);
+    const psx::SnapshotChunk* arenas = archive.FindChunk(psx::kChunkRam);
     std::uint32_t restored_frame = 0;
     std::vector<OverlayRegistry::InstalledImageRecord> records;
-    if (meta == nullptr || images == nullptr || ram == nullptr || scratch == nullptr ||
-        ram->data.size() != psx::kRamSize || scratch->data.size() != psx::kScratchpadSize ||
+    if (meta == nullptr || images == nullptr || arenas == nullptr ||
+        arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(m_overlays.All().size()),
                               restored_frame) ||
         !m_overlays.ValidateImagesChunk(images->data, records))
     {
         return psx::SnapshotError::InvalidPayload;
     }
+    if (s_game != nullptr && !s_game->resident_state.empty())
+    {
+        const psx::SnapshotChunk* res = archive.FindChunk(psx::kChunkResident);
+        if (res == nullptr || !RestoreResidentStateFrom(s_game->resident_state, res->data))
+        {
+            return psx::SnapshotError::InvalidPayload;
+        }
+    }
 
     m_overlays.ForgetAll();
-    std::memcpy(psx::HostPointer(psx::kRamBase), ram->data.data(), psx::kRamSize);
-    std::memcpy(psx::HostPointer(psx::kScratchpadBase), scratch->data.data(), psx::kScratchpadSize);
-    m_overlays.RestoreInstalledImages(records, true);
+    if (!psx::ActiveArenas()->RestoreSnapshot(arenas->data))
+    {
+        return psx::SnapshotError::InvalidPayload;
+    }
+    m_overlays.RestoreInstalledImages(records);
     RestoreHardwareChunks(archive);
     m_vsync = archive.Header().vsync_count;
     m_frame = static_cast<long>(restored_frame);

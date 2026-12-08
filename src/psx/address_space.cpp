@@ -1,13 +1,9 @@
 #include "psx/address_space.h"
 
-#include "core/platform.h"
-
-#if !CORE_PTR32
 #include "psx/arena.h"
 
 #include <array>
 #include <cstddef>
-#endif
 #include <cstdint>
 #include <cstring>
 
@@ -17,14 +13,20 @@ namespace
 {
 constexpr std::uint32_t kTcbTablePointer = 0x80000110U;
 constexpr std::uint32_t kTcbTable = 0x8000E000U;
-
-#if !CORE_PTR32
 constexpr std::size_t kGuestRamAlign = 16;
+
 alignas(kGuestRamAlign) std::array<std::uint8_t, kRamSize> s_guest_ram{};
-#endif
+
+std::uint8_t* s_bss_slab_base = nullptr;
+std::size_t s_bss_slab_size = 0U;
+} // namespace
+
+void RegisterBssSlab(std::uint8_t* base, std::size_t size) noexcept
+{
+    s_bss_slab_base = base;
+    s_bss_slab_size = size;
 }
 
-#if !CORE_PTR32
 std::uint8_t* HostPointer(std::uint32_t address)
 {
     if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
@@ -34,6 +36,25 @@ std::uint8_t* HostPointer(std::uint32_t address)
     if (InRam(address))
     {
         return s_guest_ram.data() + (address - kRamBase);
+    }
+    if (s_bss_slab_base != nullptr && s_bss_slab_size > 0U)
+    {
+        const auto base_lo =
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(s_bss_slab_base));
+        const std::uint32_t diff = address - base_lo;
+        if (diff < s_bss_slab_size)
+        {
+            return s_bss_slab_base + diff;
+        }
+    }
+    if (std::uint8_t* slab = ActiveArenas()->Resolve(kArenaRangeBase); slab != nullptr)
+    {
+        const auto slab_lo = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(slab));
+        const std::uint32_t diff = address - slab_lo;
+        if (diff < kArenaTotalBytes)
+        {
+            return slab + diff;
+        }
     }
     return nullptr;
 }
@@ -50,16 +71,15 @@ std::uint32_t GuestAddress(const void* host)
     {
         return kRamBase + static_cast<std::uint32_t>(addr - ram_base);
     }
-    return 0;
+    return 0U;
 }
-#endif
 
 void SeedKernelRam()
 {
     std::memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
 }
 
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

@@ -8,7 +8,6 @@
 #include "audio_out.h"
 #include "core/fs.h"
 #include "core/log.h"
-#include "diff_capture.h"
 #include "engine/digest_log.h"
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
@@ -504,10 +503,7 @@ bool OpenTelemetryOutputs(Session& app)
 
 bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
 {
-    if (!ArmDiffCapture(app.options, app.game->overlays, machine.Images()))
-    {
-        return false;
-    }
+    (void)machine;
     if (app.options.internal_res_given)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);

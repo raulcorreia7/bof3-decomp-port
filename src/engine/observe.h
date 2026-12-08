@@ -49,9 +49,6 @@ private:
     void WriteShot(long frame);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJson(int status, const char* reason) const;
-#if CORE_PTR32
-    [[nodiscard]] const char* NativeFunctionAt(std::uint32_t host_pc) const;
-#endif
     static void WatchdogLoop(SessionObserver* self);
 
     const Options* m_options = nullptr;

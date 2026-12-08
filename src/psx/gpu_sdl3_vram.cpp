@@ -1,3 +1,4 @@
+#include "psx/address_space.h"
 #include "psx/psyq/libgpu.h"
 
 #include "core/log.h"
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -850,6 +852,20 @@ extern "C"
         }
     }
 
+    const std::uint16_t* ResolveLoadImageSource(const GpuPacketWord* p)
+    {
+        const auto raw_addr = reinterpret_cast<std::uintptr_t>(p);
+        if (raw_addr <= std::numeric_limits<std::uint32_t>::max())
+        {
+            const auto guest = static_cast<std::uint32_t>(raw_addr);
+            if (psx::InRam(guest) || psx::InScratchpad(guest))
+            {
+                return reinterpret_cast<const std::uint16_t*>(psx::HostPointer(guest));
+            }
+        }
+        return reinterpret_cast<const std::uint16_t*>(p);
+    }
+
     void Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 ||
@@ -876,7 +892,7 @@ extern "C"
         {
             return;
         }
-        const auto* src_words = reinterpret_cast<const std::uint16_t*>(p);
+        const std::uint16_t* src_words = ResolveLoadImageSource(p);
         ConvertRgb5551ToRgba(src_words, mapped, pixels);
         SDL_UnmapGPUTransferBuffer(ActiveGpu().device, ActiveGpu().upload_transfer);
 

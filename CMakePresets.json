@@ -23,11 +23,10 @@
         },
         {
             "name": "linux-x64",
-            "displayName": "Linux x86_64 (port layers + tests)",
+            "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
             "inherits": "base",
             "cacheVariables": {
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
+                "BOF3_GAME": "AUTO"
             }
         },
         {
@@ -40,40 +39,17 @@
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
                 "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined",
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
-            }
-        },
-        {
-            "name": "linux-i686",
-            "displayName": "Linux i686 (32-bit playable default + tests)",
-            "inherits": "base",
-            "toolchainFile": "${sourceDir}/cross/i686-linux.cmake",
-            "cacheVariables": {
-                "BOF3_GAME": "AUTO",
-                "BOF3_DEV": "ON"
-            }
-        },
-        {
-            "name": "windows-mingw32",
-            "displayName": "Windows i686 (MSYS2 MinGW32 full game + tests)",
-            "inherits": "base",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "gcc",
-                "CMAKE_CXX_COMPILER": "g++",
-                "BOF3_GAME": "AUTO",
-                "BOF3_DEV": "ON"
+                "BOF3_GAME": "AUTO"
             }
         },
         {
             "name": "windows-x64-mingw",
-            "displayName": "Windows x64 (MSYS2 MinGW64 port layers + tests)",
+            "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
+                "BOF3_GAME": "AUTO"
             }
         },
         {
@@ -95,28 +71,25 @@
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
                 "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
+                "BOF3_GAME": "OFF"
             }
         },
         {
             "name": "macos-arm64",
-            "displayName": "macOS arm64 (Apple Silicon port layers + tests)",
+            "displayName": "macOS arm64 (Apple Silicon full game + tests)",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "arm64",
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
+                "BOF3_GAME": "AUTO"
             }
         },
         {
             "name": "macos-x64",
-            "displayName": "macOS x86_64 (Intel port layers + tests)",
+            "displayName": "macOS x86_64 (Intel full game + tests)",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "x86_64",
-                "BOF3_GAME": "OFF",
-                "BOF3_DEV": "OFF"
+                "BOF3_GAME": "AUTO"
             }
         }
     ],
@@ -128,14 +101,6 @@
         {
             "name": "linux-x64-asan",
             "configurePreset": "linux-x64-asan"
-        },
-        {
-            "name": "linux-i686",
-            "configurePreset": "linux-i686"
-        },
-        {
-            "name": "windows-mingw32",
-            "configurePreset": "windows-mingw32"
         },
         {
             "name": "windows-x64-mingw",
@@ -165,20 +130,6 @@
         {
             "name": "linux-x64-asan",
             "configurePreset": "linux-x64-asan",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "linux-i686",
-            "configurePreset": "linux-i686",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "windows-mingw32",
-            "configurePreset": "windows-mingw32",
             "output": {
                 "outputOnFailure": true
             }

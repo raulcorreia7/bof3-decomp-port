@@ -1,5 +1,6 @@
 #include "engine/digest_log.h"
 
+#include "psx/arena.h"
 #include "psx/audio.h"
 #include "psx/backend.h"
 #include "psx/spu.h"
@@ -84,14 +85,10 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
     {
         return;
     }
-#if CORE_PTR32
-    const std::span<const std::uint8_t> ram(psx::HostPointer(psx::kRamBase), psx::kRamSize);
-    const std::span<const std::uint8_t> scratchpad(psx::HostPointer(psx::kScratchpadBase),
-                                                   psx::kScratchpadSize);
-#else
-    const std::span<const std::uint8_t> ram;
-    const std::span<const std::uint8_t> scratchpad;
-#endif
+    const psx::MemoryArenas* arenas = psx::ActiveArenas();
+    const std::span<const std::uint8_t> ram(arenas->Resolve(psx::kArenaRangeBase),
+                                            psx::kArenaTotalBytes);
+    const std::span<const std::uint8_t> scratchpad = arenas->Scratchpad();
     const bool vram_ok = psx::ReadCanonicalVram16(m_vram_buf);
     const std::span<const std::uint8_t> vram =
         vram_ok ? std::span<const std::uint8_t>(m_vram_buf) : std::span<const std::uint8_t>{};

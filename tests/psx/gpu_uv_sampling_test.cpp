@@ -133,8 +133,8 @@ void TestWrappedPanelCapUv()
     }
 }
 
-} // namespace
-} // namespace psx::test
+}
+}
 
 int main()
 {

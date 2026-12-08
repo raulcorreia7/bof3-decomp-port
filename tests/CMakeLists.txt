@@ -143,6 +143,14 @@ if(BOF3_HAS_SDL)
     add_executable(gpu_uv_sampling_test psx/gpu_uv_sampling_test.cpp)
     target_link_libraries(gpu_uv_sampling_test PRIVATE bof3_warnings)
     add_test(NAME gpu_uv_sampling_test COMMAND gpu_uv_sampling_test)
+
+    add_executable(gpu_conformance_test psx/gpu_conformance_test.cpp)
+    target_link_libraries(gpu_conformance_test PRIVATE ${_engine_psx_link} bof3_warnings)
+    add_test(NAME gpu_conformance_test COMMAND gpu_conformance_test)
+    set_tests_properties(
+        gpu_conformance_test
+        PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0"
+    )
 endif()
 
 if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)

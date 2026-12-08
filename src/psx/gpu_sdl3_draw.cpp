@@ -91,6 +91,19 @@ bool ShouldDither()
     return ActiveGpu().dither_mode != PSYZ_DITHER_OFF && ActiveGpu().dither_flag;
 }
 
+bool RectsIntersectWrappedX(const SDL_Rect& rect, const SDL_Rect& area)
+{
+    if (RectsIntersect(rect, area))
+    {
+        return true;
+    }
+    if (rect.x + rect.w > kVramWidth)
+    {
+        return RectsIntersect({0, rect.y, rect.x + rect.w - kVramWidth, rect.h}, area);
+    }
+    return false;
+}
+
 bool PrimSamplesRect(std::uint16_t tpage, std::uint16_t clut, const SDL_Rect& area)
 {
     if (area.w <= 0 || area.h <= 0)
@@ -112,7 +125,7 @@ bool PrimSamplesRect(std::uint16_t tpage, std::uint16_t clut, const SDL_Rect& ar
     const SDL_Rect page{static_cast<int>(tpage & 0xFU) * kPageUnitW,
                         static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
                         kPageUnitW << static_cast<unsigned>(bpp), kPageH};
-    if (RectsIntersect(page, area))
+    if (RectsIntersectWrappedX(page, area))
     {
         return true;
     }
@@ -121,7 +134,7 @@ bool PrimSamplesRect(std::uint16_t tpage, std::uint16_t clut, const SDL_Rect& ar
         const SDL_Rect pal{static_cast<int>(clut & kClutMaskX) * kClutUnitX,
                            static_cast<int>((clut >> kClutYShift) & kClutMaskY),
                            bpp != 0 ? kClut8Colors : kClut4Colors, 1};
-        return RectsIntersect(pal, area);
+        return RectsIntersectWrappedX(pal, area);
     }
     return false;
 }
@@ -306,7 +319,14 @@ void UnwrapAxisUv(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_ver
     const int raw_span = uv_max - uv_min;
     const int wrap_span = wrap_max - wrap_min;
     const int pos_span = pos_max - pos_min;
-    if (wrap_span >= raw_span || std::abs(wrap_span - pos_span) >= std::abs(raw_span - pos_span))
+    if (wrap_span == 1 && pos_span > 2)
+    {
+        return;
+    }
+    const bool accept_wrap =
+        wrap_span < raw_span && (wrap_span <= kUvWrapHalf ||
+                                 std::abs(wrap_span - pos_span) < std::abs(raw_span - pos_span));
+    if (!accept_wrap)
     {
         return;
     }
@@ -337,11 +357,11 @@ void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std:
     }
     if (flags.textured)
     {
-        if ((ActiveGpu().cur_twin & kByteMask) != kByteMask)
+        if ((ActiveGpu().cur_twin & kByteMask) == kByteMask)
         {
             UnwrapAxisUv(verts, n_verts, &GpuVertex::u, &GpuVertex::x, u_min, u_max);
         }
-        if (((ActiveGpu().cur_twin >> kByteShift) & kByteMask) != kByteMask)
+        if (((ActiveGpu().cur_twin >> kByteShift) & kByteMask) == kByteMask)
         {
             UnwrapAxisUv(verts, n_verts, &GpuVertex::v, &GpuVertex::y, v_min, v_max);
         }
@@ -352,7 +372,7 @@ void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std:
         packed_tpage = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) |
                                                   kTpageNoTextureBit | kTpagePolygonBit);
     }
-    if (ShouldDither() && (flags.gouraud || (flags.textured && flags.shade)))
+    if (ShouldDither() && flags.shade && (flags.gouraud || flags.textured))
     {
         packed_tpage = static_cast<std::uint16_t>(packed_tpage | kTpageDitherBit);
     }

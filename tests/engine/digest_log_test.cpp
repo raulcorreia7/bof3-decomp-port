@@ -15,6 +15,7 @@
 #include <cstring>
 #include <span>
 #include <string>
+#include <vector>
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
 
@@ -166,8 +167,8 @@ void TestCanonicalScratchpadNormalizesHostPointers()
     constexpr std::size_t kHostSelfOff = 0x48U;
 #endif
 
-    alignas(16) std::array<std::uint8_t, psx::kArenaTotalBytes> slab_a{};
-    alignas(16) std::array<std::uint8_t, psx::kArenaTotalBytes> slab_b{};
+    std::vector<std::uint8_t> slab_a(psx::kArenaTotalBytes, 0U);
+    std::vector<std::uint8_t> slab_b(psx::kArenaTotalBytes, 0U);
     alignas(16) std::array<std::uint8_t, psx::kArenaScratchpadBytes + psx::kArenaAlign> ext_sp_a{};
     alignas(16) std::array<std::uint8_t, psx::kArenaScratchpadBytes + psx::kArenaAlign> ext_sp_b{};
 

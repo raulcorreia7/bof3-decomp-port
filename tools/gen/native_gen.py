@@ -325,7 +325,7 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x8014686C, 0x04, "g_SceneFlags", "u32* g_SceneFlags;"),
     (0x80146884, 0x04, "g_CurrentActor", "Actor* g_CurrentActor;"),
     (0x80146888, 34 * 0x98, "g_ActorPool", "ActorPool g_ActorPool;"),
-    (0x80147CFC, 108 * 0x0C, "D_80147CFC", "PanelSortItem D_80147CFC[108];"),
+    (0x80147CFC, 101 * 0x0C, "D_80147CFC", "PanelSortItem D_80147CFC[101];"),
     (0x80148208, 0x04, "g_ScriptActor", "Actor* g_ScriptActor;"),
     (0x80148210, 0x04, "g_ScriptState", "ScriptState* g_ScriptState;"),
     (0x80148214, 30 * 0x04, "g_AreaDrawActors", "Actor* g_AreaDrawActors[30];"),
@@ -340,140 +340,157 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x801EB4E8, 0x04, "g_BattleCurrentEnemy", "EnemyBattler* g_BattleCurrentEnemy;"),
 ]
 
-# Exact 64-bit sub-field alias mapping inside grown structs using C offsetof() expressions.
-# Maps PS1 address -> (base_symbol, c_offset_expr)
-GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
-    # AreaCellPacketList[6]
-    0x80142CC0: ("g_AreaCellPacketLists", "0"),
-    0x80142CC4: ("g_AreaCellPacketLists", "offsetof(AreaCellPacketList, tail)"),
-    # Thread[4]
-    0x80143B90: ("g_SysThreads", "offsetof(Thread, tail) + 0x08"),
-    0x80143B92: ("g_SysThreads", "offsetof(Thread, tail) + 0x0A"),
-    0x80143BB0: ("g_SysThreads", "offsetof(Thread, tail) + 0x28"),
-    0x80143BB1: ("g_SysThreads", "offsetof(Thread, tail) + 0x29"),
-    0x80143C10: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x08"),
-    0x80143C12: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x0A"),
-    0x80143C20: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x18"),
-    0x80143C22: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1A"),
-    0x80143C24: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1C"),
-    0x80143C26: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1E"),
-    0x80143C28: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x20"),
-    0x80143C30: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x28"),
-    0x80143C31: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x29"),
-    0x80143C32: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x2A"),
-    0x80143C33: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x2B"),
-    0x80143C40: ("g_SysThreads", "2 * sizeof(Thread)"),
-    0x80143C90: ("g_SysThreads", "2 * sizeof(Thread) + offsetof(Thread, tail) + 0x08"),
-    # ScrollActor (g_ScrollActor at 0x80143F48; prefix < 0x4C handled in _resolve_bss_target)
-    0x80143FBC: ("g_ScrollActor", "offsetof(ScrollActor, script_state)"),
-    0x80143FBD: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 1"),
-    0x80143FBE: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 2"),
-    0x80143FBF: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 3"),
-    0x80143FC0: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 4"),
-    0x80143FC1: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 5"),
-    0x80143FC2: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 6"),
-    0x80143FC3: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 7"),
-    0x80143FC4: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 8"),
-    0x80143FC6: ("g_ScrollActor", "offsetof(ScrollActor, script_state) + 0x0A"),
-    # GfxOTHeads[8] (0x801459D0..0x801459EF)
-    0x801459D0: ("g_GfxOTHeads", "0"),
-    0x801459E8: ("g_GfxOTHeads", "6 * sizeof(u32*)"),
-    # GameState (g_Game at 0x80145E90)
-    0x80145E90: ("g_Game", "0"),
-    0x80145E91: ("g_Game", "1"),
-    0x80145E92: ("g_Game", "2"),
-    0x80145E93: ("g_Game", "3"),
-    0x80145E94: ("g_Game", "4"),
-    0x80145E98: ("g_Game", "8"),
-    0x80145E9B: ("g_Game", "0x0B"),
-    0x80145EC4: ("g_Game", "offsetof(PartyMember, pos.x)"),
-    0x80145EC8: ("g_Game", "offsetof(PartyMember, pos.y)"),
-    0x80145F00: ("g_Game", "offsetof(PartyMember, speed)"),
-    0x80145F04: ("g_Game", "offsetof(PartyMember, chr)"),
-    0x80145FAC: ("g_Game", "offsetof(PartyMember, u) + 0x04"),
-    0x80145FB8: ("g_Game", "offsetof(PartyMember, u.field.pad_10)"),
-    0x80145FBC: ("g_Game", "offsetof(PartyMember, status)"),
-    0x80145FDB: ("g_Game", "sizeof(PartyMember) + 0x0B"),
-    0x8014611B: ("g_Game", "2 * sizeof(PartyMember) + 0x0B"),
-    0x80146250: ("g_Game", "offsetof(GameState, current)"),
-    0x80146254: ("g_Game", "offsetof(GameState, party_size)"),
-    0x80146255: ("g_Game", "offsetof(GameState, battle_order)"),
-    0x80146256: ("g_Game", "offsetof(GameState, battle_order) + 1"),
-    0x80146258: ("g_Game", "offsetof(GameState, flags)"),
-    0x8014625A: ("g_Game", "offsetof(GameState, walk_flags)"),
-    0x8014625C: ("g_Game", "offsetof(GameState, input)"),
-    0x80146260: ("g_Game", "offsetof(GameState, gather)"),
-    0x80146261: ("g_Game", "offsetof(GameState, gather) + 1"),
-    0x80146262: ("g_Game", "offsetof(GameState, gather) + 2"),
-    0x80146264: ("g_Game", "offsetof(GameState, gather) + 4"),
-    0x80146266: ("g_Game", "offsetof(GameState, gather) + 6"),
-    0x80146268: ("g_Game", "offsetof(GameState, gather) + 8"),
-    0x8014626A: ("g_Game", "offsetof(GameState, gather) + 0x0A"),
-    0x8014626C: ("g_Game", "offsetof(GameState, gather) + 0x0C"),
-    0x8014626D: ("g_Game", "offsetof(GameState, gather) + 0x0D"),
-    0x8014626E: ("g_Game", "offsetof(GameState, gather) + 0x0E"),
-    0x8014626F: ("g_Game", "offsetof(GameState, gather) + 0x0F"),
-    0x80146270: ("g_Game", "offsetof(GameState, gather) + 0x10"),
-    0x801462AA: ("g_Game", "offsetof(GameState, base_z) + 2"),
-    # BattleState (g_Battle at 0x801462E0)
-    0x8014637C: ("g_Battle", "offsetof(BattleState, active_actor)"),
-    0x80146380: ("g_Battle", "offsetof(BattleState, action)"),
-    0x80146384: ("g_Battle", "offsetof(BattleState, target_selector)"),
-    0x8014638C: ("g_Battle", "offsetof(BattleState, selected_actor)"),
-    0x80146390: ("g_Battle", "offsetof(BattleState, active_turn)"),
-    0x80146394: ("g_Battle", "offsetof(BattleState, target)"),
-    0x801463A0: ("g_Battle", "offsetof(BattleState, target_record)"),
-    0x801463A4: ("g_Battle", "offsetof(BattleState, choose_ending_hook)"),
-    0x801463A8: ("g_Battle", "offsetof(BattleState, end_hook)"),
-    0x801463AC: ("g_Battle", "offsetof(BattleState, boss_event_hook)"),
-    0x801463C0: ("g_Battle", "offsetof(BattleState, action_id)"),
-    0x801463C4: ("g_Battle", "offsetof(BattleState, genes)"),
-    0x801463C7: ("g_Battle", "offsetof(BattleState, gene_count)"),
-    0x801463C9: ("g_Battle", "offsetof(BattleState, dragon_form)"),
-    0x801463CE: ("g_Battle", "offsetof(BattleState, action_lock)"),
-    0x801463D8: ("g_Battle", "offsetof(BattleState, pending_status)"),
-    # ActorPool (g_ActorPool at 0x80146888)
-    0x80146888: ("g_ActorPool", "0"),
-    0x801468C0: ("g_ActorPool", "offsetof(Actor, pos.y)"),
-    0x801468E4: ("g_ActorPool", "offsetof(Actor, tint)"),
-    0x80146900: ("g_ActorPool", "offsetof(Actor, move_mode)"),
-    0x80146904: ("g_ActorPool", "offsetof(Actor, message_id)"),
-    0x80146908: ("g_ActorPool", "offsetof(Actor, walk_dest_x)"),
-    0x8014690C: ("g_ActorPool", "offsetof(Actor, walk_dest_y)"),
-    0x80146910: ("g_ActorPool", "offsetof(Actor, best_dist_sq)"),
-    0x80146914: ("g_ActorPool", "offsetof(Actor, ext)"),
-    0x80146918: ("g_ActorPool", "offsetof(Actor, ext) + 4"),
-    0x8014691C: ("g_ActorPool", "offsetof(Actor, action_index)"),
-    0x80147A58: ("g_ActorPool", "offsetof(ActorPool, split.party)"),
-    0x80147A8C: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.x)"),
-    0x80147A90: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.y)"),
-    # PanelSortItem[108] (D_80147CFC at 0x80147CFC)
-    0x80147D08: ("D_80147CFC", "sizeof(PanelSortItem)"),
-    0x80147D0C: ("D_80147CFC", "sizeof(PanelSortItem) + offsetof(PanelSortItem, z)"),
-    # MenuPanelTask[22]
-    0x80148334: ("g_UIPanelTasks", "0x04"),
-    0x8014833A: ("g_UIPanelTasks", "0x0A"),
-    0x801483C3: ("g_UIPanelTasks", "4 * sizeof(MenuPanelTask) + 0x03"),
-    # MessageState (g_UIMessageState at 0x801490A0)
-    0x801490AC: ("g_UIMessageState", "offsetof(MessageState, entry)"),
-    0x801490B0: ("g_UIMessageState", "offsetof(MessageState, cursor)"),
-    0x801490B8: ("g_UIMessageState", "offsetof(MessageState, phase)"),
-    0x801490B9: ("g_UIMessageState", "offsetof(MessageState, index)"),
-    0x801490BA: ("g_UIMessageState", "offsetof(MessageState, index) + 1"),
-    0x801490BB: ("g_UIMessageState", "offsetof(MessageState, index) + 2"),
-    0x801490BC: ("g_UIMessageState", "offsetof(MessageState, window)"),
-    0x801490C7: ("g_UIMessageState", "offsetof(MessageState, window.selection_index)"),
-    0x801490C8: ("g_UIMessageState", "offsetof(MessageState, window.cue_counter)"),
-    0x801490CA: ("g_UIMessageState", "offsetof(MessageState, window.cue_timer)"),
-    0x801490CE: ("g_UIMessageState", "offsetof(MessageState, panel_placement)"),
-    0x801490CF: ("g_UIMessageState", "offsetof(MessageState, panel_placement) + 1"),
-    # AreaMap (g_AreaMap at 0x8014931C)
-    0x8014931C: ("g_AreaMap", "0"),
-    0x80149320: ("g_AreaMap", "offsetof(AreaMap, tile_origin_x)"),
-    0x80149322: ("g_AreaMap", "offsetof(AreaMap, tile_origin_y)"),
-    0x80149324: ("g_AreaMap", "offsetof(AreaMap, grid_column)"),
-    0x80149326: ("g_AreaMap", "offsetof(AreaMap, grid_row)"),
-}
+# Piecewise 32-bit PS1 -> 64-bit C offsetof() layouts for grown structs.
+# Each range is (ps1_start, ps1_end, c_offsetof_expr_or_None).
+# A None anchor means offsets in [ps1_start, ps1_end) are identical to PS1.
+_StructRanges = tuple[tuple[int, int, str | None], ...]
+
+_AREA_CELL_PACKET_LIST_RANGES: _StructRanges = (
+    (0x00, 0x04, None),
+    (0x04, 0x08, "offsetof(AreaCellPacketList, tail)"),
+)
+
+_THREAD_RANGES: _StructRanges = (
+    (0x00, 0x04, None),
+    (0x04, 0x08, "offsetof(Thread, entry)"),
+    (0x08, 0x0C, "offsetof(Thread, thread_id)"),
+    (0x0C, 0x10, "offsetof(Thread, work)"),
+    (0x10, 0x48, "offsetof(Thread, stack)"),
+    (0x48, 0x80, "offsetof(Thread, tail)"),
+)
+
+_SCROLL_ACTOR_RANGES: _StructRanges = (
+    (0x00, 0x4C, None),
+    (0x4C, 0x50, "offsetof(ScrollActor, base.sprite_section)"),
+    (0x50, 0x54, "offsetof(ScrollActor, base.script)"),
+    (0x54, 0x58, "offsetof(ScrollActor, base.range_54)"),
+    (0x58, 0x74, "offsetof(ScrollActor, base.script_pc)"),
+    (0x74, 0x80, "offsetof(ScrollActor, script_state)"),
+)
+
+_SPAWNED_ACTOR_RANGES: _StructRanges = (
+    (0x00, 0x4C, None),
+    (0x4C, 0x50, "offsetof(SpawnedActor, sprite_section)"),
+    (0x50, 0x54, "offsetof(SpawnedActor, script)"),
+    (0x54, 0x58, "offsetof(SpawnedActor, range_54)"),
+    (0x58, 0x74, "offsetof(SpawnedActor, script_pc)"),
+)
+
+_PALETTE_FADE_RANGES: _StructRanges = (
+    (0x00, 0x08, None),
+    (0x08, 0x0C, "offsetof(PaletteFade, target)"),
+)
+
+_PALETTE_ANIM_RANGES: _StructRanges = (
+    (0x00, 0x04, None),
+    (0x04, 0x08, "offsetof(GraphicsPaletteAnimation, source_table)"),
+    (0x08, 0x0C, "offsetof(GraphicsPaletteAnimation, current_entry)"),
+    (0x0C, 0x10, "offsetof(GraphicsPaletteAnimation, owner)"),
+)
+
+_PARTY_MEMBER_RANGES: _StructRanges = (
+    (0x000, 0x04C, None),
+    (0x04C, 0x050, "offsetof(PartyMember, linked)"),
+    (0x050, 0x054, "offsetof(PartyMember, script)"),
+    (0x054, 0x058, "offsetof(PartyMember, range_54)"),
+    (0x058, 0x118, "offsetof(PartyMember, script_pc)"),
+    (0x118, 0x124, "offsetof(PartyMember, u)"),
+    (0x124, 0x128, "offsetof(PartyMember, u.turn.damage_flags)"),
+    (0x128, 0x12C, "offsetof(PartyMember, u.field.pad_10)"),
+    (0x12C, 0x140, "offsetof(PartyMember, status)"),
+)
+
+_GAME_STATE_TAIL_RANGES: _StructRanges = (
+    (0x3C0, 0x3C4, "offsetof(GameState, current)"),
+    (0x3C4, 0x41C, "offsetof(GameState, party_size)"),
+)
+
+_BATTLE_STATE_RANGES: _StructRanges = (
+    (0x00, 0x9C, None),
+    (0x9C, 0xA0, "offsetof(BattleState, active_actor)"),
+    (0xA0, 0xA4, "offsetof(BattleState, action)"),
+    (0xA4, 0xAC, "offsetof(BattleState, target_selector)"),
+    (0xAC, 0xB0, "offsetof(BattleState, selected_actor)"),
+    (0xB0, 0xB4, "offsetof(BattleState, active_turn)"),
+    (0xB4, 0xBC, "offsetof(BattleState, target)"),
+    (0xBC, 0xC0, "offsetof(BattleState, actor_self)"),
+    (0xC0, 0xC4, "offsetof(BattleState, target_record)"),
+    (0xC4, 0xC8, "offsetof(BattleState, choose_ending_hook)"),
+    (0xC8, 0xCC, "offsetof(BattleState, end_hook)"),
+    (0xCC, 0xD0, "offsetof(BattleState, boss_event_hook)"),
+    (0xD0, 0xFC, "offsetof(BattleState, step_counter)"),
+)
+
+_ACTOR_RANGES: _StructRanges = (
+    (0x00, 0x4C, None),
+    (0x4C, 0x50, "offsetof(Actor, sprite_section)"),
+    (0x50, 0x54, "offsetof(Actor, script)"),
+    (0x54, 0x58, "offsetof(Actor, range_54)"),
+    (0x58, 0x98, "offsetof(Actor, script_pc)"),
+)
+
+_PANEL_SORT_ITEM_RANGES: _StructRanges = (
+    (0x00, 0x04, None),
+    (0x04, 0x08, "offsetof(PanelSortItem, z)"),
+    (0x08, 0x0C, "offsetof(PanelSortItem, work)"),
+)
+
+_MENU_PANEL_TASK_RANGES: _StructRanges = (
+    (0x00, 0x20, None),
+    (0x20, 0x24, "offsetof(MenuPanelTask, item_table)"),
+)
+
+_MESSAGE_STATE_RANGES: _StructRanges = (
+    (0x00, 0x0C, None),
+    (0x0C, 0x10, "offsetof(MessageState, entry)"),
+    (0x10, 0x14, "offsetof(MessageState, cursor)"),
+    (0x14, 0x18, "offsetof(MessageState, return_cursor)"),
+    (0x18, 0x30, "offsetof(MessageState, phase)"),
+)
+
+_AREA_MAP_RANGES: _StructRanges = (
+    (0x00, 0x04, None),
+    (0x04, 0x0C, "offsetof(AreaMap, tile_origin_x)"),
+)
+
+_POD_4B_RANGES: _StructRanges = ((0x00, 0x04, None),)
+
+# Structured arrays of grown structs/pointers:
+# (ps1_base, count, ps1_stride, c_name, elem_c_type, elem_ranges)
+_GROWN_ARRAY_LAYOUTS: tuple[tuple[int, int, int, str, str, _StructRanges], ...] = (
+    (
+        0x80142CC0,
+        56 * 6,
+        0x08,
+        "g_AreaCellPacketLists",
+        "AreaCellPacketList",
+        _AREA_CELL_PACKET_LIST_RANGES,
+    ),
+    (0x80143B40, 4, 0x80, "g_SysThreads", "Thread", _THREAD_RANGES),
+    (0x80143D48, 2, 0x90, "g_GfxBuffers", "GfxFrame", ((0x00, 0x90, None),)),
+    (0x80143FC8, 20, 0x74, "g_SpawnedActors", "SpawnedActor", _SPAWNED_ACTOR_RANGES),
+    (0x801459D0, 8, 0x04, "g_GfxOTHeads", "u32*", _POD_4B_RANGES),
+    (0x80145BD4, 16, 0x0C, "g_PaletteFades", "PaletteFade", _PALETTE_FADE_RANGES),
+    (0x80145D94, 8, 0x10, "g_PaletteAnimations", "GraphicsPaletteAnimation", _PALETTE_ANIM_RANGES),
+    (0x80145E90, 3, 0x140, "g_Game", "PartyMember", _PARTY_MEMBER_RANGES),
+    (0x80146888, 34, 0x98, "g_ActorPool", "Actor", _ACTOR_RANGES),
+    (0x80147CFC, 101, 0x0C, "D_80147CFC", "PanelSortItem", _PANEL_SORT_ITEM_RANGES),
+    (0x80148214, 30, 0x04, "g_AreaDrawActors", "Actor*", _POD_4B_RANGES),
+    (0x8014828C, 40, 0x04, "g_AreaGridActors", "sptr", _POD_4B_RANGES),
+    (0x80148330, 22, 0x24, "g_UIPanelTasks", "MenuPanelTask", _MENU_PANEL_TASK_RANGES),
+)
+
+# Non-array grown structs (and tails after leading embedded arrays):
+# (ps1_base, ps1_size, c_name, ranges)
+_GROWN_STRUCT_LAYOUTS: tuple[tuple[int, int, str, _StructRanges], ...] = (
+    (0x80143F48, 0x80, "g_ScrollActor", _SCROLL_ACTOR_RANGES),
+    (0x80145E90, 0x41C, "g_Game", _GAME_STATE_TAIL_RANGES),
+    (0x801462E0, 0x0FC, "g_Battle", _BATTLE_STATE_RANGES),
+    (0x801490A0, 0x30, "g_UIMessageState", _MESSAGE_STATE_RANGES),
+    (0x8014931C, 0x0C, "g_AreaMap", _AREA_MAP_RANGES),
+)
+
+_GROWN_BASE_BY_ADDR: dict[int, str] = {addr: cname for addr, _, cname, _ in GROWN_GLOBALS}
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -2045,6 +2062,33 @@ def _validate_grown_globals_coverage(
         )
 
 
+def _check_no_leaked_grown_subfields(
+    alias_entries: list[tuple[str, str, int | str]],
+    grown_globals: list[tuple[int, int, str, str]] | None = None,
+) -> None:
+    """Fail codegen if any flat-slab BSS alias falls inside a GROWN_GLOBALS range."""
+    grown_list = GROWN_GLOBALS if grown_globals is None else grown_globals
+    leaked: list[str] = []
+    for name, base, off in alias_entries:
+        if base not in _FLAT_BSS_SLABS or not isinstance(off, int):
+            continue
+        slab_lo, _ = _FLAT_BSS_SLABS[base]
+        addr = slab_lo + off
+        for g_addr, g_size, g_name, _ in grown_list:
+            if g_addr <= addr < g_addr + g_size:
+                leaked.append(
+                    f"{name} at 0x{addr:08X} (+0x{addr - g_addr:X} inside {g_name} "
+                    f"[0x{g_addr:08X}, 0x{g_addr + g_size:08X})) fell through to {base}"
+                )
+                break
+    if leaked:
+        joined = "\n  - ".join(leaked)
+        raise RuntimeError(
+            f"{len(leaked)} grown-struct subfield alias(es) leaked into flat BSS slabs:\n"
+            f"  - {joined}"
+        )
+
+
 def _grown_globals_for_manifest(manifest: dict | None) -> list[tuple[int, int, str, str]]:
     if manifest is None:
         return list(GROWN_GLOBALS)
@@ -2058,23 +2102,61 @@ def _grown_globals_for_manifest(manifest: dict | None) -> list[tuple[int, int, s
     return out
 
 
-def _resolve_bss_target(addr: int, use_g_actors: bool = False) -> tuple[str, int | str] | None:
-    if addr in GROWN_SUBFIELD_MAP:
-        base, off = GROWN_SUBFIELD_MAP[addr]
+def _join_offset_expr(parts: list[str], extra: int = 0) -> int | str:
+    if not parts:
+        return extra
+    expr = " + ".join(parts)
+    if extra > 0:
+        return f"{expr} + 0x{extra:X}"
+    return expr
+
+
+def _resolve_struct_ranges(
+    rel: int,
+    ranges: _StructRanges,
+    prefix_parts: list[str] | None = None,
+) -> int | str | None:
+    parts = list(prefix_parts) if prefix_parts else []
+    for start, end, anchor in ranges:
+        if start <= rel < end:
+            if anchor is None:
+                return _join_offset_expr(parts, rel)
+            parts.append(anchor)
+            return _join_offset_expr(parts, rel - start)
+    return None
+
+
+def _resolve_grown_subfield(addr: int, use_g_actors: bool = False) -> tuple[str, int | str] | None:
+    if addr in _GROWN_BASE_BY_ADDR:
+        base = _GROWN_BASE_BY_ADDR[addr]
         if use_g_actors and base == "g_ActorPool":
             base = "g_Actors"
-            if isinstance(off, str):
-                off = off.replace("offsetof(ActorPool, split.party)", "(30u * sizeof(Actor))")
-        return (base, off)
-    # Check if addr falls inside ScrollActor before 0x80143F94 (all offsets < 0x4C are identical!)
-    if 0x80143F48 <= addr < 0x80143F94:
-        return ("g_ScrollActor", addr - 0x80143F48)
-    # Check if addr falls inside BattleState before 0x8014637C (all offsets < 0x9C are identical!)
-    if 0x801462E0 <= addr < 0x8014637C:
-        return ("g_Battle", addr - 0x801462E0)
-    # Check if addr falls inside MessageState before 0x801490AC (offsets < 0x0C are identical!)
-    if 0x801490A0 <= addr < 0x801490AC:
-        return ("g_UIMessageState", addr - 0x801490A0)
+        return (base, 0)
+    for g_base, count, stride, cname, elem_type, ranges in _GROWN_ARRAY_LAYOUTS:
+        if g_base <= addr < g_base + count * stride:
+            rel = addr - g_base
+            idx, sub = divmod(rel, stride)
+            prefix = (
+                []
+                if idx == 0
+                else [f"sizeof({elem_type})" if idx == 1 else f"{idx} * sizeof({elem_type})"]
+            )
+            off = _resolve_struct_ranges(sub, ranges, prefix)
+            if off is not None:
+                base = "g_Actors" if (use_g_actors and cname == "g_ActorPool") else cname
+                return (base, off)
+    for g_base, g_size, cname, ranges in _GROWN_STRUCT_LAYOUTS:
+        if g_base <= addr < g_base + g_size:
+            off = _resolve_struct_ranges(addr - g_base, ranges)
+            if off is not None:
+                return (cname, off)
+    return None
+
+
+def _resolve_bss_target(addr: int, use_g_actors: bool = False) -> tuple[str, int | str] | None:
+    grown = _resolve_grown_subfield(addr, use_g_actors=use_g_actors)
+    if grown is not None:
+        return grown
     # Check if addr falls inside ScratchPad 0x1F800000..0x1F800400 (portable LP64/LLP64 offsetof)
     if 0x1F800000 <= addr < 0x1F800400:
         return _resolve_scratchpad_target(addr - 0x1F800000)
@@ -2637,6 +2719,7 @@ def generate_native_sources(
 
     all_symbol_addrs = {**all_toml_addrs, **spelled_d, **ov_all_imports, **res_data_addrs}
     _validate_grown_globals_coverage(manifest, alias_entries, all_symbol_addrs)
+    _check_no_leaked_grown_subfields(alias_entries, grown_globals=grown_list)
 
     _emit_resident_bss_c(
         gen_dir / "resident_bss.c",

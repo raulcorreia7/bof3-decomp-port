@@ -59,7 +59,7 @@ class NativeGenTests(unittest.TestCase):
         )
         self.assertEqual(
             native_gen._resolve_bss_target(0x80147A58),
-            ("g_ActorPool", "offsetof(ActorPool, split.party)"),
+            ("g_ActorPool", "30 * sizeof(Actor)"),
         )
         self.assertEqual(native_gen._resolve_bss_target(0x80143F00), ("bof3_slus_bss_1", 0x3F00))
 

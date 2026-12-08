@@ -2,86 +2,775 @@
 
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
+#include "psx/cd_xa.h"
+#include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libcd.h"
 
-#include "cd_drive.h"
-
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    int psyz_CdGetSector(void* madr, int size);
+    void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
+    void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
+    unsigned short Psyz_SpuRead(unsigned int reg_offset);
+    void Psyz_SpuFlushCdRing(void);
+
+    constexpr std::size_t kPsyqCommandNameSlots = 32;
+    constexpr std::size_t kPsyqInterruptNameSlots = 8;
+
+    CdlCB CD_cbsync;
+    CdlCB CD_cbready;
+    int CD_cbread;
+    int CD_debug;
+    int CD_status;
+    int CD_status1;
+    int CD_nopen;
+    CdlLOC CD_pos = {2, 0, 0, 0};
+    std::uint8_t CD_mode;
+    std::uint8_t CD_com;
+    int DS_active;
+    char* CD_comstr[kPsyqCommandNameSlots];
+    char* CD_intstr[kPsyqInterruptNameSlots];
 }
 
 // NOLINTEND(readability-identifier-naming)
 
+namespace psx
+{
 namespace
 {
 constexpr std::uint32_t kSectorWords = 0x200U;
 constexpr std::uint32_t kWordBytes = 4U;
 constexpr std::uint32_t kDecimalBase = 10;
 constexpr unsigned kBcdHighShift = 4U;
+constexpr std::uint32_t kBcdLowMask = 0x0FU;
 constexpr std::uint32_t kLeadInFrames = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
 
-psx::DiscSource* s_source = nullptr;
-std::uint32_t s_code_begin = 0;
-std::uint32_t s_code_end = 0;
+constexpr std::uint32_t kHwCdRom = 0xF0000003U;
+constexpr std::uint32_t kEvSpTrap = 0x1000U;
+constexpr std::uint32_t kSpuMainVolumeLeft = 0x180U;
+constexpr std::uint32_t kSpuMainVolumeRight = 0x182U;
+constexpr std::uint32_t kSpuMainVolumeCurrentLeft = 0x184U;
+constexpr std::uint32_t kSpuMainVolumeCurrentRight = 0x186U;
+constexpr std::uint32_t kSpuControl = 0x1AAU;
+constexpr std::uint32_t kSpuCdVolumeLeft = 0x1B0U;
+constexpr std::uint32_t kSpuCdVolumeRight = 0x1B2U;
+constexpr std::uint16_t kSpuUnityVolume = 0x3FFFU;
+constexpr std::uint16_t kSpuControlOn = 0xC001U;
 
-std::uint8_t Bcd(std::uint32_t v)
+constexpr int kNoIntr = 0;
+constexpr int kDataReady = 1;
+constexpr int kComplete = 2;
+constexpr int kStatRead = 0x20;
+constexpr int kStatError = 0x01;
+constexpr int kParamMissingError = -2;
+
+constexpr std::uint8_t kModeSpeed = 0x80;
+constexpr std::uint8_t kModeRt = 0x40;
+constexpr std::uint8_t kModeFilter = 0x08;
+constexpr std::uint8_t kModeSize1 = 0x20;
+constexpr std::uint8_t kModeSize0 = 0x10;
+constexpr std::uint8_t kSubmodeAudio = 0x04;
+constexpr std::uint8_t kSubmodeRealtime = 0x40;
+constexpr std::size_t kFileOffset = 16;
+constexpr std::size_t kChannelOffset = 17;
+constexpr std::size_t kSubmodeOffset = 18;
+constexpr std::size_t kAddressOffset = 12;
+constexpr std::size_t kUserOffset = 24;
+constexpr std::size_t kHeaderGetSize = 12;
+constexpr std::size_t kStatusResultBytes = 4;
+constexpr std::uint64_t kVSyncRateNum = 60000;
+constexpr std::uint64_t kVSyncRateDen = 1001;
+constexpr std::uint64_t kSingleSpeedSectors = 75;
+constexpr std::uint64_t kDoubleSpeedSectors = 150;
+constexpr std::uint64_t kMaxBudgetNum = 16 * kVSyncRateNum;
+constexpr std::size_t kFastLoadSectorsPerVBlank = 20U;
+constexpr std::size_t kSectorUserSize = 2048;
+constexpr std::size_t kSectorRawUserSize = 2328;
+constexpr std::size_t kSectorWholeSize = 2340;
+constexpr std::uint8_t kDefaultAtvVolume = 128;
+constexpr std::uint8_t kMode2Form = 2;
+constexpr std::size_t kLocModeOffset = 3;
+constexpr std::size_t kLocSubFileOffset = 4;
+constexpr std::size_t kLocSubChannelOffset = 5;
+
+enum class CdCommand : std::uint8_t
 {
-    return static_cast<std::uint8_t>(((v / kDecimalBase) << kBcdHighShift) | (v % kDecimalBase));
+    Nop = 0x01,
+    SetLoc = 0x02,
+    ReadN = 0x06,
+    Standby = 0x07,
+    Stop = 0x08,
+    Pause = 0x09,
+    Reset = 0x0A,
+    Mute = 0x0B,
+    Demute = 0x0C,
+    SetFilter = 0x0D,
+    SetMode = 0x0E,
+    GetLocL = 0x10,
+    SeekL = 0x15,
+    SeekP = 0x16,
+    ReadS = 0x1B,
+};
+
+std::uint8_t ToBcd(std::uint32_t value) noexcept
+{
+    return static_cast<std::uint8_t>(((value / kDecimalBase) << kBcdHighShift) |
+                                     (value % kDecimalBase));
 }
 
+std::uint32_t FromBcd(std::uint8_t bcd) noexcept
+{
+    return (static_cast<std::uint32_t>(bcd >> kBcdHighShift) * kDecimalBase) +
+           static_cast<std::uint32_t>(bcd & kBcdLowMask);
 }
 
-namespace psx
+constexpr std::size_t kCdSnapPadBytes = 3U;
+
+struct CdSnapshotPod
 {
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    std::array<std::uint8_t, CdDrive::kResultBytes> last_result{};
+    std::uint32_t last_result_size = 0;
+    std::int32_t last_interrupt = kComplete;
+    std::uint32_t lba = 0;
+    std::uint32_t getsector_calls = 0;
+    std::uint64_t budget_num = 0;
+    std::int32_t cd_status = 0;
+    std::int32_t cd_status1 = 0;
+    std::int32_t cd_cbread = 0;
+    CdLocation cd_pos{};
+    std::uint8_t cd_mode = 0;
+    std::uint8_t cd_com = 0;
+    std::uint8_t filter_file = 0;
+    std::uint8_t filter_channel = 0;
+    std::uint8_t flags = 0;
+    std::array<std::uint8_t, kCdSnapPadBytes> pad{};
+};
+
+constexpr std::uint8_t kCdFlagReading = 0x01U;
+constexpr std::uint8_t kCdFlagValid = 0x02U;
+constexpr std::uint8_t kCdFlagHasHeader = 0x04U;
+constexpr std::uint8_t kCdFlagConsumed = 0x08U;
+
+void SyncFromPsyqGlobals(CdDrive& drive) noexcept
+{
+    drive.SetSyncCallback(CD_cbsync);
+    drive.SetReadyCallback(CD_cbready);
+    drive.SetCbRead(CD_cbread);
+    drive.SetStatus(CD_status);
+    drive.SetStatus1(CD_status1);
+    drive.SetPos(CdLocation{
+        .minute = CD_pos.minute,
+        .second = CD_pos.second,
+        .sector = CD_pos.sector,
+        .track = CD_pos.track,
+    });
+    drive.SetMode(CD_mode);
+}
+
+void SyncToPsyqGlobals(const CdDrive& drive) noexcept
+{
+    CD_cbsync = drive.SyncCallback();
+    CD_cbready = drive.ReadyCallback();
+    CD_cbread = drive.CbRead();
+    CD_status = drive.Status();
+    CD_status1 = drive.Status1();
+    const CdLocation pos = drive.Pos();
+    CD_pos = CdlLOC{pos.minute, pos.second, pos.sector, pos.track};
+    CD_mode = drive.Mode();
+    CD_com = drive.Command();
+}
+
+void RaiseCdKernelEvent(std::uint32_t desc, std::uint32_t spec)
+{
+    Psyz_KernelRaise(desc, spec);
+}
+
+void FlushSpuCdRingShim()
+{
+    Psyz_SpuFlushCdRing();
+}
+
+CdDrive& ActiveCd()
+{
+    Console* console = ActiveConsole();
+    console->cd.SetXaDecoder(&console->xa);
+    return console->cd;
+}
+
+} // namespace
+
+std::uint32_t CdDrive::PosToLba(const CdLocation& pos) noexcept
+{
+    const std::uint32_t minute = FromBcd(pos.minute);
+    const std::uint32_t second = FromBcd(pos.second);
+    const std::uint32_t sector = FromBcd(pos.sector);
+    const std::uint32_t frames =
+        (((minute * kSecondsPerMinute) + second) * kFramesPerSecond) + sector;
+    return frames >= kLeadInFrames ? (frames - kLeadInFrames) : 0U;
+}
+
+void CdDrive::Reset()
+{
+    DiscSource* saved_source = m_source;
+    XaDecoder* saved_xa = m_xa;
+    const RaiseEventFn saved_raise = m_raise_event;
+    const FlushSpuFn saved_flush = m_flush_spu;
+    const bool saved_fast = m_fast_cd_load;
+    const std::uint32_t saved_begin = m_code_begin;
+    const std::uint32_t saved_end = m_code_end;
+    *this = CdDrive{};
+    m_source = saved_source;
+    m_xa = saved_xa;
+    m_raise_event = saved_raise;
+    m_flush_spu = saved_flush;
+    m_fast_cd_load = saved_fast;
+    m_code_begin = saved_begin;
+    m_code_end = saved_end;
+}
+
+void CdDrive::AttachDisc(DiscSource& source)
+{
+    m_source = &source;
+    m_has_header = false;
+    m_valid = false;
+    m_reading = false;
+}
+
+void CdDrive::InitInterrupts() noexcept
+{
+    m_cbready = nullptr;
+    m_cbsync = nullptr;
+    m_status1 = 0;
+    m_status = 0;
+}
+
+void CdDrive::CacheResult(const std::uint8_t* result, std::size_t size, int interrupt)
+{
+    m_last_result.fill(0);
+    size = std::min(size, m_last_result.size());
+    std::memcpy(m_last_result.data(), result, size);
+    m_last_result_size = size;
+    m_last_interrupt = interrupt;
+}
+
+void CdDrive::CopyLastResult(std::uint8_t* result, std::size_t size) const
+{
+    if (result != nullptr)
+    {
+        std::memcpy(result, m_last_result.data(), std::min(size, m_last_result.size()));
+    }
+}
+
+void CdDrive::StatusResult(std::uint8_t* result, int interrupt)
+{
+    std::array<std::uint8_t, kResultBytes> status{};
+    status[0] = static_cast<std::uint8_t>(m_status);
+    CacheResult(status.data(), kStatusResultBytes, interrupt);
+    if (result != nullptr)
+    {
+        std::memcpy(result, status.data(), kStatusResultBytes);
+    }
+}
+
+bool CdDrive::IsAdpcm() const noexcept
+{
+    const std::uint8_t submode = m_raw[kSubmodeOffset];
+    return (m_mode & kModeRt) != 0 && (submode & kSubmodeAudio) != 0 &&
+           (submode & kSubmodeRealtime) != 0;
+}
+
+bool CdDrive::PassesFilter() const noexcept
+{
+    return (m_mode & kModeFilter) == 0 ||
+           (m_raw[kFileOffset] == m_filter_file && m_raw[kChannelOffset] == m_filter_channel);
+}
+
+void CdDrive::FlushAudioBuffers() const
+{
+    if (m_xa != nullptr)
+    {
+        m_xa->Reset();
+    }
+    if (m_flush_spu != nullptr)
+    {
+        m_flush_spu();
+    }
+}
+
+void CdDrive::StartReading()
+{
+    m_lba = PosToLba(m_pos);
+    m_valid = false;
+    m_consumed = false;
+    m_getsector_calls = 0;
+    m_reading = true;
+    m_status |= kStatRead;
+    if ((m_mode & kModeRt) != 0)
+    {
+        FlushAudioBuffers();
+    }
+}
+
+void CdDrive::StopReading()
+{
+    m_reading = false;
+    m_valid = false;
+    m_consumed = false;
+    m_budget_num = 0;
+    m_status &= ~kStatRead;
+    FlushAudioBuffers();
+}
+
+void CdDrive::SeekToPosition()
+{
+    m_reading = false;
+    m_valid = false;
+    m_consumed = false;
+    m_getsector_calls = 0;
+    m_budget_num = 0;
+    m_status &= ~kStatRead;
+    m_lba = PosToLba(m_pos);
+    m_has_header = m_source != nullptr && m_source->ReadSector(m_lba, m_raw.data());
+}
+
+void CdDrive::GetLocLResult(std::uint8_t* result)
+{
+    std::array<std::uint8_t, kResultBytes> loc{};
+    if (m_has_header)
+    {
+        std::memcpy(loc.data(), m_raw.data() + kAddressOffset, kResultBytes);
+    }
+    else
+    {
+        const std::uint32_t frames = m_lba + kLeadInFrames;
+        loc[0] = ToBcd(frames / (kSecondsPerMinute * kFramesPerSecond));
+        loc[1] = ToBcd((frames / kFramesPerSecond) % kSecondsPerMinute);
+        loc[2] = ToBcd(frames % kFramesPerSecond);
+        loc[kLocModeOffset] = kMode2Form;
+        loc[kLocSubFileOffset] = m_filter_file;
+        loc[kLocSubChannelOffset] = m_filter_channel;
+    }
+    CacheResult(loc.data(), kResultBytes, kComplete);
+    if (result != nullptr)
+    {
+        std::memcpy(result, loc.data(), kResultBytes);
+    }
+}
+
+bool CdDrive::LoadSector()
+{
+    if (m_source == nullptr || !m_source->ReadSector(m_lba, m_raw.data()))
+    {
+        return false;
+    }
+    m_valid = true;
+    m_has_header = true;
+    m_consumed = false;
+    m_getsector_calls = 0;
+    return true;
+}
+
+bool CdDrive::StepSector()
+{
+    if (!m_valid && !LoadSector())
+    {
+        m_status |= kStatError;
+        m_budget_num = 0;
+        return false;
+    }
+    m_budget_num -= kVSyncRateNum;
+    if (IsAdpcm())
+    {
+        if (PassesFilter() && m_xa != nullptr)
+        {
+            m_xa->DecodeSector(m_raw.data());
+        }
+        m_valid = false;
+        ++m_lba;
+        return true;
+    }
+    if (m_cbready == nullptr)
+    {
+        m_budget_num = 0;
+        return false;
+    }
+    std::array<std::uint8_t, kResultBytes> result{};
+    result[0] = static_cast<std::uint8_t>(m_status);
+    m_cbready(static_cast<unsigned char>(kDataReady), result.data());
+    if (!m_consumed)
+    {
+        return false;
+    }
+    m_valid = false;
+    ++m_lba;
+    return true;
+}
+
+int CdDrive::ApplyParamCommand(std::uint8_t raw_command, const std::uint8_t* param,
+                               std::uint8_t* result)
+{
+    if (param == nullptr)
+    {
+        return kParamMissingError;
+    }
+    const auto command = static_cast<CdCommand>(raw_command);
+    if (command == CdCommand::SetLoc)
+    {
+        std::memcpy(&m_pos, param, sizeof(m_pos));
+    }
+    else if (command == CdCommand::SetFilter)
+    {
+        m_filter_file = param[0];
+        m_filter_channel = param[1];
+    }
+    else if (command == CdCommand::SetMode)
+    {
+        m_mode = *param;
+    }
+    StatusResult(result, kComplete);
+    return 0;
+}
+
+int CdDrive::ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param,
+                            std::uint8_t* result)
+{
+    m_com = raw_command;
+    const auto command = static_cast<CdCommand>(raw_command);
+    switch (command)
+    {
+    case CdCommand::SetLoc:
+    case CdCommand::SetFilter:
+    case CdCommand::SetMode:
+        return ApplyParamCommand(raw_command, param, result);
+    case CdCommand::ReadN:
+    case CdCommand::ReadS:
+        StartReading();
+        StatusResult(result, kComplete);
+        return 0;
+    case CdCommand::Stop:
+    case CdCommand::Pause:
+    case CdCommand::Reset:
+        StopReading();
+        StatusResult(result, kComplete);
+        return 0;
+    case CdCommand::Mute:
+    case CdCommand::Demute:
+        if (m_xa != nullptr)
+        {
+            m_xa->SetMute(command == CdCommand::Mute);
+        }
+        StatusResult(result, kComplete);
+        return 0;
+    case CdCommand::GetLocL:
+        GetLocLResult(result);
+        return 0;
+    case CdCommand::SeekL:
+    case CdCommand::SeekP:
+        SeekToPosition();
+        StatusResult(result, kComplete);
+        return 0;
+    case CdCommand::Nop:
+    case CdCommand::Standby:
+        StatusResult(result, kComplete);
+        return 0;
+    }
+    std::fprintf(stderr, "psx: CD command 0x%02X is not served\n", raw_command);
+    StatusResult(result, kComplete);
+    return 0;
+}
+
+int CdDrive::ControlWrite(std::uint8_t command, const std::uint8_t* param, std::uint8_t* result)
+{
+    const int status = ExecuteCommand(command, param, result);
+    if (status == 0 && m_cbsync != nullptr)
+    {
+        m_cbsync(static_cast<unsigned char>(m_last_interrupt), m_last_result.data());
+    }
+    if (m_raise_event != nullptr)
+    {
+        m_raise_event(kHwCdRom, kEvSpTrap);
+    }
+    return status;
+}
+
+int CdDrive::Sync(std::uint8_t* result) const
+{
+    CopyLastResult(result, m_last_result_size);
+    return m_last_interrupt;
+}
+
+int CdDrive::Ready(std::uint8_t* result) const
+{
+    if (!m_reading || !m_valid)
+    {
+        return kNoIntr;
+    }
+    if (result != nullptr)
+    {
+        result[0] = static_cast<std::uint8_t>(m_status);
+    }
+    return kDataReady;
+}
+
+int CdDrive::GetSector(void* destination, int words)
+{
+    const std::size_t bytes = static_cast<std::size_t>(words) * kWordBytes;
+    if (!m_valid || destination == nullptr)
+    {
+        return -1;
+    }
+    const std::size_t offset = m_getsector_calls == 0 ? kHeaderGetSize : kUserOffset;
+    if (offset + bytes > m_raw.size())
+    {
+        return -1;
+    }
+    std::memcpy(destination, m_raw.data() + offset, bytes);
+    ++m_getsector_calls;
+    if (offset == kUserOffset)
+    {
+        m_consumed = true;
+        m_getsector_calls = 0;
+    }
+    return 0;
+}
+
+int CdDrive::ReadSectors(int sectors, std::uint32_t* buffer, int mode) const
+{
+    if (sectors <= 0 || m_source == nullptr)
+    {
+        return 0;
+    }
+    std::size_t size = kSectorUserSize;
+    std::size_t offset = kUserOffset;
+    const auto bits = static_cast<std::uint8_t>(mode & (kModeSize0 | kModeSize1));
+    if (bits == kModeSize1)
+    {
+        size = kSectorWholeSize;
+        offset = kAddressOffset;
+    }
+    else if (bits != 0)
+    {
+        size = kSectorRawUserSize;
+    }
+    const std::uint32_t lba = PosToLba(m_pos);
+    auto* out = reinterpret_cast<std::uint8_t*>(buffer);
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    for (int i = 0; i < sectors; ++i)
+    {
+        if (!m_source->ReadSector(lba + static_cast<std::uint32_t>(i), raw.data()))
+        {
+            break;
+        }
+        std::memcpy(out + (static_cast<std::size_t>(i) * size), raw.data() + offset, size);
+    }
+    return 1;
+}
+
+int CdDrive::ReadSync(std::uint8_t* result) const
+{
+    CopyLastResult(result, m_last_result.size());
+    return 0;
+}
+
+int CdDrive::SetVolume(const CdAtvVolume& volume) const
+{
+    if (m_xa != nullptr)
+    {
+        m_xa->SetVolume({.left_to_left = volume.left_to_left,
+                         .left_to_right = volume.left_to_right,
+                         .right_to_right = volume.right_to_right,
+                         .right_to_left = volume.right_to_left});
+    }
+    return 0;
+}
+
+void CdDrive::DeliverFastSectors()
+{
+    for (std::size_t i = 0; i < kFastLoadSectorsPerVBlank && m_reading; ++i)
+    {
+        m_budget_num = kVSyncRateNum;
+        if (!StepSector())
+        {
+            return;
+        }
+    }
+    m_budget_num = 0;
+}
+
+void CdDrive::DeliverSectors()
+{
+    if (m_fast_cd_load && m_reading && (m_mode & kModeRt) == 0U)
+    {
+        DeliverFastSectors();
+        return;
+    }
+    const std::uint64_t rate =
+        (m_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors : kSingleSpeedSectors;
+    m_budget_num = std::min(m_budget_num + (rate * kVSyncRateDen), kMaxBudgetNum);
+    while (m_budget_num >= kVSyncRateNum && m_reading)
+    {
+        if (!StepSector())
+        {
+            return;
+        }
+    }
+    if (!m_reading)
+    {
+        m_budget_num = 0;
+    }
+}
+
+bool CdDrive::CaptureSnapshot(std::vector<std::uint8_t>& out) const
+{
+    CdSnapshotPod pod{};
+    pod.raw = m_raw;
+    pod.last_result = m_last_result;
+    pod.last_result_size = static_cast<std::uint32_t>(m_last_result_size);
+    pod.last_interrupt = static_cast<std::int32_t>(m_last_interrupt);
+    pod.lba = m_lba;
+    pod.getsector_calls = m_getsector_calls;
+    pod.budget_num = m_budget_num;
+    pod.cd_status = static_cast<std::int32_t>(m_status);
+    pod.cd_status1 = static_cast<std::int32_t>(m_status1);
+    pod.cd_cbread = static_cast<std::int32_t>(m_cbread);
+    pod.cd_pos = m_pos;
+    pod.cd_mode = m_mode;
+    pod.cd_com = m_com;
+    pod.filter_file = m_filter_file;
+    pod.filter_channel = m_filter_channel;
+    pod.flags = static_cast<std::uint8_t>(
+        (m_reading ? kCdFlagReading : 0U) | (m_valid ? kCdFlagValid : 0U) |
+        (m_has_header ? kCdFlagHasHeader : 0U) | (m_consumed ? kCdFlagConsumed : 0U));
+    out.clear();
+    out.resize(sizeof(pod));
+    std::memcpy(out.data(), &pod, sizeof(pod));
+    return true;
+}
+
+bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
+{
+    if (data.size() != sizeof(CdSnapshotPod))
+    {
+        return false;
+    }
+    CdSnapshotPod pod{};
+    std::memcpy(&pod, data.data(), sizeof(pod));
+    m_raw = pod.raw;
+    m_last_result = pod.last_result;
+    m_last_result_size = std::min<std::size_t>(pod.last_result_size, kResultBytes);
+    m_last_interrupt = static_cast<int>(pod.last_interrupt);
+    m_lba = pod.lba;
+    m_getsector_calls = pod.getsector_calls;
+    m_budget_num = pod.budget_num;
+    m_status = static_cast<int>(pod.cd_status);
+    m_status1 = static_cast<int>(pod.cd_status1);
+    m_cbread = static_cast<int>(pod.cd_cbread);
+    m_pos = pod.cd_pos;
+    m_mode = pod.cd_mode;
+    m_com = pod.cd_com;
+    m_filter_file = pod.filter_file;
+    m_filter_channel = pod.filter_channel;
+    m_reading = (pod.flags & kCdFlagReading) != 0U;
+    m_valid = (pod.flags & kCdFlagValid) != 0U;
+    m_has_header = (pod.flags & kCdFlagHasHeader) != 0U;
+    m_consumed = (pod.flags & kCdFlagConsumed) != 0U;
+    FlushAudioBuffers();
+    return true;
+}
+
 bool AttachDisc(DiscSource& source)
 {
-    s_source = &source;
-    AttachDiscDrive(source);
+    CdDrive& drive = ActiveCd();
+    drive.SetEventSink(&RaiseCdKernelEvent);
+    drive.SetSpuFlushSink(&FlushSpuCdRingShim);
+    drive.AttachDisc(source);
     return true;
 }
 
 DiscSource* AttachedDisc()
 {
-    return s_source;
+    return ActiveCd().AttachedDisc();
 }
 
 void RouteCodeBytes(std::uint32_t begin, std::uint32_t end)
 {
-    s_code_begin = begin;
-    s_code_end = end;
+    ActiveCd().RouteCodeBytes(begin, end);
 }
 
+void SetFastCdLoad(bool enabled)
+{
+    ActiveCd().SetFastCdLoad(enabled);
 }
+
+bool FastCdLoadEnabled()
+{
+    return ActiveCd().FastCdLoadEnabled();
+}
+
+void DeliverCdSectors()
+{
+    CdDrive& drive = ActiveCd();
+    SyncFromPsyqGlobals(drive);
+    drive.DeliverSectors();
+    SyncToPsyqGlobals(drive);
+}
+
+bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)
+{
+    CdDrive& drive = ActiveCd();
+    SyncFromPsyqGlobals(drive);
+    return drive.CaptureSnapshot(out);
+}
+
+bool RestoreCdSnapshot(std::span<const std::uint8_t> data)
+{
+    CdDrive& drive = ActiveCd();
+    drive.SetSpuFlushSink(&FlushSpuCdRingShim);
+    if (!drive.RestoreSnapshot(data))
+    {
+        return false;
+    }
+    SyncToPsyqGlobals(drive);
+    return true;
+}
+
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     int CdGetSector(void* madr, int size)
     {
+        const psx::CdDrive& drive = psx::ActiveConsole()->cd;
+        const std::uint32_t code_begin_cfg = drive.CodeBegin();
+        const std::uint32_t code_end_cfg = drive.CodeEnd();
         const std::uint32_t begin = psx::GuestAddress(madr);
-        const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * kWordBytes);
-        if (size <= 0 || std::cmp_greater(size, kSectorWords) || end <= s_code_begin ||
-            s_code_end <= begin)
+        const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * psx::kWordBytes);
+        if (size <= 0 || std::cmp_greater(size, psx::kSectorWords) || end <= code_begin_cfg ||
+            code_end_cfg <= begin)
         {
-            return psyz_CdGetSector(madr, size);
+            return psx::ActiveCd().GetSector(madr, size) == 0 ? 1 : 0;
         }
 
-        std::array<std::uint8_t, std::size_t{kSectorWords} * kWordBytes> sector{};
-        const int ok = psyz_CdGetSector(sector.data(), size);
-        const std::uint32_t code_begin = std::max(begin, s_code_begin);
-        const std::uint32_t code_end = std::min(end, s_code_end);
+        std::array<std::uint8_t, std::size_t{psx::kSectorWords} * psx::kWordBytes> sector{};
+        const int ok = psx::ActiveCd().GetSector(sector.data(), size) == 0 ? 1 : 0;
+        const std::uint32_t code_begin = std::max(begin, code_begin_cfg);
+        const std::uint32_t code_end = std::min(end, code_end_cfg);
         auto* ram = static_cast<std::uint8_t*>(madr);
         std::memcpy(ram, sector.data(), code_begin - begin);
         psx::SaveRetailCode(code_begin, sector.data() + (code_begin - begin),
@@ -92,19 +781,136 @@ extern "C"
 
     CdlFILE* CdSearchFile(CdlFILE* fp, char* name)
     {
-        const auto file = s_source != nullptr ? s_source->Find(name) : std::nullopt;
+        psx::DiscSource* source = psx::AttachedDisc();
+        const auto file = source != nullptr ? source->Find(name) : std::nullopt;
         if (!file)
         {
             return nullptr;
         }
-        const std::uint32_t frames = file->lba + kLeadInFrames;
-        fp->pos = {Bcd(frames / (kSecondsPerMinute * kFramesPerSecond)),
-                   Bcd(frames / kFramesPerSecond % kSecondsPerMinute),
-                   Bcd(frames % kFramesPerSecond), 0};
+        const std::uint32_t frames = file->lba + psx::kLeadInFrames;
+        fp->pos = {psx::ToBcd(frames / (psx::kSecondsPerMinute * psx::kFramesPerSecond)),
+                   psx::ToBcd(frames / psx::kFramesPerSecond % psx::kSecondsPerMinute),
+                   psx::ToBcd(frames % psx::kFramesPerSecond), 0};
         fp->size = file->size;
         std::strncpy(fp->name, name, sizeof(fp->name) - 1);
         fp->name[sizeof(fp->name) - 1] = 0;
         return fp;
+    }
+
+    int CD_sync(int mode, std::uint8_t* result)
+    {
+        (void)mode;
+        return psx::ActiveCd().Sync(result);
+    }
+
+    int CD_ready(int mode, std::uint8_t* result)
+    {
+        (void)mode;
+        psx::CdDrive& drive = psx::ActiveCd();
+        psx::SyncFromPsyqGlobals(drive);
+        return drive.Ready(result);
+    }
+
+    int CD_cw(std::uint8_t command, std::uint8_t* param, std::uint8_t* result, std::int32_t timeout)
+    {
+        (void)timeout;
+        psx::CdDrive& drive = psx::ActiveCd();
+        drive.SetEventSink(&psx::RaiseCdKernelEvent);
+        drive.SetSpuFlushSink(&psx::FlushSpuCdRingShim);
+        psx::SyncFromPsyqGlobals(drive);
+        const int status = drive.ControlWrite(command, param, result);
+        psx::SyncToPsyqGlobals(drive);
+        return status;
+    }
+
+    int CD_getsector(void* destination, int words)
+    {
+        return psx::ActiveCd().GetSector(destination, words);
+    }
+
+    int CD_getsector2(void* destination, int words)
+    {
+        (void)destination;
+        (void)words;
+        return 0;
+    }
+
+    int CD_datasync(int mode)
+    {
+        (void)mode;
+        return 0;
+    }
+
+    void CD_flush(void) {}
+
+    void CD_initintr(void)
+    {
+        psx::CdDrive& drive = psx::ActiveCd();
+        drive.InitInterrupts();
+        psx::SyncToPsyqGlobals(drive);
+    }
+
+    int CD_vol(CdlATV* volume)
+    {
+        return psx::ActiveCd().SetVolume({.left_to_left = volume->val0,
+                                          .left_to_right = volume->val1,
+                                          .right_to_right = volume->val2,
+                                          .right_to_left = volume->val3});
+    }
+
+    int CD_initvol(void)
+    {
+        CdlATV volume = {psx::kDefaultAtvVolume, 0, psx::kDefaultAtvVolume, 0};
+        if (Psyz_SpuRead(psx::kSpuMainVolumeCurrentLeft) == 0 &&
+            Psyz_SpuRead(psx::kSpuMainVolumeCurrentRight) == 0)
+        {
+            Psyz_SpuWrite(psx::kSpuMainVolumeLeft, psx::kSpuUnityVolume);
+            Psyz_SpuWrite(psx::kSpuMainVolumeRight, psx::kSpuUnityVolume);
+        }
+        Psyz_SpuWrite(psx::kSpuCdVolumeLeft, psx::kSpuUnityVolume);
+        Psyz_SpuWrite(psx::kSpuCdVolumeRight, psx::kSpuUnityVolume);
+        Psyz_SpuWrite(psx::kSpuControl, psx::kSpuControlOn);
+        return CD_vol(&volume);
+    }
+
+    int CD_init(void)
+    {
+        CD_com = 0;
+        CD_mode = 0;
+        CD_initintr();
+        psx::ActiveConsole()->events.ResetCallback();
+        CD_cw(static_cast<std::uint8_t>(psx::CdCommand::Nop), nullptr, nullptr, 0);
+        if (CD_cw(static_cast<std::uint8_t>(psx::CdCommand::Reset), nullptr, nullptr, 0) != 0 ||
+            CD_cw(static_cast<std::uint8_t>(psx::CdCommand::Demute), nullptr, nullptr, 0) != 0)
+        {
+            return -1;
+        }
+        return CD_sync(0, nullptr) == psx::kComplete ? 0 : -1;
+    }
+
+    int CdInit(void)
+    {
+        return CD_init() == 0 && CD_initvol() == 0 ? 1 : 0;
+    }
+
+    int CdReading(void)
+    {
+        return psx::ActiveCd().IsReading() ? 1 : 0;
+    }
+
+    void ExecCd(void) {}
+
+    int CdRead(int sectors, std::uint32_t* buffer, int mode)
+    {
+        psx::CdDrive& drive = psx::ActiveCd();
+        psx::SyncFromPsyqGlobals(drive);
+        return drive.ReadSectors(sectors, buffer, mode);
+    }
+
+    int CdReadSync(int mode, std::uint8_t* result)
+    {
+        (void)mode;
+        return psx::ActiveCd().ReadSync(result);
     }
 }
 // NOLINTEND(readability-identifier-naming)

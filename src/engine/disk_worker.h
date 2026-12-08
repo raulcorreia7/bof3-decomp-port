@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
-#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -47,24 +46,25 @@ private:
         std::function<void()> task{};
     };
 
-    void WorkerLoop(const std::stop_token& stop_token);
-    bool WaitForJobLocked(std::unique_lock<std::mutex>& lock, const std::stop_token& stop_token);
+    void WorkerLoop();
+    bool WaitForJobLocked(std::unique_lock<std::mutex>& lock);
     void PollWatchedFileLocked();
     static void ExecuteJob(const Job& job);
 
     mutable std::mutex m_mutex;
-    std::condition_variable_any m_cv;
+    std::condition_variable m_cv;
     std::condition_variable m_idle_cv;
     std::deque<Job> m_queue;
     bool m_in_flight = false;
     bool m_running = false;
+    std::atomic<bool> m_stop_requested{false};
 
     std::filesystem::path m_watch_path;
     std::filesystem::file_time_type m_watch_mtime{};
     bool m_watch_has_mtime = false;
     std::atomic<bool> m_watch_changed{false};
 
-    std::jthread m_thread;
+    std::thread m_thread;
 };
 
 [[nodiscard]] DiskWorker& SharedDiskWorker();

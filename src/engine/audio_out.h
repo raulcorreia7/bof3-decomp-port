@@ -1,12 +1,32 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 
 namespace engine
 {
 
-bool OpenAudioOut(const std::filesystem::path& wav);
+class AudioRecorder
+{
+public:
+    AudioRecorder() = default;
+    ~AudioRecorder();
 
-void CloseAudioOut();
+    AudioRecorder(const AudioRecorder&) = delete;
+    AudioRecorder& operator=(const AudioRecorder&) = delete;
 
-}
+    bool Open(const std::filesystem::path& wav);
+    void Close();
+
+private:
+    static void WriteAudioTap(const std::int16_t* samples, int frames, void* userdata);
+    void OnSamples(const std::int16_t* samples, int frames);
+    [[nodiscard]] std::uint32_t DataBytes() const noexcept;
+    void WriteHeader(std::uint32_t data_bytes);
+
+    std::ofstream m_file;
+    std::uint64_t m_frames_written = 0;
+};
+
+} // namespace engine

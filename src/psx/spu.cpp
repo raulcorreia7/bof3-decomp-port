@@ -1,6 +1,7 @@
 #include "psx/spu.h"
 
 #include "psx/cd_xa.h"
+#include "psx/console.h"
 
 #include <algorithm>
 #include <array>
@@ -389,7 +390,6 @@ struct SpuSnapshotPod
     SpuReverbState reverb{};
 };
 
-Spu s_global_spu;
 SpuWriteObserver s_write_observer = nullptr;
 
 }
@@ -1331,7 +1331,7 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
 
 Spu& GlobalSpu()
 {
-    return s_global_spu;
+    return ActiveConsole()->spu;
 }
 
 void SetGlobalSpuWriteObserver(SpuWriteObserver observer)

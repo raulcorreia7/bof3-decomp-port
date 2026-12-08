@@ -9,7 +9,6 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
-#include <stop_token>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -35,7 +34,8 @@ void DiskWorker::Start()
         return;
     }
     m_running = true;
-    m_thread = std::jthread([this](const std::stop_token& stop_token) { WorkerLoop(stop_token); });
+    m_stop_requested.store(false, std::memory_order_release);
+    m_thread = std::thread([this]() { WorkerLoop(); });
 }
 
 void DiskWorker::Shutdown()
@@ -48,11 +48,11 @@ void DiskWorker::Shutdown()
             return;
         }
         m_running = false;
+        m_stop_requested.store(true, std::memory_order_release);
     }
+    m_cv.notify_all();
     if (m_thread.joinable())
     {
-        m_thread.request_stop();
-        m_cv.notify_all();
         m_thread.join();
     }
 }
@@ -205,23 +205,25 @@ void DiskWorker::ExecuteJob(const Job& job)
     }
 }
 
-bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock,
-                                  const std::stop_token& stop_token)
+bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
 {
     while (m_queue.empty())
     {
-        if (stop_token.stop_requested())
+        if (m_stop_requested.load(std::memory_order_acquire))
         {
             return false;
         }
         if (m_watch_path.empty())
         {
-            m_cv.wait(lock, stop_token, [this]() { return !m_queue.empty(); });
+            m_cv.wait(
+                lock, [this]()
+                { return !m_queue.empty() || m_stop_requested.load(std::memory_order_acquire); });
             continue;
         }
-        (void)m_cv.wait_for(lock, stop_token, kWatchPollInterval,
-                            [this]() { return !m_queue.empty(); });
-        if (!stop_token.stop_requested())
+        (void)m_cv.wait_for(
+            lock, kWatchPollInterval, [this]()
+            { return !m_queue.empty() || m_stop_requested.load(std::memory_order_acquire); });
+        if (!m_stop_requested.load(std::memory_order_acquire))
         {
             PollWatchedFileLocked();
         }
@@ -229,10 +231,10 @@ bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock,
     return true;
 }
 
-void DiskWorker::WorkerLoop(const std::stop_token& stop_token)
+void DiskWorker::WorkerLoop()
 {
     std::unique_lock lock(m_mutex);
-    while (WaitForJobLocked(lock, stop_token))
+    while (WaitForJobLocked(lock))
     {
         Job job = std::move(m_queue.front());
         m_queue.pop_front();

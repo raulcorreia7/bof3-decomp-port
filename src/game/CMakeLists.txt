@@ -1,10 +1,10 @@
-# Breath of Fire III game layer: USA descriptor, EMI loader, and decomp code target.
+# Breath of Fire III game layer: game descriptor, EMI loader, and decomp code target.
 if(BOF3_HAS_SDL)
     add_library(
         bof3_game
         STATIC
+        bof3_game.cpp
         emi_loader.cpp
-        usa_game.cpp
     )
     target_sources(
         bof3_game
@@ -12,8 +12,8 @@ if(BOF3_HAS_SDL)
             FILE_SET HEADERS
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES
+                bof3_game.h
                 emi_loader.h
-                usa_game.h
     )
     target_link_libraries(
         bof3_game

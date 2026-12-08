@@ -3,12 +3,12 @@
 #include "psx/backend.h"
 
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/save_states.h"
 #include "engine/ui_theme.h"
 #include <imgui.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,21 +23,8 @@ namespace engine
 
 struct RuntimeMetrics
 {
-    static constexpr std::size_t kHistorySize = 128U;
-
-    std::array<float, kHistorySize> frame_ms{};
-    std::array<float, kHistorySize> sim_ms{};
-    std::array<float, kHistorySize> gpu_ms{};
-    std::size_t head = 0;
-    std::size_t count = 0;
-
-    float display_fps = 0.0F;
-    float sim_vblanks_per_sec = 0.0F;
-    float frame_avg_ms = 0.0F;
-    float frame_p99_ms = 0.0F;
-    float sim_avg_ms = 0.0F;
-    float gpu_avg_ms = 0.0F;
-    float present_ms = 0.0F;
+    const MetricsTracker* tracker = nullptr;
+    MetricsSummary summary{};
 
     psx::AudioStats audio{};
     std::uint32_t internal_res = 1U;
@@ -53,14 +40,11 @@ struct RuntimeMetrics
     bool input_gamepad = false;
     int connected_gamepads = 0;
     float gamepad_poll_us = 0.0F;
-    std::string active_overlay;
 
     float rewind_used_mb = 0.0F;
     float rewind_budget_mb = 0.0F;
     float rewind_seconds = 0.0F;
     std::size_t rewind_frames = 0U;
-
-    void PushFrame(float frame, float sim, float gpu, float present, float sim_rate);
 };
 
 struct RebindState
@@ -136,4 +120,8 @@ void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hu
 
 void DrawPausedPill(const UiFonts& fonts);
 
-}
+void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);
+void DrawAudioLatencyGraph(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);
+void DrawStageBudgetBar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsSummary& summary);
+
+} // namespace engine

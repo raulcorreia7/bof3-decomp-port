@@ -10,7 +10,9 @@ class DiscSource;
 
 namespace engine
 {
+struct ImageFunction;
 class OverlayRegistry;
+struct ProgramImage;
 }
 
 namespace bof3
@@ -30,9 +32,31 @@ struct EmiLoaderBindings
     void (*load_compressed)() = nullptr;
 };
 
+class EmiLoader
+{
+public:
+    bool Install(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+                 const EmiLoaderBindings& bindings);
+    void RebindHandlers();
+    void OnLoadToRam();
+    void OnLoadCompressed();
+
+    static EmiLoader* Active() noexcept;
+    static EmiLoader* SetActive(EmiLoader* loader) noexcept;
+
+private:
+    void ForgetClamped(std::uint32_t destination, std::uint32_t size) const;
+
+    engine::OverlayRegistry* m_registry = nullptr;
+    EmiLoaderBindings m_bindings{};
+    const engine::ProgramImage* m_entry_image = nullptr;
+    const engine::ProgramImage* m_exe_image = nullptr;
+    const engine::ImageFunction* m_copy_fn = nullptr;
+};
+
 void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::DiscSource& disc);
 bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::DiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void RebindEmiHandlers();
 
-}
+} // namespace bof3

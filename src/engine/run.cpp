@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
@@ -14,6 +15,7 @@
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_registry.h"
@@ -155,23 +157,44 @@ struct Session
     InputScript script;
     long frame = 0;
     long vsyncs = 0;
+
+    psx::Console console;
+    MetricsTracker metrics;
+    InputManager input;
+    WindowController window;
+    AudioRecorder audio_out;
+    SpuLogger spu_log;
+    SessionObserver observer;
+    OverlayController overlay;
 };
 
 Session* s_session = nullptr;
 
 void Shutdown(int status, const char* why)
 {
-    CloseOverlay();
+    if (s_session != nullptr)
+    {
+        s_session->overlay.Close();
+    }
     psx::ShutdownKernel();
-    CloseInputState();
+    if (s_session != nullptr)
+    {
+        s_session->input.Close();
+    }
     psx::SetMemCardWriteSink(nullptr);
     SharedDiskWorker().Shutdown();
-    FlushWindowState();
-    CloseAudioOut();
-    CloseSpuLog();
+    if (s_session != nullptr)
+    {
+        s_session->window.Flush();
+        s_session->audio_out.Close();
+        s_session->spu_log.Close();
+    }
     psx::ShutdownPlatform();
     psx::ReportStubs();
-    ObserveWriteReport(status, why);
+    if (s_session != nullptr)
+    {
+        s_session->observer.WriteReport(status, why);
+    }
     core::Log::Close();
     std::fflush(nullptr);
 }
@@ -233,20 +256,19 @@ Pads ScriptInput(const Session& app)
     return {.port1 = SampleInputScript(app.script, app.frame, app.vsyncs)};
 }
 
-Pads AfterVBlank(const VBlankStep& step, float frame_ms, float sim_ms, float gpu_ms,
-                 float present_ms, float sim_rate)
+Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample)
 {
-    s_session->vsyncs = static_cast<long>(step.vsync);
-    s_session->frame = step.frame;
-    PollWindowState();
-    const RouterOutput router = PollInputRouter();
-    OverlayAfterVBlank(router, step.presented, frame_ms, sim_ms, gpu_ms, present_ms, sim_rate);
+    app.vsyncs = static_cast<long>(step.vsync);
+    app.frame = step.frame;
+    app.window.Poll();
+    const RouterOutput router = app.input.PollRouter();
+    app.overlay.AfterVBlank(router, step.presented, sample);
     Pads pads{.port1 = router.game_pad};
-    AdvanceSpuLog();
+    app.spu_log.Advance();
     if (step.presented)
     {
-        ObserveOnFrame();
-        long& frames_left = s_session->options.dump_after;
+        app.observer.OnFrame();
+        long& frames_left = app.options.dump_after;
         if (frames_left > 0)
         {
             --frames_left;
@@ -256,13 +278,13 @@ Pads AfterVBlank(const VBlankStep& step, float frame_ms, float sim_ms, float gpu
             }
         }
     }
-    if (s_session->options.soak_seed != 0)
+    if (app.options.soak_seed != 0)
     {
-        pads = SoakInput(*s_session);
+        pads = SoakInput(app);
     }
-    else if (!s_session->options.input_script.empty())
+    else if (!app.options.input_script.empty())
     {
-        pads = ScriptInput(*s_session);
+        pads = ScriptInput(app);
     }
     return pads;
 }
@@ -484,24 +506,27 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
                 return SharedDiskWorker().EnqueueAtomicWrite(
                     path, std::vector<std::uint8_t>(data.begin(), data.end()));
             });
-        InstallWindowState(app.settings_file, app.settings.window_width,
+        app.window.Install(app.settings_file, app.settings.window_width,
                            app.settings.window_height);
-        InstallInputState(app.settings_file);
+        app.input.Install(app.settings_file);
         psx::InitAudio();
-        InstallOverlay(OverlayConfig{
+        app.overlay.Install(OverlayConfig{
             .game = app.game,
             .machine = &machine,
             .disc = &disc,
             .settings = &app.settings,
+            .metrics = &app.metrics,
+            .input = &app.input,
+            .window = &app.window,
             .settings_file = app.settings_file,
             .save_dir = app.save_dir,
         });
     }
-    if (!app.options.audio_out.empty() && !OpenAudioOut(app.options.audio_out))
+    if (!app.options.audio_out.empty() && !app.audio_out.Open(app.options.audio_out))
     {
         return false;
     }
-    if (!app.options.spu_log.empty() && !OpenSpuLog(app.options.spu_log))
+    if (!app.options.spu_log.empty() && !app.spu_log.Open(app.options.spu_log))
     {
         return false;
     }
@@ -558,9 +583,8 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
                     std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
-void RunGameUncapped(Machine& machine, std::chrono::steady_clock::time_point started)
+void RunGameUncapped(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
-    constexpr float kMsPerSec = 1000.0F;
     Pads pads;
     bool first_frame = true;
     auto prev_frame_tp = std::chrono::steady_clock::now();
@@ -578,11 +602,24 @@ void RunGameUncapped(Machine& machine, std::chrono::steady_clock::time_point sta
         const auto step_ms = static_cast<float>(
             std::chrono::duration<double, std::milli>(after_tp - sim_start).count());
         prev_frame_tp = after_tp;
-        const auto gpu_ms = static_cast<float>(psx::GetVideoStats().draw_time_ms);
+        const psx::VideoStats vs = psx::GetVideoStats();
+        const psx::AudioStats as = psx::GetAudioStats();
+        const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
         const float present_ms = std::max(0.0F, total_ms - gpu_ms);
         const float sim_ms = std::max(0.0F, step_ms - present_ms);
-        const float sim_rate = total_ms > 0.0F ? (kMsPerSec / total_ms) : 0.0F;
-        pads = AfterVBlank(step, total_ms, sim_ms, gpu_ms, present_ms, sim_rate);
+        const FrameSample sample{
+            .total_ms = total_ms,
+            .sim_ms = sim_ms,
+            .gpu_ms = gpu_ms,
+            .present_ms = present_ms,
+            .audio_fill_ms = as.ring_fill_ms,
+            .spu_pull_us = as.spu_pull_us,
+            .vblanks = 1U,
+            .gpu_batches = vs.gpu_batches,
+            .gpu_tris = vs.gpu_triangles,
+            .gpu_hazards = vs.gpu_hazard_flushes,
+        };
+        pads = AfterVBlank(app, step, sample);
         LogFirstFrame(first_frame, step.presented, started);
     }
 }
@@ -605,7 +642,7 @@ void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool unc
     }
 }
 
-unsigned PlanPacedVBlanks(FrameClock& clock, bool uncapped_ff,
+unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
                           std::chrono::steady_clock::time_point sim_start,
                           std::chrono::steady_clock::time_point prev_frame_tp, StepPlan& plan)
 {
@@ -613,9 +650,9 @@ unsigned PlanPacedVBlanks(FrameClock& clock, bool uncapped_ff,
     if (uncapped_ff)
     {
         clock.Reset();
-        return OverlayFastForwardSteps();
+        return app.overlay.FastForwardSteps();
     }
-    const unsigned ff_speed = OverlayFastForwardSteps();
+    const unsigned ff_speed = app.overlay.FastForwardSteps();
     clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
     const auto dt_ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(sim_start - prev_frame_tp).count();
@@ -623,38 +660,46 @@ unsigned PlanPacedVBlanks(FrameClock& clock, bool uncapped_ff,
     return plan.vblanks;
 }
 
-float SmoothSimRate(float prev, unsigned vblanks, float total_ms)
+FrameSample CaptureFrameSample(float total_ms, float sim_ms, float present_ms, unsigned vblanks)
 {
-    constexpr float kMsPerSec = 1000.0F;
-    constexpr float kSimRateAlpha = 0.2F;
-    const float inst =
-        total_ms > 0.0F ? (static_cast<float>(vblanks) * kMsPerSec / total_ms) : 0.0F;
-    return prev <= 0.0F ? inst : (((1.0F - kSimRateAlpha) * prev) + (kSimRateAlpha * inst));
+    const psx::VideoStats vs = psx::GetVideoStats();
+    const psx::AudioStats as = psx::GetAudioStats();
+    return FrameSample{
+        .total_ms = total_ms,
+        .sim_ms = sim_ms,
+        .gpu_ms = static_cast<float>(vs.draw_time_ms),
+        .present_ms = present_ms,
+        .audio_fill_ms = as.ring_fill_ms,
+        .spu_pull_us = as.spu_pull_us,
+        .vblanks = vblanks,
+        .gpu_batches = vs.gpu_batches,
+        .gpu_tris = vs.gpu_triangles,
+        .gpu_hazards = vs.gpu_hazard_flushes,
+    };
 }
 
-void RunGamePaced(Machine& machine, std::chrono::steady_clock::time_point started)
+void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     Pads pads;
     bool first_frame = true;
-    float smooth_sim_rate = 0.0F;
     auto prev_frame_tp = std::chrono::steady_clock::now();
     while (!psx::QuitRequested())
     {
-        if (OverlayIsPaused())
+        if (app.overlay.IsPaused())
         {
             clock.SetPaused(true);
             clock.Reset();
-            StepOverlayPaused();
+            app.overlay.StepPaused();
             prev_frame_tp = std::chrono::steady_clock::now();
             continue;
         }
         clock.SetPaused(false);
-        const bool uncapped_ff = OverlayIsUncappedFastForward();
+        const bool uncapped_ff = app.overlay.IsUncappedFastForward();
         const auto sim_start = std::chrono::steady_clock::now();
         StepPlan plan{};
         const unsigned vblanks =
-            PlanPacedVBlanks(clock, uncapped_ff, sim_start, prev_frame_tp, plan);
+            PlanPacedVBlanks(app, clock, uncapped_ff, sim_start, prev_frame_tp, plan);
         const VBlankStep step = StepBatch(machine, pads, vblanks, false);
         if (!step.running)
         {
@@ -668,27 +713,26 @@ void RunGamePaced(Machine& machine, std::chrono::steady_clock::time_point starte
             std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
         const auto sim_ms = static_cast<float>(
             std::chrono::duration<double, std::milli>(present_start - sim_start).count());
-        const auto gpu_ms = static_cast<float>(psx::GetVideoStats().draw_time_ms);
         const auto present_ms = static_cast<float>(
             std::chrono::duration<double, std::milli>(after_tp - present_start).count());
         prev_frame_tp = after_tp;
-        smooth_sim_rate = SmoothSimRate(smooth_sim_rate, vblanks, total_ms);
         VBlankStep display_step = step;
         display_step.presented = true;
-        pads = AfterVBlank(display_step, total_ms, sim_ms, gpu_ms, present_ms, smooth_sim_rate);
+        pads = AfterVBlank(app, display_step,
+                           CaptureFrameSample(total_ms, sim_ms, present_ms, vblanks));
         LogFirstFrame(first_frame, step.presented, started);
     }
 }
 
-void RunGame(Machine& machine, std::chrono::steady_clock::time_point started)
+void RunGame(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
-    if (Windowed(s_session->options))
+    if (Windowed(app.options))
     {
-        RunGamePaced(machine, started);
+        RunGamePaced(app, machine, started);
     }
     else
     {
-        RunGameUncapped(machine, started);
+        RunGameUncapped(app, machine, started);
     }
 }
 
@@ -724,33 +768,55 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
-    RunGame(*machine, started);
+    RunGame(app, *machine, started);
     Shutdown(0, "the game returned");
     return 0;
 }
+
+class ScopedSessionGuard
+{
+public:
+    explicit ScopedSessionGuard(Session& session)
+        : m_prev_console(psx::SetActiveConsole(&session.console))
+    {
+        s_session = &session;
+    }
+
+    ~ScopedSessionGuard()
+    {
+        s_session = nullptr;
+        psx::SetActiveConsole(m_prev_console);
+    }
+
+    ScopedSessionGuard(const ScopedSessionGuard&) = delete;
+    ScopedSessionGuard& operator=(const ScopedSessionGuard&) = delete;
+
+private:
+    psx::Console* m_prev_console = nullptr;
+};
 
 }
 
 int Run(int argc, char** argv, const Game& game)
 {
     const auto started = std::chrono::steady_clock::now();
-    static Session s_app{};
-    s_app.game = &game;
-    s_app.options = ParseOptions(argc, argv);
-    if (s_app.options.help || s_app.options.help_all)
+    auto app = std::make_unique<Session>();
+    app->game = &game;
+    app->options = ParseOptions(argc, argv);
+    if (app->options.help || app->options.help_all)
     {
-        std::fputs(HelpText(s_app.options.help_all, game).c_str(), stdout);
+        std::fputs(HelpText(app->options.help_all, game).c_str(), stdout);
         return 0;
     }
-    s_app.soak_state = static_cast<std::uint32_t>(s_app.options.soak_seed);
-    s_session = &s_app;
-    if (!LoadInputScript(s_app))
+    app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
+    const ScopedSessionGuard guard(*app);
+    if (!LoadInputScript(*app))
     {
         return kUsageExitCode;
     }
     InstallSdlLog();
-    ObserveStart(s_app.options, game.overlays);
-    return RunSession(s_app, started);
+    app->observer.Start(app->options, game.overlays, &app->audio_out);
+    return RunSession(*app, started);
 }
 
 }

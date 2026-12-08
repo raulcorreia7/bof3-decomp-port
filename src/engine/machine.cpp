@@ -175,6 +175,8 @@ struct SnapshotScratch
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     std::vector<std::uint8_t> spu;
+    std::vector<std::uint8_t> cd;
+    std::vector<std::uint8_t> vsync;
     psx::SnapshotWriter writer;
 };
 
@@ -219,12 +221,19 @@ template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
             return err;
         }
     }
-    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkCd, psx::CaptureCdSnapshot());
-        err != psx::SnapshotError::Ok)
+    if (psx::CaptureCdSnapshot(s_snap_scratch.cd))
     {
-        return err;
+        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkCd, s_snap_scratch.cd);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
     }
-    return sink.AddChunk(psx::kChunkKernel, psx::CaptureVSyncSnapshot());
+    if (!psx::CaptureVSyncSnapshot(s_snap_scratch.vsync))
+    {
+        return psx::SnapshotError::InvalidPayload;
+    }
+    return sink.AddChunk(psx::kChunkKernel, s_snap_scratch.vsync);
 }
 
 void RestoreHardwareChunks(const psx::SnapshotArchive& archive)

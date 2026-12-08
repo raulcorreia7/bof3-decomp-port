@@ -5,6 +5,6 @@
 namespace bof3
 {
 
-[[nodiscard]] const engine::Game& UsaGame();
+[[nodiscard]] const engine::Game& GameDescriptor();
 
 }

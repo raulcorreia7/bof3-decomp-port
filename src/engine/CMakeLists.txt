@@ -2,6 +2,7 @@ set(_engine_sources
     disk_worker.cpp
     frame_clock.cpp
     keybindings.cpp
+    metrics.cpp
     options.cpp
     overlay_registry.cpp
     save_states.cpp
@@ -13,6 +14,7 @@ set(_engine_headers
     game.h
     images.h
     keybindings.h
+    metrics.h
     options.h
     overlay_registry.h
     save_states.h

@@ -1,4 +1,4 @@
-#include "game/usa_game.h"
+#include "game/bof3_game.h"
 
 #include "engine/game.h"
 #include "engine/images.h"
@@ -54,9 +54,9 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-void TestUsaGameDescriptor()
+void TestGameDescriptor()
 {
-    const engine::Game& game = bof3::UsaGame();
+    const engine::Game& game = bof3::GameDescriptor();
     CHECK(game.title == "Breath of Fire III");
     CHECK(game.short_name == "BOF III");
     CHECK(game.serial == "SLUS-00422");
@@ -74,7 +74,7 @@ void TestUsaGameDescriptor()
 
 int main()
 {
-    bof3::test::TestUsaGameDescriptor();
+    bof3::test::TestGameDescriptor();
     if (bof3::test::g_failures != 0)
     {
         return 1;

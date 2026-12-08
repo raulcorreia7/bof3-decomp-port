@@ -1,4 +1,4 @@
-#include "game/usa_game.h"
+#include "game/bof3_game.h"
 
 #include "game/emi_loader.h"
 
@@ -38,15 +38,15 @@ namespace bof3
 {
 namespace
 {
-constexpr std::size_t kUsaEmiSlotCount = 887;
-constexpr std::uint32_t kUsaLogoMovieSectors = 1155;
+constexpr std::size_t kEmiSlotCount = 887;
+constexpr std::uint32_t kLogoMovieSectors = 1155;
 
-bool OnBootUsa(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
+bool OnBoot(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
 {
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,
-        .slot_count = kUsaEmiSlotCount,
+        .slot_count = kEmiSlotCount,
         .bytes_left = &g_EmiBytesLeft,
         .load_arg = &g_EmiLoadArg,
         .first_word = &g_EmiFirstWord,
@@ -58,7 +58,7 @@ bool OnBootUsa(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
     return InstallEmiLoader(overlays, disc, bindings);
 }
 
-void UsaMain()
+void RunMain()
 {
     const auto begin = reinterpret_cast<std::uintptr_t>(&g_SysStartupReturn);
     const auto end = reinterpret_cast<std::uintptr_t>(&D_80190C60);
@@ -71,9 +71,10 @@ void UsaMain()
 
 }
 
-const engine::Game& UsaGame()
+const engine::Game& GameDescriptor()
 {
-    static const engine::Game s_usa_game{
+    // NOLINTNEXTLINE(readability-identifier-naming)
+    static const engine::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
         .serial = "SLUS-00422",
@@ -82,12 +83,12 @@ const engine::Game& UsaGame()
         .config_name = "bof3",
         .is_pal = false,
         .logo_movie_path = "LOGO/CAPCOM30.STR",
-        .logo_movie_sectors = kUsaLogoMovieSectors,
+        .logo_movie_sectors = kLogoMovieSectors,
         .overlays = generated::kProgramImages,
-        .on_boot = &OnBootUsa,
-        .main = &UsaMain,
+        .on_boot = &OnBoot,
+        .main = &RunMain,
     };
-    return s_usa_game;
+    return kGame;
 }
 
 }

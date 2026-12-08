@@ -1,14 +1,32 @@
 #pragma once
 
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 
 namespace engine
 {
 
-bool OpenSpuLog(const std::filesystem::path& file);
+class SpuLogger
+{
+public:
+    SpuLogger() = default;
+    ~SpuLogger();
 
-void AdvanceSpuLog();
+    SpuLogger(const SpuLogger&) = delete;
+    SpuLogger& operator=(const SpuLogger&) = delete;
 
-void CloseSpuLog();
+    bool Open(const std::filesystem::path& file);
 
-}
+    void Advance() noexcept { ++m_frame; }
+
+    void Close();
+
+private:
+    static void OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value);
+
+    std::FILE* m_log = nullptr;
+    std::uint64_t m_frame = 0;
+};
+
+} // namespace engine

@@ -252,9 +252,11 @@ void ReadVideoAudioGameplay(const toml::table& table, Settings& out)
     out.dither_mode = ParseChoice(table["video"]["dither"], kDitherNames, 0);
     out.vsync_mode = ParseChoice(table["video"]["vsync"], kVsyncNames, 0);
     out.show_fps = table["video"]["show_fps"].value_or(false);
+    constexpr std::int64_t kMaxMetricsHudMode = 3;
     if (const auto hud_mode = table["video"]["metrics_hud_mode"].value<std::int64_t>())
     {
-        out.metrics_hud_mode = static_cast<int>(std::clamp<std::int64_t>(*hud_mode, 0, 2));
+        out.metrics_hud_mode =
+            static_cast<int>(std::clamp<std::int64_t>(*hud_mode, 0, kMaxMetricsHudMode));
     }
     else
     {
@@ -515,9 +517,10 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
             video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
             video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
             video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
+            constexpr int kMaxHudMode = 3;
             const int hud_mode = (settings.metrics_hud_mode == 0 && settings.show_fps)
                                      ? 1
-                                     : std::clamp(settings.metrics_hud_mode, 0, 2);
+                                     : std::clamp(settings.metrics_hud_mode, 0, kMaxHudMode);
             video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
             video.insert_or_assign("show_fps", hud_mode > 0);
             video.insert_or_assign("debug_vram", settings.debug_vram);

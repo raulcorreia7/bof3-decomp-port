@@ -29,40 +29,19 @@ namespace engine
 {
 namespace
 {
-constexpr std::size_t kMaxGamepads = 4U;
 constexpr float kAxisMax = 32767.0F;
 constexpr float kNsPerUs = 1000.0F;
 
-using KeyChord = Chord<SDL_Scancode>;
+using KeyChord = Chord<int>;
 
-struct ConnectedPad
-{
-    SDL_JoystickID id = 0;
-    SDL_Gamepad* pad = nullptr;
-    std::string name;
-};
+InputManager* s_active_input = nullptr;
 
-struct InputState
-{
-    std::filesystem::path file;
-    bool active = false;
-    Keybindings current_bindings = DefaultKeybindings();
-    std::array<std::vector<KeyChord>, kInputActionCount> key_chords{};
-    std::array<ConnectedPad, kMaxGamepads> pads{};
-    std::size_t pad_count = 0U;
-    float last_pad_poll_us = 0.0F;
-    InputRouter router;
-    psx::OverlaySdlEventFn prev_event_cb = nullptr;
-};
-
-InputState s_input;
-
-SDL_Scancode ResolveKeyName(std::string_view name)
+int ResolveKeyName(std::string_view name)
 {
     const std::string lower = core::LowerAscii(core::TrimAscii(name));
     if (lower.empty() || lower == "none" || lower == "unbound")
     {
-        return SDL_SCANCODE_UNKNOWN;
+        return static_cast<int>(SDL_SCANCODE_UNKNOWN);
     }
 
     static constexpr struct
@@ -85,121 +64,16 @@ SDL_Scancode ResolveKeyName(std::string_view name)
     {
         if (entry.alias == lower)
         {
-            return entry.code;
+            return static_cast<int>(entry.code);
         }
     }
     const std::string owned(core::TrimAscii(name));
-    return SDL_GetScancodeFromName(owned.c_str());
+    return static_cast<int>(SDL_GetScancodeFromName(owned.c_str()));
 }
 
-void CompileBindings(const Keybindings& bindings)
+bool ScancodeDown(int raw_code, const bool* state, int key_count)
 {
-    s_input.current_bindings = bindings;
-    CompileChords(
-        bindings.keys, SDL_SCANCODE_UNKNOWN, ResolveKeyName,
-        [](const std::string& name)
-        {
-            core::Log::Warn(
-                "input", "\"{}\" in [input.keys] is not a key name; that binding is ignored", name);
-        },
-        s_input.key_chords);
-    s_input.router.Configure(bindings);
-}
-
-void LoadOrReload(bool log_reload)
-{
-    Keybindings parsed;
-    std::string error;
-    if (!LoadKeybindingsFile(s_input.file, parsed, error))
-    {
-        core::Log::Warn("input", "cannot read \"{}\": {}; keeping the previous key bindings",
-                        s_input.file.string(), error);
-        return;
-    }
-    CompileBindings(parsed);
-    if (log_reload)
-    {
-        core::Log::Info("input", "reloaded the input bindings from \"{}\"", s_input.file.string());
-    }
-}
-
-void MaybeReloadFile()
-{
-    if (s_input.file.empty() || !SharedDiskWorker().ConsumeWatchedFileChanged())
-    {
-        return;
-    }
-    LoadOrReload(true);
-}
-
-void AddGamepad(SDL_JoystickID id)
-{
-    for (std::size_t i = 0; i < s_input.pad_count; ++i)
-    {
-        if (s_input.pads[i].id == id)
-        {
-            return;
-        }
-    }
-    if (s_input.pad_count >= kMaxGamepads)
-    {
-        core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected",
-                        static_cast<unsigned>(id), kMaxGamepads);
-        return;
-    }
-    SDL_Gamepad* pad = SDL_OpenGamepad(id);
-    if (pad == nullptr)
-    {
-        core::Log::Warn("input", "cannot open gamepad {}", static_cast<unsigned>(id));
-        return;
-    }
-    const char* raw_name = SDL_GetGamepadName(pad);
-    std::string name = raw_name != nullptr ? raw_name : "Gamepad";
-    core::Log::Info("input", "gamepad connected: \"{}\"", name);
-    s_input.pads[s_input.pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
-}
-
-void RemoveGamepad(SDL_JoystickID id)
-{
-    for (std::size_t i = 0; i < s_input.pad_count; ++i)
-    {
-        if (s_input.pads[i].id != id)
-        {
-            continue;
-        }
-        core::Log::Info("input", "gamepad disconnected: \"{}\"", s_input.pads[i].name);
-        SDL_CloseGamepad(s_input.pads[i].pad);
-        for (std::size_t j = i + 1U; j < s_input.pad_count; ++j)
-        {
-            s_input.pads[j - 1U] = std::move(s_input.pads[j]);
-        }
-        s_input.pads[--s_input.pad_count] = ConnectedPad{};
-        return;
-    }
-}
-
-void OnSdlEvent(const SDL_Event* event)
-{
-    if (s_input.prev_event_cb != nullptr)
-    {
-        s_input.prev_event_cb(event);
-    }
-    if (!s_input.active || event == nullptr)
-    {
-        return;
-    }
-    if (event->type == SDL_EVENT_GAMEPAD_ADDED)
-    {
-        AddGamepad(event->gdevice.which);
-    }
-    else if (event->type == SDL_EVENT_GAMEPAD_REMOVED)
-    {
-        RemoveGamepad(event->gdevice.which);
-    }
-}
-
-bool ScancodeDown(SDL_Scancode code, const bool* state, int key_count)
-{
+    const auto code = static_cast<SDL_Scancode>(raw_code);
     const auto check = [state, key_count](SDL_Scancode sc)
     {
         const auto idx = static_cast<int>(sc);
@@ -226,62 +100,14 @@ bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
     {
         return false;
     }
-    return std::ranges::all_of(chord.tokens, [state, key_count](SDL_Scancode code)
+    return std::ranges::all_of(chord.tokens, [state, key_count](int code)
                                { return ScancodeDown(code, state, key_count); });
 }
 
-bool KeyChordBlocked(const KeyChord& chord, const std::vector<SDL_Scancode>& hidden)
+bool KeyChordBlocked(const KeyChord& chord, const std::vector<int>& hidden)
 {
-    return std::ranges::any_of(chord.tokens, [&hidden](SDL_Scancode code)
+    return std::ranges::any_of(chord.tokens, [&hidden](int code)
                                { return std::ranges::find(hidden, code) != hidden.end(); });
-}
-
-std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
-                                       std::vector<SDL_Scancode>& hidden)
-{
-    std::uint32_t mask = 0;
-    for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
-    {
-        for (const KeyChord& chord : s_input.key_chords[i])
-        {
-            if (!KeyChordPressed(chord, state, key_count))
-            {
-                continue;
-            }
-            mask |= (1U << i);
-            if (chord.tokens.size() >= 2U)
-            {
-                hidden.insert(hidden.end(), chord.tokens.begin(), chord.tokens.end());
-            }
-        }
-    }
-    return mask;
-}
-
-std::uint32_t ReadKeyboardActions()
-{
-    int key_count = 0;
-    const bool* state = SDL_GetKeyboardState(&key_count);
-    if (state == nullptr || key_count <= 0)
-    {
-        return 0;
-    }
-    std::vector<SDL_Scancode> hidden;
-    std::uint32_t mask = ReadShellKeyboardActions(state, key_count, hidden);
-    for (std::size_t i = 0; i < kPadButtonCount; ++i)
-    {
-        const bool pressed = std::ranges::any_of(
-            s_input.key_chords[i],
-            [state, key_count, &hidden](const KeyChord& chord)
-            {
-                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
-            });
-        if (pressed)
-        {
-            mask |= (1U << i);
-        }
-    }
-    return mask;
 }
 
 float NormalizeAxis(Sint16 raw)
@@ -340,30 +166,199 @@ void MergeGamepad(SDL_Gamepad* pad, PadDeviceState& out)
         out.right_trigger, NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
 }
 
-PadDeviceState ReadGamepadState()
+} // namespace
+
+InputManager::~InputManager()
+{
+    Close();
+}
+
+InputManager* InputManager::Active() noexcept
+{
+    return s_active_input;
+}
+
+void InputManager::CompileBindings(const Keybindings& bindings)
+{
+    m_current_bindings = bindings;
+    CompileChords(
+        bindings.keys, static_cast<int>(SDL_SCANCODE_UNKNOWN), ResolveKeyName,
+        [](const std::string& name)
+        {
+            core::Log::Warn(
+                "input", "\"{}\" in [input.keys] is not a key name; that binding is ignored", name);
+        },
+        m_key_chords);
+    m_router.Configure(bindings);
+}
+
+void InputManager::LoadOrReload(bool log_reload)
+{
+    Keybindings parsed;
+    std::string error;
+    if (!LoadKeybindingsFile(m_file, parsed, error))
+    {
+        core::Log::Warn("input", "cannot read \"{}\": {}; keeping the previous key bindings",
+                        m_file.string(), error);
+        return;
+    }
+    CompileBindings(parsed);
+    if (log_reload)
+    {
+        core::Log::Info("input", "reloaded the input bindings from \"{}\"", m_file.string());
+    }
+}
+
+void InputManager::MaybeReloadFile()
+{
+    if (m_file.empty() || !SharedDiskWorker().ConsumeWatchedFileChanged())
+    {
+        return;
+    }
+    LoadOrReload(true);
+}
+
+void InputManager::AddGamepad(std::uint32_t id)
+{
+    for (std::size_t i = 0; i < m_pad_count; ++i)
+    {
+        if (m_pads[i].id == id)
+        {
+            return;
+        }
+    }
+    if (m_pad_count >= kMaxGamepads)
+    {
+        core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected", id, kMaxGamepads);
+        return;
+    }
+    SDL_Gamepad* pad = SDL_OpenGamepad(static_cast<SDL_JoystickID>(id));
+    if (pad == nullptr)
+    {
+        core::Log::Warn("input", "cannot open gamepad {}", id);
+        return;
+    }
+    const char* raw_name = SDL_GetGamepadName(pad);
+    std::string name = raw_name != nullptr ? raw_name : "Gamepad";
+    core::Log::Info("input", "gamepad connected: \"{}\"", name);
+    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
+}
+
+void InputManager::RemoveGamepad(std::uint32_t id)
+{
+    for (std::size_t i = 0; i < m_pad_count; ++i)
+    {
+        if (m_pads[i].id != id)
+        {
+            continue;
+        }
+        core::Log::Info("input", "gamepad disconnected: \"{}\"", m_pads[i].name);
+        SDL_CloseGamepad(m_pads[i].pad);
+        for (std::size_t j = i + 1U; j < m_pad_count; ++j)
+        {
+            m_pads[j - 1U] = std::move(m_pads[j]);
+        }
+        m_pads[--m_pad_count] = ConnectedPad{};
+        return;
+    }
+}
+
+void InputManager::OnSdlEvent(const SDL_Event* event)
+{
+    InputManager* self = s_active_input;
+    if (self == nullptr)
+    {
+        return;
+    }
+    if (self->m_prev_event_cb != nullptr)
+    {
+        self->m_prev_event_cb(event);
+    }
+    if (!self->m_active || event == nullptr)
+    {
+        return;
+    }
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED)
+    {
+        self->AddGamepad(static_cast<std::uint32_t>(event->gdevice.which));
+    }
+    else if (event->type == SDL_EVENT_GAMEPAD_REMOVED)
+    {
+        self->RemoveGamepad(static_cast<std::uint32_t>(event->gdevice.which));
+    }
+}
+
+std::uint32_t InputManager::ReadShellKeyboardActions(const bool* state, int key_count,
+                                                     std::vector<int>& hidden) const
+{
+    std::uint32_t mask = 0;
+    for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
+    {
+        for (const KeyChord& chord : m_key_chords[i])
+        {
+            if (!KeyChordPressed(chord, state, key_count))
+            {
+                continue;
+            }
+            mask |= (1U << i);
+            if (chord.tokens.size() >= 2U)
+            {
+                hidden.insert(hidden.end(), chord.tokens.begin(), chord.tokens.end());
+            }
+        }
+    }
+    return mask;
+}
+
+std::uint32_t InputManager::ReadKeyboardActions() const
+{
+    int key_count = 0;
+    const bool* state = SDL_GetKeyboardState(&key_count);
+    if (state == nullptr || key_count <= 0)
+    {
+        return 0;
+    }
+    std::vector<int> hidden;
+    std::uint32_t mask = ReadShellKeyboardActions(state, key_count, hidden);
+    for (std::size_t i = 0; i < kPadButtonCount; ++i)
+    {
+        const bool pressed = std::ranges::any_of(
+            m_key_chords[i],
+            [state, key_count, &hidden](const KeyChord& chord)
+            {
+                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
+            });
+        if (pressed)
+        {
+            mask |= (1U << i);
+        }
+    }
+    return mask;
+}
+
+PadDeviceState InputManager::ReadGamepadState()
 {
     const std::uint64_t t0 = SDL_GetTicksNS();
     PadDeviceState out;
-    for (std::size_t i = 0; i < s_input.pad_count; ++i)
+    for (std::size_t i = 0; i < m_pad_count; ++i)
     {
-        const ConnectedPad& entry = s_input.pads[i];
+        const ConnectedPad& entry = m_pads[i];
         if (entry.pad != nullptr && SDL_GamepadConnected(entry.pad))
         {
             MergeGamepad(entry.pad, out);
         }
     }
     const std::uint64_t t1 = SDL_GetTicksNS();
-    s_input.last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
+    m_last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
     return out;
 }
 
-}
-
-void InstallInputState(std::filesystem::path file)
+void InputManager::Install(std::filesystem::path file)
 {
-    CloseInputState();
-    s_input.file = std::move(file);
-    s_input.active = true;
+    Close();
+    m_file = std::move(file);
+    m_active = true;
+    s_active_input = this;
     CompileBindings(DefaultKeybindings());
 
     if (!SDL_WasInit(SDL_INIT_GAMEPAD))
@@ -378,64 +373,68 @@ void InstallInputState(std::filesystem::path file)
     {
         for (int i = 0; i < count; ++i)
         {
-            AddGamepad(ids[i]);
+            AddGamepad(static_cast<std::uint32_t>(ids[i]));
         }
         SDL_free(ids);
     }
-    s_input.prev_event_cb = psx::SetOverlaySdlEventCallback(OnSdlEvent);
+    m_prev_event_cb = psx::SetOverlaySdlEventCallback(&InputManager::OnSdlEvent);
 
-    if (s_input.file.empty())
+    if (m_file.empty())
     {
         SharedDiskWorker().WatchFile({});
         return;
     }
     LoadOrReload(false);
-    SharedDiskWorker().WatchFile(s_input.file);
+    SharedDiskWorker().WatchFile(m_file);
 }
 
-void CloseInputState()
+void InputManager::Close()
 {
-    SharedDiskWorker().WatchFile({});
-    for (std::size_t i = 0; i < s_input.pad_count; ++i)
+    if (s_active_input == this)
     {
-        if (s_input.pads[i].pad != nullptr)
-        {
-            SDL_CloseGamepad(s_input.pads[i].pad);
-        }
-        s_input.pads[i] = ConnectedPad{};
+        SharedDiskWorker().WatchFile({});
+        s_active_input = nullptr;
     }
-    s_input.pad_count = 0U;
-    s_input.last_pad_poll_us = 0.0F;
-    s_input.active = false;
+    for (std::size_t i = 0; i < m_pad_count; ++i)
+    {
+        if (m_pads[i].pad != nullptr)
+        {
+            SDL_CloseGamepad(m_pads[i].pad);
+        }
+        m_pads[i] = ConnectedPad{};
+    }
+    m_pad_count = 0U;
+    m_last_pad_poll_us = 0.0F;
+    m_active = false;
 }
 
-void SetInputLayer(InputLayer layer)
+void InputManager::SetLayer(InputLayer layer)
 {
-    s_input.router.SetLayer(layer);
+    m_router.SetLayer(layer);
 }
 
-Keybindings CurrentKeybindings()
+const Keybindings& InputManager::CurrentBindings() const noexcept
 {
-    return s_input.current_bindings;
+    return m_current_bindings;
 }
 
-void ApplyKeybindings(const Keybindings& bindings)
+void InputManager::ApplyBindings(const Keybindings& bindings)
 {
     CompileBindings(bindings);
     SharedDiskWorker().SyncWatchedFile();
 }
 
-PadDeviceState CurrentGamepadState()
+PadDeviceState InputManager::GamepadState()
 {
-    return s_input.active ? ReadGamepadState() : PadDeviceState{};
+    return m_active ? ReadGamepadState() : PadDeviceState{};
 }
 
-int ConnectedGamepadCount()
+int InputManager::ConnectedGamepadCount() const
 {
     int count = 0;
-    for (std::size_t i = 0; i < s_input.pad_count; ++i)
+    for (std::size_t i = 0; i < m_pad_count; ++i)
     {
-        if (s_input.pads[i].pad != nullptr && SDL_GamepadConnected(s_input.pads[i].pad))
+        if (m_pads[i].pad != nullptr && SDL_GamepadConnected(m_pads[i].pad))
         {
             ++count;
         }
@@ -443,19 +442,66 @@ int ConnectedGamepadCount()
     return count;
 }
 
-float LastGamepadPollUs()
+RouterOutput InputManager::PollRouter()
 {
-    return s_input.last_pad_poll_us;
-}
-
-RouterOutput PollInputRouter()
-{
-    if (!s_input.active)
+    if (!m_active)
     {
         return RouterOutput{};
     }
     MaybeReloadFile();
-    return s_input.router.Update(ReadKeyboardActions(), ReadGamepadState());
+    return m_router.Update(ReadKeyboardActions(), ReadGamepadState());
 }
 
+void SetInputLayer(InputLayer layer)
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        input->SetLayer(layer);
+    }
 }
+
+Keybindings CurrentKeybindings()
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        return input->CurrentBindings();
+    }
+    return DefaultKeybindings();
+}
+
+void ApplyKeybindings(const Keybindings& bindings)
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        input->ApplyBindings(bindings);
+    }
+}
+
+PadDeviceState CurrentGamepadState()
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        return input->GamepadState();
+    }
+    return PadDeviceState{};
+}
+
+int ConnectedGamepadCount()
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        return input->ConnectedGamepadCount();
+    }
+    return 0;
+}
+
+float LastGamepadPollUs()
+{
+    if (InputManager* input = InputManager::Active())
+    {
+        return input->LastGamepadPollUs();
+    }
+    return 0.0F;
+}
+
+} // namespace engine

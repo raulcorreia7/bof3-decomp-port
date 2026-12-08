@@ -37,6 +37,7 @@ set(_psx_headers
     gfx_arena.h
     memcard.h
     override_disc.h
+    pad_bits.h
     snapshot.h
     spu.h
     vsync.h

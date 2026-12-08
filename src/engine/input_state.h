@@ -78,6 +78,7 @@ private:
     std::array<std::vector<Chord<int>>, kInputActionCount> m_key_chords{};
     std::array<ConnectedPad, kMaxGamepads> m_pads{};
     std::size_t m_pad_count = 0U;
+    PadDeviceState m_last_pad_state{};
     float m_last_pad_poll_us = 0.0F;
     InputRouter m_router;
     psx::OverlaySdlEventFn m_prev_event_cb = nullptr;

@@ -1,5 +1,6 @@
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
+#include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
 #include "core/endian.h"
@@ -577,7 +578,9 @@ void CheckKeybindings()
     CHECK(defaults.pad[static_cast<std::size_t>(PadButton::Cross)] ==
           std::vector<std::string>{"south"});
     CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Menu)] ==
-          (std::vector<std::string>{"guide", "left_stick+right_stick"}));
+          std::vector<std::string>{"left_stick+right_stick"});
+    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Help)] ==
+          std::vector<std::string>{"back+start"});
 
     Keybindings custom;
     std::string error;
@@ -613,7 +616,7 @@ void CheckKeybindings()
 std::uint16_t Ps1Bit(PadButton button)
 {
     const auto raw = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(button));
-    return static_cast<std::uint16_t>((raw >> 8U) | (raw << 8U));
+    return psx::PadBit::FromPsyqMask(raw);
 }
 
 void CheckStickAndTriggerRouting()
@@ -647,11 +650,11 @@ void CheckChordsAndLayers()
 {
     InputRouter router;
     PadDeviceState pad;
-    pad.buttons[static_cast<std::size_t>(PadToken::Guide)] = true;
+    pad.buttons[static_cast<std::size_t>(PadToken::Back)] = true;
     pad.buttons[static_cast<std::size_t>(PadToken::Start)] = true;
     const RouterOutput help = router.Update(0, pad);
     CHECK((help.shell_triggers & (1U << static_cast<std::size_t>(InputAction::Help))) != 0U);
-    CHECK((help.game_pad & Ps1Bit(PadButton::Start)) == 0U);
+    CHECK((help.game_pad & (Ps1Bit(PadButton::Start) | Ps1Bit(PadButton::Select))) == 0U);
 
     CHECK(router.Update(0, PadDeviceState{}).game_pad == 0U);
     pad = PadDeviceState{};
@@ -659,13 +662,14 @@ void CheckChordsAndLayers()
     pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
     const RouterOutput menu = router.Update(0, pad);
     CHECK((menu.shell_triggers & (1U << static_cast<std::size_t>(InputAction::Menu))) != 0U);
-    CHECK(menu.game_pad == 0U);
+    CHECK(!menu.radial_held && menu.game_pad == 0U);
 
     pad = PadDeviceState{};
     pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
     pad.right_x = 0.90F;
     const RouterOutput radial = router.Update(0, pad);
-    CHECK(radial.radial_held && (radial.game_pad & Ps1Bit(PadButton::R1)) == 0U);
+    CHECK(radial.radial_held &&
+          (radial.game_pad & (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::R3))) == 0U);
 
     router.SetLayer(InputLayer::Overlay);
     pad = PadDeviceState{};

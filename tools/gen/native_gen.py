@@ -104,6 +104,29 @@ RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {
             "#define SCRATCH_AT(type, off) SP_PTR(type, off)",
         ),
     ],
+    "src/engine/area/map/area_sprite_draw.c": [
+        (
+            "#define SPAD_CURSOR     ((Actor*)SPAD_CURSOR_REF)\n"
+            "#define SPAD_CURSOR_REF (scratch_base = (u8*)SP(0u), *((void* volatile*)(scratch_base + 0x44u)))",
+            "#define SPAD_CURSOR     SELF(Actor)",
+        ),
+    ],
+    "src/engine/area/map/area_draw_parts.c": [
+        (
+            "                    difference = 0x7FEFC000;\n"
+            "                    base       = raw_row * 0x38 + (uptr)table;\n"
+            "                    cell       = (s16*)((table_column * 2) + base);\n"
+            "                    /* FAKE: Preserve wrapped-index order. */\n"
+            "                    FAKE_BARRIER();\n"
+            "                    record_index = g_AreaMapBundle.cell_record_offset;\n"
+            "                    difference += record;\n"
+            "                    difference -= record_index * 4;",
+            "                    base         = raw_row * 0x38 + (uptr)table;\n"
+            "                    cell         = (s16*)((table_column * 2) + base);\n"
+            "                    record_index = g_AreaMapBundle.cell_record_offset;\n"
+            "                    difference   = (s32)(record - AREA_MAP_BYTES) - record_index * 4;",
+        ),
+    ],
     "src/engine/area/map/area_scene_draw.c": [
         (
             "D_80147D0C[panel].depth     = *(s32*)(obj + 0x60) | WORD_SIGN_BIT;",
@@ -118,7 +141,138 @@ RESIDENT_SOURCE_PATCHES: dict[str, list[tuple[str, str]]] = {
             "if ((*(s32*)&D_80147D08[row].z) < 0) {",
         ),
     ],
+    "src/overlays/title/game/01/title_update_start_button.c": [
+        (
+            "    u16* busy       = (u16*)(front_gate - 0xF3);\n"
+            "    u16* state      = (u16*)(front_gate - 0x23);\n"
+            "    u16* timer      = (u16*)(front_gate - 0x13);",
+            "    u16* busy       = (u16*)&g_SysThreads[0].state;\n"
+            "    u16* state      = (u16*)&g_UITitleState;\n"
+            "    u16* timer      = &g_UITitleTimer;",
+        ),
+    ],
+    "src/overlays/menu/start/08/menu_name_entry_screen.c": [
+        (
+            "g_NameEntryCommandLabels[row]",
+            '((u8* const[]){(u8*)"OK", (u8*)"Del", (u8*)"Next", (u8*)"Back", (u8*)"", (u8*)"", (u8*)""})[row]',
+        ),
+        (
+            "g_NameEntryGridDot",
+            '(u8*)">"',
+        ),
+    ],
+    "src/engine/state/scene/scene_setup_party.c": [
+        (
+            "lists   = GAME_TILE_RUN(g_GameAreaId)->party_setups;",
+            "lists   = ((AreaLoad*)g_AreaLoads[g_GameAreaId])->scripts_14;",
+        ),
+    ],
+    "src/engine/actor/motion/actor_route_request.c": [
+        (
+            "    TileRuns* entry;\n",
+            "    AreaLoad* entry;\n",
+        ),
+        (
+            "    entry = GAME_TILE_RUN(g_GameArea.area_id);\n"
+            "    index = entry->last_run;\n"
+            "    run   = entry->runs;",
+            "    entry = (AreaLoad*)g_AreaLoads[g_GameArea.area_id];\n"
+            "    index = (s8)entry->pad_31;\n"
+            "    run   = (TileRun*)entry->unk_2C;",
+        ),
+    ],
 }
+
+# scena00/00/scene_frame.c packs Callback arrays and byte tables into static Scene00Tables
+# D_801FC980_Tables; on 64-bit, Callback elements grow 4->8 bytes so sub-views must bind via C
+# field expressions rather than 32-bit byte offsets (reported to bof3-decomp PR D7).
+SCENA00_STATIC_TABLE_BINDINGS: list[tuple[str, int, str, str]] = [
+    ("D_801FC9FC", 0x801FC9FC, "&D_801FC980_Tables.unk_7C[0]", "sizeof(D_801FC980_Tables.unk_7C)"),
+    (
+        "g_SceneActorModeHandlers",
+        0x801FC980,
+        "&D_801FC980_Tables.handlers_00[0]",
+        "sizeof(D_801FC980_Tables.handlers_00)",
+    ),
+    (
+        "g_SceneActorStepHandlers",
+        0x801FC988,
+        "&D_801FC980_Tables.handlers_00[2]",
+        "sizeof(D_801FC980_Tables.handlers_00) - (2u * sizeof(Callback))",
+    ),
+    (
+        "g_SceneFuseStepHandlers",
+        0x801FC99C,
+        "&D_801FC980_Tables.handlers_00[7]",
+        "4u * sizeof(Callback)",
+    ),
+    (
+        "g_SceneBladesStepHandlers",
+        0x801FC9AC,
+        "&D_801FC980_Tables.handlers_00[11]",
+        "10u * sizeof(Callback)",
+    ),
+    (
+        "g_SceneSteamModeHandlers",
+        0x801FC9D4,
+        "&D_801FC980_Tables.handlers_00[21]",
+        "5u * sizeof(Callback)",
+    ),
+    (
+        "g_SceneSteamOffsetX",
+        0x801FC9E8,
+        "&D_801FC980_Tables.unk_68",
+        "sizeof(D_801FC980_Tables.unk_68)",
+    ),
+    (
+        "g_SceneSteamOffsetY",
+        0x801FC9E9,
+        "&D_801FC980_Tables.unk_69",
+        "sizeof(D_801FC980_Tables.unk_69)",
+    ),
+    (
+        "g_SceneSteamDriftY",
+        0x801FC9EC,
+        "&D_801FC980_Tables.unk_6C[0]",
+        "sizeof(D_801FC980_Tables.unk_6C)",
+    ),
+    (
+        "g_SceneFrameHandlers",
+        0x801FCA10,
+        "&D_801FC980_Tables.handlers_90[0]",
+        "sizeof(D_801FC980_Tables.handlers_90)",
+    ),
+    (
+        "g_SceneStateHandlers",
+        0x801FCA1C,
+        "&D_801FC980_Tables.handlers_90[3]",
+        "sizeof(D_801FC980_Tables.handlers_90) - (3u * sizeof(Callback))",
+    ),
+    (
+        "g_SceneQuakeOffsets",
+        0x801FCA4C,
+        "&D_801FC980_Tables.table_CC[0]",
+        "sizeof(D_801FC980_Tables.table_CC)",
+    ),
+    (
+        "g_SceneWhelpRoomSteps",
+        0x801FCA5C,
+        "&D_801FC980_Tables.table_DC[0]",
+        "sizeof(D_801FC980_Tables.table_DC)",
+    ),
+    (
+        "g_SceneCagePadActive",
+        0x801FCA64,
+        "&D_801FC980_Tables.pairs[0][0]",
+        "sizeof(D_801FC980_Tables.pairs)",
+    ),
+    (
+        "g_SceneCagePadDirs",
+        0x801FCA65,
+        "&D_801FC980_Tables.pairs[0][1]",
+        "sizeof(D_801FC980_Tables.pairs) - 1u",
+    ),
+]
 
 
 def write_resident_addr_wrappers(
@@ -137,13 +291,20 @@ def write_resident_addr_wrappers(
             continue
         patches = RESIDENT_SOURCE_PATCHES.get(u["key"])
         if patches is not None:
-            src_text = Path(file_overrides.get(u["file"], u["file"])).read_text()
+            orig = u["file"]
+            src_text = Path(orig).read_text()
             for old, new in patches:
                 assert old in src_text, f"Missing expected patch target in {u['key']}: {old}"
                 src_text = src_text.replace(old, new)
             wrap_path = wrap_dir / f"res_{stem}.c"
             write_if_changed(wrap_path, src_text)
-            file_overrides[u["file"]] = wrap_path.as_posix()
+            prev_override = file_overrides.get(orig)
+            if prev_override is not None:
+                prev_text = Path(prev_override).read_text()
+                assert orig in prev_text, f"Cannot compose wrapper {prev_override} with {orig}"
+                write_if_changed(Path(prev_override), prev_text.replace(orig, wrap_path.as_posix()))
+            else:
+                file_overrides[orig] = wrap_path.as_posix()
             continue
         spec = RESIDENT_ADDR_MACRO_WRAPS.get(u["key"])
         if spec is None:
@@ -476,7 +637,7 @@ def write_overlay_prefix_headers(
 
 _AREA_IMG_RE = re.compile(r"^emi/world\d+/area(\d+)/")
 _SCENA_IMG_RE = re.compile(r"^emi/scenario/scena(\d{2})/00$")
-_PTR_TABLE_TYPE_RE = re.compile(r"\b(?:Callback|SceneActorCallback|ScenarioCallbacks)\b|\*\s*$")
+_PTR_TABLE_TYPE_RE = re.compile(r"\b\w*Callback\b|\bScenarioCallbacks\b|\*\s*$")
 
 
 def _scan_area_load_slots(decomp: Path) -> dict[int, tuple[str, int]]:
@@ -506,7 +667,7 @@ def _scan_scenario_table_slots(decomp: Path) -> dict[int, list[tuple[str, int]]]
     txt = COMMENT_RE.sub(" ", path.read_text(errors="replace"))
     out: dict[int, list[tuple[str, int]]] = defaultdict(list)
     seen: dict[int, set[str]] = defaultdict(set)
-    for tbl in ("D_801CD4C0", "D_801CD510"):
+    for tbl in ("D_801CD4C0", "D_801CD510", "g_ScenarioHandlers"):
         m = re.search(rf"\b{tbl}\[20\]\s*=\s*\{{(.*?)\}};", txt, re.S)
         if not m:
             continue
@@ -690,11 +851,12 @@ def _emit_static_wrapper_file(
     found_bindings: list[tuple[str, str, int]],
     meta_entry: dict,
     exported: set[str],
+    expr_bindings: list[tuple[str, int, str, str]] = (),
 ) -> None:
     lines = [
         "/* Generated by tools/gen.py; never edit. Exports static overlay entry points and window data. */",
     ]
-    if found_bindings:
+    if found_bindings or expr_bindings:
         lines.append("#include <stddef.h>")
     lines.append(f'#include "{src_path.as_posix()}"')
     for fn in found_static:
@@ -721,6 +883,12 @@ def _emit_static_wrapper_file(
                 f"? ((sizeof({var_name}) - {off}) <= 0x200u ? (sizeof({var_name}) - {off}) : 0x200u) "
                 f": 0u;"
             )
+    for slot_sym, _addr, ptr_expr, sz_expr in expr_bindings:
+        dptr_sym = f"{pref}dptr_{slot_sym}"
+        dsz_sym = f"{pref}dsz_{slot_sym}"
+        meta_entry["window_bindings"].append([slot_sym, dptr_sym, dsz_sym])
+        lines.append(f"const void* const {dptr_sym} = (const void*)({ptr_expr});")
+        lines.append(f"const size_t {dsz_sym} = ({sz_expr}) <= 0x200u ? ({sz_expr}) : 0x200u;")
     write_if_changed(wrap_path, "\n".join(lines) + "\n")
 
 
@@ -751,7 +919,18 @@ def write_static_fn_wrappers(
         exact_targets = exact_data_by_img.get(img, [])
         area_target = area_slot_by_img.get(img)
         scena_targets = scena_interior_by_img.get(img, [])
-        if not wanted and not exact_targets and area_target is None and not scena_targets:
+        expr_bindings = (
+            SCENA00_STATIC_TABLE_BINDINGS
+            if u.get("key") == "src/overlays/scenario/scena00/00/scene_frame.c"
+            else ()
+        )
+        if (
+            not wanted
+            and not exact_targets
+            and area_target is None
+            and not scena_targets
+            and not expr_bindings
+        ):
             continue
         src_path = Path(u["file"])
         raw = _read_with_inc_c(src_path, decomp_src or src_path.parent, set())
@@ -760,7 +939,11 @@ def write_static_fn_wrappers(
         found_bindings = _find_tu_window_bindings(
             txt, exact_targets, area_target, scena_targets, bound_slots_by_img[img]
         )
-        if not found_static and not found_bindings:
+        if expr_bindings:
+            expr_syms = {s for s, _, _, _ in expr_bindings}
+            found_bindings = [b for b in found_bindings if b[0] not in expr_syms]
+            bound_slots_by_img[img].update(expr_syms)
+        if not found_static and not found_bindings and not expr_bindings:
             continue
         pref = ov_meta[img]["prefix"]
         wrap_path = wrap_dir / f"{pref}{idx}_{src_path.stem}.c"
@@ -772,6 +955,7 @@ def write_static_fn_wrappers(
             found_bindings,
             ov_meta[img],
             exported_by_img[img],
+            expr_bindings,
         )
         file_overrides[u["file"]] = wrap_path.as_posix()
 
@@ -1116,6 +1300,7 @@ def _emit_file_sub_alias_wrapper(
     alias_dir: Path,
     sym_prefix: str,
     file_idx: int,
+    df_raw: str = "",
 ) -> str | None:
     ov_pref = "" if is_resident else overlay_prefix(img)
     lines = [
@@ -1140,7 +1325,12 @@ def _emit_file_sub_alias_wrapper(
             continue
         if sym in emitted_sub_syms:
             continue
-        rhs = f"{p}{actual_parent}" if off == 0 else f"{p}{actual_parent} + 0x{off:X}"
+        emit_off = (
+            off * 2
+            if off > 0 and off % 4 == 0 and df_raw and _is_pointer_table_decl(df_raw, parent_name)
+            else off
+        )
+        rhs = f"{p}{actual_parent}" if emit_off == 0 else f"{p}{actual_parent} + 0x{emit_off:X}"
         if (is_local_static or parent_name in df_statics) and actual_parent not in kept_statics:
             kept_statics.add(actual_parent)
             lines.append(
@@ -1149,7 +1339,7 @@ def _emit_file_sub_alias_wrapper(
             )
         emitted_sub_syms.add(sym)
         emitted_any = True
-        lines.extend(_format_alias_asm(sym, rhs, off, sym_prefix, is_global=True))
+        lines.extend(_format_alias_asm(sym, rhs, emit_off, sym_prefix, is_global=True))
         emitted_meta[sym] = {
             "image": img,
             "file": df.as_posix(),
@@ -1192,15 +1382,47 @@ def _match_sub_aliases(
     return per_file
 
 
+def _scan_data_named_code_ptrs(decomp: Path) -> dict[str, tuple[int, str, str]]:
+    """Find D_801* externs cast to callback pointers in g_SceneObjects / g_AreaCellDrawHandlers."""
+    out: dict[str, tuple[int, str, str]] = {}
+    specs = (
+        (
+            "src/engine/game/00/data.c",
+            r"\(\s*SceneActorCallback\s*\)\s*&\s*(D_(801[CEFD][0-9A-F]{4}))\b",
+            "void",
+            "void* a0, void* a1",
+        ),
+        (
+            "src/engine/slus/actor_owner_run_data_2.c",
+            r"\(\s*CellDrawCallback\s*\)\s*&\s*(D_(801[CEFD][0-9A-F]{4}))\b",
+            "void",
+            "u8* a0, s32 a1, s32 a2",
+        ),
+    )
+    for rel, pat, ret, params in specs:
+        path = decomp / rel
+        if not path.is_file():
+            continue
+        txt = path.read_text(errors="replace")
+        for m in re.finditer(pat, txt):
+            addr = int(m[2], 16)
+            if addr >= 0x801CE400:
+                out[m[1]] = (addr, ret, params)
+    return out
+
+
 def _scan_window_slot_syms(decomp: Path) -> dict[str, int]:
+    code_ptrs = _scan_data_named_code_ptrs(decomp)
     slots: dict[str, int] = {}
     for rel in ("src/engine/slus/actor_owner_run_data_2.c", "src/engine/game/00/data.c"):
         for m in re.finditer(
             r"\bD_(801[CEFD][0-9A-F]{4})\b", (decomp / rel).read_text(errors="replace")
         ):
             addr = int(m[1], 16)
-            if addr >= 0x801CE400:
+            if addr >= 0x801CE400 and m[0] not in code_ptrs:
                 slots[m[0]] = addr
+    for slot_sym, addr, _, _ in SCENA00_STATIC_TABLE_BINDINGS:
+        slots[slot_sym] = addr
     return slots
 
 
@@ -1239,6 +1461,7 @@ def write_sub_alias_wrappers(
         | {f for info in all_ov_meta.values() for f in info.get("unprefixed_funcs", [])}
         | {f for info in all_ov_meta.values() for f in info.get("funcs", [])}
         | set(_scan_window_slot_syms(decomp))
+        | set(_scan_data_named_code_ptrs(decomp))
     )
 
     emitted_sub_syms: set[str] = set()
@@ -1287,6 +1510,7 @@ def write_sub_alias_wrappers(
                 alias_dir,
                 sym_prefix,
                 file_idx,
+                file_raws.get(df, ""),
             )
             if wrap is not None:
                 file_overrides[df.as_posix()] = wrap
@@ -1717,6 +1941,11 @@ def _emit_overlay_windows_and_trampolines(
         ):
             del tramp_syms[n]
 
+    data_code_ptrs = _scan_data_named_code_ptrs(decomp)
+    for n, (addr, _, _) in data_code_ptrs.items():
+        if n not in tramp_exclude:
+            tramp_syms[n] = addr
+
     protos = collect_prototypes(decomp)
     tramp_lines = [
         "/* Generated by tools/gen.py; never edit. Portable 64-bit overlay call trampolines. */",
@@ -1728,8 +1957,11 @@ def _emit_overlay_windows_and_trampolines(
         "",
     ]
     for name in sorted(tramp_syms):
-        ret, params = protos.get(name, ("void", "void"))
-        ret, params = _normalize_trampoline_sig(ret, params)
+        if name in data_code_ptrs:
+            _, ret, params = data_code_ptrs[name]
+        else:
+            ret, params = protos.get(name, ("void", "void"))
+            ret, params = _normalize_trampoline_sig(ret, params)
         tramp_lines += _emit_trampoline(name, tramp_syms[name], ret, params)
     write_if_changed(gen_dir / "overlay_trampolines.c", "\n".join(tramp_lines) + "\n")
     return tramp_syms, emitted_window_slots

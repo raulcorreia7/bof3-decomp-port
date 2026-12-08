@@ -1379,17 +1379,12 @@ bool PadRising(const PadDeviceState& pad, PadToken token, bool& prev)
     return hit;
 }
 
-void UpdateMenuGamepadShortcuts()
+void HandleMenuCloseShortcuts(bool circle_hit, bool start_hit)
 {
-    if (Ov().mode != OverlayMode::MainMenu || Ov().rebind.active)
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) || ImGui::IsAnyItemActive())
     {
         return;
     }
-    const PadDeviceState pad = CurrentGamepadState();
-    const bool circle_hit = PadRising(pad, PadToken::East, Ov().prev_circle_down);
-    const bool l1_hit = PadRising(pad, PadToken::LeftShoulder, Ov().prev_l1_down);
-    const bool r1_hit = PadRising(pad, PadToken::RightShoulder, Ov().prev_r1_down);
-    const bool start_hit = PadRising(pad, PadToken::Start, Ov().prev_start_down);
     if (circle_hit)
     {
         if (Ov().confirm_reset_open)
@@ -1405,6 +1400,20 @@ void UpdateMenuGamepadShortcuts()
     {
         CloseAllMenus();
     }
+}
+
+void UpdateMenuGamepadShortcuts()
+{
+    if (Ov().mode != OverlayMode::MainMenu || Ov().rebind.active)
+    {
+        return;
+    }
+    const PadDeviceState pad = CurrentGamepadState();
+    const bool circle_hit = PadRising(pad, PadToken::East, Ov().prev_circle_down);
+    const bool l1_hit = PadRising(pad, PadToken::LeftShoulder, Ov().prev_l1_down);
+    const bool r1_hit = PadRising(pad, PadToken::RightShoulder, Ov().prev_r1_down);
+    const bool start_hit = PadRising(pad, PadToken::Start, Ov().prev_start_down);
+    HandleMenuCloseShortcuts(circle_hit, start_hit);
     if (l1_hit || ImGui::IsKeyPressed(ImGuiKey_Q, false))
     {
         StepMenuTab(-1);
@@ -1608,6 +1617,10 @@ void TickTimersAndToasts(float dt_sec)
 void DrawRewindMode(float dt_sec)
 {
     UpdateRewindScrubInput(dt_sec);
+    if (Ov().mode != OverlayMode::RewindBar)
+    {
+        return;
+    }
     const std::size_t n = Ov().rewind.Size();
     const auto cur_vsync = Ov().rewind.VSyncAt(Ov().rewind_cursor).value_or(0U);
     const auto newest_vsync = n > 0U ? Ov().rewind.VSyncAt(n - 1U).value_or(cur_vsync) : 0U;

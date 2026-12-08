@@ -103,6 +103,18 @@ std::string FormatKeyChordFromEvent(const SDL_KeyboardEvent& key)
     return out;
 }
 
+void AppendAxisToken(float value, PadToken neg, PadToken pos, std::vector<PadToken>& out)
+{
+    if (value <= -kStickCaptureThreshold)
+    {
+        out.push_back(neg);
+    }
+    else if (value >= kStickCaptureThreshold)
+    {
+        out.push_back(pos);
+    }
+}
+
 std::vector<PadToken> ActivePadTokens(const PadDeviceState& pad)
 {
     std::vector<PadToken> active;
@@ -121,22 +133,10 @@ std::vector<PadToken> ActivePadTokens(const PadDeviceState& pad)
     {
         active.push_back(PadToken::RightTrigger);
     }
-    if (pad.left_x <= -kStickCaptureThreshold)
-    {
-        active.push_back(PadToken::LeftStickLeft);
-    }
-    else if (pad.left_x >= kStickCaptureThreshold)
-    {
-        active.push_back(PadToken::LeftStickRight);
-    }
-    if (pad.left_y <= -kStickCaptureThreshold)
-    {
-        active.push_back(PadToken::LeftStickUp);
-    }
-    else if (pad.left_y >= kStickCaptureThreshold)
-    {
-        active.push_back(PadToken::LeftStickDown);
-    }
+    AppendAxisToken(pad.left_x, PadToken::LeftStickLeft, PadToken::LeftStickRight, active);
+    AppendAxisToken(pad.left_y, PadToken::LeftStickUp, PadToken::LeftStickDown, active);
+    AppendAxisToken(pad.right_x, PadToken::RightStickLeft, PadToken::RightStickRight, active);
+    AppendAxisToken(pad.right_y, PadToken::RightStickUp, PadToken::RightStickDown, active);
     return active;
 }
 

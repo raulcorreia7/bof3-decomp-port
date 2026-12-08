@@ -1,5 +1,7 @@
 #include "engine/keybindings.h"
 
+#include "psx/pad_bits.h"
+
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -31,7 +33,6 @@ namespace
 constexpr float kMaxStickThreshold = 0.95F;
 constexpr float kMinTriggerThreshold = 0.05F;
 constexpr std::uint32_t kLow16Mask = 0xFFFFU;
-constexpr unsigned kByteShift = 8U;
 constexpr int kHexBase = 16;
 constexpr int kDecimalBase = 10;
 
@@ -57,9 +58,8 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::R3, "r3", "4", "right_stick", "PS1 / SDL", true},
     {InputAction::Start, "start", "Return", "start", "RetroArch / PS1", true},
     {InputAction::Select, "select", "Backspace", "back", "PlayStation / SDL", true},
-    {InputAction::Menu, "menu", "Escape", "guide, left_stick+right_stick", "RetroArch / Steam",
-     false},
-    {InputAction::Help, "help", "F1", "guide+start", "Desktop / RetroArch", false},
+    {InputAction::Menu, "menu", "Escape", "left_stick+right_stick", "RetroArch / Steam", false},
+    {InputAction::Help, "help", "F1", "back+start", "Desktop / RetroArch", false},
     {InputAction::Radial, "radial", "G", "right_stick", "Quick radial menu", false},
     {InputAction::FastForward, "fast_forward", "Tab", "", "Fast-forward speed toggle/hold", false},
     {InputAction::QuickSave, "quick_save", "F5", "", "Quick save active state slot", false},
@@ -352,9 +352,14 @@ void HideTokens(std::span<const PadToken> tokens, std::array<bool, kPadTokenCoun
 }
 
 bool ApplyShellChord(const PadChord& chord, const std::array<bool, kPadTokenCount>& tokens,
-                     std::array<bool, kPadTokenCount>& hidden)
+                     std::array<bool, kPadTokenCount>& hidden, bool multi_token)
 {
-    if (chord.tokens.size() >= 2 && chord.tokens[0] == PadToken::Guide &&
+    const bool is_multi = chord.tokens.size() >= 2U;
+    if (is_multi != multi_token)
+    {
+        return false;
+    }
+    if (is_multi && chord.tokens[0] == PadToken::Guide &&
         tokens[static_cast<std::size_t>(PadToken::Guide)])
     {
         HideTokens(std::span<const PadToken>(chord.tokens).subspan(1), hidden);
@@ -363,10 +368,11 @@ bool ApplyShellChord(const PadChord& chord, const std::array<bool, kPadTokenCoun
     {
         return false;
     }
-    if (chord.tokens.size() >= 2)
+    if (!is_multi && ChordMatches(chord, hidden, false))
     {
-        HideTokens(chord.tokens, hidden);
+        return false;
     }
+    HideTokens(chord.tokens, hidden);
     return true;
 }
 
@@ -374,13 +380,16 @@ void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionC
                            const std::array<bool, kPadTokenCount>& tokens,
                            std::uint32_t& shell_active, std::array<bool, kPadTokenCount>& hidden)
 {
-    for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
+    for (const bool multi_token : {true, false})
     {
-        for (const PadChord& chord : pad_chords[i])
+        for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
-            if (ApplyShellChord(chord, tokens, hidden))
+            for (const PadChord& chord : pad_chords[i])
             {
-                shell_active |= (1U << i);
+                if (ApplyShellChord(chord, tokens, hidden, multi_token))
+                {
+                    shell_active |= (1U << i);
+                }
             }
         }
     }
@@ -541,8 +550,7 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
 
     m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits & raw_game);
     const auto effective = static_cast<std::uint16_t>(raw_game & ~m_suppressed_game_bits);
-    const auto ps1_pad =
-        static_cast<std::uint16_t>((effective >> kByteShift) | (effective << kByteShift));
+    const std::uint16_t ps1_pad = psx::PadBit::FromPsyqMask(effective);
     return RouterOutput{
         .game_pad = ps1_pad,
         .overlay_actions = 0,

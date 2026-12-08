@@ -103,6 +103,7 @@ inline constexpr int kVsyncLimitless = 3;
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
 [[nodiscard]] VideoStats GetVideoStats();
+[[nodiscard]] bool IsWindowFocused();
 [[nodiscard]] bool QuitRequested();
 void RequestQuit();
 void ShutdownPlatform();

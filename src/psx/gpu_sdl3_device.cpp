@@ -5,6 +5,7 @@
 
 #include "core/log.h"
 #include "gpu_sdl3_internal.h"
+#include <SDL3/SDL_hints.h>
 
 #include <algorithm>
 #include <array>
@@ -368,6 +369,7 @@ void ReleaseGpuResources()
 
 bool CreateDeviceAndWindow()
 {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         core::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
@@ -440,12 +442,6 @@ void HandleSdlEvent(const SDL_Event& event)
         break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         SetWindowSizeInPixels(ActiveGpu().win_w, ActiveGpu().win_h);
-        break;
-    case SDL_EVENT_KEY_DOWN:
-        if (event.key.scancode == SDL_SCANCODE_F6 && !event.key.repeat)
-        {
-            ActiveGpu().debug_show_vram = !ActiveGpu().debug_show_vram;
-        }
         break;
     default:
         break;
@@ -903,6 +899,15 @@ VideoStats GetVideoStats()
     out.gpu_hazard_flushes = ActiveGpu().last_hazard_flushes;
     out.driver_vsync = ActiveGpu().stats.using_driver_vsync;
     return out;
+}
+
+bool IsWindowFocused()
+{
+    if (ActiveGpu().window == nullptr)
+    {
+        return true;
+    }
+    return (SDL_GetWindowFlags(ActiveGpu().window) & SDL_WINDOW_INPUT_FOCUS) != 0U;
 }
 
 bool QuitRequested()

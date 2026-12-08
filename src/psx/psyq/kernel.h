@@ -129,8 +129,12 @@ int32_t WaitEvent(int32_t event);
 int32_t TestEvent(int32_t event);
 void DeliverEvent(uint32_t ev1, int32_t ev2);
 
-void EnterCriticalSection(void);
-void ExitCriticalSection(void);
+void PS1_EnterCriticalSection(void);
+void PS1_ExitCriticalSection(void);
+#undef EnterCriticalSection
+#undef ExitCriticalSection
+#define EnterCriticalSection PS1_EnterCriticalSection
+#define ExitCriticalSection PS1_ExitCriticalSection
 void Exception(void);
 
 int32_t OpenTh(int32_t (*func)(void), uint32_t sp, uint32_t gp);

@@ -59,8 +59,15 @@ def cmd_units(args: argparse.Namespace) -> None:
     native_gen.write_if_changed(
         args.gen / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
     )
-    sub_aliases = native_gen.write_sub_alias_headers(
-        decomp, units, res_set, args.gen, sdk, args.sym_prefix
+    native_gen.write_sub_alias_wrappers(
+        decomp,
+        units,
+        res_set,
+        args.gen,
+        sdk,
+        file_overrides,
+        args.sym_prefix,
+        port_src=ROOT / "src",
     )
 
     groups: dict[tuple, list[str]] = {}
@@ -71,8 +78,6 @@ def cmd_units(args: argparse.Namespace) -> None:
         opts: list[str] = [f"-I{i}" for i in u["includes"]]
         if img in ov_meta:
             opts += ["-include", ov_meta[img]["header"]]
-        if u["file"] in sub_aliases:
-            opts += ["-include", sub_aliases[u["file"]]]
         groups.setdefault((img, tuple(opts)), []).append(file_overrides.get(u["file"], u["file"]))
 
     names: dict[str, int] = {}
@@ -87,6 +92,7 @@ def cmd_units(args: argparse.Namespace) -> None:
         decomp / "config" / "sdk" / "library-units.jsonl",
     ]
     deps += sorted((decomp / "config" / "symbols").glob("*.toml"))
+    deps += sorted((decomp / "config").glob("**/splat.yaml"))
     lines += [f"DEP|{d}" for d in deps]
     native_gen.write_if_changed(args.gen / "units.txt", "\n".join(lines) + "\n")
     native_gen.write_if_changed(args.gen / "probe.json", json.dumps({"decomp": decomp.as_posix()}))

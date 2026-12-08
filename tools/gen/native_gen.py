@@ -23,7 +23,7 @@ VAR_DEF_RE = re.compile(
     re.M,
 )
 FN_PTR_VAR_RE = re.compile(
-    r"^(?![ \t#}])([A-Za-z_][^\n;{}]*?\(\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\)\s*\([^)]*\)[^\n;{}]*(?:=|;))",
+    r"^(?![ \t#}])([A-Za-z_][^\n;{}]*?\(\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\)\s*\([^)]*\)(?:\s*(?:ALIGNED|PACKED)\s*(?:\([^)]*\))?)*\s*(?:=|;))",
     re.M,
 )
 STATIC_FWD_RE = re.compile(r"^\s*static\s+[^;{}]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.M)
@@ -416,6 +416,181 @@ def write_static_fn_wrappers(
     return file_overrides
 
 
+_SPLAT_END_RE = re.compile(r"^\s*-\s*\[\s*(0x[0-9a-fA-F]+|\d+)\s*\]\s*$")
+_SPLAT_SEG_RE = re.compile(r"^\s{2}-\s+name:\s*(.+)$")
+_SPLAT_KV_RE = re.compile(r"^\s{4}(\w+):\s*(.*)$")
+_SPLAT_SUB_LIST_RE = re.compile(r"^\s{6}-\s*\[(.+)\]\s*$")
+_SPLAT_SUB_DICT_RE = re.compile(r"^\s{6}-\s*\{(.+)\}\s*$")
+_IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+_EXTERN_DECL_RE = re.compile(r"^\s*extern\b[^;{]*;", re.M)
+
+_PS1_PRIM_SIZES: dict[str, int] = {
+    "u8": 1,
+    "s8": 1,
+    "char": 1,
+    "unsigned char": 1,
+    "signed char": 1,
+    "u16": 2,
+    "s16": 2,
+    "short": 2,
+    "unsigned short": 2,
+    "u32": 4,
+    "s32": 4,
+    "int": 4,
+    "unsigned int": 4,
+    "long": 4,
+    "unsigned long": 4,
+    "uptr": 4,
+    "sptr": 4,
+    "Callback": 4,
+    "EMIModuleId": 4,
+    "OverlayHeader": 4,
+    "BundleOpcodeCallback": 4,
+    "ScriptOpCallback": 4,
+    "ScriptVarOpCallback": 4,
+}
+
+
+def _parse_splat_sub_entry(line: str) -> tuple[int, str, str] | None:
+    m_sub = _SPLAT_SUB_LIST_RE.match(line)
+    if m_sub:
+        parts = [p.strip() for p in m_sub.group(1).split(",")]
+        return (
+            int(parts[0], 0),
+            parts[1] if len(parts) > 1 else "",
+            parts[2] if len(parts) > 2 else "",
+        )
+    m_dict = _SPLAT_SUB_DICT_RE.match(line)
+    if not m_dict:
+        return None
+    kv: dict[str, str] = {}
+    for item in m_dict.group(1).split(","):
+        if ":" in item:
+            kk, vv = item.split(":", 1)
+            kv[kk.strip()] = vv.strip()
+    if "start" not in kv:
+        return None
+    return (
+        int(kv["start"], 0),
+        kv.get("linker_section_order", kv.get("type", "")),
+        kv.get("name", ""),
+    )
+
+
+def _segments_to_vram_spans(
+    segments: list[dict], end_rom: int | None
+) -> list[tuple[int, int, str, str]]:
+    out: list[tuple[int, int, str, str]] = []
+    for i, seg in enumerate(segments):
+        if seg["start"] is None or seg["vram"] is None or not seg["subsegments"]:
+            continue
+        seg_end_rom = next(
+            (nxt["start"] for nxt in segments[i + 1 :] if nxt["start"] is not None), end_rom
+        )
+        if seg_end_rom is None:
+            continue
+        vram_delta = seg["vram"] - seg["start"]
+        subs = seg["subsegments"]
+        for j, (off, kind, stem) in enumerate(subs):
+            next_off = subs[j + 1][0] if j + 1 < len(subs) else seg_end_rom
+            out.append((off + vram_delta, next_off + vram_delta, kind, stem))
+    return out
+
+
+def parse_splat_subsegments(splat_path: Path) -> list[tuple[int, int, str, str]]:
+    """Parse a splat.yaml file into (vram_start, vram_end, section_kind, stem) tuples."""
+    if not splat_path.is_file():
+        return []
+    segments: list[dict] = []
+    cur_seg: dict | None = None
+    in_sub = False
+    end_rom: int | None = None
+    for raw in splat_path.read_text(errors="replace").splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        m_end = _SPLAT_END_RE.match(line)
+        if m_end:
+            end_rom = int(m_end.group(1), 0)
+            in_sub = False
+            cur_seg = None
+            continue
+        m_seg = _SPLAT_SEG_RE.match(line)
+        if m_seg:
+            cur_seg = {
+                "name": m_seg.group(1).strip(),
+                "start": None,
+                "vram": None,
+                "subsegments": [],
+            }
+            segments.append(cur_seg)
+            in_sub = False
+            continue
+        if cur_seg is None:
+            continue
+        m_kv = _SPLAT_KV_RE.match(line)
+        if m_kv:
+            k, v = m_kv.group(1), m_kv.group(2).strip()
+            in_sub = k == "subsegments"
+            if k in ("start", "vram"):
+                cur_seg[k] = int(v, 0)
+            continue
+        if in_sub:
+            entry = _parse_splat_sub_entry(line)
+            if entry is not None:
+                cur_seg["subsegments"].append(entry)
+    return _segments_to_vram_spans(segments, end_rom)
+
+
+def _estimate_ps1_decl_size(raw_no_comments: str, vname: str) -> int | None:
+    """Return exact PS1 byte size when determinable from a simple C declaration, else None."""
+    m = re.search(
+        rf"^(?![ \t#}}])((?:static\s+|const\s+|volatile\s+)*([A-Za-z_][A-Za-z0-9_*\s]*?)\b{re.escape(vname)}\s*((?:\[[^\]]*\]\s*)*)(?:ALIGNED\s*\([^)]*\)\s*|PACKED\s*)*)(?:=|;)",
+        raw_no_comments,
+        re.M,
+    )
+    if not m:
+        return None
+    type_str = " ".join(m.group(2).split())
+    dims_str = m.group(3)
+    type_clean = re.sub(r"\b(?:static|const|volatile)\b", "", type_str).strip()
+    if "*" in type_clean:
+        elem_size = 4
+    elif type_clean in _PS1_PRIM_SIZES:
+        elem_size = _PS1_PRIM_SIZES[type_clean]
+    else:
+        return None
+    if not dims_str.strip():
+        return elem_size
+    dims = re.findall(r"\[\s*([^\]]*)\s*\]", dims_str)
+    count = 1
+    for d in dims:
+        if not d:
+            return None
+        try:
+            count *= int(d, 0)
+        except ValueError:
+            return None
+    return elem_size * count
+
+
+def _scan_referenced_identifiers(
+    units: list[dict], decomp_src: Path, port_src: Path | None = None
+) -> set[str]:
+    """Collect all identifier tokens referenced in compiled C units (excluding pure extern decls)."""
+    refs: set[str] = set()
+    for u in units:
+        raw = _read_with_inc_c(Path(u["file"]), decomp_src, set())
+        txt = _EXTERN_DECL_RE.sub("", COMMENT_RE.sub(" ", raw))
+        refs.update(_IDENT_RE.findall(txt))
+    if port_src is not None and port_src.is_dir():
+        for p in port_src.rglob("*"):
+            if p.suffix in (".c", ".h", ".cpp"):
+                txt = COMMENT_RE.sub(" ", p.read_text(errors="replace"))
+                refs.update(_IDENT_RE.findall(txt))
+    return refs
+
+
 def _load_image_toml_data(
     decomp: Path,
     img_dir: Path,
@@ -451,49 +626,114 @@ def _load_image_toml_data(
 
 
 def _collect_image_file_defs(
-    files: list[Path], toml_data: dict[str, int], sdk: set[str], decomp_src: Path
-) -> tuple[dict[Path, set[str]], list[tuple[int, str, Path]], set[str]]:
+    files: list[Path],
+    toml_data: dict[str, int],
+    data_subs: list[tuple[int, int, str, str]],
+    sdk: set[str],
+    decomp_src: Path,
+) -> tuple[
+    dict[Path, set[str]],
+    dict[Path, set[str]],
+    dict[Path, str],
+    list[tuple[int, str, Path]],
+    set[str],
+]:
     file_defs: dict[Path, set[str]] = {}
+    file_statics: dict[Path, set[str]] = {}
+    file_raws: dict[Path, str] = {}
     defined_addrs: list[tuple[int, str, Path]] = []
     all_defined: set[str] = set()
     for f in files:
         _, vdefs, _ = scan_c_definitions([f], sdk, decomp_src)
         raw = COMMENT_RE.sub(" ", _read_with_inc_c(f, decomp_src, set()))
-        for m in VAR_DEF_RE.finditer(raw):
-            head = m.group(1)
-            vname = m.group(2)
-            prefix_part = head[: head.rfind(vname)]
-            if re.search(r"\b(?:extern|typedef)\b", prefix_part):
-                continue
-            if vname in toml_data:
-                vdefs.add(vname)
-        file_defs[f] = vdefs
-        all_defined |= vdefs
-        for vname in vdefs:
+        file_raws[f] = raw
+        all_v = set(vdefs)
+        for rx in (VAR_DEF_RE, FN_PTR_VAR_RE):
+            for m in rx.finditer(raw):
+                head = m.group(1)
+                vname = m.group(2)
+                prefix_part = head[: head.rfind(vname)]
+                if re.search(r"\b(?:extern|typedef)\b", prefix_part):
+                    continue
+                all_v.add(vname)
+        # Seed single-definition lifted data files (e.g. overlay_data*.c) from splat.yaml.
+        if len(all_v) == 1:
+            sole = next(iter(all_v))
+            if sole not in toml_data:
+                dm = D_ADDR_RE.match(sole)
+                matching = [s for s in data_subs if s[3] == f.stem or s[3].endswith("/" + f.stem)]
+                if dm:
+                    toml_data[sole] = int(dm.group(1), 16)
+                elif len(matching) == 1:
+                    toml_data[sole] = matching[0][0]
+        f_vdefs = {v for v in all_v if v in toml_data} | vdefs
+        file_defs[f] = f_vdefs
+        file_statics[f] = f_vdefs - vdefs
+        all_defined |= f_vdefs
+        for vname in f_vdefs:
             if vname in toml_data:
                 defined_addrs.append((toml_data[vname], vname, f))
     defined_addrs.sort()
-    return file_defs, defined_addrs, all_defined
+    return file_defs, file_statics, file_raws, defined_addrs, all_defined
 
 
-def _emit_file_sub_aliases(
+def _compute_parent_spans(
+    defined_addrs: list[tuple[int, str, Path]],
+    subsegments: list[tuple[int, int, str, str]],
+    func_addrs: list[int],
+    file_raws: dict[Path, str],
+) -> list[tuple[int, int, str, Path]]:
+    """Compute strict [start, end) PS1 byte spans for every defined data variable."""
+    spans: list[tuple[int, int, str, Path]] = []
+    for idx, (da, dname, df) in enumerate(defined_addrs):
+        sub_end: int | None = None
+        for vs, ve, kind, _ in subsegments:
+            if vs <= da < ve:
+                if kind in (".data", ".rodata", "data"):
+                    sub_end = ve
+                    break
+                if kind == "c":
+                    nxt_fn = next((fa for fa in func_addrs if fa > da), ve)
+                    sub_end = min(ve, nxt_fn)
+                    break
+        if sub_end is None:
+            continue
+        if idx + 1 < len(defined_addrs) and defined_addrs[idx + 1][0] > da:
+            sub_end = min(sub_end, defined_addrs[idx + 1][0])
+        decl_size = _estimate_ps1_decl_size(file_raws[df], dname)
+        if decl_size is not None:
+            sub_end = min(sub_end, da + decl_size)
+        if sub_end > da:
+            spans.append((da, sub_end, dname, df))
+    return spans
+
+
+def _emit_file_sub_alias_wrapper(
     img: str,
     df: Path,
-    aliases: list[tuple[str, str, int]],
+    include_target: str,
+    aliases: list[tuple[str, str, int, int]],
     is_resident: bool,
     ov_pref_vars: set[str],
     ov_unpref: set[str],
     df_defs: set[str],
+    df_statics: set[str],
     emitted_sub_syms: set[str],
+    emitted_meta: dict[str, dict],
     alias_dir: Path,
     sym_prefix: str,
+    file_idx: int,
 ) -> str | None:
     ov_pref = "" if is_resident else overlay_prefix(img)
-    lines = [f"/* Generated sub-field aliases for {df.name}; never edit. */"]
+    lines = [
+        f"/* Generated by tools/gen.py; never edit. Sub-field aliases for {df.name}. */",
+        f'#include "{include_target}"',
+    ]
     emitted_any = False
     local_seen: set[str] = set()
+    kept_statics: set[str] = set()
     p = sym_prefix
-    for sym, parent_name, off in aliases:
+    for sym, parent_name, off, span_size in aliases:
         is_local_static = False
         if is_resident:
             actual_parent = parent_name
@@ -507,52 +747,74 @@ def _emit_file_sub_aliases(
         else:
             continue
         rhs = f"{p}{actual_parent}" if off == 0 else f"{p}{actual_parent} + 0x{off:X}"
+        if (is_local_static or parent_name in df_statics) and actual_parent not in kept_statics:
+            kept_statics.add(actual_parent)
+            lines.append(
+                f"static const void* const __bof3_keep_{actual_parent}"
+                f" __attribute__((used)) = (const void*)&{actual_parent};"
+            )
         if is_local_static:
             if sym in local_seen:
                 continue
             local_seen.add(sym)
             emitted_any = True
             lines.append(f'__asm__(".set {p}{sym}, {rhs}\\n");')
+            emitted_meta.setdefault(
+                sym,
+                {
+                    "image": img,
+                    "file": df.as_posix(),
+                    "parent": actual_parent,
+                    "offset": off,
+                    "parent_size": span_size,
+                    "static": True,
+                },
+            )
             continue
         if sym in emitted_sub_syms:
             continue
         emitted_sub_syms.add(sym)
         emitted_any = True
         lines.append(f'__asm__(".globl {p}{sym}\\n.set {p}{sym}, {rhs}\\n");')
+        emitted_meta[sym] = {
+            "image": img,
+            "file": df.as_posix(),
+            "parent": actual_parent,
+            "offset": off,
+            "parent_size": span_size,
+            "static": False,
+        }
     if not emitted_any:
         return None
-    hdr = alias_dir / (img.replace("/", "_") + "_" + df.stem + ".h")
-    write_if_changed(hdr, "\n".join(lines) + "\n")
-    return hdr.as_posix()
+    wrap = alias_dir / f"{img.replace('/', '_')}_{file_idx}_{df.stem}.c"
+    write_if_changed(wrap, "\n".join(lines) + "\n")
+    return wrap.as_posix()
 
 
 def _match_sub_aliases(
     img: str,
     toml_data: dict[str, int],
-    defined_addrs: list[tuple[int, str, Path]],
+    parent_spans: list[tuple[int, int, str, Path]],
     skip_syms: set[str],
-) -> dict[Path, list[tuple[str, str, int]]]:
-    per_file: dict[Path, list[tuple[str, str, int]]] = defaultdict(list)
-    lo_bound = defined_addrs[0][0]
-    hi_bound = defined_addrs[-1][0] + 0x4000
+    referenced_syms: set[str],
+) -> dict[Path, list[tuple[str, str, int, int]]]:
+    per_file: dict[Path, list[tuple[str, str, int, int]]] = defaultdict(list)
     for sym, addr in sorted(toml_data.items()):
-        if sym in skip_syms or FUNC_ADDR_RE.match(sym) or not (lo_bound <= addr < hi_bound):
-            continue
-        parent = None
-        for da, dname, df in defined_addrs:
-            if da <= addr:
-                parent = (da, dname, df)
-            else:
-                break
-        if parent is None:
-            continue
-        da, dname, df = parent
-        off = addr - da
-        if off > 0x2000 or (
-            img == "exe/slus_004_22" and (addr >= 0x80183B78 or dname == "g_AreaLoads")
+        if (
+            sym in skip_syms
+            or sym.startswith("jtbl_")
+            or FUNC_ADDR_RE.match(sym)
+            or sym not in referenced_syms
         ):
             continue
-        per_file[df].append((sym, dname, off))
+        if img == "exe/slus_004_22" and addr >= 0x80183B78:
+            continue
+        for da, end, dname, df in parent_spans:
+            if da <= addr < end:
+                if img == "exe/slus_004_22" and dname == "g_AreaLoads":
+                    break
+                per_file[df].append((sym, dname, addr - da, end - da))
+                break
     return per_file
 
 
@@ -568,15 +830,17 @@ def _scan_window_slot_syms(decomp: Path) -> dict[str, int]:
     return slots
 
 
-def write_sub_alias_headers(
+def write_sub_alias_wrappers(
     decomp: Path,
     units: list[dict],
     resident_images: set[str],
     gen_dir: Path,
     sdk: set[str],
+    file_overrides: dict[str, str],
     sym_prefix: str = "",
-) -> dict[str, str]:
-    """Emit same-TU __asm__ .set alias headers for .rodata/.data sub-field symbols in resident & overlays."""
+    port_src: Path | None = None,
+) -> dict[str, dict]:
+    """Emit wrapper .c files appending bounded __asm__ .set aliases after C variable definitions."""
     img_dir = gen_dir / "images"
     decomp_src = decomp / "src"
     alias_dir = gen_dir / "sub_aliases"
@@ -586,6 +850,7 @@ def write_sub_alias_headers(
     for u in units:
         by_image[u["image"]].append(Path(u["file"]))
 
+    referenced_syms = _scan_referenced_identifiers(units, decomp_src, port_src)
     spelled_d, _ = _scan_spelled_symbols(decomp)
     all_toml_data = _load_all_toml_data_addrs(decomp)
     slus_extra = {
@@ -602,39 +867,59 @@ def write_sub_alias_headers(
         | set(_scan_window_slot_syms(decomp))
     )
 
-    unit_headers: dict[str, str] = {}
     emitted_sub_syms: set[str] = set()
+    emitted_meta: dict[str, dict] = {}
+    file_idx = 0
     for img, files in sorted(by_image.items()):
+        subsegments = parse_splat_subsegments(decomp / "config" / img / "splat.yaml")
+        data_subs = [s for s in subsegments if s[2] in (".data", ".rodata", "data")]
         toml_data, h = _load_image_toml_data(
             decomp, img_dir, img, files, resident_images, slus_extra, decomp_src
         )
-        file_defs, defined_addrs, all_defined = _collect_image_file_defs(
-            files, toml_data, sdk, decomp_src
+        file_defs, file_statics, file_raws, defined_addrs, all_defined = _collect_image_file_defs(
+            files, toml_data, data_subs, sdk, decomp_src
         )
         if not defined_addrs:
             continue
+        func_addrs = sorted(a for a, _, _ in h.funcs)
+        parent_spans = _compute_parent_spans(defined_addrs, subsegments, func_addrs, file_raws)
+        if not parent_spans:
+            continue
         per_file_aliases = _match_sub_aliases(
-            img, toml_data, defined_addrs, all_defined | skip_global | {n for _, _, n in h.funcs}
+            img,
+            toml_data,
+            parent_spans,
+            all_defined | skip_global | {n for _, _, n in h.funcs},
+            referenced_syms,
         )
         ov_info = {} if img in resident_images else all_ov_meta.get(img, {})
         for df, aliases in per_file_aliases.items():
-            hdr = _emit_file_sub_aliases(
+            file_idx += 1
+            include_target = file_overrides.get(df.as_posix(), df.as_posix())
+            wrap = _emit_file_sub_alias_wrapper(
                 img,
                 df,
+                include_target,
                 aliases,
                 img in resident_images,
                 set(ov_info.get("vars", [])),
                 set(ov_info.get("unprefixed_vars", [])),
                 file_defs.get(df, set()),
+                file_statics.get(df, set()),
                 emitted_sub_syms,
+                emitted_meta,
                 alias_dir,
                 sym_prefix,
+                file_idx,
             )
-            if hdr is not None:
-                unit_headers[df.as_posix()] = hdr
+            if wrap is not None:
+                file_overrides[df.as_posix()] = wrap
 
     write_if_changed(gen_dir / "sub_alias_syms.json", json.dumps(sorted(emitted_sub_syms)) + "\n")
-    return unit_headers
+    write_if_changed(
+        gen_dir / "sub_alias_meta.json", json.dumps(emitted_meta, sort_keys=True) + "\n"
+    )
+    return emitted_meta
 
 
 def collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:

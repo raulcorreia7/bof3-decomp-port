@@ -22,4 +22,11 @@ int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))
 
+void PS1_EnterCriticalSection(void);
+void PS1_ExitCriticalSection(void);
+#undef EnterCriticalSection
+#undef ExitCriticalSection
+#define EnterCriticalSection PS1_EnterCriticalSection
+#define ExitCriticalSection PS1_ExitCriticalSection
+
 #endif

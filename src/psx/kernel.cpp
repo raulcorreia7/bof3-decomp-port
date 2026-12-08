@@ -8,22 +8,7 @@
 
 #define MINICORO_IMPL
 #define MCO_NO_MULTITHREAD
-#ifdef _WIN32
-#define EnterCriticalSection Win32EnterCriticalSection
-#endif
 #include <minicoro.h>
-#ifdef _WIN32
-#undef EnterCriticalSection
-#endif
-
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C"
-{
-    void PS1_EnterCriticalSection(void);
-    void PS1_ExitCriticalSection(void);
-}
-
-// NOLINTEND(readability-identifier-naming)
 
 namespace
 {
@@ -156,16 +141,6 @@ int ActiveThreadIndex()
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void EnterCriticalSection(void)
-    {
-        PS1_EnterCriticalSection();
-    }
-
-    void ExitCriticalSection(void)
-    {
-        PS1_ExitCriticalSection();
-    }
-
     std::int32_t OpenTh(std::int32_t (*func)(), [[maybe_unused]] std::uint32_t sp,
                         [[maybe_unused]] std::uint32_t gp)
     {

@@ -1,0 +1,150 @@
+#include "psx/arena.h"
+#include "psx/console.h"
+
+#include "core/platform.h"
+#if !CORE_PTR32
+#include "psx/address_space.h"
+#endif
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <span>
+#include <vector>
+
+#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
+
+namespace psx::test
+{
+namespace
+{
+int g_failures = 0;
+
+void Check(bool ok, const char* what, const char* file, int line)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
+        ++g_failures;
+    }
+}
+
+void TestSixteenArenas()
+{
+    MemoryArenas arenas;
+
+    // Verify all 16 regions are non-overlapping, sorted, 16-byte aligned, writable, and zeroed.
+    std::uint32_t expected_base = kArenaRangeBase;
+    for (std::size_t i = 0; i < kArenaCount; ++i)
+    {
+        const ArenaDesc& desc = kArenaTable[i];
+        CHECK(static_cast<std::size_t>(desc.id) == i);
+        CHECK(desc.ps1_base == expected_base);
+        CHECK(desc.size > 0U && (desc.ps1_base % kArenaAlign) == 0U);
+        CHECK((desc.size % kArenaAlign) == 0U);
+
+        const std::span<std::uint8_t> region = arenas.Region(desc.id);
+        CHECK(region.size() == desc.size);
+        CHECK((reinterpret_cast<std::uintptr_t>(region.data()) % kArenaAlign) == 0U);
+        CHECK(std::ranges::all_of(region, [](std::uint8_t b) { return b == 0U; }));
+
+        CHECK(arenas.Resolve(desc.ps1_base) == region.data());
+        CHECK(arenas.Resolve(desc.ps1_base + desc.size - 1U) == region.data() + desc.size - 1U);
+        CHECK(arenas.GuestAddress(region.data()) == desc.ps1_base);
+        CHECK(arenas.GuestAddress(region.data() + desc.size - 1U) ==
+              desc.ps1_base + desc.size - 1U);
+
+        const auto marker = static_cast<std::uint8_t>(0xA0U + i);
+        region.front() = marker;
+        region.back() = static_cast<std::uint8_t>(~marker);
+        expected_base += desc.size;
+    }
+    CHECK(expected_base == kArenaRangeEnd);
+
+    for (std::size_t i = 0; i < kArenaCount; ++i)
+    {
+        const auto marker = static_cast<std::uint8_t>(0xA0U + i);
+        const std::span<const std::uint8_t> region = arenas.Region(static_cast<ArenaId>(i));
+        CHECK(region.front() == marker && region.back() == static_cast<std::uint8_t>(~marker));
+    }
+}
+
+void TestScratchpadAndSnapshot()
+{
+    MemoryArenas arenas;
+    arenas.Region(ArenaId::Text).front() = 0xA0U;
+    arenas.Region(ArenaId::SndHeap).back() = 0x50U;
+
+    const std::span<std::uint8_t> sp = arenas.Scratchpad();
+    CHECK(sp.size() == kArenaScratchpadBytes);
+    CHECK((reinterpret_cast<std::uintptr_t>(sp.data()) % kArenaAlign) == 0U);
+    CHECK(arenas.Resolve(kArenaScratchpadBase) == sp.data());
+    CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes - 1U) ==
+          sp.data() + kArenaScratchpadBytes - 1U);
+    CHECK(arenas.GuestAddress(sp.data()) == kArenaScratchpadBase);
+    CHECK(arenas.Resolve(kArenaScratchpadBase + kArenaScratchpadBytes) == nullptr);
+    sp[0x44U] = 0x5AU;
+
+    std::vector<std::uint8_t> snap;
+    CHECK(arenas.CaptureSnapshot(snap));
+    CHECK(snap.size() == MemoryArenas::SnapshotSize());
+
+    arenas.Reset();
+    CHECK(arenas.Region(ArenaId::Text).front() == 0U);
+    CHECK(arenas.Region(ArenaId::SndHeap).back() == 0U);
+    CHECK(arenas.Scratchpad()[0x44U] == 0U);
+
+    CHECK(arenas.RestoreSnapshot(snap));
+    CHECK(arenas.Region(ArenaId::Text).front() == 0xA0U);
+    CHECK(arenas.Region(ArenaId::SndHeap).back() == 0x50U);
+    CHECK(arenas.Scratchpad()[0x44U] == 0x5AU);
+    CHECK(!arenas.RestoreSnapshot(std::span<const std::uint8_t>(snap.data(), 16U)));
+}
+
+void TestCAbiAndAddressSpace()
+{
+    Console console;
+    Console* prev = SetActiveConsole(&console);
+
+    for (std::uint32_t i = 0; i < kArenaCount; ++i)
+    {
+        CHECK(Psx_ArenaBase(i) == console.arenas.Region(static_cast<ArenaId>(i)).data());
+        CHECK(Psx_ArenaSize(i) == kArenaTable[i].size);
+    }
+    CHECK(Psx_ArenaBase(static_cast<std::uint32_t>(kArenaCount)) == nullptr);
+    CHECK(Psx_ArenaSize(static_cast<std::uint32_t>(kArenaCount)) == 0U);
+    CHECK(Psx_ScratchpadBase() == console.arenas.Scratchpad().data());
+
+#if !CORE_PTR32
+    // On 64-bit, HostPointer/GuestAddress route all 16 arenas and scratchpad through Console.
+    for (std::size_t i = 0; i < kArenaCount; ++i)
+    {
+        const ArenaDesc& desc = kArenaTable[i];
+        std::uint8_t* ptr = HostPointer(desc.ps1_base);
+        CHECK(ptr == console.arenas.Region(desc.id).data());
+        CHECK(GuestAddress(ptr) == desc.ps1_base);
+    }
+    std::uint8_t* sp = HostPointer(kScratchpadBase + 0x44U);
+    CHECK(sp == console.arenas.Scratchpad().data() + 0x44U);
+    CHECK(GuestAddress(sp) == kScratchpadBase + 0x44U);
+#endif
+
+    SetActiveConsole(prev);
+}
+
+} // namespace
+} // namespace psx::test
+
+int main()
+{
+    psx::test::TestSixteenArenas();
+    psx::test::TestScratchpadAndSnapshot();
+    psx::test::TestCAbiAndAddressSpace();
+    if (psx::test::g_failures != 0)
+    {
+        std::fprintf(stderr, "arena_test: %d failure(s)\n", psx::test::g_failures);
+        return 1;
+    }
+    return 0;
+}

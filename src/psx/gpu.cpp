@@ -18,13 +18,13 @@ extern "C"
 namespace
 {
 using psx::GpuAddr24;
+using psx::GpuDecodeAddr24;
 using psx::GpuSetAddr;
 using psx::GpuSetLen;
 using psx::GpuWords;
 using psx::kGpuLenShift;
 using psx::kGpuTermAddr;
 
-constexpr std::uint32_t kRamKseg0 = 0x80000000U;
 constexpr std::uint32_t kMaxPackets = 1U << 20U;
 constexpr int kNtscDitherFieldLines = 256;
 constexpr std::uint32_t kPsyzQueueWordsPerFlush = 0x2000U;
@@ -145,6 +145,11 @@ extern "C"
 
     void DrawOTag(std::uint32_t* p)
     {
+        if (p == nullptr)
+        {
+            return;
+        }
+        const bool use_ram_direct = psx::InRam(psx::GuestAddress(p));
         std::uint32_t queued = 0;
         for (std::uint32_t n = 0; p != nullptr && n < kMaxPackets; ++n)
         {
@@ -165,7 +170,7 @@ extern "C"
             {
                 break;
             }
-            p = reinterpret_cast<std::uint32_t*>(psx::HostPointer(kRamKseg0 | next));
+            p = static_cast<std::uint32_t*>(GpuDecodeAddr24(next, use_ram_direct));
         }
     }
 

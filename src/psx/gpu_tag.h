@@ -1,6 +1,9 @@
 #pragma once
 
 #include "psx/address_space.h"
+#include "psx/gfx_arena.h"
+
+#include "core/platform.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +24,32 @@ inline std::uint32_t* GpuWords(void* p)
 
 inline std::uint32_t GpuAddr24(const void* p)
 {
-    return GuestAddress(p) & kGpuTermAddr;
+#if CORE_PTR32
+    const std::uint32_t guest = GuestAddress(p);
+    if (InRam(guest))
+    {
+        return guest & kGpuTermAddr;
+    }
+#endif
+    return ActiveGfxArena()->Encode(p);
+}
+
+inline void* GpuDecodeAddr24(std::uint32_t addr24, bool use_ram_direct)
+{
+    const std::uint32_t masked = addr24 & kGpuTermAddr;
+    if (masked == kGpuTermAddr)
+    {
+        return nullptr;
+    }
+#if CORE_PTR32
+    if (use_ram_direct)
+    {
+        return HostPointer(kRamBase | masked);
+    }
+#else
+    (void)use_ram_direct;
+#endif
+    return ActiveGfxArena()->Decode(masked);
 }
 
 inline void GpuSetLen(void* p, std::uint32_t len)

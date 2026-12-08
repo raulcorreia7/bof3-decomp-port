@@ -58,6 +58,7 @@ constexpr int kMainLoopYieldMode = 2;
 
 const Game* s_game = nullptr;
 OverlayRegistry* s_overlays = nullptr;
+std::uint64_t s_frame_boundaries = 0;
 
 class ScopedExecGuard
 {
@@ -92,14 +93,7 @@ std::int32_t RunProgram(const psx::ExecHeader& header)
                      header.pc0);
         return 0;
     }
-    const auto image_index = s_overlays->ImageIndex(*image).value_or(OverlayRegistry::kNoExecImage);
-    const ScopedExecGuard exec_guard(*s_overlays, image_index);
-    const psx::LogoMovieSpec spec{
-        .path = s_game->logo_movie_path,
-        .sectors = s_game->logo_movie_sectors,
-        .is_pal = s_game->is_pal,
-    };
-    return psx::PlayLogoMovie(*psx::AttachedDisc(), spec) ? 1 : 0;
+    return Machine::PlayLogoMovie() ? 1 : 0;
 }
 
 std::vector<std::uint8_t> EncodeSnapshotMeta(std::uint32_t image_count, std::uint32_t frame,
@@ -381,6 +375,7 @@ std::unique_ptr<Machine> Machine::Boot(psx::DiscSource& disc, const Game& game, 
         return nullptr;
     }
     psx::ResetVSyncState();
+    s_frame_boundaries = 0;
     return machine;
 }
 
@@ -445,6 +440,7 @@ bool Machine::SoftReset(psx::DiscSource& disc)
     }
     psx::SetProgramRunner(&RunProgram);
     psx::ResetVSyncState();
+    s_frame_boundaries = 0;
     m_vsync = 0;
     m_frame = 0;
     m_running = true;
@@ -591,4 +587,45 @@ bool Machine::Write(std::uint32_t address, std::span<const std::uint8_t> in)
     return true;
 }
 
+bool Machine::PlayLogoMovie()
+{
+    if (s_overlays == nullptr || s_game == nullptr || s_game->logo_movie_path.empty() ||
+        psx::AttachedDisc() == nullptr)
+    {
+        return false;
+    }
+    const ScopedExecGuard exec_guard(*s_overlays, OverlayRegistry::kNoExecImage);
+    const psx::LogoMovieSpec spec{
+        .path = s_game->logo_movie_path,
+        .sectors = s_game->logo_movie_sectors,
+        .is_pal = s_game->is_pal,
+    };
+    return psx::PlayLogoMovie(*psx::AttachedDisc(), spec);
 }
+
+void Machine::OnFrameBoundary()
+{
+    ++s_frame_boundaries;
+}
+
+std::uint64_t Machine::FrameBoundaryCount()
+{
+    return s_frame_boundaries;
+}
+
+} // namespace engine
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    int Port_PlayLogoMovie(void)
+    {
+        return engine::Machine::PlayLogoMovie() ? 1 : 0;
+    }
+
+    void Port_OnFrameBoundary(void)
+    {
+        engine::Machine::OnFrameBoundary();
+    }
+}
+// NOLINTEND(readability-identifier-naming)

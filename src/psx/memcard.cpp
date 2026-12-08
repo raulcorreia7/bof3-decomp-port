@@ -1,7 +1,6 @@
 #include "psx/memcard.h"
 
 #include "psx/console.h"
-#include "psx/psyq/kernel.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -16,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <kernel.h>
 #include <optional>
 #include <span>
 #include <string>

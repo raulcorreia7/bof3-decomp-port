@@ -105,7 +105,6 @@ void TestOverrideFallbackAndCaseInsensitiveMatch()
     const fs::path root = TempFolder("bof3-override-active");
     const fs::path disc_dir = BuildBaseTree(root);
     const fs::path mods_dir = root / "mods";
-
     const std::vector<std::uint8_t> mod_game(kSectorSize + 256U, kModFill);
     const std::vector<std::uint8_t> new_file(512U, kNewFileFill);
     WriteBytes(mods_dir / "bin" / "etc" / "game.emi", mod_game);
@@ -126,18 +125,11 @@ void TestOverrideFallbackAndCaseInsensitiveMatch()
     // Loose override replaces file with case-insensitive PS1 path matching (\ and ;1).
     CHECK(wrapped->ReadFile("BIN/ETC/GAME.EMI") == mod_game);
     CHECK(wrapped->ReadFile("\\bin\\etc\\game.emi;1") == mod_game);
-
-    // Brand-new loose file in mods/ is visible.
     CHECK(wrapped->ReadFile("bin/custom.dat;1") == new_file);
 
     // Unmodified files transparently fall back to base disc.
     const auto keep = wrapped->ReadFile("BIN/ETC/KEEP.EMI");
-    CHECK(keep.has_value());
-    if (keep)
-    {
-        CHECK(keep->size() == kSectorSize);
-        CHECK((*keep)[0] == 0x33U);
-    }
+    CHECK(keep.has_value() && keep->size() == kSectorSize && (*keep)[0] == 0x33U);
     CHECK(wrapped->ReadFile("SYSTEM.CNF") == TextBytes(kCnf));
 
     // Direct LBA read on the overridden base LBA also serves the override sector.
@@ -149,7 +141,6 @@ void TestOverrideFallbackAndCaseInsensitiveMatch()
     }
 
     CHECK(wrapped->Describe().find("2 overrides") != std::string::npos);
-
     wrapped.reset();
     fs::remove_all(root);
 }

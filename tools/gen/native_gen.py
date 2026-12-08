@@ -1180,7 +1180,9 @@ def _emit_file_sub_alias_wrapper(
         emitted_any = True
         if emit_off != off:
             rhs32 = f"{p}{actual_parent}" if off == 0 else f"{p}{actual_parent} + 0x{off:X}"
-            lines.append("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8")
+            lines.append(
+                "#if (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8) || defined(_WIN64)"
+            )
             lines.extend(_format_alias_asm(emit_sym, rhs64, emit_off, sym_prefix, is_global=True))
             lines.append("#else")
             lines.extend(_format_alias_asm(emit_sym, rhs32, off, sym_prefix, is_global=True))

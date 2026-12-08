@@ -1,6 +1,7 @@
 #include "engine/overlay.h"
 
 #include "psx/backend.h"
+#include "psx/cd.h"
 #include "psx/disc_source.h"
 #include "psx/host_platform.h"
 #include "psx/snapshot.h"
@@ -256,7 +257,16 @@ void SyncEffectiveVsync()
     psx::SetVsyncMode(uncapped_ff ? psx::kVsyncLimitless : Ov().cfg.settings->vsync_mode);
 }
 
-void SaveCurrentSettings()
+void SyncEffectiveFastCdLoad()
+{
+    if (Ov().cfg.settings == nullptr)
+    {
+        return;
+    }
+    psx::SetFastCdLoad(Ov().cfg.force_fast_cd_load || Ov().cfg.settings->fast_cd_load);
+}
+
+void ApplyOverlayRuntimeSettings()
 {
     if (Ov().cfg.settings == nullptr)
     {
@@ -264,6 +274,16 @@ void SaveCurrentSettings()
     }
     ApplyRuntimeSettings(*Ov().cfg.settings);
     SyncEffectiveAudio();
+    SyncEffectiveFastCdLoad();
+}
+
+void SaveCurrentSettings()
+{
+    if (Ov().cfg.settings == nullptr)
+    {
+        return;
+    }
+    ApplyOverlayRuntimeSettings();
     SyncEffectiveVsync();
     const std::size_t want_bytes =
         static_cast<std::size_t>(Ov().cfg.settings->rewind_buffer_mb) * kMbBytes;
@@ -1541,11 +1561,7 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
         Ov().gpu_ready = true;
         RefreshSlotSummaries();
     }
-    if (Ov().cfg.settings != nullptr)
-    {
-        ApplyRuntimeSettings(*Ov().cfg.settings);
-        SyncEffectiveAudio();
-    }
+    ApplyOverlayRuntimeSettings();
 }
 
 void HandleWindowFocusOrScale(const SDL_Event& event)
@@ -1915,11 +1931,7 @@ void OverlayController::Install(const OverlayConfig& config)
     Ov().prev_frame = psx::SetOverlayFrameCallback(OnOverlayFrame);
     psx::SetHostEventListener(psx::HostEventPriority::Overlay, OnSdlEvent, m_state.get());
     Ov().prev_destroy = psx::SetOverlayDestroyCallback(OnGpuDestroy);
-    if (config.settings != nullptr)
-    {
-        ApplyRuntimeSettings(*config.settings);
-        SyncEffectiveAudio();
-    }
+    ApplyOverlayRuntimeSettings();
 }
 
 void OverlayController::Close()
@@ -2042,6 +2054,7 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetAudioSfxVolume(settings.sfx_volume);
     psx::SetAudioLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
     psx::SetAudioMuted(settings.muted);
+    psx::SetFastCdLoad(settings.fast_cd_load);
     SetGlyphStyleOverride(settings.glyph_style);
 }
 

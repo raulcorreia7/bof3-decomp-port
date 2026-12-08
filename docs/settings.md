@@ -43,6 +43,7 @@ glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
 turbo_confirm = false   # rapid-fire confirm button while held
 input_display = false   # on-screen controller input overlay
 suspend_on_quit = false # save a suspend state on exit and resume on next launch
+fast_cd_load = false    # opt-in faster non-streaming CD loads (up to 22 sectors/frame)
 
 [window]                # written by bof3 when the window is resized
 width = 960
@@ -129,6 +130,7 @@ holding `right_stick` (`radial`) hides R3 and right-stick camera turns from the 
 | `--config PATH`    | another settings file                                                 |
 | `--doctor`         | check disc, mods, saves, audio, and video setup and exit              |
 | `--internal-res N` | the `[video] internal_res` value; a VRAM dump and headless runs use 1 |
+| `--fast-cd-load`   | accelerate non-streaming CD loads (`[gameplay] fast_cd_load`)         |
 | `--log-level L`    | the `[log] level` value: error, warn, info (default), or debug        |
 | `-v`, `--verbose`  | one log level more; `-q`, `--quiet` one less (repeat to step again)   |
 | `--log-file PATH`  | write the log here instead of `bof3.log` in the user folder           |

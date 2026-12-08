@@ -254,14 +254,16 @@ void CheckObserveOptions()
 {
     const Options observed =
         Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
-               "image:emi/title/game/01", "--shot", "10,20", "--vram-dump"});
+               "image:emi/title/game/01", "--shot", "10,20", "--vram-dump", "--fast-cd-load"});
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
-    CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump);
+    CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump &&
+          observed.fast_cd_load);
     CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
     CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
+    CHECK(!Parse({"bof3"}).fast_cd_load);
 }
 
 void CheckCommandLine()
@@ -289,6 +291,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.mute_fast_forward = false;
     extended.rewind_enabled = false;
     extended.rewind_buffer_mb = 128;
+    extended.fast_cd_load = true;
     CHECK(SaveSettings(file, extended));
     const Settings roundtrip = ReadSettings(file);
     CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
@@ -298,7 +301,10 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
           !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
     CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
           !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled &&
-          roundtrip.rewind_buffer_mb == 128);
+          roundtrip.rewind_buffer_mb == 128 && roundtrip.fast_cd_load);
+    CHECK(EffectiveFastCdLoad(Options{}, roundtrip));
+    CHECK(!EffectiveFastCdLoad(Options{}, base));
+    CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));
 
     kept.keys[static_cast<std::size_t>(InputAction::FastForward)] = {"LShift"};
     kept.pad[static_cast<std::size_t>(InputAction::QuickSave)] = {"guide+north"};

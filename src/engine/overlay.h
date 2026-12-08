@@ -32,6 +32,7 @@ struct OverlayConfig
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
+    bool force_fast_cd_load = false;
 };
 
 class OverlayController

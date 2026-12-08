@@ -32,7 +32,7 @@ constexpr std::uint32_t kLeadInFrames = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
 
-bof3::DiscSource* s_source = nullptr;
+psx::DiscSource* s_source = nullptr;
 std::uint32_t s_code_begin = 0;
 std::uint32_t s_code_end = 0;
 
@@ -43,7 +43,7 @@ std::uint8_t Bcd(std::uint32_t v)
 
 }
 
-namespace bof3
+namespace psx
 {
 bool AttachDisc(DiscSource& source)
 {
@@ -70,7 +70,7 @@ extern "C"
 {
     int CdGetSector(void* madr, int size)
     {
-        const std::uint32_t begin = bof3::GuestAddress(madr);
+        const std::uint32_t begin = psx::GuestAddress(madr);
         const std::uint32_t end = begin + (static_cast<std::uint32_t>(size) * kWordBytes);
         if (size <= 0 || std::cmp_greater(size, kSectorWords) || end <= s_code_begin ||
             s_code_end <= begin)
@@ -84,8 +84,8 @@ extern "C"
         const std::uint32_t code_end = std::min(end, s_code_end);
         auto* ram = static_cast<std::uint8_t*>(madr);
         std::memcpy(ram, sector.data(), code_begin - begin);
-        bof3::SaveRetailCode(code_begin, sector.data() + (code_begin - begin),
-                             code_end - code_begin);
+        psx::SaveRetailCode(code_begin, sector.data() + (code_begin - begin),
+                            code_end - code_begin);
         std::memcpy(ram + (code_end - begin), sector.data() + (code_end - begin), end - code_end);
         return ok;
     }

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what);
 

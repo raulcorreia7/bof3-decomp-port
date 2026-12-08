@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_LIBSPU_H
-#define BOF3_COMPAT_PSYQ_LIBSPU_H
+#ifndef PSYQ_LIBSPU_H
+#define PSYQ_LIBSPU_H
 
 #include "_abi.h"
 
@@ -166,16 +166,16 @@ typedef struct
 typedef void (*SpuIRQCallbackProc)(void);
 typedef void (*SpuTransferCallbackProc)(void);
 
-BOF3_PSYQ_ASSERT_SIZE(SpuVolume, SpuVolume, 4);
-BOF3_PSYQ_ASSERT_SIZE(SpuVoiceAttr, SpuVoiceAttr, 64);
-BOF3_PSYQ_ASSERT_SIZE(SpuReverbAttr, SpuReverbAttr, 20);
-BOF3_PSYQ_ASSERT_SIZE(SpuExtAttr, SpuExtAttr, 12);
-BOF3_PSYQ_ASSERT_SIZE(SpuCommonAttr, SpuCommonAttr, 40);
-BOF3_PSYQ_ASSERT_SIZE(SpuEnv, SpuEnv, 8);
-BOF3_PSYQ_ASSERT_SIZE(SpuStVoiceAttr, SpuStVoiceAttr, 16);
-BOF3_PSYQ_ASSERT_SIZE(SpuStEnv, SpuStEnv, 392);
+PSYQ_ASSERT_SIZE(SpuVolume, SpuVolume, 4);
+PSYQ_ASSERT_SIZE(SpuVoiceAttr, SpuVoiceAttr, 64);
+PSYQ_ASSERT_SIZE(SpuReverbAttr, SpuReverbAttr, 20);
+PSYQ_ASSERT_SIZE(SpuExtAttr, SpuExtAttr, 12);
+PSYQ_ASSERT_SIZE(SpuCommonAttr, SpuCommonAttr, 40);
+PSYQ_ASSERT_SIZE(SpuEnv, SpuEnv, 8);
+PSYQ_ASSERT_SIZE(SpuStVoiceAttr, SpuStVoiceAttr, 16);
+PSYQ_ASSERT_SIZE(SpuStEnv, SpuStEnv, 392);
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 void SpuInit(void);
 void SpuInitHot(void);
@@ -244,6 +244,6 @@ int32_t SpuMalloc(int32_t size);
 int32_t SpuMallocWithStartAddr(uint32_t addr, int32_t size);
 void SpuFree(uint32_t addr);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

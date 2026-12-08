@@ -1,13 +1,13 @@
 #include "psx/memory.h"
 
-#include "base/log.h"
+#include "core/log.h"
 
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <sys/mman.h>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -25,7 +25,7 @@ bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what)
         return true;
     }
 
-    Log::Error(
+    core::Log::Error(
         "system",
         "cannot reserve {} bytes for \"{}\" at 0x{:08X}: {}; close other programs and start again",
         size, what, address, got == MAP_FAILED ? std::strerror(errno) : "the range is taken");

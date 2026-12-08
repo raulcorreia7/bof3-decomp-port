@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from elf32 import SHN_ABS, STT_FUNC, STT_OBJECT, Symbol
+from elf32 import SHN_ABS, STT_FUNC, STT_OBJECT, Symbol, read_symbol_u32
 
 IMAGE_FILE_MACHINE_I386 = 0x014C
 IMAGE_SCN_CNT_CODE = 0x00000020
@@ -67,13 +67,10 @@ class Coff32:
             self.symbols.append(Symbol(name, value, 0, stype, bind, shndx))
 
     def read_u32(self, name: str) -> int | None:
-        for s in self.symbols:
-            if s.name != name or s.shndx <= 0 or s.shndx >= len(self.sec_raw):
-                continue
-            raw_ptr, raw_size, is_bss = self.sec_raw[s.shndx]
-            if is_bss or s.value + 4 > raw_size:
-                continue
-            off = raw_ptr + s.value
-            if off + 4 <= len(self.data):
-                return struct.unpack_from("<I", self.data, off)[0]
-        return None
+        def span(shndx: int) -> tuple[int, int] | None:
+            if shndx <= 0 or shndx >= len(self.sec_raw):
+                return None
+            raw_ptr, raw_size, is_bss = self.sec_raw[shndx]
+            return None if is_bss else (raw_ptr, raw_size)
+
+        return read_symbol_u32(self.symbols, self.data, name, span)

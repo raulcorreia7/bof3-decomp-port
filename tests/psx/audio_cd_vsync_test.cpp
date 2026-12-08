@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-#define CHECK(...) ::bof3::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
+#define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
 
 namespace
 {
@@ -96,7 +96,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3::test
+namespace psx::test
 {
 namespace
 {
@@ -365,12 +365,12 @@ void TestDeterministicVSync()
 
 int main()
 {
-    bof3::test::TestXaRangeClampAndEightBit();
-    bof3::test::TestXaHalfRateResampler();
-    bof3::test::TestCdSeekGetlocLAndFlush();
-    bof3::test::TestFastCdBurstCapAndBackpressure();
-    bof3::test::TestDeterministicVSync();
-    if (bof3::test::s_failures != 0)
+    psx::test::TestXaRangeClampAndEightBit();
+    psx::test::TestXaHalfRateResampler();
+    psx::test::TestCdSeekGetlocLAndFlush();
+    psx::test::TestFastCdBurstCapAndBackpressure();
+    psx::test::TestDeterministicVSync();
+    if (psx::test::s_failures != 0)
     {
         return 1;
     }

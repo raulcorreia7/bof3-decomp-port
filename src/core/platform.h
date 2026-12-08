@@ -1,0 +1,105 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#if defined(_WIN32)
+#define CORE_PLATFORM_WINDOWS 1
+#else
+#define CORE_PLATFORM_WINDOWS 0
+#endif
+
+#if defined(__linux__)
+#define CORE_PLATFORM_LINUX 1
+#else
+#define CORE_PLATFORM_LINUX 0
+#endif
+
+#if defined(__APPLE__) && defined(__MACH__)
+#define CORE_PLATFORM_MACOS 1
+#else
+#define CORE_PLATFORM_MACOS 0
+#endif
+
+#if defined(__x86_64__) || defined(_M_X64)
+#define CORE_ARCH_X64 1
+#else
+#define CORE_ARCH_X64 0
+#endif
+
+#if defined(__i386__) || defined(_M_IX86)
+#define CORE_ARCH_X86 1
+#else
+#define CORE_ARCH_X86 0
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define CORE_ARCH_ARM64 1
+#else
+#define CORE_ARCH_ARM64 0
+#endif
+
+#if UINTPTR_MAX == 0xFFFFFFFFu
+#define CORE_PTR32 1
+#else
+#define CORE_PTR32 0
+#endif
+
+#if defined(__clang__)
+#define CORE_COMPILER_CLANG 1
+#else
+#define CORE_COMPILER_CLANG 0
+#endif
+
+#if defined(__GNUC__) && !defined(__clang__)
+#define CORE_COMPILER_GCC 1
+#else
+#define CORE_COMPILER_GCC 0
+#endif
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define CORE_COMPILER_MSVC 1
+#else
+#define CORE_COMPILER_MSVC 0
+#endif
+
+#if defined(CORE_SHARED)
+#if CORE_PLATFORM_WINDOWS
+#if defined(CORE_EXPORTS)
+#define CORE_API __declspec(dllexport)
+#else
+#define CORE_API __declspec(dllimport)
+#endif
+#else
+#define CORE_API __attribute__((visibility("default")))
+#endif
+#else
+#define CORE_API
+#endif
+
+#if CORE_COMPILER_MSVC
+#define CORE_FORCEINLINE __forceinline
+#define CORE_NOINLINE __declspec(noinline)
+#define CORE_UNREACHABLE() __assume(0)
+#elif CORE_COMPILER_GCC || CORE_COMPILER_CLANG
+#define CORE_FORCEINLINE inline __attribute__((always_inline))
+#define CORE_NOINLINE __attribute__((noinline))
+#define CORE_UNREACHABLE() __builtin_unreachable()
+#else
+#define CORE_FORCEINLINE inline
+#define CORE_NOINLINE
+#define CORE_UNREACHABLE() ((void)0)
+#endif
+
+#define CORE_ALIGN_N(n) alignas(n)
+
+namespace core
+{
+
+bool IsStderrTty();
+
+void RecordObservedThread();
+
+std::span<const std::uintptr_t> SampleObservedThreadStack();
+
+}

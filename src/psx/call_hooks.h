@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 inline constexpr std::uint32_t kThunkSize = 5;
 inline constexpr std::uint8_t kTrapOpcode = 0xCC;

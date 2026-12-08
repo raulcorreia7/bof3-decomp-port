@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,24 @@ class Symbol:
     type: int
     bind: int
     shndx: int
+
+
+def read_symbol_u32(
+    symbols: list[Symbol],
+    data: bytes,
+    name: str,
+    section_span: Callable[[int], tuple[int, int] | None],
+) -> int | None:
+    for s in symbols:
+        if s.name != name:
+            continue
+        span = section_span(s.shndx)
+        if span is None:
+            continue
+        base, size = span
+        if s.value + 4 <= size and base + s.value + 4 <= len(data):
+            return struct.unpack_from("<I", data, base + s.value)[0]
+    return None
 
 
 class Elf32:
@@ -95,13 +114,10 @@ class Elf32:
         return out
 
     def read_u32(self, name: str) -> int | None:
-        for s in self.symbols:
-            if s.name != name or s.shndx in (0, SHN_ABS) or s.shndx >= len(self.sections):
-                continue
-            sec = self.sections[s.shndx]
-            if sec.type != 1:  # SHT_PROGBITS
-                continue
-            off = sec.offset + s.value
-            if off + 4 <= len(self.data):
-                return struct.unpack_from("<I", self.data, off)[0]
-        return None
+        def span(shndx: int) -> tuple[int, int] | None:
+            if shndx in (0, SHN_ABS) or shndx >= len(self.sections):
+                return None
+            sec = self.sections[shndx]
+            return (sec.offset, sec.size) if sec.type == 1 else None  # SHT_PROGBITS
+
+        return read_symbol_u32(self.symbols, self.data, name, span)

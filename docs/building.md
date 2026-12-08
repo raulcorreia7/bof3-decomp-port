@@ -8,14 +8,14 @@ From a clean clone, with [bof3](https://github.com/raulcorreia7/bof3) checked ou
 
 ```sh
 make setup                                  # PsyZ, SDL3, toml++ and minicoro at their pinned commits
-(cd ../bof3/decomp && make setup build)     # needs your disc; builds the ELFs the port compiles from
-make build                                  # build/linux-i686/src/app/bof3; BOF3_DECOMP_DIR=<decomp> if elsewhere
+make setup                                  # fetches PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp
+make build                                  # build/linux-i686/src/game/bof3 (playable Debug); make release for -O2
 ```
 
 Without a built decomp, `make build` builds the port's layers and tests only.
-`build/linux-i686/src/app/bof3` runs your disc ([README](../README.md#run)). Select any preset from
-`CMakePresets.json` with `PRESET=...` (for example `make test PRESET=linux-native64`,
-`make test PRESET=linux-native64-asan`, `cmake --preset windows-mingw32`, `win64-msvc`, or
+`build/linux-i686/src/game/bof3` runs your disc ([README](../README.md#run)). Select any preset from
+`CMakePresets.json` with `PRESET=...` (for example `make test PRESET=linux-x64`,
+`make test PRESET=linux-x64-asan`, `cmake --preset windows-mingw32`, `windows-x64-msvc`, or
 `macos-arm64`).
 
 ## Check

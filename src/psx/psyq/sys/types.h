@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_SYS_TYPES_H
-#define BOF3_COMPAT_PSYQ_SYS_TYPES_H
+#ifndef PSYQ_SYS_TYPES_H
+#define PSYQ_SYS_TYPES_H
 
 #include <stddef.h>
 #include <stdint.h>

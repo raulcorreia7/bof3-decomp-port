@@ -11,34 +11,17 @@ add_test(
         "${PROJECT_SOURCE_DIR}/tools/tests"
 )
 
-add_executable(base_test base/base_test.cpp)
-target_link_libraries(base_test PRIVATE bof3_base bof3_warnings)
-add_test(NAME base_test COMMAND base_test)
+add_executable(core_test core/core_test.cpp)
+target_link_libraries(core_test PRIVATE bof3_core bof3_warnings)
+add_test(NAME core_test COMMAND core_test)
 
-add_executable(frame_clock_test app/frame_clock_test.cpp)
-target_link_libraries(frame_clock_test PRIVATE bof3_app bof3_warnings)
+add_executable(frame_clock_test engine/frame_clock_test.cpp)
+target_link_libraries(frame_clock_test PRIVATE bof3_engine bof3_warnings)
 add_test(NAME frame_clock_test COMMAND frame_clock_test)
 
 add_executable(snapshot_test psx/snapshot_test.cpp)
 target_link_libraries(snapshot_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME snapshot_test COMMAND snapshot_test)
-
-add_executable(
-    interface_test
-    game/interface_test.cpp
-    game/interface_c_check.c
-    $<TARGET_OBJECTS:bof3_game>
-)
-set_target_properties(
-    interface_test
-    PROPERTIES
-        C_STANDARD 11
-        C_STANDARD_REQUIRED ON
-        C_EXTENSIONS OFF
-)
-target_include_directories(interface_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(interface_test PRIVATE bof3_warnings)
-add_test(NAME interface_test COMMAND interface_test)
 
 add_executable(psyq_compat_c_test compat/compat_headers_test.c)
 set_target_properties(
@@ -88,20 +71,24 @@ target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME disc_test COMMAND disc_test)
 
 if(BOF3_HAS_SDL)
-    add_executable(app_test app/app_test.cpp)
-    target_link_libraries(app_test PRIVATE bof3_app bof3_psx bof3_warnings)
+    add_executable(game_test game/game_test.cpp)
+    target_link_libraries(game_test PRIVATE bof3_game bof3_warnings)
+    add_test(NAME game_test COMMAND game_test)
+
+    add_executable(engine_test engine/engine_test.cpp)
+    target_link_libraries(engine_test PRIVATE bof3_engine bof3_psx bof3_warnings)
     if(BOF3_32BIT)
         if(WIN32)
             if(MSVC)
-                target_link_options(app_test PRIVATE /LARGEADDRESSAWARE)
+                target_link_options(engine_test PRIVATE /LARGEADDRESSAWARE)
             else()
-                target_link_options(app_test PRIVATE -Wl,--large-address-aware)
+                target_link_options(engine_test PRIVATE -Wl,--large-address-aware)
             endif()
         elseif(NOT APPLE)
-            target_link_options(app_test PRIVATE -no-pie)
+            target_link_options(engine_test PRIVATE -no-pie)
         endif()
     endif()
-    add_test(NAME app_test COMMAND app_test)
+    add_test(NAME engine_test COMMAND engine_test)
 
     add_executable(memcard_test psx/memcard_test.cpp)
     target_link_libraries(

@@ -18,16 +18,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
-      - name: Read pinned decomp revision
+      - name: Read pinned bof3-decomp submodule revision
         id: pin
-        run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
-      - name: Checkout decomp at pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: raulcorreia7/bof3-decomp
-          ref: ${{ steps.pin.outputs.rev }}
-          path: decomp
-          submodules: false
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install the 32-bit and 64-bit toolchains
@@ -43,18 +36,18 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-${{ hashFiles('decomp.rev') }}-${{ github.run_id }}
+          key: ccache-linux-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
           restore-keys: |
-            ccache-linux-${{ hashFiles('decomp.rev') }}-
+            ccache-linux-${{ steps.pin.outputs.rev }}-
             ccache-linux-
-      - name: Configure, build and test (linux-native64, BOF3_GAME=OFF)
+      - name: Configure, build and test (linux-x64, BOF3_GAME=OFF)
         run: |
-          cmake --preset linux-native64
-          cmake --build --preset linux-native64
-          cmake --build --preset linux-native64 --target all_verify_interface_header_sets
-          ctest --preset linux-native64 --output-on-failure
+          cmake --preset linux-x64
+          cmake --build --preset linux-x64
+          cmake --build --preset linux-x64 --target all_verify_interface_header_sets
+          ctest --preset linux-x64 --output-on-failure
       - name: make check (linux-i686, BOF3_GAME=ON, no disc)
-        run: make check BOF3_DECOMP_DIR="$PWD/decomp" CMAKE_ARGS="-DBOF3_GAME=ON"
+        run: make check CMAKE_ARGS="-DBOF3_GAME=ON"
 
   windows:
     runs-on: windows-latest
@@ -75,24 +68,17 @@ jobs:
             git mingw-w64-i686-gcc mingw-w64-i686-ninja
             mingw-w64-i686-cmake mingw-w64-i686-python
             mingw-w64-x86_64-ccache
-      - name: Read pinned decomp revision
+      - name: Read pinned bof3-decomp submodule revision
         id: pin
-        run: echo "rev=$(tr -d '[:space:]' < decomp.rev)" >> "$GITHUB_OUTPUT"
-      - name: Checkout decomp at pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: raulcorreia7/bof3-decomp
-          ref: ${{ steps.pin.outputs.rev }}
-          path: decomp
-          submodules: false
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-win-${{ hashFiles('decomp.rev') }}-${{ github.run_id }}
+          key: ccache-win-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
           restore-keys: |
-            ccache-win-${{ hashFiles('decomp.rev') }}-
+            ccache-win-${{ steps.pin.outputs.rev }}-
             ccache-win-
       - name: Install the Python packages
         run: |
@@ -114,7 +100,6 @@ jobs:
           CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
           cmake --preset windows-mingw32 \
             -DBOF3_GAME=ON \
-            -DBOF3_DECOMP_DIR="$(cygpath -am "$PWD/decomp")" \
             -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"

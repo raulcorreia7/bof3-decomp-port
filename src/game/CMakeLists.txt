@@ -1,15 +1,26 @@
-# Game <-> port C ABI contract + USA release (SLUS-00422) descriptor.
-add_library(bof3_game OBJECT usa_interface.cpp)
-target_sources(
-    bof3_game
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES
-            images.h
-            interface.h
-)
-target_link_libraries(bof3_game PRIVATE bof3_warnings)
+# Breath of Fire III game layer: USA descriptor, EMI loader, and decomp code target.
+if(BOF3_HAS_SDL)
+    add_library(
+        bof3_game
+        STATIC
+        emi_loader.cpp
+        usa_game.cpp
+    )
+    target_sources(
+        bof3_game
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES
+                emi_loader.h
+                usa_game.h
+    )
+    target_link_libraries(
+        bof3_game
+        PUBLIC bof3_engine
+        PRIVATE bof3_warnings
+    )
+endif()
 
 if(NOT BOF3_BUILD_GAME)
     return()
@@ -88,7 +99,7 @@ string(REPLACE "\n" ";" _units_lines "${_units_escaped}")
 
 set(_dep_files "")
 set(_overlay_names "")
-set(_resident_targets "bof3_game")
+set(_resident_targets "")
 
 foreach(_line IN LISTS _units_lines)
     if(_line STREQUAL "")
@@ -286,8 +297,63 @@ add_custom_target(
         ${_overlay_outputs}
 )
 
-set(BOF3_GAME_PROGRAM_IMAGES_CPP "${_program_images_cpp}" PARENT_SCOPE)
-set(BOF3_GAME_OVERLAY_OBJECTS "${_overlay_objects}" PARENT_SCOPE)
-set(BOF3_GAME_RESIDENT_TARGETS "${_resident_targets}" PARENT_SCOPE)
-set(BOF3_GAME_RESIDENT_LD "${_resident_ld}" PARENT_SCOPE)
-set(BOF3_GAME_OVERLAYS_LD "${_overlays_ld}" PARENT_SCOPE)
+set(_resident_objs "")
+foreach(_t IN LISTS _resident_targets)
+    list(APPEND _resident_objs "$<TARGET_OBJECTS:${_t}>")
+endforeach()
+
+set_source_files_properties(
+    "${_program_images_cpp}"
+    ${_overlay_objects}
+    PROPERTIES GENERATED TRUE
+)
+set_source_files_properties(
+    ${_overlay_objects}
+    PROPERTIES EXTERNAL_OBJECT TRUE
+)
+
+add_library(bof3_code INTERFACE)
+target_sources(
+    bof3_code
+    INTERFACE
+        "${_program_images_cpp}"
+        ${_overlay_objects}
+        ${_resident_objs}
+)
+add_dependencies(bof3_code bof3_game_gen)
+target_link_options(
+    bof3_code
+    INTERFACE
+        "-Wl,${_resident_ld}"
+        "-Wl,${_overlays_ld}"
+        "-Wl,--wrap=Psyz_SpuWrite"
+)
+
+add_executable(bof3 main.cpp)
+target_link_libraries(
+    bof3
+    PRIVATE
+        bof3_game
+        bof3_code
+        bof3_engine
+        "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>"
+        SDL3::SDL3-static
+        bof3_warnings
+)
+
+set(_bof3_link_args "")
+if(NOT MSVC)
+    list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc)
+endif()
+if(WIN32 AND NOT MSVC)
+    list(APPEND _bof3_link_args -Wl,--large-address-aware -Wl,--disable-dynamicbase)
+elseif(NOT WIN32 AND NOT APPLE)
+    list(APPEND _bof3_link_args -no-pie)
+endif()
+target_link_options(bof3 PRIVATE ${_bof3_link_args})
+set_property(
+    TARGET bof3
+    APPEND PROPERTY LINK_DEPENDS
+        "${_resident_ld}"
+        "${_overlays_ld}"
+)

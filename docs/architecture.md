@@ -66,10 +66,10 @@ and windows, input and audio use SDL3.
 
 ## Machine
 
-`bof3::Machine` (`src/app/machine.h`) is the console the game expects, and the only way game time
-advances. The game runs on its own coroutine; PsyZ's `VSync` yields it, so one `RunFrame` is one
-`VSync` of the game. Its callers are the shell's loop (pads in, picture and sound out), dev tools
-(scripted pads, frame counts, memory reads, image lists) and tests (same input, same state).
+`engine::Machine` (`src/engine/machine.h`) is the console the game expects, and the only way game
+time advances. The game runs on its own coroutine; PsyZ's `VSync` yields it, so one `RunFrame` is
+one `VSync` of the game. Its callers are the shell's loop (pads in, picture and sound out), dev
+tools (scripted pads, frame counts, memory reads, image lists) and tests (same input, same state).
 
 ```cpp
 struct Pads { std::uint16_t port1; };              // PS1 bit order, 1 = held
@@ -119,10 +119,10 @@ A call through a retail pointer, `handlers[state]()`, jumps to a PS1 address. Th
 
 1. All 426 overlays and GAME.EMI #0 arrive as uncompressed copy entries (type 0, 605 on the disc).
    The port puts its own handler in that table slot and at `EMI_LoadToRam`'s PS1 entry
-   (`src/app/program_loader.cpp`). On an entry's first sector it forgets every active image whose
-   code range the entry overlaps, then names the image by (destination, first word) from the
-   generated table: the TOC row's `first_word` equals the payload's first word on all 2,623 copy
-   entries, and no two images share a key.
+   (`src/game/emi_loader.cpp`). On an entry's first sector it forgets every active image whose code
+   range the entry overlaps, then names the image by (destination, first word) from the generated
+   table: the TOC row's `first_word` equals the payload's first word on all 2,623 copy entries, and
+   no two images share a key.
 
 1. While the entry copies, `CdGetSector` (sdk) writes the bytes of the image's code range to the
    retail-code shadow the difftest reads instead of RAM. Code is one contiguous range per image (the
@@ -167,7 +167,7 @@ All generated files are written under `build/*/gen` at build time and never comm
   `SaveData` record) and imports it back; `--format json` is output only, for scripts. A user
   touches `bof3.toml`, the card images, and exported saves when asked for.
 
-- **The log, `bof3.log`.** Written by `src/base/log.cpp` in the user folder (this run and
+- **The log, `bof3.log`.** Written by `src/core/log.cpp` in the user folder (this run and
   `bof3.previous.log`); read by the player and in bug reports. Without it the only record is a
   terminal. Headless runs keep their `report.json` and write no log file.
 
@@ -193,7 +193,7 @@ Formatting and lint are tools, not taste: `make format` writes, `make format CHE
   private members, `s_snake_case` file-local state, `g_snake_case` external globals,
   `bof3_snake_case` C ABI exports.
 - Errors are values (`bool`, `std::optional`, null); one message path, `Log::Error/Warn/Info/Debug`
-  (`src/base/log.h`): what happened, to what in quotes, what the port did or the player can do.
+  (`src/core/log.h`): what happened, to what in quotes, what the port did or the player can do.
 - No exceptions, no RTTI.
 - No noisy code comments; keep concise single-line notes only on invariants or public contracts, and
   keep `NOLINT` suppressions scoped to C ABI or third-party boundary names.

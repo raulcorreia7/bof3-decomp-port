@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reports what building and running the port needs, and what is missing, one line each.
-decomp=$1
+decomp=${1:-third_party/bof3-decomp}
 ok() { printf '  ok       %s\n' "$1"; }
 missing() { printf '  MISSING  %s: %s\n' "$1" "$2"; status=1; }
 status=0

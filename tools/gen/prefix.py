@@ -98,6 +98,8 @@ def classify(objects, own, defined, sdk, image_sdk, sym_prefix="", symbols_by_ob
                 renamed.add(s.name)
             elif s.bind == STB_LOCAL:
                 if s.type == STT_FUNC:
+                    if address_of(defined, s.name) is None:
+                        continue
                     native_funcs.add(s.name)
                 elif s.name in defined and not defined[s.name][2]:
                     native_data.add(s.name)

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_KERNEL_H
-#define BOF3_COMPAT_PSYQ_KERNEL_H
+#ifndef PSYQ_KERNEL_H
+#define PSYQ_KERNEL_H
 
 #include "_abi.h"
 
@@ -115,11 +115,11 @@ struct DIRENTRY
     char system[4];
 };
 
-BOF3_PSYQ_ASSERT_SIZE(TCB, struct TCB, 192);
-BOF3_PSYQ_ASSERT_SIZE(EXEC, struct EXEC, 60);
-BOF3_PSYQ_ASSERT_SIZE(XF_HDR, struct XF_HDR, 136);
+PSYQ_ASSERT_SIZE(TCB, struct TCB, 192);
+PSYQ_ASSERT_SIZE(EXEC, struct EXEC, 60);
+PSYQ_ASSERT_SIZE(XF_HDR, struct XF_HDR, 136);
 
-BOF3_PSYQ_EXTERN_C_BEGIN
+PSYQ_EXTERN_C_BEGIN
 
 int32_t OpenEvent(uint32_t desc, int32_t spec, int32_t mode, int32_t (*func)(void));
 int32_t CloseEvent(int32_t event);
@@ -171,6 +171,6 @@ struct DIRENTRY* firstfile(char* name, struct DIRENTRY* dir);
 struct DIRENTRY* nextfile(struct DIRENTRY* dir);
 int32_t cd(char* name);
 
-BOF3_PSYQ_EXTERN_C_END
+PSYQ_EXTERN_C_END
 
 #endif

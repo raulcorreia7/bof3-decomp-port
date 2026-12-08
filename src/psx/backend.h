@@ -11,7 +11,7 @@ struct SDL_GPURenderPass;
 struct SDL_Window;
 union SDL_Event;
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr std::size_t kPadBufferSize = 34;
@@ -66,6 +66,11 @@ void SetFullscreen(bool fullscreen);
 void SetAspectMode(int mode);
 void SetPresentLinearFilter(bool linear);
 void SetDitherMode(int mode);
+inline constexpr int kVsyncAuto = 0;
+inline constexpr int kVsyncOff = 1;
+inline constexpr int kVsyncOn = 2;
+inline constexpr int kVsyncLimitless = 3;
+
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
 [[nodiscard]] VideoStats GetVideoStats();

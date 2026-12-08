@@ -4,10 +4,10 @@
 
 namespace
 {
-using bof3::GpuGetCode;
-using bof3::GpuSetCode;
-using bof3::GpuSetLine;
-using bof3::GpuSetPrim;
+using psx::GpuGetCode;
+using psx::GpuSetCode;
+using psx::GpuSetLine;
+using psx::GpuSetPrim;
 
 struct PrimSpec
 {

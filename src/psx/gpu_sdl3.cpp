@@ -1,10 +1,10 @@
-#include "base/log.h"
 #include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/shaders/psx_hlsl.h"
 #include "psx/shaders/psx_msl.h"
 #include "psx/shaders/psx_spv.h"
 
+#include "core/log.h"
 #include <SDL3/SDL.h>
 #include <psyz/overlay.h>
 #include <psyz/overlay_sdl3.h>
@@ -340,7 +340,7 @@ struct GpuState
     std::array<char, kTitleCapacity> title{"PSY-Z"};
 
     PsyzOverlayInitCB_SDL3GPU overlay_init_cb = nullptr;
-    bof3::OverlayGpuPrepareFn overlay_prepare_cb = nullptr;
+    psx::OverlayGpuPrepareFn overlay_prepare_cb = nullptr;
     PsyzOverlayRenderCB_SDL3GPU overlay_render_cb = nullptr;
     PsyzOverlayEventCB_SDL3 overlay_event_cb = nullptr;
     PsyzOverlayFrameCB overlay_frame_cb = nullptr;
@@ -473,7 +473,7 @@ SDL_GPUCommandBuffer* AcquireCmd()
         s_gpu.cmd = SDL_AcquireGPUCommandBuffer(s_gpu.device);
         if (s_gpu.cmd == nullptr)
         {
-            bof3::Log::Error("psyz", "SDL_AcquireGPUCommandBuffer: {}", SDL_GetError());
+            core::Log::Error("psyz", "SDL_AcquireGPUCommandBuffer: {}", SDL_GetError());
         }
     }
     return s_gpu.cmd;
@@ -555,7 +555,7 @@ bool CompileHlslDxbc(const char* source, const char* profile, std::vector<std::u
     static SDL_SharedObject* s_d3d = SDL_LoadObject("d3dcompiler_47.dll");
     if (s_d3d == nullptr)
     {
-        bof3::Log::Error("psyz", "cannot load d3dcompiler_47.dll for D3D12 shaders");
+        core::Log::Error("psyz", "cannot load d3dcompiler_47.dll for D3D12 shaders");
         return false;
     }
     const SDL_FunctionPointer raw_proc = SDL_LoadFunction(s_d3d, "D3DCompile");
@@ -573,7 +573,7 @@ bool CompileHlslDxbc(const char* source, const char* profile, std::vector<std::u
     {
         if (hr < 0)
         {
-            bof3::Log::Error("psyz", "HLSL compile failed: {}",
+            core::Log::Error("psyz", "HLSL compile failed: {}",
                              static_cast<const char*>(errors->vtbl->get_buffer_pointer(errors)));
         }
         errors->vtbl->release(errors);
@@ -639,13 +639,13 @@ SDL_GPUShader* CreateShaderFromBundle(const ShaderSourceBundle& bundle)
     }
     else
     {
-        bof3::Log::Error("psyz", "no supported SDL_GPU shader format available");
+        core::Log::Error("psyz", "no supported SDL_GPU shader format available");
         return nullptr;
     }
     SDL_GPUShader* shader = SDL_CreateGPUShader(s_gpu.device, &info);
     if (shader == nullptr)
     {
-        bof3::Log::Error("psyz", "SDL_CreateGPUShader: {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_CreateGPUShader: {}", SDL_GetError());
     }
     return shader;
 }
@@ -683,7 +683,7 @@ SDL_GPUGraphicsPipeline* CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
     SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(s_gpu.device, &info);
     if (pipe == nullptr)
     {
-        bof3::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline: {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline: {}", SDL_GetError());
     }
     return pipe;
 }
@@ -717,7 +717,7 @@ SDL_GPUGraphicsPipeline* CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* f
     SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(s_gpu.device, &info);
     if (pipe == nullptr)
     {
-        bof3::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (clear): {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (clear): {}", SDL_GetError());
     }
     return pipe;
 }
@@ -802,17 +802,17 @@ bool CreateBuffersAndTextures()
 bool CreatePipelines()
 {
     SDL_GPUShader* psx_vs =
-        CreateShaderFromBundle({bof3::kPsxVertSpv, bof3::kPsxVertSpvLen, bof3::kPsxVertHlsl,
-                                "vs_5_1", bof3::kPsxVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        CreateShaderFromBundle({psx::kPsxVertSpv, psx::kPsxVertSpvLen, psx::kPsxVertHlsl, "vs_5_1",
+                                psx::kPsxVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     SDL_GPUShader* psx_fs =
-        CreateShaderFromBundle({bof3::kPsxFragSpv, bof3::kPsxFragSpvLen, bof3::kPsxFragHlsl,
-                                "ps_5_1", bof3::kPsxFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
+        CreateShaderFromBundle({psx::kPsxFragSpv, psx::kPsxFragSpvLen, psx::kPsxFragHlsl, "ps_5_1",
+                                psx::kPsxFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
     SDL_GPUShader* clr_vs =
-        CreateShaderFromBundle({bof3::kClearVertSpv, bof3::kClearVertSpvLen, bof3::kClearVertHlsl,
-                                "vs_5_1", bof3::kClearVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        CreateShaderFromBundle({psx::kClearVertSpv, psx::kClearVertSpvLen, psx::kClearVertHlsl,
+                                "vs_5_1", psx::kClearVertMsl, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     SDL_GPUShader* clr_fs =
-        CreateShaderFromBundle({bof3::kClearFragSpv, bof3::kClearFragSpvLen, bof3::kClearFragHlsl,
-                                "ps_5_1", bof3::kClearFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+        CreateShaderFromBundle({psx::kClearFragSpv, psx::kClearFragSpvLen, psx::kClearFragHlsl,
+                                "ps_5_1", psx::kClearFragMsl, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (psx_vs != nullptr && psx_fs != nullptr && clr_vs != nullptr && clr_fs != nullptr)
     {
         s_gpu.psx_pipe = CreatePsxPipeline(psx_vs, psx_fs);
@@ -934,7 +934,7 @@ void ApplyPendingInternalRes()
         BlitTexture(s_gpu.vram_1x, full, s_gpu.display_nx, ScaleRect(full, next), false);
     }
     s_gpu.internal_res = next;
-    bof3::Log::Info("psyz", "internal resolution set to {}x ({}x{})", next, kVramWidth * next,
+    core::Log::Info("psyz", "internal resolution set to {}x ({}x{})", next, kVramWidth * next,
                     kVramHeight * next);
 }
 
@@ -1612,13 +1612,13 @@ void ConfigureVSync(double target_fps)
     if (match && SetDriverVsync(true))
     {
         s_gpu.use_driver_vsync = true;
-        bof3::Log::Info("psyz", "detected {:.2f} Hz monitor, use driver VSync", detected);
+        core::Log::Info("psyz", "detected {:.2f} Hz monitor, use driver VSync", detected);
     }
     else
     {
         SetDriverVsync(false);
         s_gpu.use_driver_vsync = false;
-        bof3::Log::Info("psyz",
+        core::Log::Info("psyz",
                         "detected {:.2f} Hz monitor but targeting {:.2f}, use frame limiter",
                         detected, target_fps);
     }
@@ -1948,8 +1948,9 @@ void UpdateRgb24ShadowLoad(const RECT& rect, const SDL_Rect& area, const std::ui
     }
     for (int row = 0; row < area.h; ++row)
     {
-        const auto dst_y = static_cast<std::size_t>(area.y + row);
-        const auto src_y = static_cast<std::size_t>(area.y - rect.y + row);
+        const std::size_t dst_y = static_cast<std::size_t>(area.y) + static_cast<std::size_t>(row);
+        const std::size_t src_y =
+            static_cast<std::size_t>(area.y - rect.y) + static_cast<std::size_t>(row);
         const auto src_x = static_cast<std::size_t>(area.x - rect.x);
         std::memcpy(s_gpu.rgb24_shadow.data() + (dst_y * kVramWidth) + area.x,
                     src + (src_y * static_cast<std::size_t>(rect.w)) + src_x,
@@ -2443,7 +2444,7 @@ bool CreateDeviceAndWindow()
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
-        bof3::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
         return false;
     }
     const SDL_GPUShaderFormat formats =
@@ -2459,23 +2460,23 @@ bool CreateDeviceAndWindow()
     s_gpu.device = SDL_CreateGPUDevice(formats, debug_mode, nullptr);
     if (s_gpu.device == nullptr)
     {
-        bof3::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
         return false;
     }
-    bof3::Log::Info("psyz", "SDL_GPU with driver {}", SDL_GetGPUDeviceDriver(s_gpu.device));
+    core::Log::Info("psyz", "SDL_GPU with driver {}", SDL_GetGPUDeviceDriver(s_gpu.device));
 
     s_gpu.window =
         SDL_CreateWindow(s_gpu.title.data(), kDefaultWindowWidth, kDefaultWindowHeight,
                          SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (s_gpu.window == nullptr)
     {
-        bof3::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
+        core::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
         return false;
     }
     s_gpu.swapchain_ok = SDL_ClaimWindowForGPUDevice(s_gpu.device, s_gpu.window);
     if (!s_gpu.swapchain_ok)
     {
-        bof3::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
+        core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
     }
     return true;
 }
@@ -3239,7 +3240,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -3274,6 +3275,7 @@ constexpr int kDitherOffMode = 1;
 constexpr int kDitherOnMode = 2;
 constexpr int kVsyncOffMode = 1;
 constexpr int kVsyncOnMode = 2;
+constexpr int kVsyncLimitlessMode = 3;
 constexpr Uint64 kPausedFallbackNs = 16666667ULL;
 
 GpuSnapshotPod PackGpuSnapshotPod()
@@ -3384,6 +3386,10 @@ void SetVsyncMode(int mode)
     else if (mode == kVsyncOnMode)
     {
         Psyz_VideoSetVsyncMode(PSYZ_VSYNC_ON);
+    }
+    else if (mode == kVsyncLimitlessMode)
+    {
+        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_LIMITLESS);
     }
     else
     {

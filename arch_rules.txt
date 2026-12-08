@@ -1,37 +1,38 @@
 # bof3-decomp-port 4-layer architecture rules
-# Strictly downward DAG: app -> {game, psx, psyq, base}, game -> {psyq, base}, psx -> {psyq, base}, base -> STL
+# Strictly downward DAG: game -> {engine, psx, psyq, core}, engine -> {psx, psyq, core}, psx -> {psyq, core}, core -> STL
 
-layer base        = src/base/
+layer core        = src/core/
 layer psyq        = src/psx/psyq/
 layer psx         = src/psx/
+layer engine      = src/engine/
 layer game        = src/game/
-layer app         = src/app/
 layer third_party = third_party/
 
-# base is the foundation: no upward dependencies on any other layer or third_party
-deny base -> psyq
-deny base -> psx
-deny base -> game
-deny base -> app
-deny base -> third_party
+# core is the foundation: no upward dependencies on any other layer or third_party
+deny core -> psyq
+deny core -> psx
+deny core -> engine
+deny core -> game
+deny core -> third_party
 
 # psyq is pure C ABI headers: no dependencies on any other layer
-deny psyq -> base
+deny psyq -> core
 deny psyq -> psx
+deny psyq -> engine
 deny psyq -> game
-deny psyq -> app
 deny psyq -> third_party
 
-# psx may depend only on base and psyq (plus third_party backends), never game or app
+# psx may depend only on core and psyq (plus third_party backends), never engine or game
+deny psx -> engine
 deny psx -> game
-deny psx -> app
 
-# game may depend only on base and psyq ABI headers, never psx runtime, app, or third_party
-deny game -> psx
-deny game -> app
+# engine may depend on core and psx public headers, never game, private psx headers, or third_party psyz
+deny engine -> game
+deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
+deny path ^src/engine/ -> ^src/psx/shaders/
+deny path ^src/engine/ -> ^third_party/psyz/
+
+# game may depend on core, psyq, psx public headers, and engine, never private psx headers or third_party
 deny game -> third_party
-
-# app may depend on base, psx public headers, and game, never private psx headers or third_party psyz
-deny path ^src/app/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
-deny path ^src/app/ -> ^src/psx/shaders/
-deny path ^src/app/ -> ^third_party/psyz/
+deny path ^src/game/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
+deny path ^src/game/ -> ^src/psx/shaders/

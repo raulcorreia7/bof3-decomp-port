@@ -1,7 +1,5 @@
 #include "psx/movie.h"
 
-#include "base/endian.h"
-#include "base/log.h"
 #include "psx/backend.h"
 #include "psx/cd.h"
 #include "psx/disc_source.h"
@@ -10,6 +8,8 @@
 #include "psx/psyq/libpress.h"
 
 #include "cd_xa.h"
+#include "core/endian.h"
+#include "core/log.h"
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@ constexpr std::uint8_t kSubmodeAudio = 0x04;
 constexpr std::uint8_t kSubmodeVideo = 0x02;
 constexpr std::uint16_t kStreamMagic = 0x160;
 constexpr std::size_t kHeaderBytes = 32;
-constexpr std::size_t kPayloadBytes = bof3::kSectorSize - kHeaderBytes;
+constexpr std::size_t kPayloadBytes = psx::kSectorSize - kHeaderBytes;
 constexpr std::size_t kMaxFrameBytes = 32768U;
 constexpr std::size_t kFramePadBytes = 4U;
 constexpr std::size_t kRunLevelWords = 0x8000U / sizeof(std::uint32_t);
@@ -58,10 +58,10 @@ struct FrameBuffer
 bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
 {
     const std::uint8_t* user = raw + kUserOffset;
-    const std::uint16_t magic = bof3::ReadLe16(user);
-    const std::uint16_t index = bof3::ReadLe16(user + kIndexOffset);
-    const std::uint16_t count = bof3::ReadLe16(user + kCountOffset);
-    const std::uint32_t number = bof3::ReadLe32(user + kNumberOffset);
+    const std::uint16_t magic = core::ReadLe16(user);
+    const std::uint16_t index = core::ReadLe16(user + kIndexOffset);
+    const std::uint16_t count = core::ReadLe16(user + kCountOffset);
+    const std::uint32_t number = core::ReadLe32(user + kNumberOffset);
     if (magic != kStreamMagic)
     {
         return false;
@@ -84,7 +84,7 @@ bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
 class Stream
 {
 public:
-    Stream(bof3::DiscSource& disc, bof3::DiscFile file, const bof3::LogoMovieSpec& spec)
+    Stream(psx::DiscSource& disc, psx::DiscFile file, const psx::LogoMovieSpec& spec)
         : m_disc(disc), m_next(file.lba), m_end(file.lba + spec.sectors),
           m_audio_file(spec.audio_file), m_audio_channel(spec.audio_channel)
     {
@@ -92,7 +92,7 @@ public:
 
     bool Next(FrameBuffer& frame)
     {
-        std::array<std::uint8_t, bof3::kRawSectorSize> raw{};
+        std::array<std::uint8_t, psx::kRawSectorSize> raw{};
         while (m_next < m_end)
         {
             const std::uint32_t lba = m_next++;
@@ -105,7 +105,7 @@ public:
             {
                 if (raw[kFileOffset] == m_audio_file && raw[kChannelOffset] == m_audio_channel)
                 {
-                    bof3::XaPlay(raw.data());
+                    psx::XaPlay(raw.data());
                 }
                 continue;
             }
@@ -118,7 +118,7 @@ public:
     }
 
 private:
-    bof3::DiscSource& m_disc;
+    psx::DiscSource& m_disc;
     std::uint32_t m_next;
     std::uint32_t m_end;
     std::uint8_t m_audio_file;
@@ -147,7 +147,7 @@ void UpdateAudioFade(int& volume, std::uint32_t frame_num, std::uint32_t last_fr
         volume = std::min(kFullVolume, volume + kFadeStep);
     }
     const auto v = static_cast<std::uint8_t>(volume);
-    bof3::XaSetVolume({v, 0, v, 0});
+    psx::XaSetVolume({v, 0, v, 0});
 }
 
 void InitMovieDisplay(std::array<DISPENV, 2>& env, bool is_pal)
@@ -215,14 +215,14 @@ struct MovieDecoder
 
 }
 
-namespace bof3
+namespace psx
 {
 bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec)
 {
     const auto file = disc.Find(spec.path);
     if (!file)
     {
-        Log::Error("disc", "\"{}\" is not on the disc", spec.path);
+        core::Log::Error("disc", "\"{}\" is not on the disc", spec.path);
         return false;
     }
 

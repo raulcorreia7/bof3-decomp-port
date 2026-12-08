@@ -1,10 +1,10 @@
 #pragma once
 
-#include "base/platform.h"
+#include "core/platform.h"
 
 #include <cstdint>
 
-namespace bof3
+namespace psx
 {
 inline constexpr std::uint32_t kRamBase = 0x80000000u;
 inline constexpr std::uint32_t kRamSize = 0x00200000u;
@@ -23,7 +23,7 @@ inline bool InScratchpad(std::uint32_t address)
     return address - kScratchpadBase < kScratchpadSize;
 }
 
-#if BOF3_PTR32
+#if CORE_PTR32
 inline std::uint8_t* HostPointer(std::uint32_t address)
 {
     return reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(address));

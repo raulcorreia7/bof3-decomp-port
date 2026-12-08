@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef BOF3_COMPAT_PSYQ_RAND_H
-#define BOF3_COMPAT_PSYQ_RAND_H
+#ifndef PSYQ_RAND_H
+#define PSYQ_RAND_H
 
 #include <stdlib.h>
 

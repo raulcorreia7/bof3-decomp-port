@@ -1,6 +1,6 @@
-#include "base/log.h"
 #include "psx/disc_source.h"
 
+#include "core/log.h"
 #include "disc_path.h"
 
 #include <algorithm>
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -167,9 +167,9 @@ public:
         }
         if (slot_lbas.size() < 2)
         {
-            Log::Warn("disc",
-                      "extracted tree slot table has {} entry (need at least 2 for root files)",
-                      slot_lbas.size());
+            core::Log::Warn(
+                "disc", "extracted tree slot table has {} entry (need at least 2 for root files)",
+                slot_lbas.size());
             return;
         }
         const std::vector<std::string> subfiles = CollectSubfiles(m_index);
@@ -177,9 +177,9 @@ public:
         const std::size_t sub_limit = std::min(subfiles.size(), sub_slots);
         if (subfiles.size() != sub_slots)
         {
-            Log::Warn("disc",
-                      "extracted tree has {} subfiles for {} slot LBAs; binding the first {}",
-                      subfiles.size(), sub_slots, sub_limit);
+            core::Log::Warn("disc",
+                            "extracted tree has {} subfiles for {} slot LBAs; binding the first {}",
+                            subfiles.size(), sub_slots, sub_limit);
         }
         std::vector<TreeFile> bound;
         bound.reserve(sub_limit + 2);

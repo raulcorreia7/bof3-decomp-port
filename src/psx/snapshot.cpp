@@ -1,7 +1,7 @@
 #include "psx/snapshot.h"
 
-#include "base/crc32.h"
-#include "base/endian.h"
+#include "core/crc32.h"
+#include "core/endian.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace bof3
+namespace psx
 {
 namespace
 {
@@ -45,7 +45,7 @@ struct RleRun
 template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
 {
     std::array<std::uint8_t, sizeof(T)> bytes{};
-    WriteInt<T, false>(bytes.data(), value);
+    core::WriteInt<T, false>(bytes.data(), value);
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
@@ -70,15 +70,15 @@ SnapshotError ParseHeader(std::span<const std::uint8_t> bytes, SnapshotHeader& o
     {
         return SnapshotError::BadMagic;
     }
-    out.format_version = ReadLe32(bytes.data() + kHeaderVersionOffset);
+    out.format_version = core::ReadLe32(bytes.data() + kHeaderVersionOffset);
     if (out.format_version != kSnapshotFormatVersion)
     {
         return SnapshotError::UnsupportedVersion;
     }
-    out.flags = ReadLe32(bytes.data() + kHeaderFlagsOffset);
-    out.vsync_count = ReadLe64(bytes.data() + kHeaderVsyncOffset);
-    out.chunk_count = ReadLe32(bytes.data() + kHeaderChunkCountOffset);
-    out.payload_crc32 = ReadLe32(bytes.data() + kHeaderCrcOffset);
+    out.flags = core::ReadLe32(bytes.data() + kHeaderFlagsOffset);
+    out.vsync_count = core::ReadLe64(bytes.data() + kHeaderVsyncOffset);
+    out.chunk_count = core::ReadLe32(bytes.data() + kHeaderChunkCountOffset);
+    out.payload_crc32 = core::ReadLe32(bytes.data() + kHeaderCrcOffset);
     if (out.chunk_count > kMaxSnapshotChunkCount)
     {
         return SnapshotError::TooManyChunks;
@@ -95,8 +95,9 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     }
     ChunkId id{};
     std::memcpy(id.bytes.data(), payload.data() + offset, id.bytes.size());
-    const std::uint32_t byte_size = ReadLe32(payload.data() + offset + kChunkSizeOffset);
-    const std::uint32_t chunk_version = ReadLe32(payload.data() + offset + kChunkVersionOffset);
+    const std::uint32_t byte_size = core::ReadLe32(payload.data() + offset + kChunkSizeOffset);
+    const std::uint32_t chunk_version =
+        core::ReadLe32(payload.data() + offset + kChunkVersionOffset);
     offset += kSnapshotChunkHeaderSize;
 
     if (byte_size > kMaxSnapshotChunkBytes)
@@ -209,7 +210,7 @@ std::optional<RleRun> DecodeNextRun(std::span<const std::uint8_t> delta, std::si
     {
         return RleRun{.literal = literal, .count = static_cast<std::size_t>(low_bits) + 1U};
     }
-    const auto extended = TryReadLe32(delta, delta_pos);
+    const auto extended = core::TryReadLe32(delta, delta_pos);
     if (!extended || *extended == 0U)
     {
         return std::nullopt;
@@ -255,7 +256,7 @@ std::string_view SnapshotErrorString(SnapshotError error)
 
 std::uint32_t ComputeCrc32(std::span<const std::uint8_t> data)
 {
-    return Crc32(data);
+    return core::Crc32(data);
 }
 
 SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace bof3
+namespace psx
 {
 class DiscSource;
 

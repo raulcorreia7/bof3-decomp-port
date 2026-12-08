@@ -31,7 +31,7 @@ extern "C"
 
 namespace
 {
-bof3::SpuWriteObserverFn s_spu_observer = nullptr;
+psx::SpuWriteObserverFn s_spu_observer = nullptr;
 }
 
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
@@ -46,7 +46,7 @@ extern "C" void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short val
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 
-namespace bof3
+namespace psx
 {
 
 static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));

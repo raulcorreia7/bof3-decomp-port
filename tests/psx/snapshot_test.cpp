@@ -8,9 +8,9 @@
 #include <span>
 #include <vector>
 
-#define CHECK(...) ::bof3::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
+#define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
 
-namespace bof3::test
+namespace psx::test
 {
 namespace
 {
@@ -138,13 +138,13 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
     CHECK(!buf.CanRewind() && buf.MemoryBytes() == 0U);
 }
 } // namespace
-} // namespace bof3::test
+} // namespace psx::test
 
 int main()
 {
-    bof3::test::TestChunksAndCorruption();
-    bof3::test::TestXorRle();
-    bof3::test::RunRewind(std::size_t{1024} * 1024U, 14U, false);
-    bof3::test::RunRewind(10000U, 30U, true);
-    return bof3::test::g_failures == 0 ? 0 : 1;
+    psx::test::TestChunksAndCorruption();
+    psx::test::TestXorRle();
+    psx::test::RunRewind(std::size_t{1024} * 1024U, 14U, false);
+    psx::test::RunRewind(10000U, 30U, true);
+    return psx::test::g_failures == 0 ? 0 : 1;
 }

@@ -1,0 +1,37 @@
+#pragma once
+
+#include "engine/images.h"
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace psx
+{
+class DiscSource;
+}
+
+namespace engine
+{
+class OverlayRegistry;
+
+struct Game
+{
+    std::string_view title{};
+    std::string_view short_name{};
+    std::string_view serial{};
+    std::string_view region{};
+    std::string_view boot_exe{};
+    std::string_view config_name{};
+    bool is_pal = false;
+    std::string_view logo_movie_path{};
+    std::uint32_t logo_movie_sectors = 0;
+
+    std::span<const ProgramImage> overlays{};
+    bool (*on_boot)(psx::DiscSource& disc, OverlayRegistry& overlays) = nullptr;
+    void (*main)() = nullptr;
+};
+
+int Run(int argc, char** argv, const Game& game);
+
+}

@@ -51,7 +51,7 @@ VSyncState s_vsync;
 
 }
 
-namespace bof3
+namespace psx
 {
 
 void ResetVSyncState()
@@ -160,13 +160,13 @@ extern "C"
         }
         if (mode == 1)
         {
-            return bof3::SyntheticHBlank();
+            return psx::SyntheticHBlank();
         }
         Psyz_KernelPoll();
-        const int hblank = bof3::SyntheticHBlank();
+        const int hblank = psx::SyntheticHBlank();
         s_vsync.pending_vblanks = mode > 0 ? mode : 1;
         s_vsync.last_yield_mode = mode;
-        bof3::YieldAtVSync();
+        psx::YieldAtVSync();
         return hblank;
     }
 }

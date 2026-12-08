@@ -1,7 +1,7 @@
 // clang-format off
 #pragma once
 
-namespace bof3
+namespace psx
 {
 
 inline constexpr const char* kPsxVertHlsl = R"hlsl(

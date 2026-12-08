@@ -1,6 +1,6 @@
 #pragma once
 
-namespace bof3
+namespace psx
 {
 class DiscSource;
 

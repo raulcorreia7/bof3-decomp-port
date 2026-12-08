@@ -173,6 +173,210 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertIn(".set g_LocalSubHandlers, s_LocalHandlers + 0x10", ov_a_wrap)
             self.assertIn(".set g_LocalSubHandlers, s_LocalHandlers + 0x8", ov_a_wrap)
 
+    def test_overlay_sub_alias_isolation_and_bss_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decomp = root / "decomp"
+            (decomp / "src").mkdir(parents=True)
+            (decomp / "include").mkdir(parents=True)
+            res_c = decomp / "src" / "res.c"
+            res_c.write_text(
+                "extern unsigned char D_80010804;\nunsigned char g_ResBuf[16] = {0};\nunsigned char res_use(void) { return D_80010804; }\n"
+            )
+            ov_a_c = decomp / "src" / "ov_a.c"
+            ov_a_c.write_text(
+                "extern char D_801D0DE0[];\n"
+                "extern unsigned char g_SharedModeHandlers[];\n"
+                "extern unsigned char g_UniqueSharedTable[];\n"
+                'char g_MenuClockFormat[12] = "%02d";\n'
+                "/* D_801D0E20 */\n"
+                'char g_CommentOnlyBuf[12] = "%2d";\n'
+                "unsigned char g_ModeBlobA[16] = {0};\n"
+                "unsigned char g_SharedBlob[16] = {0};\n"
+                "int use_a(void) { return D_801D0DE0[0] + g_SharedModeHandlers[0] + g_UniqueSharedTable[0]; }\n"
+            )
+            ov_b_c = decomp / "src" / "ov_b.c"
+            ov_b_c.write_text(
+                "extern char D_801D0DE0[];\n"
+                "extern unsigned char g_SharedModeHandlers[];\n"
+                "extern unsigned char g_UniqueSharedTable[];\n"
+                'static char s_ConfigLabel[12] = "Msg Speed";\n'
+                "unsigned char g_ModeBlobB[16] = {0};\n"
+                "int use_b(void) { return D_801D0DE0[0] + g_SharedModeHandlers[0] + g_UniqueSharedTable[0]; }\n"
+            )
+            ov_c_c = decomp / "src" / "ov_c.c"
+            ov_c_c.write_text(
+                "extern char D_801D0DE0[];\n"
+                "extern unsigned char D_801D0E20[];\n"
+                "int use_c(void) { return D_801D0DE0[0] + D_801D0E20[0]; }\n"
+            )
+            manifest = {
+                "schema": "test.port-manifest/v1",
+                "sdk_names": [],
+                "images": [
+                    {
+                        "id": "exe/main",
+                        "disc_id": "MAIN.EXE",
+                        "load": 0x80010000,
+                        "code": [0x80010000, 0x80011000],
+                        "funcs": [[0x80010100, 0x20, "res_use"]],
+                        "data": [
+                            [0x80010800, "g_ResBuf", 16],
+                            [0x80010804, "D_80010804", 0],
+                        ],
+                        "imports": [],
+                        "subsegments": [[0x80010800, 0x80010810, ".data", "res"]],
+                        "ptr_aliases": [],
+                        "units": [{"key": "src/res.c", "file": "src/res.c"}],
+                    },
+                    {
+                        "id": "emi/zone/menu_a/00",
+                        "disc_id": "ZONE/MENU_A.EMI#0",
+                        "load": 0x801D0000,
+                        "code": [0x801D0000, 0x801D2000],
+                        "funcs": [[0x801D0100, 0x20, "use_a"]],
+                        "data": [
+                            [0x801D0DE0, "g_MenuClockFormat", 12],
+                            [0x801D0DE0, "D_801D0DE0", 0],
+                            [0x801D0E20, "g_CommentOnlyBuf", 12],
+                            [0x801D0F00, "g_ModeBlobA", 16],
+                            [0x801D0F04, "g_SharedModeHandlers", 0],
+                            [0x801D0F40, "g_SharedBlob", 16],
+                            [0x801D0F48, "g_UniqueSharedTable", 0],
+                        ],
+                        "imports": [],
+                        "subsegments": [[0x801D0DE0, 0x801D0F60, ".data", "ov_a"]],
+                        "ptr_aliases": [],
+                        "units": [{"key": "src/ov_a.c", "file": "src/ov_a.c"}],
+                    },
+                    {
+                        "id": "emi/zone/menu_b/00",
+                        "disc_id": "ZONE/MENU_B.EMI#0",
+                        "load": 0x801D0000,
+                        "code": [0x801D0000, 0x801D2000],
+                        "funcs": [[0x801D0100, 0x20, "use_b"]],
+                        "data": [
+                            [0x801D0DE0, "s_ConfigLabel", 12],
+                            [0x801D0DE0, "D_801D0DE0", 0],
+                            [0x801D0F00, "g_ModeBlobB", 16],
+                            [0x801D0F08, "g_SharedModeHandlers", 0],
+                        ],
+                        "imports": [],
+                        "subsegments": [[0x801D0DE0, 0x801D0F20, ".data", "ov_b"]],
+                        "ptr_aliases": [],
+                        "units": [{"key": "src/ov_b.c", "file": "src/ov_b.c"}],
+                    },
+                    {
+                        "id": "emi/zone/menu_c/00",
+                        "disc_id": "ZONE/MENU_C.EMI#0",
+                        "load": 0x801D0000,
+                        "code": [0x801D0000, 0x801D2000],
+                        "funcs": [[0x801D0100, 0x20, "use_c"]],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [],
+                        "ptr_aliases": [],
+                        "units": [{"key": "src/ov_c.c", "file": "src/ov_c.c"}],
+                    },
+                ],
+            }
+            (decomp / "exports").mkdir(parents=True)
+            (decomp / "exports" / "port_manifest.json").write_text(json.dumps(manifest))
+
+            gen_dir = root / "gen"
+            all_units = gen_units.load_units(decomp)
+            gen_units.emit_images(decomp, gen_dir / "images")
+            res_set = {"exe/main"}
+            sdk: set[str] = set()
+            ov_meta = native_gen.write_overlay_prefix_headers(
+                all_units, res_set, gen_dir, sdk, decomp / "src", write_files=False
+            )
+            file_overrides = native_gen.write_static_fn_wrappers(
+                all_units, res_set, gen_dir, ov_meta, sdk, decomp / "src", decomp=decomp
+            )
+            native_gen.write_if_changed(
+                gen_dir / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
+            )
+            meta = native_gen.write_sub_alias_wrappers(
+                decomp, all_units, res_set, gen_dir, sdk, file_overrides, ov_meta=ov_meta
+            )
+
+            # Resident sub-alias remains unprefixed.
+            self.assertIn("D_80010804", meta)
+            self.assertEqual(meta["D_80010804"]["parent"], "g_ResBuf")
+            self.assertEqual(meta["D_80010804"]["offset"], 4)
+
+            # Both overlays get distinct prefixed D_801D0DE0 and g_SharedModeHandlers symbols.
+            self.assertNotIn("D_801D0DE0", meta)
+            self.assertNotIn("g_SharedModeHandlers", meta)
+            self.assertIn("ov_zone_menu_a_00__D_801D0DE0", meta)
+            self.assertIn("ov_zone_menu_b_00__D_801D0DE0", meta)
+            self.assertEqual(meta["ov_zone_menu_a_00__D_801D0DE0"]["parent"], "g_MenuClockFormat")
+            self.assertEqual(meta["ov_zone_menu_b_00__D_801D0DE0"]["parent"], "s_ConfigLabel")
+            self.assertIn("ov_zone_menu_a_00__g_SharedModeHandlers", meta)
+            self.assertIn("ov_zone_menu_b_00__g_SharedModeHandlers", meta)
+            self.assertEqual(meta["ov_zone_menu_a_00__g_SharedModeHandlers"]["offset"], 4)
+            self.assertEqual(meta["ov_zone_menu_b_00__g_SharedModeHandlers"]["offset"], 8)
+
+            # Comment-only /* D_801D0E20 */ in menu_a must not synthesize a sub-alias.
+            self.assertNotIn("D_801D0E20", meta)
+            self.assertNotIn("ov_zone_menu_a_00__D_801D0E20", meta)
+
+            # Single-owner named overlay sub-alias stays unprefixed for cross-overlay sharing.
+            self.assertIn("g_UniqueSharedTable", meta)
+            self.assertEqual(meta["g_UniqueSharedTable"]["parent"], "g_SharedBlob")
+            self.assertEqual(meta["g_UniqueSharedTable"]["offset"], 8)
+
+            # Overlay prefix headers receive guarded #define entries for prefixed sub-aliases.
+            hdr_a = Path(ov_meta["emi/zone/menu_a/00"]["header"]).read_text()
+            self.assertIn(
+                "#ifndef D_801D0DE0\n#define D_801D0DE0 ov_zone_menu_a_00__D_801D0DE0\n#endif",
+                hdr_a,
+            )
+            self.assertIn(
+                "#ifndef g_SharedModeHandlers\n"
+                "#define g_SharedModeHandlers ov_zone_menu_a_00__g_SharedModeHandlers\n"
+                "#endif",
+                hdr_a,
+            )
+            self.assertNotIn("g_UniqueSharedTable", hdr_a)
+
+            hdr_b = Path(ov_meta["emi/zone/menu_b/00"]["header"]).read_text()
+            self.assertIn(
+                "#ifndef D_801D0DE0\n#define D_801D0DE0 ov_zone_menu_b_00__D_801D0DE0\n#endif",
+                hdr_b,
+            )
+            self.assertIn(
+                "#ifndef g_SharedModeHandlers\n"
+                "#define g_SharedModeHandlers ov_zone_menu_b_00__g_SharedModeHandlers\n"
+                "#endif",
+                hdr_b,
+            )
+
+            # Wrapper .c files emit prefixed global symbols for overlay-prefixed sub-aliases.
+            wrap_a = Path(file_overrides[ov_a_c.as_posix()]).read_text()
+            self.assertIn(
+                ".globl ov_zone_menu_a_00__D_801D0DE0\\n.set ov_zone_menu_a_00__D_801D0DE0, g_MenuClockFormat",
+                wrap_a,
+            )
+            wrap_b = Path(file_overrides[ov_b_c.as_posix()]).read_text()
+            self.assertIn(
+                ".globl ov_zone_menu_b_00__D_801D0DE0\\n.set ov_zone_menu_b_00__D_801D0DE0, s_ConfigLabel",
+                wrap_b,
+            )
+
+            # resident_bss.c still emits bof3_overlay_bss fallbacks for unprefixed D_801D0DE0/D_801D0E20
+            # (so menu_c resolves them into bof3_overlay_bss), while not duplicating g_UniqueSharedTable.
+            sub_syms = set(json.loads((gen_dir / "sub_alias_syms.json").read_text()))
+            self.assertNotIn("D_801D0DE0", sub_syms)
+            self.assertNotIn("D_801D0E20", sub_syms)
+            self.assertIn("g_UniqueSharedTable", sub_syms)
+            native_gen.generate_native_sources(decomp, gen_dir, ["exe/main"], sdk, all_units)
+            rbss = (gen_dir / "resident_bss.c").read_text()
+            self.assertIn(".set D_801D0DE0, bof3_overlay_bss + 0x29E0", rbss)
+            self.assertIn(".set D_801D0E20, bof3_overlay_bss + 0x2A20", rbss)
+            self.assertNotIn(".set g_UniqueSharedTable,", rbss)
+
     def test_repo_sub_aliases_bounds_and_wrapper_ordering(self) -> None:
         decomp = ROOT / "third_party" / "bof3-decomp"
         manifest_path = decomp / "exports" / "port_manifest.json"
@@ -207,44 +411,79 @@ class SubAliasBoundsTests(unittest.TestCase):
                 sdk,
                 file_overrides,
                 port_src=ROOT / "src",
+                ov_meta=ov_meta,
             )
 
             # 1. Zero jtbl_* symbols emitted as sub-aliases.
-            jtbl_syms = [s for s in meta if s.startswith("jtbl_")]
+            jtbl_syms = [
+                s
+                for s, info in meta.items()
+                if s.startswith("jtbl_") or info.get("symbol", "").startswith("jtbl_")
+            ]
             self.assertEqual(jtbl_syms, [])
 
-            # 2. Lifted overlay_data*.c single-definition symbols resolve to exact offset 0.
-            self.assertIn("D_801F42C8", meta)
-            self.assertEqual(meta["D_801F42C8"]["image"], "emi/world01/area041/13")
-            self.assertEqual(meta["D_801F42C8"]["parent"], "area041_13_payload")
-            self.assertEqual(meta["D_801F42C8"]["offset"], 0)
+            # 2. Lifted overlay_data*.c single-definition symbols resolve to exact offset 0
+            #    with per-overlay prefixes (never colliding globally across overlays).
+            area041_d = "ov_world01_area041_13__D_801F42C8"
+            self.assertIn(area041_d, meta)
+            self.assertNotIn("D_801F42C8", meta)
+            self.assertEqual(meta[area041_d]["image"], "emi/world01/area041/13")
+            self.assertEqual(meta[area041_d]["parent"], "area041_13_payload")
+            self.assertEqual(meta[area041_d]["offset"], 0)
 
-            self.assertIn("D_801EF078", meta)
-            self.assertEqual(meta["D_801EF078"]["image"], "emi/bmagic/magic216/00")
-            self.assertEqual(meta["D_801EF078"]["parent"], "func_801EF078")
-            self.assertEqual(meta["D_801EF078"]["offset"], 0)
+            magic216_d = "ov_bmagic_magic216_00__D_801EF078"
+            self.assertIn(magic216_d, meta)
+            self.assertNotIn("D_801EF078", meta)
+            self.assertEqual(meta[magic216_d]["image"], "emi/bmagic/magic216/00")
+            self.assertEqual(meta[magic216_d]["parent"], "func_801EF078")
+            self.assertEqual(meta[magic216_d]["offset"], 0)
 
             # 2b. Address-stamped static s_gap_<HEX> arrays own their own spans instead of
             #     spilling past the preceding typed struct/array (area075_13, area189_13).
-            self.assertIn("D_801F5890", meta)
-            self.assertEqual(meta["D_801F5890"]["parent"], "s_gap_801F5870")
-            self.assertEqual(meta["D_801F5890"]["offset"], 0x20)
+            area075_d = "ov_world01_area075_13__D_801F5890"
+            self.assertIn(area075_d, meta)
+            self.assertEqual(meta[area075_d]["parent"], "s_gap_801F5870")
+            self.assertEqual(meta[area075_d]["offset"], 0x20)
             self.assertIn("g_Area075OpponentGauge", meta)
             self.assertEqual(meta["g_Area075OpponentGauge"]["parent"], "s_gap_801F5870")
             self.assertEqual(meta["g_Area075OpponentGauge"]["offset"], 0x5C)
-            self.assertIn("D_801F6389", meta)
-            self.assertEqual(meta["D_801F6389"]["parent"], "s_gap_801F6388")
-            self.assertEqual(meta["D_801F6389"]["offset"], 1)
-            self.assertIn("D_801F638A", meta)
-            self.assertEqual(meta["D_801F638A"]["parent"], "s_gap_801F6388")
-            self.assertEqual(meta["D_801F638A"]["offset"], 2)
+            area189_d1 = "ov_world04_area189_13__D_801F6389"
+            area189_d2 = "ov_world04_area189_13__D_801F638A"
+            self.assertIn(area189_d1, meta)
+            self.assertEqual(meta[area189_d1]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d1]["offset"], 1)
+            self.assertIn(area189_d2, meta)
+            self.assertEqual(meta[area189_d2]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta[area189_d2]["offset"], 2)
 
-            # 3. commu03/06 D_801D1940 resolves inside s_gap_801D1918[44] at exact offset 0x28.
-            self.assertIn("D_801D1940", meta)
-            self.assertEqual(meta["D_801D1940"]["image"], "emi/etc/commu03/06")
-            self.assertEqual(meta["D_801D1940"]["parent"], "s_gap_801D1918")
-            self.assertEqual(meta["D_801D1940"]["offset"], 0x28)
-            self.assertEqual(meta["D_801D1940"]["parent_size"], 44)
+            # 3. commu03/06 D_801D1940 resolves inside s_gap_801D1918[44] at exact offset 0x28
+            #    with its overlay prefix and a guarded #define in its prefix header.
+            commu03_d = "ov_etc_commu03_06__D_801D1940"
+            self.assertIn(commu03_d, meta)
+            self.assertNotIn("D_801D1940", meta)
+            self.assertEqual(meta[commu03_d]["image"], "emi/etc/commu03/06")
+            self.assertEqual(meta[commu03_d]["parent"], "s_gap_801D1918")
+            self.assertEqual(meta[commu03_d]["offset"], 0x28)
+            self.assertEqual(meta[commu03_d]["parent_size"], 44)
+            commu03_hdr = Path(ov_meta["emi/etc/commu03/06"]["header"]).read_text()
+            self.assertIn(
+                f"#ifndef D_801D1940\n#define D_801D1940 {commu03_d}\n#endif", commu03_hdr
+            )
+
+            # 3a. Shared single-owner battle/commu named sub-aliases stay unprefixed;
+            #     multi-owner overlay sub-aliases and shop/start D_801D0DE0/D_801D0E20 do not hijack.
+            for shared_sym in (
+                "g_BattleCalcStats",
+                "g_BattleEnemies",
+                "g_BattleEventSlots",
+                "g_Fairies",
+            ):
+                self.assertIn(shared_sym, meta)
+            self.assertNotIn("g_BMagicOverlayModeHandlers", meta)
+            self.assertIn("ov_bmagic_magic004_03__g_BMagicOverlayModeHandlers", meta)
+            self.assertIn("ov_bmagic_magic009_03__g_BMagicOverlayModeHandlers", meta)
+            self.assertNotIn("D_801D0DE0", meta)
+            self.assertNotIn("D_801D0E20", meta)
 
             # 3b. emi/etc/shop/00 g_ShopItemId is capped by g_ShopPortraitAtlas TOML size (0x30)
             #     and routed cleanly to bof3_overlay_bss instead of emitted as a sub-alias.
@@ -334,6 +573,8 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertIn(
                 '#ifdef __APPLE__\n__asm__(".globl _D_1F800002\\n.alt_entry _D_1F800002\\n', rbss
             )
+            self.assertIn(".set _D_801D0DE0, _bof3_overlay_bss + 0x29E0", rbss)
+            self.assertIn(".set _D_801D0E20, _bof3_overlay_bss + 0x2A20", rbss)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,6 @@
 
 namespace
 {
-int s_kernel_raises = 0;
 int s_last_sync_intr = -1;
 std::array<std::uint8_t, 8> s_last_sync_result{};
 }
@@ -30,10 +29,7 @@ extern "C"
 {
     void ResetCallback(void) {}
 
-    void Psyz_KernelRaise([[maybe_unused]] unsigned int desc, [[maybe_unused]] unsigned int spec)
-    {
-        ++s_kernel_raises;
-    }
+    void Psyz_KernelRaise([[maybe_unused]] unsigned int desc, [[maybe_unused]] unsigned int spec) {}
 
     int CdPosToInt(CdlLOC* p)
     {

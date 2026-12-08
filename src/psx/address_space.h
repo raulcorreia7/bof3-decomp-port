@@ -1,7 +1,6 @@
 #pragma once
 
-#include "core/platform.h"
-
+#include <cstddef>
 #include <cstdint>
 
 namespace psx
@@ -12,6 +11,7 @@ inline constexpr std::uint32_t kScratchpadBase = 0x1F800000u;
 inline constexpr std::uint32_t kScratchpadSize = 0x00000400u;
 
 void SeedKernelRam();
+void RegisterBssSlab(std::uint8_t* base, std::size_t size) noexcept;
 
 inline bool InRam(std::uint32_t address)
 {
@@ -23,19 +23,7 @@ inline bool InScratchpad(std::uint32_t address)
     return address - kScratchpadBase < kScratchpadSize;
 }
 
-#if CORE_PTR32
-inline std::uint8_t* HostPointer(std::uint32_t address)
-{
-    return reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(address));
-}
-
-inline std::uint32_t GuestAddress(const void* host)
-{
-    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(host));
-}
-#else
 std::uint8_t* HostPointer(std::uint32_t address);
 std::uint32_t GuestAddress(const void* host);
-#endif
 
-}
+} // namespace psx

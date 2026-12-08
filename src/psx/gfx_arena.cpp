@@ -49,6 +49,33 @@ void GfxPacketArena::ResetFallback() noexcept
     m_fallback_count = 0U;
 }
 
+void GfxPacketArena::ClearRegions() noexcept
+{
+    m_regions.fill({});
+    m_region_count = 0U;
+    m_next_region_tag = kRegionBase;
+}
+
+bool GfxPacketArena::RegisterRegion(void* base, std::size_t size) noexcept
+{
+    if (base == nullptr || size == 0U || m_region_count >= kMaxRegions)
+    {
+        return false;
+    }
+    const std::size_t aligned_size = (size + 15U) & ~std::size_t{15U};
+    if (aligned_size > static_cast<std::size_t>(kRegionLimit - m_next_region_tag))
+    {
+        return false;
+    }
+    m_regions[m_region_count++] = RegisteredRegion{
+        .base = static_cast<std::uint8_t*>(base),
+        .size = size,
+        .tag_base = m_next_region_tag,
+    };
+    m_next_region_tag += static_cast<std::uint32_t>(aligned_size);
+    return true;
+}
+
 bool GfxPacketArena::Contains(const void* ptr) const noexcept
 {
     if (ptr == nullptr)
@@ -86,6 +113,15 @@ std::uint32_t GfxPacketArena::Encode(const void* ptr) noexcept
     {
         return static_cast<std::uint32_t>(addr - base) & kOffsetMask;
     }
+    for (std::size_t i = 0; i < m_region_count; ++i)
+    {
+        const RegisteredRegion& r = m_regions[i];
+        const auto rbase = reinterpret_cast<std::uintptr_t>(r.base);
+        if (addr >= rbase && (addr - rbase) < r.size)
+        {
+            return r.tag_base + static_cast<std::uint32_t>(addr - rbase);
+        }
+    }
     for (std::size_t i = 0; i < m_fallback_count; ++i)
     {
         if (m_fallback[i] == ptr)
@@ -108,6 +144,18 @@ void* GfxPacketArena::Decode(std::uint32_t addr24) const noexcept
     const std::uint32_t masked = addr24 & kAddrMask;
     if (masked == kTermAddr)
     {
+        return nullptr;
+    }
+    if (masked >= kRegionBase)
+    {
+        for (std::size_t i = 0; i < m_region_count; ++i)
+        {
+            const RegisteredRegion& r = m_regions[i];
+            if (masked >= r.tag_base && (masked - r.tag_base) < r.size)
+            {
+                return r.base + (masked - r.tag_base);
+            }
+        }
         return nullptr;
     }
     if ((masked & kFallbackBit) != 0U)

@@ -48,16 +48,6 @@ public:
 
     [[nodiscard]] DiscSource* AttachedDisc() const noexcept { return m_source; }
 
-    void RouteCodeBytes(std::uint32_t begin, std::uint32_t end) noexcept
-    {
-        m_code_begin = begin;
-        m_code_end = end;
-    }
-
-    [[nodiscard]] std::uint32_t CodeBegin() const noexcept { return m_code_begin; }
-
-    [[nodiscard]] std::uint32_t CodeEnd() const noexcept { return m_code_end; }
-
     void SetFastCdLoad(bool enabled) noexcept { m_fast_cd_load = enabled; }
 
     [[nodiscard]] bool FastCdLoadEnabled() const noexcept { return m_fast_cd_load; }
@@ -132,9 +122,6 @@ private:
     RaiseEventFn m_raise_event = nullptr;
     FlushSpuFn m_flush_spu = nullptr;
 
-    std::uint32_t m_code_begin = 0;
-    std::uint32_t m_code_end = 0;
-
     std::array<std::uint8_t, kRawSectorSize> m_raw{};
     std::array<std::uint8_t, kResultBytes> m_last_result{};
     std::size_t m_last_result_size = 0;
@@ -163,8 +150,6 @@ private:
 bool AttachDisc(DiscSource& source);
 
 DiscSource* AttachedDisc();
-
-void RouteCodeBytes(std::uint32_t begin, std::uint32_t end);
 
 void DeliverCdSectors();
 

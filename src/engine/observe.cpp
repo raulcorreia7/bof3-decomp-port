@@ -10,10 +10,6 @@
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
-#if CORE_PTR32
-#include "engine/call_redirect.h"
-#endif
-
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
@@ -142,28 +138,6 @@ std::vector<std::string> SessionObserver::LogTail() const
     return {tail.begin(), tail.end()};
 }
 
-#if CORE_PTR32
-const char* SessionObserver::NativeFunctionAt(std::uint32_t host_pc) const
-{
-    const char* name = "?";
-    std::uint32_t best = 0;
-    for (const ProgramImage& image : m_images)
-    {
-        for (const ImageFunction& function : image.functions)
-        {
-            const auto native =
-                static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(function.native));
-            if (function.HasBody() && native <= host_pc && native > best)
-            {
-                best = native;
-                name = function.name;
-            }
-        }
-    }
-    return name;
-}
-#endif
-
 void SessionObserver::WatchdogLoop(SessionObserver* self)
 {
     long seen = -1;
@@ -276,21 +250,8 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
 {
     const Options& options = *m_options;
     const auto missing = m_registry != nullptr ? m_registry->MissingBodies().size() : 0;
-#if CORE_PTR32
-    const auto low_read_sites = static_cast<std::int64_t>(LowReads().size());
-    toml::array low_reads =
-        MapToTomlArray(LowReads(),
-                       [this](const LowRead& s)
-                       {
-                           return toml::table{{"function", NativeFunctionAt(s.host_pc)},
-                                              {"host_pc", std::format("0x{:08X}", s.host_pc)},
-                                              {"address", std::format("0x{:08X}", s.address)},
-                                              {"hits", static_cast<std::int64_t>(s.hits)}};
-                       });
-#else
     const std::int64_t low_read_sites = 0;
     toml::array low_reads{};
-#endif
     const auto id = [](const std::string& s) { return s; };
     const toml::table report{
         {"schema", 1},

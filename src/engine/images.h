@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -12,18 +13,39 @@ struct ImageFunction
     std::uint32_t size = 0;
     const char* name = nullptr;
     const void* native = nullptr;
+    const void* const* native_slot = nullptr;
 
-    [[nodiscard]] bool HasBody() const
+    [[nodiscard]] const void* ResolvedNative() const
     {
-        return reinterpret_cast<std::uintptr_t>(native) != address;
+        if (native != nullptr)
+        {
+            return native;
+        }
+        return native_slot != nullptr ? *native_slot : nullptr;
     }
+
+    [[nodiscard]] bool HasBody() const { return ResolvedNative() != nullptr; }
+};
+
+struct OverlayDataBinding
+{
+    void* dest = nullptr;
+    const void* src = nullptr;
+    std::size_t size = 0;
+};
+
+struct StateRegion
+{
+    void* ptr = nullptr;
+    std::size_t size = 0;
 };
 
 struct ProgramImage
 {
     const char* name = nullptr;
     const char* disc_id = nullptr;
-    std::span<const ImageFunction> functions;
+    std::span<const ImageFunction> functions{};
+    std::span<const OverlayDataBinding> data_bindings{};
     std::uint32_t destination = 0;
     std::uint32_t first_word = 0;
     std::uint32_t code_begin = 0;
@@ -32,4 +54,4 @@ struct ProgramImage
     [[nodiscard]] bool HasCodeRange() const { return code_end > code_begin; }
 };
 
-}
+} // namespace engine

@@ -7,7 +7,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -16,7 +15,6 @@ namespace engine
 class OverlayRegistry
 {
 public:
-    using SetExecutableFn = bool (*)(std::uint32_t address, std::uint32_t size, bool executable);
     using OnChangeFn = void (*)(const OverlayRegistry&);
     using AfterRestoreFn = void (*)();
 
@@ -28,7 +26,7 @@ public:
         std::uint32_t first_word = 0;
     };
 
-    OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable);
+    explicit OverlayRegistry(std::span<const ProgramImage> images);
 
     [[nodiscard]] std::span<const ProgramImage> All() const { return m_images; }
 
@@ -75,8 +73,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> SerializeImagesChunk() const;
     [[nodiscard]] bool ValidateImagesChunk(std::span<const std::uint8_t> data,
                                            std::vector<InstalledImageRecord>& out_records) const;
-    void RestoreInstalledImages(std::span<const InstalledImageRecord> records,
-                                bool save_retail_code);
+    void RestoreInstalledImages(std::span<const InstalledImageRecord> records);
 
     void SetOnChange(OnChangeFn on_change) { m_on_change = on_change; }
 
@@ -106,17 +103,14 @@ private:
     }
 
     void Forget(const ProgramImage& image);
-    void CountExecutablePages(const ProgramImage& image, int delta);
 
     std::vector<ProgramImage> m_images;
-    SetExecutableFn m_set_executable;
     std::vector<const ProgramImage*> m_installed;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> m_by_address;
-    std::unordered_map<std::uint32_t, int> m_executable_pages;
     std::optional<std::uint32_t> m_active_exec_image;
     std::optional<std::uint32_t> m_pending_transfer_image;
     OnChangeFn m_on_change = nullptr;
     AfterRestoreFn m_after_restore = nullptr;
 };
 
-}
+} // namespace engine

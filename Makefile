@@ -1,6 +1,5 @@
 # Port build, check and run targets driven by CMakePresets.json.
-# linux-i686 is the playable default until M4B switches the default to native 64-bit.
-PRESET ?= linux-i686
+PRESET ?= linux-x64
 BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
@@ -22,7 +21,7 @@ help:
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
-	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-i686 until M4B)."
+	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
 	@echo "Run & Test:"
@@ -41,14 +40,14 @@ help:
 	@echo "  doctor   Report host tools, submodules, decomp and disc status."
 	@echo ""
 	@echo "Variables:"
-	@echo "  PRESET=$(PRESET) (playable default until M4B switches to native 64-bit)"
+	@echo "  PRESET=$(PRESET) (native 64-bit playable default)"
 	@echo "  BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR)"
 	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=..."
 
 presets:
 	@cmake --list-presets
 	@echo ""
-	@echo "Default PRESET=$(PRESET) (32-bit playable default until M4B switches to native 64-bit)."
+	@echo "Default PRESET=$(PRESET)."
 
 setup:
 	tools/bootstrap.sh

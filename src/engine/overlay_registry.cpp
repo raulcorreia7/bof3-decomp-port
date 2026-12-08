@@ -1,10 +1,8 @@
 #include "engine/overlay_registry.h"
 
-#include "psx/address_space.h"
 #include "psx/call_hooks.h"
 
 #include "core/endian.h"
-#include "core/platform.h"
 #include "engine/images.h"
 
 #include <algorithm>
@@ -22,7 +20,6 @@ namespace engine
 {
 namespace
 {
-constexpr std::uint32_t kPageSize = 0x1000U;
 constexpr std::size_t kImagesHeaderBytes = 8U;
 constexpr std::size_t kImagesRecordBytes = 8U;
 constexpr std::size_t kImagesExecOffset = 4U;
@@ -34,45 +31,10 @@ void AppendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
-void SaveImageRetailCode(const ProgramImage& image)
-{
-    for (const ImageFunction& fn : image.functions)
-    {
-        if (psx::InRam(fn.address) && fn.size <= psx::kRamBase + psx::kRamSize - fn.address)
-        {
-            psx::SaveRetailCode(fn.address, psx::HostPointer(fn.address), fn.size);
-        }
-    }
-}
+} // namespace
 
-const void* Body(const ImageFunction& f)
-{
-    return f.HasBody() ? f.native : nullptr;
-}
-
-std::vector<std::uint32_t> CodePages(const ProgramImage& image)
-{
-    std::vector<std::uint32_t> pages;
-    for (const ImageFunction& f : image.functions)
-    {
-        for (std::uint32_t page = f.address & ~(kPageSize - 1); page < f.address + f.size;
-             page += kPageSize)
-        {
-            pages.push_back(page);
-        }
-    }
-
-    std::ranges::sort(pages);
-    const auto duplicates = std::ranges::unique(pages);
-    pages.erase(duplicates.begin(), duplicates.end());
-    return pages;
-}
-
-}
-
-OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images,
-                                 SetExecutableFn set_executable)
-    : m_images(images.begin(), images.end()), m_set_executable(set_executable)
+OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images)
+    : m_images(images.begin(), images.end())
 {
     for (const ProgramImage& image : m_images)
     {
@@ -147,19 +109,18 @@ void OverlayRegistry::Activate(const ProgramImage& image)
     {
         return;
     }
-#if CORE_PTR32
-    if (image.HasCodeRange())
-    {
-        std::memset(psx::HostPointer(image.code_begin), psx::kTrapOpcode,
-                    image.code_end - image.code_begin);
-    }
-#endif
     for (const ImageFunction& f : image.functions)
     {
-        psx::WriteHook(f.address, f.size, Body(f));
+        psx::BindNativeFunction(f.address, f.ResolvedNative());
+    }
+    for (const OverlayDataBinding& binding : image.data_bindings)
+    {
+        if (binding.dest != nullptr && binding.src != nullptr && binding.size > 0U)
+        {
+            std::memcpy(binding.dest, binding.src, binding.size);
+        }
     }
     m_installed.push_back(&image);
-    CountExecutablePages(image, +1);
 }
 
 void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
@@ -240,8 +201,7 @@ bool OverlayRegistry::ValidateImagesChunk(std::span<const std::uint8_t> data,
     return true;
 }
 
-void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecord> records,
-                                             bool save_retail_code)
+void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecord> records)
 {
     ForgetAll();
     for (const InstalledImageRecord& record : records)
@@ -250,12 +210,7 @@ void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecor
         {
             continue;
         }
-        const ProgramImage& image = m_images[record.index];
-        if (save_retail_code)
-        {
-            SaveImageRetailCode(image);
-        }
-        Activate(image);
+        Activate(m_images[record.index]);
     }
     if (m_after_restore != nullptr)
     {
@@ -320,31 +275,8 @@ void OverlayRegistry::Forget(const ProgramImage& image)
     if (image.HasCodeRange())
     {
         psx::ClearNativeRange(image.code_begin, image.code_end);
-#if CORE_PTR32
-        std::memset(psx::HostPointer(image.code_begin), psx::kTrapOpcode,
-                    image.code_end - image.code_begin);
-#endif
     }
     std::erase(m_installed, &image);
-    CountExecutablePages(image, -1);
 }
 
-void OverlayRegistry::CountExecutablePages(const ProgramImage& image, int delta)
-{
-    if (m_set_executable == nullptr)
-    {
-        return;
-    }
-    for (const std::uint32_t page : CodePages(image))
-    {
-        int& users = m_executable_pages[page];
-        const bool was_executable = users > 0;
-        users += delta;
-        if (was_executable != (users > 0))
-        {
-            m_set_executable(page, kPageSize, users > 0);
-        }
-    }
-}
-
-}
+} // namespace engine

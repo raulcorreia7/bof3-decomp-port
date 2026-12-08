@@ -98,15 +98,25 @@ private:
 
     static constexpr std::size_t kArenaBlockCount = kArenaTotalBytes / kArenaAlign;
 
+    MemoryArenas(std::uint8_t* external_slab, std::uint8_t* external_scratchpad) noexcept;
+    friend MemoryArenas& DefaultArenas();
+    friend void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
+
     [[nodiscard]] std::uint8_t* SlabData() noexcept;
     [[nodiscard]] const std::uint8_t* SlabData() const noexcept;
+    [[nodiscard]] std::uint8_t* ScratchpadData() noexcept;
+    [[nodiscard]] const std::uint8_t* ScratchpadData() const noexcept;
 
     std::unique_ptr<AlignedBlock[]> m_slab;
-    alignas(kArenaAlign) std::array<std::uint8_t, kArenaScratchpadBytes> m_scratchpad{};
+    std::uint8_t* m_external_slab = nullptr;
+    alignas(
+        kArenaAlign) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> m_scratchpad{};
+    std::uint8_t* m_external_scratchpad = nullptr;
 };
 
 [[nodiscard]] MemoryArenas* ActiveArenas();
 MemoryArenas* SetActiveArenas(MemoryArenas* arenas) noexcept;
+void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
 
 } // namespace psx
 

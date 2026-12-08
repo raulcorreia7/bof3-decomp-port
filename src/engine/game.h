@@ -28,10 +28,11 @@ struct Game
     std::uint32_t logo_movie_sectors = 0;
 
     std::span<const ProgramImage> overlays{};
+    std::span<const StateRegion> resident_state{};
     bool (*on_boot)(psx::DiscSource& disc, OverlayRegistry& overlays) = nullptr;
     void (*main)() = nullptr;
 };
 
 int Run(int argc, char** argv, const Game& game);
 
-}
+} // namespace engine

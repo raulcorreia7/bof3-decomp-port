@@ -1,11 +1,9 @@
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
-#include "psx/psx_exe.h"
 #include "psx/snapshot.h"
 
 #include "core/endian.h"
 #include "core/log.h"
-#include "core/platform.h"
 #include "engine/disc_prompt.h"
 #include "engine/game.h"
 #include "engine/images.h"
@@ -13,11 +11,6 @@
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
 #include "engine/save_states.h"
-#if CORE_PTR32
-#include "psx/memory.h"
-
-#include "engine/call_redirect.h"
-#endif
 
 #include <array>
 #include <chrono>
@@ -35,12 +28,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#if CORE_PTR32 && !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/types.h>
-#include <sys/wait.h> // IWYU pragma: keep
-#include <unistd.h>
-#endif
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
 
@@ -115,37 +102,7 @@ int ExitStatusOfCall(std::uint32_t address)
 
 namespace
 {
-constexpr std::size_t kHeaderSize = 0x800;
-constexpr std::size_t kFieldsOffset = 0x10;
-constexpr std::uint32_t kLoadAddress = 0x80010000U;
-constexpr std::uint32_t kTextSize = 0x10;
-constexpr std::uint8_t kFill = 0xAB;
-
-}
-
-void TestPsxExe()
-{
-    std::vector<std::uint8_t> file(kHeaderSize + kTextSize, 0);
-    std::memcpy(file.data(), "PS-X EXE", 8);
-    const std::array<std::uint32_t, 4> fields = {kLoadAddress, 0, kLoadAddress, kTextSize};
-    std::memcpy(file.data() + kFieldsOffset, fields.data(), sizeof(fields));
-    std::memset(file.data() + kHeaderSize, kFill, kTextSize);
-
-    psx::PsxExe exe{};
-    CHECK(psx::LoadPsxExe(file, exe));
-    CHECK(exe.pc0 == kLoadAddress && exe.t_addr == kLoadAddress && exe.t_size == kTextSize);
-    CHECK(psx::HostPointer(kLoadAddress + kTextSize - 1)[0] == kFill);
-
-    file[0] = 'X';
-    CHECK(!psx::LoadPsxExe(file, exe));
-}
-
-namespace
-{
 constexpr std::uint32_t kTable = 0x80120000U;
-#if CORE_PTR32 && !defined(_WIN32)
-constexpr std::uint32_t kMidFunction = 8;
-#endif
 constexpr std::uint32_t kCodeSize = 2 * kFunctionSize;
 constexpr std::uint32_t kFirstWordA = 0x0000000AU;
 constexpr std::uint32_t kFirstWordB = 0x0000000BU;
@@ -187,12 +144,6 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
     std::uint32_t pointer = 0;
     std::memcpy(&pointer, psx::HostPointer(kTable), sizeof(pointer));
     CHECK(CallResolved(pointer) == 2);
-#if CORE_PTR32
-    CHECK(CallAt(kWindow) == 1);
-    CHECK(CallAt(pointer) == 2);
-    CHECK(psx::HostPointer(kWindow)[psx::kThunkSize] == psx::kTrapOpcode);
-    CHECK(psx::HostPointer(kWindow + kCodeSize - 1)[0] == psx::kTrapOpcode);
-#endif
 }
 
 void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images)
@@ -207,14 +158,6 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(CallResolved(kWindow) == 3);
     CHECK(psx::ResolveNativeFunction(kWindow + kFunctionSize) == nullptr);
     CHECK(registry.MissingBodies().size() == 1);
-
-#if CORE_PTR32
-    CHECK(CallAt(kWindow) == 3);
-#if !defined(_WIN32)
-    CHECK(ExitStatusOfCall(kWindow + kMidFunction) == kUnservedExitStatus);
-    CHECK(ExitStatusOfCall(kWindow + kFunctionSize) == kUnservedExitStatus);
-#endif
-#endif
 }
 
 void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images)
@@ -222,33 +165,7 @@ void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> ima
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(psx::ResolveNativeFunction(kWindow) == nullptr);
-#if CORE_PTR32
-    CHECK(psx::HostPointer(kWindow)[0] == psx::kTrapOpcode);
-#if !defined(_WIN32)
-    CHECK(ExitStatusOfCall(kWindow) == kUnservedExitStatus);
-#endif
-#endif
 }
-
-#if CORE_PTR32
-[[gnu::noinline]] std::uint32_t ReadThrough(const volatile std::uint32_t* p, std::uintptr_t& after)
-{
-    const std::uint32_t value = *p;
-    after = reinterpret_cast<std::uintptr_t>(p);
-    return value;
-}
-
-void CheckLowRead()
-{
-    constexpr std::uint32_t kLow = 0x30U;
-    constexpr std::uint32_t kWord = 0x12345678U;
-    std::memcpy(psx::HostPointer(psx::kRamBase + kLow), &kWord, sizeof(kWord));
-    volatile std::uintptr_t low = kLow;
-    std::uintptr_t after = 0;
-    CHECK(ReadThrough(reinterpret_cast<const volatile std::uint32_t*>(low), after) == kWord);
-    CHECK(after == kLow);
-}
-#endif
 
 void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
 {
@@ -276,12 +193,12 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
 
     registry.ForgetAll();
     CHECK(registry.Installed().empty() && psx::ResolveNativeFunction(kWindow) == nullptr);
-    registry.RestoreInstalledImages(parsed, false);
+    registry.RestoreInstalledImages(parsed);
     CHECK(registry.IsInstalled(images[0]) && CallResolved(kWindow) == 1);
     registry.ForgetAll();
 }
 
-}
+} // namespace
 
 void TestProgramImages()
 {
@@ -292,32 +209,21 @@ void TestProgramImages()
     };
     const std::array functions_b = {
         ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB)},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB",
-                      NoBody(kWindow + kFunctionSize)},
+        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr},
     };
     const std::array images = {
-        ProgramImage{"a", "", functions_a, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", "", functions_b, 0, 0, kWindow, kWindow + kCodeSize},
+        ProgramImage{"a", "", functions_a, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
+        ProgramImage{"b", "", functions_b, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
-#if CORE_PTR32
-    OverlayRegistry registry(images, psx::SetExecutable);
-#else
-    OverlayRegistry registry(images, nullptr);
-#endif
+    OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
     registry.SetIdentity(1, kWindow, kFirstWordB);
-#if CORE_PTR32
-    CHECK(InstallCallRedirect(registry, nullptr));
-#endif
 
     CheckFind(registry, registry.All());
     CheckFirstImage(registry, registry.All()[0]);
     CheckReplacement(registry, registry.All());
     CheckForgotten(registry, registry.All());
     CheckSnapshotGuardsAndRestore(registry, registry.All());
-#if CORE_PTR32
-    CheckLowRead();
-#endif
 }
 
 namespace
@@ -843,14 +749,6 @@ void TestOptions()
 
 int main()
 {
-#if CORE_PTR32
-    if (!psx::MapFixed(psx::kRamBase, psx::kRamSize, "main RAM"))
-    {
-        return 1;
-    }
-#endif
-
-    engine::test::TestPsxExe();
     engine::test::TestProgramImages();
     engine::test::TestOptions();
 

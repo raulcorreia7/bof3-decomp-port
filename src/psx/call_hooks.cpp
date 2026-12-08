@@ -2,13 +2,10 @@
 
 #include "psx/address_space.h"
 
-#include "core/platform.h"
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 
 namespace psx
@@ -18,37 +15,10 @@ namespace
 constexpr std::uint32_t kWordAlignMask = 3U;
 constexpr unsigned kWordShift = 2U;
 
-#if CORE_PTR32
-constexpr std::uint8_t kJmpRel32 = 0xE9;
-
-using Thunk = std::array<std::uint8_t, kThunkSize>;
-
-Thunk MakeThunk(std::uint32_t address, const void* native)
-{
-    const auto target = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(native));
-    const std::uint32_t displacement = target - (address + kThunkSize);
-
-    Thunk thunk{kJmpRel32};
-    std::memcpy(&thunk[1], &displacement, sizeof(displacement));
-    return thunk;
-}
-
-bool HasThunk(const void* native, std::uint32_t size)
-{
-    return native != nullptr && size >= kThunkSize;
-}
-#endif
-
 std::array<const void*, kFnSlots>& FnTable()
 {
     static std::array<const void*, kFnSlots> s_table{};
     return s_table;
-}
-
-std::array<std::uint8_t, kRamSize>& RetailShadow()
-{
-    static std::array<std::uint8_t, kRamSize> s_shadow{};
-    return s_shadow;
 }
 
 std::optional<std::size_t> FnSlot(std::uint32_t address)
@@ -60,7 +30,7 @@ std::optional<std::size_t> FnSlot(std::uint32_t address)
     return static_cast<std::size_t>((address - kRamBase) >> kWordShift);
 }
 
-}
+} // namespace
 
 void BindNativeFunction(std::uint32_t address, const void* native)
 {
@@ -90,32 +60,7 @@ const void* ResolveNativeFunction(std::uint32_t address)
     return slot ? FnTable()[*slot] : nullptr;
 }
 
-void WriteHook(std::uint32_t address, std::uint32_t size, const void* native)
-{
-    BindNativeFunction(address, native);
-#if CORE_PTR32
-    std::uint8_t* code = HostPointer(address);
-    std::memset(code, kTrapOpcode, size);
-    if (HasThunk(native, size))
-    {
-        std::memcpy(code, MakeThunk(address, native).data(), kThunkSize);
-    }
-#else
-    (void)size;
-#endif
-}
-
-void SaveRetailCode(std::uint32_t address, const std::uint8_t* bytes, std::uint32_t size)
-{
-    std::memcpy(RetailShadow().data() + (address - kRamBase), bytes, size);
-}
-
-void CopyRetailCode(std::uint32_t address, std::uint32_t size, std::uint8_t* out)
-{
-    std::memcpy(out, RetailShadow().data() + (address - kRamBase), size);
-}
-
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

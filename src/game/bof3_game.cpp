@@ -1,30 +1,30 @@
 #include "game/bof3_game.h"
 
 #include "game/emi_loader.h"
+#include "psx/address_space.h"
+#include "psx/arena.h"
 
 #include "engine/game.h"
 #include "engine/images.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
+
+constexpr std::size_t kSlusBss1Size = 0x9C00U;
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    extern std::uint32_t g_SysStartupReturn;
-    extern std::uint32_t D_80190C60;
     extern const std::uint32_t g_EmiSlotLbas[];
-    void SYS_Main(void);
-
-    extern volatile std::uint32_t g_EmiBytesLeft;
-    extern volatile std::uint32_t g_EmiLoadArg;
-    extern volatile std::uint32_t g_EmiFirstWord;
     extern std::uint32_t g_EmiStep;
-    extern std::uint32_t g_EmiEntryTypes[];
-    void EMI_LoadToRam(void);
-    void EMI_LoadCompressed(void);
+    extern std::uint8_t bof3_psx_arenas[];
+    extern std::uint8_t bof3_psx_scratchpad[];
+    extern std::uint8_t bof3_slus_bss_1[kSlusBss1Size];
+    extern const engine::StateRegion bof3_resident_bss_regions[];
+    extern const std::size_t bof3_resident_bss_region_count;
+    void bof3_zero_resident_bss(void);
+    void SYS_Main(void);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -43,33 +43,24 @@ constexpr std::uint32_t kLogoMovieSectors = 1155;
 
 bool OnBoot(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
 {
+    psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
+    psx::RegisterBssSlab(bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,
         .slot_count = kEmiSlotCount,
-        .bytes_left = &g_EmiBytesLeft,
-        .load_arg = &g_EmiLoadArg,
-        .first_word = &g_EmiFirstWord,
         .step = &g_EmiStep,
-        .entry_types = g_EmiEntryTypes,
-        .load_to_ram = &EMI_LoadToRam,
-        .load_compressed = &EMI_LoadCompressed,
     };
     return InstallEmiLoader(overlays, disc, bindings);
 }
 
 void RunMain()
 {
-    const auto begin = reinterpret_cast<std::uintptr_t>(&g_SysStartupReturn);
-    const auto end = reinterpret_cast<std::uintptr_t>(&D_80190C60);
-    if (end > begin)
-    {
-        std::memset(&g_SysStartupReturn, 0, end - begin);
-    }
+    bof3_zero_resident_bss();
     SYS_Main();
 }
 
-}
+} // namespace
 
 const engine::Game& GameDescriptor()
 {
@@ -85,10 +76,11 @@ const engine::Game& GameDescriptor()
         .logo_movie_path = "LOGO/CAPCOM30.STR",
         .logo_movie_sectors = kLogoMovieSectors,
         .overlays = generated::kProgramImages,
+        .resident_state = {bof3_resident_bss_regions, bof3_resident_bss_region_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
     };
     return kGame;
 }
 
-}
+} // namespace bof3

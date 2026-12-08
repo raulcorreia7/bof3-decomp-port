@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(bof3-port VERSION 0.1 LANGUAGES C CXX)
+project(bof3-port VERSION 0.1 LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +31,6 @@ endif()
 set(BOF3_GAME "AUTO" CACHE STRING "Build the game from the decomp: AUTO, ON, or OFF")
 set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
-option(BOF3_DEV "Build 32-bit developer/difftest instrumentation" ${BOF3_32BIT})
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
 
@@ -46,18 +45,6 @@ elseif(_bof3_game_upper STREQUAL "AUTO")
     set(_bof3_game_mode "AUTO")
 else()
     message(FATAL_ERROR "Invalid BOF3_GAME='${BOF3_GAME}'; expected AUTO, ON, or OFF")
-endif()
-
-if(_bof3_game_mode STREQUAL "ON" AND NOT BOF3_32BIT)
-    message(
-        FATAL_ERROR
-        "BOF3_GAME=ON requires a 32-bit target: use the linux-i686 or windows-mingw32 preset "
-        "(or pass -DBOF3_GAME=OFF for native 64-bit port layers)"
-    )
-endif()
-
-if(BOF3_DEV AND NOT BOF3_32BIT)
-    message(FATAL_ERROR "BOF3_DEV=ON requires a 32-bit target")
 endif()
 
 if(BOF3_DECOMP_DIR STREQUAL "")
@@ -79,11 +66,11 @@ if(_bof3_game_mode STREQUAL "ON" AND NOT BOF3_HAS_DECOMP)
 endif()
 
 set(BOF3_BUILD_GAME FALSE)
-if(NOT _bof3_game_mode STREQUAL "OFF" AND BOF3_32BIT AND BOF3_HAS_DECOMP)
+if(NOT _bof3_game_mode STREQUAL "OFF" AND BOF3_HAS_DECOMP)
     set(BOF3_BUILD_GAME TRUE)
 endif()
 
-if(WIN32)
+if(APPLE OR (WIN32 AND BOF3_32BIT))
     set(BOF3_SYM_PREFIX "_")
 else()
     set(BOF3_SYM_PREFIX "")

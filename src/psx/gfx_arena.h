@@ -16,13 +16,18 @@ public:
     static constexpr std::uint32_t kAddrMask = 0x00FFFFFFU;
     static constexpr std::uint32_t kOffsetMask = 0x007FFFFFU;
     static constexpr std::uint32_t kFallbackBit = 0x00800000U;
+    static constexpr std::uint32_t kRegionBase = 0x00900000U;
+    static constexpr std::uint32_t kRegionLimit = 0x00FFFFF0U;
     static constexpr std::uint32_t kTermAddr = 0x00FFFFFFU;
     static constexpr std::size_t kFallbackSlots = 64U;
+    static constexpr std::size_t kMaxRegions = 64U;
 
     GfxPacketArena();
 
     void Reset() noexcept;
     void ResetFallback() noexcept;
+    void ClearRegions() noexcept;
+    bool RegisterRegion(void* base, std::size_t size) noexcept;
 
     [[nodiscard]] std::uint8_t* Data() noexcept;
     [[nodiscard]] const std::uint8_t* Data() const noexcept;
@@ -47,10 +52,20 @@ private:
 
     static constexpr std::size_t kBlockCount = kArenaBytes / kAlign;
 
+    struct RegisteredRegion
+    {
+        std::uint8_t* base = nullptr;
+        std::size_t size = 0U;
+        std::uint32_t tag_base = 0U;
+    };
+
     std::unique_ptr<AlignedBlock[]> m_storage;
     std::size_t m_cursor = 0U;
     std::array<void*, kFallbackSlots> m_fallback{};
     std::size_t m_fallback_count = 0U;
+    std::array<RegisteredRegion, kMaxRegions> m_regions{};
+    std::size_t m_region_count = 0U;
+    std::uint32_t m_next_region_tag = kRegionBase;
 };
 
 [[nodiscard]] GfxPacketArena* ActiveGfxArena();

@@ -1,13 +1,10 @@
 #include "game/emi_loader.h"
 
 #include "psx/address_space.h"
-#include "psx/call_hooks.h"
-#include "psx/cd.h"
 #include "psx/disc_source.h"
 
 #include "core/endian.h"
 #include "core/log.h"
-#include "core/platform.h"
 #include "engine/images.h"
 #include "engine/overlay_registry.h"
 
@@ -26,9 +23,7 @@
 
 namespace
 {
-constexpr const char* kCopyHandler = "EMI_LoadToRam";
 constexpr std::size_t kCopyEntryType = 0;
-constexpr std::size_t kCompressedEntryTypes[] = {1, 2};
 constexpr std::size_t kSectorUserOffset = 24;
 constexpr std::size_t kEmiHeaderSize = 16;
 constexpr std::size_t kEmiMagicOffset = 8;
@@ -38,6 +33,7 @@ constexpr std::size_t kEmiSizeOffset = 0;
 constexpr std::size_t kEmiLoadArgOffset = 4;
 constexpr std::size_t kEmiFirstWordOffset = 8;
 constexpr std::size_t kEmiTypeOffset = 12;
+constexpr std::uint32_t kEmiSectorBytes = 0x800U;
 
 bof3::EmiLoader* s_active_loader = nullptr;
 
@@ -190,57 +186,17 @@ void ResolveOneImage(engine::OverlayRegistry& registry, psx::DiscSource& disc,
 } // namespace
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" void bof3_emi_load_to_ram()
+extern "C" int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
+                                    std::uint32_t bytes_left)
 {
     if (bof3::EmiLoader* loader = bof3::EmiLoader::Active())
     {
-        loader->OnLoadToRam();
+        return loader->OnLoadEntry(load_arg, first_word, bytes_left);
     }
-}
-
-extern "C" void bof3_emi_load_compressed()
-{
-    if (bof3::EmiLoader* loader = bof3::EmiLoader::Active())
-    {
-        loader->OnLoadCompressed();
-    }
+    return 0;
 }
 
 // NOLINTEND(readability-identifier-naming)
-
-namespace
-{
-void BindEmiHandlers(const engine::ProgramImage& exe, const bof3::EmiLoaderBindings& bindings,
-                     const engine::ImageFunction& copy_fn)
-{
-    const auto copy_handler = reinterpret_cast<std::uintptr_t>(&bof3_emi_load_to_ram);
-    psx::WriteHook(copy_fn.address, copy_fn.size, reinterpret_cast<const void*>(copy_handler));
-#if CORE_PTR32
-    (void)exe;
-    bindings.entry_types[kCopyEntryType] = static_cast<std::uint32_t>(copy_handler);
-    for (const std::size_t type : kCompressedEntryTypes)
-    {
-        bindings.entry_types[type] =
-            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&bof3_emi_load_compressed));
-    }
-#else
-    bindings.entry_types[kCopyEntryType] = copy_fn.address;
-    const auto lz_handler =
-        std::ranges::find_if(exe.functions, [](const engine::ImageFunction& f)
-                             { return std::string_view(f.name) == "EMI_LoadCompressed"; });
-    if (lz_handler != exe.functions.end())
-    {
-        psx::BindNativeFunction(lz_handler->address,
-                                reinterpret_cast<const void*>(&bof3_emi_load_compressed));
-        for (const std::size_t type : kCompressedEntryTypes)
-        {
-            bindings.entry_types[type] = lz_handler->address;
-        }
-    }
-#endif
-}
-
-} // namespace
 
 namespace bof3
 {
@@ -269,19 +225,21 @@ void EmiLoader::ForgetClamped(std::uint32_t destination, std::uint32_t size) con
     m_registry->ForgetOverlapping(destination, static_cast<std::uint32_t>(end));
 }
 
-void EmiLoader::OnLoadToRam()
+int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
+                           std::uint32_t bytes_left)
 {
-    if (*m_bindings.step == 0)
+    if (m_registry == nullptr || m_bindings.step == nullptr)
+    {
+        return 0;
+    }
+    if (*m_bindings.step == 0U)
     {
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
-        const std::uint32_t destination = *m_bindings.load_arg;
-        const std::uint32_t bytes = *m_bindings.bytes_left;
-        ForgetClamped(destination, bytes);
-        if (const engine::ProgramImage* candidate =
-                m_registry->Find(destination, *m_bindings.first_word))
+        ForgetClamped(load_arg, bytes_left);
+        if (const engine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
         {
-            if (TransferCoversCode(*candidate, destination, bytes))
+            if (TransferCoversCode(*candidate, load_arg, bytes_left))
             {
                 m_entry_image = candidate;
                 m_registry->SetPendingTransferImage(m_registry->ImageIndex(*candidate));
@@ -291,37 +249,25 @@ void EmiLoader::OnLoadToRam()
                 core::Log::Warn("game",
                                 "skipping overlay \"{}\" at 0x{:08X}: transfer size 0x{:X} does "
                                 "not cover code [0x{:08X}, 0x{:08X})",
-                                candidate->name, destination, bytes, candidate->code_begin,
+                                candidate->name, load_arg, bytes_left, candidate->code_begin,
                                 candidate->code_end);
             }
         }
     }
 
-    if (m_entry_image != nullptr)
+    if (m_entry_image == nullptr)
     {
-        psx::RouteCodeBytes(m_entry_image->code_begin, m_entry_image->code_end);
+        return 0;
     }
-    m_bindings.load_to_ram();
-    psx::RouteCodeBytes(0, 0);
 
-    if (m_entry_image != nullptr && *m_bindings.bytes_left == 0)
+    if (bytes_left <= kEmiSectorBytes)
     {
         m_registry->Activate(*m_entry_image);
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
         m_registry->NotifyChanged();
     }
-}
-
-void EmiLoader::OnLoadCompressed()
-{
-    if (*m_bindings.step == 0)
-    {
-        m_entry_image = nullptr;
-        m_registry->SetPendingTransferImage(std::nullopt);
-        ForgetClamped(*m_bindings.load_arg, *m_bindings.first_word);
-    }
-    m_bindings.load_compressed();
+    return 1;
 }
 
 bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::DiscSource& disc,
@@ -340,40 +286,20 @@ bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::DiscSource& disc
                          bindings.exe_image_name);
         return false;
     }
-    const auto handler = std::ranges::find_if(exe->functions, [](const engine::ImageFunction& f)
-                                              { return std::string_view(f.name) == kCopyHandler; });
-    if (handler == exe->functions.end())
-    {
-        core::Log::Error("game",
-                         R"("{}" has no "{}" function; this is not the supported disc version)",
-                         bindings.exe_image_name, kCopyHandler);
-        return false;
-    }
 
-    m_exe_image = exe;
-    m_copy_fn = &*handler;
     SetActive(this);
-    for (const engine::ImageFunction& f : exe->functions)
-    {
-        psx::SaveRetailCode(f.address, psx::HostPointer(f.address), f.size);
-    }
     registry.Activate(*exe);
-    BindEmiHandlers(*exe, bindings, *handler);
-    registry.SetAfterRestore(&RebindEmiHandlers);
+    registry.SetAfterRestore(&ResetEmiPending);
     registry.NotifyChanged();
     return true;
 }
 
-void EmiLoader::RebindHandlers()
+void EmiLoader::ResetPending()
 {
-    if (m_exe_image != nullptr && m_bindings.entry_types != nullptr && m_copy_fn != nullptr)
+    m_entry_image = nullptr;
+    if (m_registry != nullptr)
     {
-        m_entry_image = nullptr;
-        if (m_registry != nullptr)
-        {
-            m_registry->SetPendingTransferImage(std::nullopt);
-        }
-        BindEmiHandlers(*m_exe_image, m_bindings, *m_copy_fn);
+        m_registry->SetPendingTransferImage(std::nullopt);
     }
 }
 
@@ -393,11 +319,11 @@ bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::DiscSource& disc,
     return DefaultLoader().Install(registry, disc, bindings);
 }
 
-void RebindEmiHandlers()
+void ResetEmiPending()
 {
     if (EmiLoader* loader = EmiLoader::Active())
     {
-        loader->RebindHandlers();
+        loader->ResetPending();
     }
 }
 

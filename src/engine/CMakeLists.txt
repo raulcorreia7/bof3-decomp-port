@@ -20,32 +20,10 @@ set(_engine_headers
     save_states.h
 )
 
-if(BOF3_DEV)
-    if(WIN32)
-        set(_fault_src fault_windows.cpp)
-    else()
-        set(_fault_src fault_posix.cpp)
-    endif()
-    list(
-        APPEND _engine_sources
-        call_redirect.cpp
-        difftest.cpp
-        ${_fault_src}
-        x86_operand.cpp
-    )
-    list(
-        APPEND _engine_headers
-        call_redirect.h
-        difftest.h
-        fault.h
-    )
-endif()
-
 if(BOF3_HAS_SDL)
     list(
         APPEND _engine_sources
         audio_out.cpp
-        diff_capture.cpp
         digest_log.cpp
         disc_prompt.cpp
         input_state.cpp

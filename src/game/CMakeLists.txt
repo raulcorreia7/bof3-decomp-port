@@ -82,6 +82,13 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         -fno-isolate-erroneous-paths-dereference
         -fkeep-static-functions
     )
+elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    list(APPEND _game_c_args
+        -Wno-incompatible-pointer-types
+        -Wno-incompatible-function-pointer-types
+        -Wno-int-conversion
+        -Wno-return-type
+    )
 endif()
 if(CMAKE_C_FLAGS MATCHES "sanitize")
     list(APPEND _game_c_args -fno-sanitize=object-size,alignment)

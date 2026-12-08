@@ -460,7 +460,11 @@ def _collect_image_file_defs(
         _, vdefs, _ = scan_c_definitions([f], sdk, decomp_src)
         raw = COMMENT_RE.sub(" ", _read_with_inc_c(f, decomp_src, set()))
         for m in VAR_DEF_RE.finditer(raw):
+            head = m.group(1)
             vname = m.group(2)
+            prefix_part = head[: head.rfind(vname)]
+            if re.search(r"\b(?:extern|typedef)\b", prefix_part):
+                continue
             if vname in toml_data:
                 vdefs.add(vname)
         file_defs[f] = vdefs

@@ -23,7 +23,6 @@ static_assert(sizeof(DR_MODE) == 12 && sizeof(DR_MODE::tag) == 4);
 namespace
 {
 std::vector<std::uint32_t> s_gp0_words;
-int s_gpu_flushes = 0;
 } // namespace
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -36,7 +35,6 @@ extern "C"
 
     int Psyz_GpuExeque(void)
     {
-        ++s_gpu_flushes;
         return 0;
     }
 }
@@ -158,7 +156,6 @@ void TestDrawOTagChain()
     AddPrim(ot.data(), tile);
 
     s_gp0_words.clear();
-    s_gpu_flushes = 0;
     DrawOTag(&ot[3]);
 
     // quad = 9 words, mode = 2 words, tile = 3 words => 14 GP0 words total.

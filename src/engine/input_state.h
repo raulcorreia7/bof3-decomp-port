@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
-#include <string>
 #include <vector>
 
 struct SDL_Gamepad;
@@ -51,7 +50,6 @@ private:
     {
         std::uint32_t id = 0;
         SDL_Gamepad* pad = nullptr;
-        std::string name;
     };
 
     static void OnSdlEvent(const SDL_Event* event, void* userdata);

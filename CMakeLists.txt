@@ -110,7 +110,7 @@ message(
     "bof3 game target: ${BOF3_BUILD_GAME} (BOF3_GAME=${_bof3_game_mode}, decomp=${_bof3_decomp_resolved})"
 )
 
-if(APPLE)
+if(APPLE OR (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4))
     set(BOF3_SYM_PREFIX "_")
 else()
     set(BOF3_SYM_PREFIX "")
@@ -225,8 +225,13 @@ set(CPACK_PACKAGE_NAME "bof3")
 set(CPACK_PACKAGE_VENDOR "bof3-decomp-port")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III native port")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(_bof3_package_arch "x86")
+else()
+    set(_bof3_package_arch "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 set(CPACK_PACKAGE_FILE_NAME
-    "bof3-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}"
+    "bof3-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${_bof3_package_arch}"
 )
 if(WIN32)
     set(CPACK_GENERATOR "ZIP")

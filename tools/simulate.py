@@ -482,7 +482,7 @@ def run_simulation(
     cmd = [
         str(binary_path),
         "--offscreen",
-        "--no-audio-output",
+        "--mute-audio",
         "--unthrottled",
         "--disc",
         str(disc_path),
@@ -502,7 +502,6 @@ def run_simulation(
 
     env = os.environ.copy()
     env["SDL_VIDEO_DRIVER"] = "offscreen"
-    env["SDL_AUDIO_DRIVER"] = "dummy"
 
     start = time.monotonic()
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)

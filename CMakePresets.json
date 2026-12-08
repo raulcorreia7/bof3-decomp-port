@@ -30,6 +30,19 @@
             }
         },
         {
+            "name": "linux-x86",
+            "displayName": "Linux x86 (32-bit -m32 + tests)",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_C_FLAGS": "-m32",
+                "CMAKE_CXX_FLAGS": "-m32",
+                "CMAKE_ASM_FLAGS": "-m32",
+                "CMAKE_EXE_LINKER_FLAGS": "-m32",
+                "CMAKE_SHARED_LINKER_FLAGS": "-m32",
+                "BOF3_GAME": "AUTO"
+            }
+        },
+        {
             "name": "linux-x64-asan",
             "displayName": "Linux x86_64 (ASan + UBSan)",
             "inherits": "base",
@@ -45,6 +58,16 @@
         {
             "name": "windows-x64-mingw",
             "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "BOF3_GAME": "AUTO"
+            }
+        },
+        {
+            "name": "windows-x86-mingw",
+            "displayName": "Windows x86 (MSYS2 MinGW32 32-bit full game + tests)",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
@@ -99,12 +122,20 @@
             "configurePreset": "linux-x64"
         },
         {
+            "name": "linux-x86",
+            "configurePreset": "linux-x86"
+        },
+        {
             "name": "linux-x64-asan",
             "configurePreset": "linux-x64-asan"
         },
         {
             "name": "windows-x64-mingw",
             "configurePreset": "windows-x64-mingw"
+        },
+        {
+            "name": "windows-x86-mingw",
+            "configurePreset": "windows-x86-mingw"
         },
         {
             "name": "windows-x64-msvc",
@@ -128,6 +159,13 @@
             }
         },
         {
+            "name": "linux-x86",
+            "configurePreset": "linux-x86",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
             "name": "linux-x64-asan",
             "configurePreset": "linux-x64-asan",
             "output": {
@@ -137,6 +175,13 @@
         {
             "name": "windows-x64-mingw",
             "configurePreset": "windows-x64-mingw",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "windows-x86-mingw",
+            "configurePreset": "windows-x86-mingw",
             "output": {
                 "outputOnFailure": true
             }

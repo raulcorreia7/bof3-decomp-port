@@ -76,6 +76,8 @@ void SetAudioMusicVolume(float volume);
 void SetAudioSfxVolume(float volume);
 void SetAudioLatencyTargetMs(int target_ms);
 void SetAudioMuted(bool muted);
+void SetAudioOutputMuted(bool muted);
+[[nodiscard]] bool IsAudioOutputMuted();
 void SetAudioPaused(bool paused);
 [[nodiscard]] bool IsAudioPaused();
 [[nodiscard]] AudioStats GetAudioStats();

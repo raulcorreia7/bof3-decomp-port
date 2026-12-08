@@ -139,6 +139,10 @@ if(BOF3_HAS_SDL)
     add_executable(gfx_arena_test psx/gfx_arena_test.cpp)
     target_link_libraries(gfx_arena_test PRIVATE bof3_psx bof3_warnings)
     add_test(NAME gfx_arena_test COMMAND gfx_arena_test)
+
+    add_executable(gpu_uv_sampling_test psx/gpu_uv_sampling_test.cpp)
+    target_link_libraries(gpu_uv_sampling_test PRIVATE bof3_warnings)
+    add_test(NAME gpu_uv_sampling_test COMMAND gpu_uv_sampling_test)
 endif()
 
 if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)

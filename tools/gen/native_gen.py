@@ -59,13 +59,15 @@ SCENA_STATIC_TABLE_BINDINGS: dict[str, tuple[tuple[str, int, str, str], ...]] = 
             "D_801F8570",
             0x801F8570,
             "&s_SceneEventHandlers[1]",
-            "sizeof(s_SceneEventHandlers) - sizeof(s_SceneEventHandlers[0])",
+            "(sizeof(s_SceneEventHandlers) > sizeof(s_SceneEventHandlers[0]) "
+            "? sizeof(s_SceneEventHandlers) - sizeof(s_SceneEventHandlers[0]) : 0u)",
         ),
         (
             "D_801F8574",
             0x801F8574,
             "&s_SceneEventHandlers[2]",
-            "sizeof(s_SceneEventHandlers) - (2u * sizeof(s_SceneEventHandlers[0]))",
+            "(sizeof(s_SceneEventHandlers) > (2u * sizeof(s_SceneEventHandlers[0])) "
+            "? sizeof(s_SceneEventHandlers) - (2u * sizeof(s_SceneEventHandlers[0])) : 0u)",
         ),
     ),
 }

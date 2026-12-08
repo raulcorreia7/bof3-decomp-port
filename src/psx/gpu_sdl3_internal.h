@@ -169,8 +169,12 @@ struct VertexUbo
 {
     float draw_offset_x = 0.0F;
     float draw_offset_y = 0.0F;
+    float half_pixel_x = 0.0F;
+    float half_pixel_y = 0.0F;
     float target_width = 0.0F;
     float target_height = 0.0F;
+    float pad0 = 0.0F;
+    float pad1 = 0.0F;
 };
 
 struct FragUbo

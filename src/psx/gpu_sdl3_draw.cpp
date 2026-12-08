@@ -15,9 +15,15 @@ namespace
 {
 void PushBatchUniforms(SDL_GPUCommandBuffer* cmd, unsigned scale)
 {
+    constexpr float kHalfPixel = 0.5F;
+    const float grid_x =
+        static_cast<float>(ActiveGpu().grid_dst_w) / static_cast<float>(ActiveGpu().grid_src_w);
+    const auto rscale = static_cast<float>(scale);
     const VertexUbo vubo{
         .draw_offset_x = static_cast<float>(ActiveGpu().draw_offset_x),
         .draw_offset_y = static_cast<float>(ActiveGpu().draw_offset_y),
+        .half_pixel_x = kHalfPixel / (rscale * grid_x),
+        .half_pixel_y = kHalfPixel / rscale,
         .target_width = static_cast<float>(kVramWidth),
         .target_height = static_cast<float>(kVramHeight),
     };

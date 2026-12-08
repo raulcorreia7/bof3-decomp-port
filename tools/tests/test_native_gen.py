@@ -96,12 +96,27 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertEqual(meta["D_801EF078"]["parent"], "func_801EF078")
             self.assertEqual(meta["D_801EF078"]["offset"], 0)
 
-            # 3. commu03/06 D_801D1940 is not attached out-of-bounds; it falls through to BSS.
-            self.assertNotIn("D_801D1940", meta)
-            bss_target = native_gen._resolve_bss_target(0x801D1940)
-            self.assertIsNotNone(bss_target)
-            assert bss_target is not None
-            self.assertEqual(bss_target[0], "bof3_overlay_bss")
+            # 2b. Address-stamped static s_gap_<HEX> arrays own their own spans instead of
+            #     spilling past the preceding typed struct/array (area075_13, area189_13).
+            self.assertIn("D_801F5890", meta)
+            self.assertEqual(meta["D_801F5890"]["parent"], "s_gap_801F5870")
+            self.assertEqual(meta["D_801F5890"]["offset"], 0x20)
+            self.assertIn("g_Area075OpponentGauge", meta)
+            self.assertEqual(meta["g_Area075OpponentGauge"]["parent"], "s_gap_801F5870")
+            self.assertEqual(meta["g_Area075OpponentGauge"]["offset"], 0x5C)
+            self.assertIn("D_801F6389", meta)
+            self.assertEqual(meta["D_801F6389"]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta["D_801F6389"]["offset"], 1)
+            self.assertIn("D_801F638A", meta)
+            self.assertEqual(meta["D_801F638A"]["parent"], "s_gap_801F6388")
+            self.assertEqual(meta["D_801F638A"]["offset"], 2)
+
+            # 3. commu03/06 D_801D1940 resolves inside s_gap_801D1918[44] at exact offset 0x28.
+            self.assertIn("D_801D1940", meta)
+            self.assertEqual(meta["D_801D1940"]["image"], "emi/etc/commu03/06")
+            self.assertEqual(meta["D_801D1940"]["parent"], "s_gap_801D1918")
+            self.assertEqual(meta["D_801D1940"]["offset"], 0x28)
+            self.assertEqual(meta["D_801D1940"]["parent_size"], 44)
 
             # 3b. emi/etc/shop/00 g_ShopItemId is capped by g_ShopPortraitAtlas TOML size (0x30)
             #     and routed cleanly to bof3_overlay_bss instead of emitted as a sub-alias.
@@ -122,20 +137,11 @@ class SubAliasBoundsTests(unittest.TestCase):
                     f"{sym} offset 0x{off:X} exceeds parent {info['parent']} size 0x{size:X}",
                 )
 
-            # 5. Every sub-alias wrapper emits #include before all __asm__ directives,
-            #    and the 7 previously-malformed bmagic TUs emit 0 local-only .set aliases.
+            # 5. Every sub-alias wrapper emits #include before all __asm__ directives
+            #    and emits 0 non-global .set / .alt_entry aliases (Mach-O LC_DYSYMTAB safe).
             alias_dir = gen_dir / "sub_aliases"
             wrappers = sorted(alias_dir.glob("*.c"))
             self.assertGreater(len(wrappers), 0)
-            malformed_stems = {
-                "snap",
-                "enlighten",
-                "ovum",
-                "lavaburst",
-                "rotten_breath",
-                "holocaust",
-                "magma_breath",
-            }
             for wrap in wrappers:
                 txt = wrap.read_text()
                 inc_pos = txt.find("#include ")
@@ -143,12 +149,16 @@ class SubAliasBoundsTests(unittest.TestCase):
                 self.assertNotEqual(inc_pos, -1, f"{wrap.name} missing #include")
                 self.assertNotEqual(asm_pos, -1, f"{wrap.name} missing __asm__")
                 self.assertLess(inc_pos, asm_pos, f"{wrap.name} has __asm__ before #include")
-                if any(wrap.stem.endswith("_" + stem) for stem in malformed_stems):
-                    self.assertNotIn(
-                        '__asm__(".set ',
-                        txt,
-                        f"{wrap.name} should not emit local-only .set aliases",
-                    )
+                self.assertNotIn(
+                    '__asm__(".set ',
+                    txt,
+                    f"{wrap.name} should not emit non-global .set aliases",
+                )
+                self.assertNotIn(
+                    '__asm__(".alt_entry ',
+                    txt,
+                    f"{wrap.name} should not emit non-global .alt_entry aliases",
+                )
 
             # 6. Generated resident_bss.c uses BOF3_BSS_SLAB_ATTR + = {0} and Mach-O .alt_entry.
             native_gen.generate_native_sources(

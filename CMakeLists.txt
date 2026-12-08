@@ -1,3 +1,6 @@
+# ==============================================================================
+# Project & Toolchain
+# ==============================================================================
 cmake_minimum_required(VERSION 3.28)
 
 project(bof3-port VERSION 0.1 LANGUAGES C CXX ASM)
@@ -24,6 +27,9 @@ if(
     endif()
 endif()
 
+# ==============================================================================
+# Build Options
+# ==============================================================================
 set(BOF3_GAME "AUTO" CACHE STRING "Build the game from the decomp: AUTO, ON, or OFF")
 set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
@@ -52,6 +58,9 @@ endif()
 
 include(CTest)
 
+# ==============================================================================
+# Decomp Discovery
+# ==============================================================================
 string(TOUPPER "${BOF3_GAME}" _bof3_game_upper)
 if(_bof3_game_upper STREQUAL "ON" OR _bof3_game_upper STREQUAL "TRUE" OR _bof3_game_upper STREQUAL "1")
     set(_bof3_game_mode "ON")
@@ -141,7 +150,9 @@ else()
     set(BOF3_SYM_PREFIX "")
 endif()
 
-# Shared strict warnings for port C and C++ targets.
+# ==============================================================================
+# Compiler Warnings
+# ==============================================================================
 add_library(bof3_warnings INTERFACE)
 target_compile_features(bof3_warnings INTERFACE cxx_std_20)
 if(MSVC)
@@ -171,7 +182,9 @@ else()
     endif()
 endif()
 
-# Vendored dependencies (SYSTEM, header-set verification disabled around third_party).
+# ==============================================================================
+# Dependencies
+# ==============================================================================
 set(_bof3_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
 
@@ -217,7 +230,9 @@ if(BOF3_BUILD_GAME AND NOT BOF3_HAS_SDL)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz/external/SDL; run tools/bootstrap.sh")
 endif()
 
-# 4 flat layers: core -> psx -> engine -> game
+# ==============================================================================
+# Targets (4 flat layers: core -> psx -> engine -> game)
+# ==============================================================================
 add_subdirectory(src/core)
 if(BOF3_TRACY)
     find_package(Tracy REQUIRED)
@@ -228,6 +243,9 @@ add_subdirectory(src/psx)
 add_subdirectory(src/engine)
 add_subdirectory(src/game)
 
+# ==============================================================================
+# Testing
+# ==============================================================================
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
@@ -239,7 +257,9 @@ if(NOT BOF3_BUILD_GAME AND NOT _bof3_game_mode STREQUAL "OFF")
     )
 endif()
 
-# Cross-platform standalone release packaging (CPack).
+# ==============================================================================
+# Packaging (CPack)
+# ==============================================================================
 if(BOF3_BUILD_GAME)
     install(TARGETS bof3 RUNTIME DESTINATION .)
 endif()

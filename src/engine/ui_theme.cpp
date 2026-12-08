@@ -569,6 +569,52 @@ bool DrawChoiceRow(const char* label, int* value, std::span<const char* const> o
     return delta != 0;
 }
 
+void DrawPromptBar(const UiFonts& fonts, std::span<const PromptHint> hints)
+{
+    constexpr float kKeyPadX = 8.0F;
+    constexpr float kKeyPadY = 2.0F;
+    constexpr float kKeyLabelGap = 6.0F;
+    constexpr float kHintGap = 18.0F;
+    constexpr float kKeyRounding = 5.0F;
+
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const ImVec2 p0(0.0F, display.y - kFooterBarHeight);
+    const ImVec2 p1(display.x, display.y);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(theme::kRail));
+    dl->AddLine(p0, ImVec2(display.x, p0.y), ImGui::ColorConvertFloat4ToU32(theme::kBorder),
+                kDividerHeight);
+    PushUiFont(fonts.small);
+    float x = kWinPadX;
+    const float mid_y = p0.y + (kFooterBarHeight * kHalf);
+    for (const PromptHint& hint : hints)
+    {
+        const ImVec2 key_sz =
+            ImGui::CalcTextSize(hint.key.data(), hint.key.data() + hint.key.size());
+        const ImVec2 lbl_sz =
+            ImGui::CalcTextSize(hint.label.data(), hint.label.data() + hint.label.size());
+        const float pill_w = key_sz.x + (kKeyPadX * 2.0F);
+        const float pill_h = key_sz.y + (kKeyPadY * 2.0F);
+        if (x + pill_w + kKeyLabelGap + lbl_sz.x + kWinPadX > display.x)
+        {
+            break;
+        }
+        const ImVec2 kp0(x, mid_y - (pill_h * kHalf));
+        const ImVec2 kp1(x + pill_w, kp0.y + pill_h);
+        dl->AddRectFilled(kp0, kp1, ImGui::ColorConvertFloat4ToU32(theme::kCard), kKeyRounding);
+        dl->AddRect(kp0, kp1, ImGui::ColorConvertFloat4ToU32(theme::kBorder), kKeyRounding);
+        dl->AddText(ImVec2(kp0.x + kKeyPadX, kp0.y + kKeyPadY),
+                    ImGui::ColorConvertFloat4ToU32(theme::kTextPrimary), hint.key.data(),
+                    hint.key.data() + hint.key.size());
+        x = kp1.x + kKeyLabelGap;
+        dl->AddText(ImVec2(x, mid_y - (lbl_sz.y * kHalf)),
+                    ImGui::ColorConvertFloat4ToU32(theme::kTextSecondary), hint.label.data(),
+                    hint.label.data() + hint.label.size());
+        x += lbl_sz.x + kHintGap;
+    }
+    PopUiFont(fonts.small);
+}
+
 void DrawFooterBar(const UiFonts& fonts, std::string_view text)
 {
     const ImVec2 display = ImGui::GetIO().DisplaySize;

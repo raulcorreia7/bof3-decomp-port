@@ -1399,6 +1399,29 @@ void DrawActiveTabContent(float scale)
     ImGui::PopStyleVar();
 }
 
+void DrawMainMenuPromptBar()
+{
+    if (Ov().last_input_gamepad)
+    {
+        const std::array<PromptHint, 5> hints = {{
+            {glyphs::kDpad, "Navigate"},
+            {glyphs::kPsCross, "Confirm"},
+            {glyphs::kPsCircle, "Back"},
+            {glyphs::kPsL1, "Switch Tab"},
+            {glyphs::kStart, "Resume"},
+        }};
+        DrawPromptBar(Ov().fonts, hints);
+        return;
+    }
+    const std::array<PromptHint, 4> hints = {{
+        {"Arrows / WASD", "Navigate"},
+        {"Enter", "Confirm"},
+        {"Q / E", "Switch Tab"},
+        {"Esc", "Resume"},
+    }};
+    DrawPromptBar(Ov().fonts, hints);
+}
+
 void DrawMainMenuShell()
 {
     if (Ov().menu_alpha <= kMinVisibleAlpha)
@@ -1436,16 +1459,7 @@ void DrawMainMenuShell()
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
-
-    const std::string footer =
-        Ov().last_input_gamepad
-            ? std::format(
-                  "{} Navigate  •  {} Confirm  •  {} Back  •  {}/{} Switch Tab  •  {} Resume",
-                  glyphs::kDpad, glyphs::kPsCross, glyphs::kPsCircle, glyphs::kPsL1, glyphs::kPsR1,
-                  glyphs::kStart)
-            : std::string("Arrows / WASD: Navigate  •  Enter: Confirm  •  Q / E: Switch Tab  •  "
-                          "Esc: Resume");
-    DrawFooterBar(Ov().fonts, footer);
+    DrawMainMenuPromptBar();
 }
 
 void StepMenuTab(int delta)
@@ -1842,24 +1856,23 @@ void OnBootDialogResult(void* userdata, const char* const* filelist, int filter)
 
 void DrawBootPickerButtons()
 {
-    constexpr float kButtonWidth = 170.0F;
     constexpr float kButtonHeight = 36.0F;
     static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {{
         {"PlayStation disc images", "cue;bin;iso;img"},
         {"All files", "*"},
     }};
-    if (ImGui::Button("Choose Disc Image...", ImVec2(kButtonWidth, kButtonHeight)))
+    if (DrawPrimaryButton("Choose Disc Image...", ImVec2(0.0F, kButtonHeight)))
     {
         SDL_ShowOpenFileDialog(OnBootDialogResult, &Ov().boot, Ov().window, kFilters.data(),
                                static_cast<int>(kFilters.size()), nullptr, false);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Choose Folder...", ImVec2(kButtonWidth, kButtonHeight)))
+    if (DrawSecondaryButton("Choose Folder...", ImVec2(0.0F, kButtonHeight)))
     {
         SDL_ShowOpenFolderDialog(OnBootDialogResult, &Ov().boot, Ov().window, nullptr, false);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Quit", ImVec2(0.0F, kButtonHeight)))
+    if (DrawDangerButton("Exit", ImVec2(0.0F, kButtonHeight)))
     {
         Ov().boot.dismissed = true;
     }
@@ -1867,63 +1880,103 @@ void DrawBootPickerButtons()
 
 void DrawBootFatalButtons()
 {
-    constexpr float kButtonWidth = 170.0F;
     constexpr float kButtonHeight = 36.0F;
     if (!Ov().boot.log_path.empty())
     {
-        if (ImGui::Button("Copy Log Path", ImVec2(kButtonWidth, kButtonHeight)))
+        if (DrawSecondaryButton("Copy Log Path", ImVec2(0.0F, kButtonHeight)))
         {
             SDL_SetClipboardText(Ov().boot.log_path.c_str());
         }
         ImGui::SameLine();
     }
-    if (ImGui::Button("Close", ImVec2(kButtonWidth, kButtonHeight)))
+    if (DrawPrimaryButton("Close", ImVec2(0.0F, kButtonHeight)))
     {
         Ov().boot.dismissed = true;
+    }
+}
+
+void DrawBootPromptBar(bool is_fatal)
+{
+    if (is_fatal)
+    {
+        const std::array<PromptHint, 2> hints = {{
+            {"Enter", "Close"},
+            {"Esc", "Exit"},
+        }};
+        DrawPromptBar(Ov().fonts, hints);
+        return;
+    }
+    const std::array<PromptHint, 3> hints = {{
+        {"Drop", "Disc / Folder"},
+        {"Enter", "Browse"},
+        {"Esc", "Exit"},
+    }};
+    DrawPromptBar(Ov().fonts, hints);
+}
+
+void DrawBootCardBody(std::string_view heading, std::string_view subtitle, std::string_view message,
+                      bool is_fatal)
+{
+    constexpr float kStripeHeight = 3.0F;
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const ImVec2 ws = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddRectFilled(
+        wp, ImVec2(wp.x + ws.x, wp.y + kStripeHeight),
+        ImGui::ColorConvertFloat4ToU32(is_fatal ? theme::kDanger : theme::kAccent));
+    PushUiFont(Ov().fonts.title);
+    ImGui::TextUnformatted(heading.data(), heading.data() + heading.size());
+    PopUiFont(Ov().fonts.title);
+    if (!subtitle.empty())
+    {
+        ImGui::TextDisabled("%.*s", static_cast<int>(subtitle.size()), subtitle.data());
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0F);
+    ImGui::TextUnformatted(message.data(), message.data() + message.size());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    DrawHairlineDivider();
+    ImGui::Spacing();
+    if (is_fatal)
+    {
+        DrawBootFatalButtons();
+    }
+    else
+    {
+        DrawBootPickerButtons();
     }
 }
 
 void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal)
 {
-    constexpr float kCardWidth = 540.0F;
+    constexpr float kMinCardWidth = 340.0F;
+    constexpr float kMaxCardWidth = 580.0F;
+    constexpr float kCardWidthFrac = 0.72F;
     constexpr float kCardPad = 24.0F;
+    constexpr float kCardMargin = 24.0F;
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                         ImGuiWindowFlags_NoResize |
                                         ImGuiWindowFlags_AlwaysAutoResize;
 
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos(ImVec2(display.x * kHalf, display.y * kHalf), ImGuiCond_Always,
+    DrawBackdropVignette(ImGui::GetBackgroundDrawList(), display, 1.0F, true);
+    const float max_w = std::max(kMinCardWidth, display.x - (kCardMargin * 2.0F));
+    const float card_w =
+        std::clamp(display.x * kCardWidthFrac, kMinCardWidth, std::min(kMaxCardWidth, max_w));
+    const float usable_h = std::max(1.0F, display.y - kFooterBarHeight);
+    ImGui::SetNextWindowPos(ImVec2(display.x * kHalf, usable_h * kHalf), ImGuiCond_Always,
                             ImVec2(kHalf, kHalf));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(kCardWidth, 0.0F), ImVec2(kCardWidth, display.y));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(card_w, 0.0F),
+                                        ImVec2(card_w, std::max(1.0F, usable_h - kCardMargin)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kCardPad, kCardPad));
     if (ImGui::Begin("##boot_card", nullptr, kFlags))
     {
-        PushUiFont(Ov().fonts.title);
-        ImGui::TextUnformatted(heading.data(), heading.data() + heading.size());
-        PopUiFont(Ov().fonts.title);
-        if (!subtitle.empty())
-        {
-            ImGui::TextDisabled("%.*s", static_cast<int>(subtitle.size()), subtitle.data());
-        }
-        ImGui::Spacing();
-        ImGui::PushTextWrapPos(0.0F);
-        ImGui::TextUnformatted(message.data(), message.data() + message.size());
-        ImGui::PopTextWrapPos();
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-        if (is_fatal)
-        {
-            DrawBootFatalButtons();
-        }
-        else
-        {
-            DrawBootPickerButtons();
-        }
+        DrawBootCardBody(heading, subtitle, message, is_fatal);
     }
     ImGui::End();
     ImGui::PopStyleVar();
+    DrawBootPromptBar(is_fatal);
 }
 
 void DrawHudOverlays()

@@ -239,8 +239,8 @@ void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y,
     DrawHudRow(dl, x0, x1, y, "VSync", metrics.driver_vsync ? "Driver" : "Pacer / Off");
 
     DrawHudRow(dl, x0, x1, y, "AUDIO / SPU",
-               std::format("{:.0f} ms ({:.0f}%)  DRC {:.3f}x", metrics.audio.ring_fill_ms,
-                           metrics.audio.ring_fill_pct, metrics.audio.drc_ratio));
+               std::format("{:.0f} ms (HW {:.0f})  DRC {:.3f}x", metrics.audio.total_latency_ms,
+                           metrics.audio.hardware_period_ms, metrics.audio.drc_ratio));
     DrawHudRow(dl, x0, x1, y, "Voices / XRuns",
                std::format("{}/24  •  {}/{}", metrics.audio.active_voices, metrics.audio.underruns,
                            metrics.audio.overflows));

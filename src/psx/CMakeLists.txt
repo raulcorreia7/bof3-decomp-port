@@ -14,7 +14,9 @@ endif()
 
 set(_psx_sources
     address_space.cpp
+    audio_resampler.cpp
     call_hooks.cpp
+    cd_xa.cpp
     cue_image.cpp
     disc_path.cpp
     disc_source.cpp
@@ -22,15 +24,19 @@ set(_psx_sources
     ${_mem_src}
     psx_exe.cpp
     snapshot.cpp
+    spu.cpp
 )
 
 set(_psx_headers
     address_space.h
+    audio_resampler.h
     call_hooks.h
+    cd_xa.h
     disc_source.h
     memory.h
     psx_exe.h
     snapshot.h
+    spu.h
 )
 
 if(BOF3_HAS_SDL)
@@ -40,7 +46,6 @@ if(BOF3_HAS_SDL)
         backend.cpp
         cd.cpp
         cd_drive.cpp
-        cd_xa.cpp
         events.cpp
         gpu.cpp
         gpu_primitives.cpp

@@ -15,6 +15,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "src/psyz/libsnd.c"
         "../decomp/src/libsnd/ssstop.c"
         "../decomp/src/libsnd/decres.c"
+        "../decomp/src/libsnd/vm_n2p.c"
         "src/dbgserver/dbgserver.c"
     )
 
@@ -28,7 +29,6 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
     list(
         APPEND PSYZ_SOURCES
         "${PROJECT_SOURCE_DIR}/src/psx/snd/libsnd.c"
-        "${PROJECT_SOURCE_DIR}/src/psx/snd/spu.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
         "${PSYZ_ROOT}/src/platform/sdl3_log.c"
     )

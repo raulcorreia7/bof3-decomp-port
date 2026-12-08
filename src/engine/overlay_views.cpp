@@ -511,6 +511,9 @@ void DrawPerfAudioCard(const UiFonts& fonts, const RuntimeMetrics& metrics)
         ImGui::ProgressBar(metrics.audio.ring_fill_pct / kPercentScale,
                            ImVec2(-1.0F, kPerfBarHeight), "");
         ImGui::PopStyleColor();
+        DrawMetricLine("Latency (Ring + HW)",
+                       std::format("{:.1f} ms  (HW {:.1f} ms)", metrics.audio.total_latency_ms,
+                                   metrics.audio.hardware_period_ms));
         DrawMetricLine("PI Rate Control Ratio", std::format("{:.4f}x", metrics.audio.drc_ratio));
         DrawMetricLine("Active SPU Voices", std::format("{} / 24", metrics.audio.active_voices));
         const ImVec4 pop_col = (metrics.audio.underruns + metrics.audio.overflows) == 0U

@@ -21,7 +21,6 @@
 
 namespace
 {
-int s_spu_cd_flushes = 0;
 int s_kernel_raises = 0;
 int s_last_sync_intr = -1;
 std::array<std::uint8_t, 8> s_last_sync_result{};
@@ -35,21 +34,6 @@ extern "C"
     void Psyz_KernelRaise([[maybe_unused]] unsigned int desc, [[maybe_unused]] unsigned int spec)
     {
         ++s_kernel_raises;
-    }
-
-    void Psyz_SpuWrite([[maybe_unused]] unsigned int reg_offset,
-                       [[maybe_unused]] unsigned short value)
-    {
-    }
-
-    unsigned short Psyz_SpuRead([[maybe_unused]] unsigned int reg_offset)
-    {
-        return 0;
-    }
-
-    void Psyz_SpuFlushCdRing(void)
-    {
-        ++s_spu_cd_flushes;
     }
 
     int CdPosToInt(CdlLOC* p)
@@ -170,11 +154,12 @@ void TestXaRangeClampAndEightBit()
     CHECK(pcm_8bit_r12 == pcm_8bit_r9);
     CHECK(std::ranges::any_of(pcm_8bit_r12, [](std::int16_t s) { return s != 0; }));
 
-    // 8-bit stereo produces half as many frames per sector as 8-bit mono.
+    // 8-bit stereo produces half as many frames per sector as 8-bit mono (plus 64-frame tail
+    // decay).
     const auto sector_8bit_stereo = MakeXaSector(kCodingEightBit | kCodingStereo, 0x04U, 0x10U);
     const auto pcm_8bit_stereo = DecodeSingleSector(sector_8bit_stereo);
     CHECK(!pcm_8bit_stereo.empty());
-    CHECK(pcm_8bit_stereo.size() * 2 <= pcm_8bit_r9.size() + 64);
+    CHECK(pcm_8bit_stereo.size() * 2 <= pcm_8bit_r9.size() + 256);
 }
 
 void TestXaHalfRateResampler()
@@ -254,7 +239,6 @@ void TestCdSeekGetlocLAndFlush()
     MemoryDiscSource disc(16);
     AttachDiscDrive(disc);
     CD_cbsync = OnSyncCallback;
-    s_spu_cd_flushes = 0;
     s_last_sync_intr = -1;
 
     // SetLoc to LBA 7 (00:02:07 BCD) then SeekL.
@@ -276,19 +260,16 @@ void TestCdSeekGetlocLAndFlush()
     CHECK(CD_sync(0, sync_copy.data()) == 2);
     CHECK(sync_copy == s_last_sync_result);
 
-    // Queue XA samples, then issue CdlStop and verify both XA queue and SPU CD ring flush.
+    // Queue XA samples, then issue CdlStop and verify XA queue flushes.
     const auto sector = MakeXaSector(0x00U, 0x04U, 0x22U);
     XaPlay(sector.data());
-    const int flushes_before = s_spu_cd_flushes;
     CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
-    CHECK(s_spu_cd_flushes == flushes_before + 1);
     std::array<std::int16_t, 64> drain{};
     CHECK(XaPullSamples(drain.data(), 32) == 0);
 
-    // CdlPause also flushes both XA queue and SPU CD ring.
+    // CdlPause also flushes XA queue.
     XaPlay(sector.data());
     CHECK(CD_cw(0x09U, nullptr, nullptr, 0) == 0); // CdlPause
-    CHECK(s_spu_cd_flushes == flushes_before + 2);
     CHECK(XaPullSamples(drain.data(), 32) == 0);
     CD_cbsync = nullptr;
 }

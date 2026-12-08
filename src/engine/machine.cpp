@@ -375,7 +375,7 @@ std::unique_ptr<Machine> Machine::Boot(psx::DiscSource& disc, const Game& game, 
     return machine;
 }
 
-VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display)
+VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display, unsigned ff_substeps)
 {
     if (!m_running || psx::QuitRequested())
     {
@@ -399,7 +399,7 @@ VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display)
 
     psx::DeliverCdSectors();
     psx::RunKernelVBlank();
-    psx::PumpAudioVBlank();
+    psx::PumpAudioVBlank(ff_substeps);
     psx::ConsumeOneVBlank();
     if (present_display)
     {

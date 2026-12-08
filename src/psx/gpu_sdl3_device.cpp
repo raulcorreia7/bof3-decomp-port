@@ -497,15 +497,12 @@ void PaceOneVBlank()
         const std::uint64_t now = SDL_GetPerformanceCounter();
         const auto period = static_cast<std::uint64_t>(
             target_us * static_cast<double>(ActiveGpu().perf_freq) / kMicrosPerSecond);
-        ActiveGpu().frame_deadline += period;
-        if (now > ActiveGpu().frame_deadline + period)
+        const VBlankPaceResult pace =
+            AdvanceVBlankDeadline(now, ActiveGpu().frame_deadline, period);
+        ActiveGpu().frame_deadline = pace.next_deadline;
+        if (pace.sleep_ticks > 0)
         {
-            ActiveGpu().frame_deadline = now;
-        }
-        else if (now < ActiveGpu().frame_deadline)
-        {
-            SDL_DelayPrecise(SDL_NS_PER_SECOND * (ActiveGpu().frame_deadline - now) /
-                             ActiveGpu().perf_freq);
+            SDL_DelayPrecise(SDL_NS_PER_SECOND * pace.sleep_ticks / ActiveGpu().perf_freq);
         }
     }
     const std::uint64_t end = SDL_GetPerformanceCounter();

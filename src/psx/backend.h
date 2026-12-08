@@ -101,6 +101,31 @@ inline constexpr int kVsyncOff = 1;
 inline constexpr int kVsyncOn = 2;
 inline constexpr int kVsyncLimitless = 3;
 
+struct VBlankPaceResult
+{
+    std::uint64_t next_deadline = 0;
+    std::uint64_t sleep_ticks = 0;
+};
+
+[[nodiscard]] constexpr VBlankPaceResult
+AdvanceVBlankDeadline(std::uint64_t now, std::uint64_t deadline, std::uint64_t period) noexcept
+{
+    if (period == 0 || deadline == 0)
+    {
+        return {now, 0};
+    }
+    const std::uint64_t target = deadline + period;
+    if (now > target + period)
+    {
+        return {now, 0};
+    }
+    if (now >= target)
+    {
+        return {target, 0};
+    }
+    return {target, target - now};
+}
+
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
 [[nodiscard]] VideoStats GetVideoStats();

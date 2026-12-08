@@ -52,4 +52,4 @@ from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automati
 | `make check`                                         | Format check, build, lint, tests, and `slice` when `BOF3_DISC` is set     |
 | `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | Boot to the title screen on your disc and compare                         |
 
-`make help` lists the remaining targets (`run`, `soak`, `diff`, `doctor`, `clean`).
+`make help` lists the remaining targets (`run`, `soak`, `doctor`, `clean`).

@@ -824,7 +824,10 @@ void DrawPerformanceView(const UiFonts& fonts, const RuntimeMetrics& metrics)
         DrawMetricLine("Batches / Triangles / Hazards",
                        std::format("{}  /  {}  /  {}", metrics.gpu_batches, metrics.gpu_triangles,
                                    metrics.gpu_hazard_flushes));
-        DrawMetricLine("Connected Gamepads", std::format("{}", metrics.connected_gamepads));
+        DrawMetricLine("CD Sector Cache", std::format("{:.1f}% hit", metrics.cd_cache_hit_pct));
+        DrawMetricLine("Connected Gamepads",
+                       std::format("{}  ({:.0f} us poll)", metrics.connected_gamepads,
+                                   metrics.gamepad_poll_us));
         DrawMetricLine("Rewind Buffer",
                        std::format("{:.1f} / {:.0f} MB  ({:.1f}s)", metrics.rewind_used_mb,
                                    metrics.rewind_budget_mb, metrics.rewind_seconds));

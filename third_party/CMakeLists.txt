@@ -9,6 +9,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
     string(REGEX MATCHALL "[^ \t\r\n]+" _psyz_raw_sources "${CMAKE_MATCH_1}")
 
     set(_psyz_excluded
+        "src/psyz/kernel.c"
         "src/psyz/libcd.c"
         "src/psyz/libcard.c"
         "src/psyz/libsnd.c"
@@ -30,7 +31,6 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "${PROJECT_SOURCE_DIR}/src/psx/snd/spu.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
         "${PSYZ_ROOT}/src/platform/sdl3_log.c"
-        "${PSYZ_ROOT}/src/platform/sdl3_os.c"
     )
 
     if(WIN32)

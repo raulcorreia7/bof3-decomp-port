@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <psyz/spu.h>
 
@@ -30,17 +31,17 @@ constexpr std::size_t kCacheLine = 64U;
 
 constexpr std::uint32_t kRingFrames = 16384U;
 constexpr std::uint32_t kRingMask = kRingFrames - 1U;
-constexpr std::uint32_t kTargetFillFrames = 3528U;
-constexpr std::uint32_t kRefillThresholdFrames = 2205U;
-constexpr std::uint32_t kHighWaterFrames = 10240U;
+constexpr std::uint32_t kTargetFillFrames = 1536U;
+constexpr std::uint32_t kRefillThresholdFrames = 1102U;
+constexpr std::uint32_t kHighWaterFrames = 2940U;
 constexpr std::uint32_t kFadeFrames = 128U;
 constexpr int kPullChunkFrames = 512;
 
-constexpr float kMaxRateSkew = 0.005F;
-constexpr float kRateDeadbandFrames = 768.0F;
+constexpr float kMaxRateSkew = 0.012F;
+constexpr float kRateDeadbandFrames = 220.0F;
 constexpr float kRateRatioStepMin = 0.0005F;
-constexpr float kAvailEmaAlpha = 0.05F;
-constexpr float kPiKp = 0.004F;
+constexpr float kAvailEmaAlpha = 0.12F;
+constexpr float kPiKp = 0.015F;
 constexpr float kGainStep = 1.0F / static_cast<float>(kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;
 constexpr float kMaxSample16 = 32767.0F;
@@ -428,6 +429,7 @@ extern "C"
         s_audio.fade_in_rem = kFadeFrames;
         s_audio.in_underrun = true;
 
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
         const SDL_AudioSpec spec{
             .format = SDL_AUDIO_S16,
             .channels = kChannels,

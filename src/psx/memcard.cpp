@@ -105,6 +105,7 @@ struct MemCardSystem
     std::array<OpenFile, kMaxOpenFiles> files{};
     SearchState search{};
     std::int32_t last_chan = 0;
+    psx::MemCardWriteSinkFn write_sink = nullptr;
 };
 
 MemCardSystem s_mc;
@@ -177,8 +178,19 @@ bool PersistCard(int port)
         card.dirty = false;
         return true;
     }
+    const std::filesystem::path target = CardPath(port);
+    if (s_mc.write_sink != nullptr)
+    {
+        if (!s_mc.write_sink(target, card.data))
+        {
+            core::Log::Warn("memcard", "failed to enqueue async write for \"{}\"", target.string());
+            return false;
+        }
+        card.dirty = false;
+        return true;
+    }
     std::string error;
-    if (!core::WriteFileAtomic(CardPath(port), card.data, &error))
+    if (!core::WriteFileAtomic(target, card.data, &error))
     {
         core::Log::Warn("memcard", "{}", error);
         return false;
@@ -656,6 +668,11 @@ void ConfigureMemCards(const std::filesystem::path& save_dir)
 {
     s_mc.save_dir = save_dir;
     ResetMemCards();
+}
+
+void SetMemCardWriteSink(MemCardWriteSinkFn sink)
+{
+    s_mc.write_sink = sink;
 }
 
 void ResetMemCards()

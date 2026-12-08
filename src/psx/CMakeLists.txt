@@ -41,6 +41,7 @@ if(BOF3_HAS_SDL)
         cd.cpp
         cd_drive.cpp
         cd_xa.cpp
+        events.cpp
         gpu.cpp
         gpu_primitives.cpp
         gpu_sdl3.cpp

@@ -49,8 +49,10 @@ struct RuntimeMetrics
     bool driver_vsync = false;
     bool is_pal = false;
     bool fast_cd_load = true;
+    float cd_cache_hit_pct = 0.0F;
     bool input_gamepad = false;
     int connected_gamepads = 0;
+    float gamepad_poll_us = 0.0F;
     std::string active_overlay;
 
     float rewind_used_mb = 0.0F;

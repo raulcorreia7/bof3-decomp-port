@@ -4,6 +4,7 @@
 
 #include "core/log.h"
 #include "core/strings.h"
+#include "engine/disk_worker.h"
 #include "engine/keybindings.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -12,6 +13,7 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -20,7 +22,6 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -28,8 +29,9 @@ namespace engine
 {
 namespace
 {
-constexpr int kWatchIntervalFrames = 30;
+constexpr std::size_t kMaxGamepads = 4U;
 constexpr float kAxisMax = 32767.0F;
+constexpr float kNsPerUs = 1000.0F;
 
 using KeyChord = Chord<SDL_Scancode>;
 
@@ -43,13 +45,12 @@ struct ConnectedPad
 struct InputState
 {
     std::filesystem::path file;
-    std::filesystem::file_time_type last_mtime;
-    bool has_mtime = false;
     bool active = false;
-    int watch_countdown = 0;
     Keybindings current_bindings = DefaultKeybindings();
     std::array<std::vector<KeyChord>, kInputActionCount> key_chords{};
-    std::vector<ConnectedPad> pads;
+    std::array<ConnectedPad, kMaxGamepads> pads{};
+    std::size_t pad_count = 0U;
+    float last_pad_poll_us = 0.0F;
     InputRouter router;
     psx::OverlaySdlEventFn prev_event_cb = nullptr;
 };
@@ -124,31 +125,26 @@ void LoadOrReload(bool log_reload)
 
 void MaybeReloadFile()
 {
-    if (s_input.file.empty() || --s_input.watch_countdown > 0)
+    if (s_input.file.empty() || !SharedDiskWorker().ConsumeWatchedFileChanged())
     {
         return;
     }
-    s_input.watch_countdown = kWatchIntervalFrames;
-    std::error_code ec;
-    const auto mtime = std::filesystem::last_write_time(s_input.file, ec);
-    if (ec)
-    {
-        return;
-    }
-    if (!s_input.has_mtime || mtime != s_input.last_mtime)
-    {
-        s_input.last_mtime = mtime;
-        s_input.has_mtime = true;
-        LoadOrReload(true);
-    }
+    LoadOrReload(true);
 }
 
 void AddGamepad(SDL_JoystickID id)
 {
-    const auto already = std::ranges::find_if(s_input.pads, [id](const ConnectedPad& entry)
-                                              { return entry.id == id; });
-    if (already != s_input.pads.end())
+    for (std::size_t i = 0; i < s_input.pad_count; ++i)
     {
+        if (s_input.pads[i].id == id)
+        {
+            return;
+        }
+    }
+    if (s_input.pad_count >= kMaxGamepads)
+    {
+        core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected",
+                        static_cast<unsigned>(id), kMaxGamepads);
         return;
     }
     SDL_Gamepad* pad = SDL_OpenGamepad(id);
@@ -160,20 +156,26 @@ void AddGamepad(SDL_JoystickID id)
     const char* raw_name = SDL_GetGamepadName(pad);
     std::string name = raw_name != nullptr ? raw_name : "Gamepad";
     core::Log::Info("input", "gamepad connected: \"{}\"", name);
-    s_input.pads.push_back(ConnectedPad{.id = id, .pad = pad, .name = std::move(name)});
+    s_input.pads[s_input.pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
 }
 
 void RemoveGamepad(SDL_JoystickID id)
 {
-    const auto it = std::ranges::find_if(s_input.pads, [id](const ConnectedPad& entry)
-                                         { return entry.id == id; });
-    if (it == s_input.pads.end())
+    for (std::size_t i = 0; i < s_input.pad_count; ++i)
     {
+        if (s_input.pads[i].id != id)
+        {
+            continue;
+        }
+        core::Log::Info("input", "gamepad disconnected: \"{}\"", s_input.pads[i].name);
+        SDL_CloseGamepad(s_input.pads[i].pad);
+        for (std::size_t j = i + 1U; j < s_input.pad_count; ++j)
+        {
+            s_input.pads[j - 1U] = std::move(s_input.pads[j]);
+        }
+        s_input.pads[--s_input.pad_count] = ConnectedPad{};
         return;
     }
-    core::Log::Info("input", "gamepad disconnected: \"{}\"", it->name);
-    SDL_CloseGamepad(it->pad);
-    s_input.pads.erase(it);
 }
 
 void OnSdlEvent(const SDL_Event* event)
@@ -340,14 +342,18 @@ void MergeGamepad(SDL_Gamepad* pad, PadDeviceState& out)
 
 PadDeviceState ReadGamepadState()
 {
+    const std::uint64_t t0 = SDL_GetTicksNS();
     PadDeviceState out;
-    for (const ConnectedPad& entry : s_input.pads)
+    for (std::size_t i = 0; i < s_input.pad_count; ++i)
     {
+        const ConnectedPad& entry = s_input.pads[i];
         if (entry.pad != nullptr && SDL_GamepadConnected(entry.pad))
         {
             MergeGamepad(entry.pad, out);
         }
     }
+    const std::uint64_t t1 = SDL_GetTicksNS();
+    s_input.last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
     return out;
 }
 
@@ -380,25 +386,26 @@ void InstallInputState(std::filesystem::path file)
 
     if (s_input.file.empty())
     {
+        SharedDiskWorker().WatchFile({});
         return;
     }
-    std::error_code ec;
-    s_input.last_mtime = std::filesystem::last_write_time(s_input.file, ec);
-    s_input.has_mtime = !ec;
     LoadOrReload(false);
-    s_input.watch_countdown = kWatchIntervalFrames;
+    SharedDiskWorker().WatchFile(s_input.file);
 }
 
 void CloseInputState()
 {
-    for (const ConnectedPad& entry : s_input.pads)
+    SharedDiskWorker().WatchFile({});
+    for (std::size_t i = 0; i < s_input.pad_count; ++i)
     {
-        if (entry.pad != nullptr)
+        if (s_input.pads[i].pad != nullptr)
         {
-            SDL_CloseGamepad(entry.pad);
+            SDL_CloseGamepad(s_input.pads[i].pad);
         }
+        s_input.pads[i] = ConnectedPad{};
     }
-    s_input.pads.clear();
+    s_input.pad_count = 0U;
+    s_input.last_pad_poll_us = 0.0F;
     s_input.active = false;
 }
 
@@ -415,16 +422,7 @@ Keybindings CurrentKeybindings()
 void ApplyKeybindings(const Keybindings& bindings)
 {
     CompileBindings(bindings);
-    if (!s_input.file.empty())
-    {
-        std::error_code ec;
-        const auto mtime = std::filesystem::last_write_time(s_input.file, ec);
-        if (!ec)
-        {
-            s_input.last_mtime = mtime;
-            s_input.has_mtime = true;
-        }
-    }
+    SharedDiskWorker().SyncWatchedFile();
 }
 
 PadDeviceState CurrentGamepadState()
@@ -434,9 +432,20 @@ PadDeviceState CurrentGamepadState()
 
 int ConnectedGamepadCount()
 {
-    return static_cast<int>(
-        std::ranges::count_if(s_input.pads, [](const ConnectedPad& entry)
-                              { return entry.pad != nullptr && SDL_GamepadConnected(entry.pad); }));
+    int count = 0;
+    for (std::size_t i = 0; i < s_input.pad_count; ++i)
+    {
+        if (s_input.pads[i].pad != nullptr && SDL_GamepadConnected(s_input.pads[i].pad))
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+float LastGamepadPollUs()
+{
+    return s_input.last_pad_poll_us;
 }
 
 RouterOutput PollInputRouter()

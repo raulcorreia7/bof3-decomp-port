@@ -248,14 +248,17 @@ void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y,
     const std::string ov_name =
         metrics.active_overlay.empty() ? std::string("resident") : metrics.active_overlay;
     DrawHudRow(dl, x0, x1, y, "DISC / OVERLAY",
-               std::format("{}  (CD: {})", ov_name, metrics.fast_cd_load ? "Fast" : "1x"));
+               std::format("{}  (CD: {}, {:.0f}% hit)", ov_name,
+                           metrics.fast_cd_load ? "Fast" : "1x", metrics.cd_cache_hit_pct));
     DrawHudRow(dl, x0, x1, y, "Rewind",
                std::format("{:.1f}/{:.0f} MB ({:.0f}s, {})", metrics.rewind_used_mb,
                            metrics.rewind_budget_mb, metrics.rewind_seconds,
                            metrics.rewind_frames));
     DrawHudRow(dl, x0, x1, y, "INPUT",
-               std::format("{}  ({} pad{})", metrics.input_gamepad ? "Gamepad" : "Keyboard",
-                           metrics.connected_gamepads, metrics.connected_gamepads == 1 ? "" : "s"));
+               std::format("{}  ({} pad{}, {:.0f} us)",
+                           metrics.input_gamepad ? "Gamepad" : "Keyboard",
+                           metrics.connected_gamepads, metrics.connected_gamepads == 1 ? "" : "s",
+                           metrics.gamepad_poll_us));
 }
 
 void DrawFullMetricsPanel(const UiFonts& fonts, const RuntimeMetrics& metrics, bool fast_forward,

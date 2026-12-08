@@ -196,6 +196,7 @@ public:
         }
         std::ranges::sort(bound, {}, &TreeFile::lba);
         m_files = std::move(bound);
+        m_cache.Invalidate();
     }
 
     std::optional<DiscFile> Find(std::string_view path) override
@@ -213,6 +214,10 @@ public:
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
+        if (m_cache.Lookup(lba, raw))
+        {
+            return true;
+        }
         const auto next = std::ranges::upper_bound(m_files, lba, {}, &TreeFile::lba);
         if (next == m_files.begin())
         {
@@ -233,8 +238,11 @@ public:
             return false;
         }
         ComposeSector(lba, std::span(payload).first(unit), raw);
+        m_cache.Store(lba, raw);
         return true;
     }
+
+    [[nodiscard]] DiscCacheStats CacheStats() const override { return m_cache.Stats(); }
 
     [[nodiscard]] std::string Describe() const override
     {
@@ -285,6 +293,7 @@ private:
     std::vector<TreeFile> m_files;
     std::string m_cached_path;
     FileHandle m_cached_file;
+    SectorCache m_cache;
 };
 
 }

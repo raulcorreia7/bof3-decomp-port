@@ -23,6 +23,13 @@ std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, 
 // An empty path keeps both cards strictly in memory.
 void ConfigureMemCards(const std::filesystem::path& save_dir);
 
+using MemCardWriteSinkFn = bool (*)(const std::filesystem::path& path,
+                                    std::span<const std::uint8_t> data);
+
+// Optional async persistence hook installed by the engine layer.
+// Passing nullptr restores synchronous core::WriteFileAtomic persistence.
+void SetMemCardWriteSink(MemCardWriteSinkFn sink);
+
 // Reset both cards in memory, reloading from the configured save directory if set.
 void ResetMemCards();
 

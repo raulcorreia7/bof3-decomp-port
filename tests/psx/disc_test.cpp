@@ -160,6 +160,23 @@ void CheckCueImage()
     }
     CHECK(disc->ReadFile("system.cnf") == Bytes(kCnf));
     CHECK(!disc->Find("BIN/A.STR"));
+    const DiscCacheStats after_first = disc->CacheStats();
+    CHECK(after_first.misses > 0U);
+    CHECK(after_first.hits > 0U);
+    CHECK(after_first.HitRatePct() > 0.0);
+
+    // Re-reading sequential sectors from LBA 0..7 should hit read-ahead cache after 1 miss.
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    const std::uint64_t hits_before = disc->CacheStats().hits;
+    const std::uint64_t misses_before = disc->CacheStats().misses;
+    for (std::uint32_t lba = 0; lba < kSectorReadAheadCount; ++lba)
+    {
+        CHECK(disc->ReadSector(lba, raw.data()));
+    }
+    const DiscCacheStats after_seq = disc->CacheStats();
+    CHECK(after_seq.misses == misses_before + 1U);
+    CHECK(after_seq.hits == hits_before + (kSectorReadAheadCount - 1U));
+
     disc.reset();
     fs::remove_all(folder);
 }

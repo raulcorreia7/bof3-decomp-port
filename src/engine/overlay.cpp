@@ -2,10 +2,12 @@
 
 #include "psx/backend.h"
 #include "psx/cd.h"
+#include "psx/disc_source.h"
 #include "psx/snapshot.h"
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "engine/disk_worker.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay_views.h"
@@ -277,6 +279,7 @@ void ReleaseSlotTextures()
 
 void RefreshSlotSummaries()
 {
+    SharedDiskWorker().Flush();
     for (int i = 0; i < kSaveStateSlotCount; ++i)
     {
         const int slot = i + 1;
@@ -388,6 +391,34 @@ void CloseAllMenus()
     SetMode(OverlayMode::Hidden);
 }
 
+std::vector<std::uint8_t> CaptureSaveThumbnail()
+{
+    int cap_w = 0;
+    int cap_h = 0;
+    unsigned char* raw = psx::AllocCapturedFrame(cap_w, cap_h);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::span<const std::uint8_t> rgb(raw, static_cast<std::size_t>(cap_w) *
+                                                     static_cast<std::size_t>(cap_h) * kRgbBpp);
+    std::vector<std::uint8_t> thumb =
+        DownscaleRgb24(rgb, cap_w, cap_h, kSaveThumbWidth, kSaveThumbHeight);
+    std::free(raw);
+    return thumb;
+}
+
+psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
+{
+    psx::SnapshotArchive archive;
+    if (const psx::SnapshotError err = s_ov.cfg.machine->CaptureSnapshot(archive, &meta);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    return archive.Serialize(out);
+}
+
 void DoSaveSlot(int slot)
 {
     if (s_ov.cfg.machine == nullptr || slot < 1 || slot > kSaveStateSlotCount)
@@ -399,17 +430,7 @@ void DoSaveSlot(int slot)
         PushToast("Cannot save right now (mid-transfer or loading)", theme::kAccent);
         return;
     }
-    int cap_w = 0;
-    int cap_h = 0;
-    unsigned char* raw = psx::AllocCapturedFrame(cap_w, cap_h);
-    std::vector<std::uint8_t> thumb;
-    if (raw != nullptr)
-    {
-        const std::span<const std::uint8_t> rgb(raw, static_cast<std::size_t>(cap_w) *
-                                                         static_cast<std::size_t>(cap_h) * kRgbBpp);
-        thumb = DownscaleRgb24(rgb, cap_w, cap_h, kSaveThumbWidth, kSaveThumbHeight);
-        std::free(raw);
-    }
+    std::vector<std::uint8_t> thumb = CaptureSaveThumbnail();
     const auto now_sec = std::chrono::duration_cast<std::chrono::seconds>(
                              std::chrono::system_clock::now().time_since_epoch())
                              .count();
@@ -420,22 +441,29 @@ void DoSaveSlot(int slot)
         .thumb_h = thumb.empty() ? 0U : kSaveThumbHeight,
         .thumb_rgb = thumb,
     };
-    psx::SnapshotArchive archive;
-    if (const psx::SnapshotError err = s_ov.cfg.machine->CaptureSnapshot(archive, &meta);
+    std::vector<std::uint8_t> serialized;
+    if (const psx::SnapshotError err = SerializeSaveSlot(meta, serialized);
         err != psx::SnapshotError::Ok)
     {
-        PushToast(std::format("Save failed: {}", SnapshotErrorString(err)), theme::kDanger);
+        PushToast(std::format("Save Slot {} failed: {}", slot, SnapshotErrorString(err)),
+                  theme::kDanger);
         return;
     }
-    std::string io_err;
     const auto path = SaveStatePath(s_ov.cfg.save_dir, slot);
-    if (WriteSaveSlotArchive(path, archive, io_err) != psx::SnapshotError::Ok)
+    if (!SharedDiskWorker().EnqueueAtomicWrite(path, std::move(serialized)))
     {
-        PushToast(std::format("Save Slot {} failed: {}", slot, io_err), theme::kDanger);
+        PushToast(std::format("Save Slot {} failed: disk queue full", slot), theme::kDanger);
         return;
     }
     const auto idx = static_cast<std::size_t>(slot - 1);
-    s_ov.slots[idx].summary = InspectSaveSlotFile(path, slot);
+    s_ov.slots[idx].summary = SaveSlotSummary{.slot = slot,
+                                              .occupied = true,
+                                              .corrupted = false,
+                                              .frame = meta.frame,
+                                              .timestamp_sec = meta.timestamp_sec,
+                                              .thumb_w = meta.thumb_w,
+                                              .thumb_h = meta.thumb_h,
+                                              .thumb_rgb = std::move(thumb)};
     s_ov.slot_dirty[idx] = true;
     PushToast(std::format("Saved State — Slot {}", slot), theme::kAccent);
 }
@@ -451,6 +479,7 @@ void DoLoadSlot(int slot)
         PushToast("Cannot load right now (mid-transfer or loading)", theme::kAccent);
         return;
     }
+    SharedDiskWorker().Flush();
     psx::SnapshotArchive archive;
     std::string err;
     const auto path = SaveStatePath(s_ov.cfg.save_dir, slot);
@@ -478,6 +507,7 @@ void DoDeleteSlot(int slot)
     {
         return;
     }
+    SharedDiskWorker().Flush();
     const auto path = SaveStatePath(s_ov.cfg.save_dir, slot);
     if (DeleteSaveSlotFile(path))
     {
@@ -485,6 +515,26 @@ void DoDeleteSlot(int slot)
         s_ov.slots[idx].summary = SaveSlotSummary{.slot = slot};
         s_ov.slot_dirty[idx] = true;
         PushToast(std::format("Deleted Slot {}", slot), theme::kAccent);
+    }
+}
+
+void WriteScreenshotPng(const std::filesystem::path& path, int width, int height,
+                        std::vector<std::uint8_t> pixels)
+{
+    const bool dir_ok = core::EnsureParentDir(path);
+    SDL_Surface* surf =
+        dir_ok ? SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24, pixels.data(),
+                                       width * static_cast<int>(kRgbBpp))
+               : nullptr;
+    const bool ok = surf != nullptr && SDL_SavePNG(surf, path.string().c_str());
+    SDL_DestroySurface(surf);
+    if (ok)
+    {
+        core::Log::Info("video", "saved screenshot \"{}\"", path.string());
+    }
+    else
+    {
+        core::Log::Warn("video", "failed to save screenshot \"{}\"", path.string());
     }
 }
 
@@ -503,6 +553,10 @@ void DoScreenshot()
         PushToast("Screenshot capture failed", theme::kDanger);
         return;
     }
+    const std::size_t byte_count =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kRgbBpp;
+    std::vector<std::uint8_t> pixels(rgb, rgb + byte_count);
+    std::free(rgb);
     const std::time_t now = std::time(nullptr);
     std::tm tm_val{};
 #ifdef _WIN32
@@ -520,21 +574,14 @@ void DoScreenshot()
                         tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
                         tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
     const std::filesystem::path path = s_ov.cfg.save_dir / "screenshots" / name.data();
-    const bool dir_ok = core::EnsureParentDir(path);
-    SDL_Surface* surf = dir_ok ? SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24, rgb,
-                                                       width * static_cast<int>(kRgbBpp))
-                               : nullptr;
-    const bool ok = surf != nullptr && SDL_SavePNG(surf, path.string().c_str());
-    SDL_DestroySurface(surf);
-    std::free(rgb);
-    if (ok)
+    if (SharedDiskWorker().EnqueueTask([path, width, height, px = std::move(pixels)]() mutable
+                                       { WriteScreenshotPng(path, width, height, std::move(px)); }))
     {
-        core::Log::Info("video", "saved screenshot \"{}\"", path.string());
         PushToast(std::format("Screenshot saved ({})", name.data()), theme::kAccent);
     }
     else
     {
-        PushToast("Failed to save screenshot", theme::kDanger);
+        PushToast("Failed to queue screenshot", theme::kDanger);
     }
 }
 
@@ -1356,8 +1403,12 @@ void RefreshLiveMetrics()
     s_ov.metrics.driver_vsync = vs.driver_vsync;
     s_ov.metrics.is_pal = psx::IsPalVideoMode();
     s_ov.metrics.fast_cd_load = s_ov.cfg.settings != nullptr && s_ov.cfg.settings->fast_cd_load;
+    s_ov.metrics.cd_cache_hit_pct =
+        s_ov.cfg.disc != nullptr ? static_cast<float>(s_ov.cfg.disc->CacheStats().HitRatePct())
+                                 : 0.0F;
     s_ov.metrics.input_gamepad = s_ov.last_input_gamepad;
     s_ov.metrics.connected_gamepads = ConnectedGamepadCount();
+    s_ov.metrics.gamepad_poll_us = LastGamepadPollUs();
     s_ov.metrics.active_overlay.clear();
     if (s_ov.cfg.machine != nullptr)
     {
@@ -1745,6 +1796,12 @@ unsigned OverlayFastForwardSteps()
     }
     return std::clamp(s_ov.cfg.settings->fast_forward_speed, kMinFastForwardSpeed,
                       kMaxFastForwardSpeed);
+}
+
+bool OverlayIsUncappedFastForward()
+{
+    return s_ov.installed && s_ov.fast_forward_active && s_ov.cfg.settings != nullptr &&
+           !OverlayIsPaused() && s_ov.cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
 }
 
 void StepOverlayPaused()

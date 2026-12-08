@@ -58,6 +58,7 @@ void SetAudioPaused(bool paused);
 [[nodiscard]] AudioStats GetAudioStats();
 [[nodiscard]] bool IsPalVideoMode();
 void PresentVBlank();
+void PresentDisplay();
 void PresentPausedFrame();
 void SetInternalResolution(std::uint32_t scale);
 [[nodiscard]] std::uint32_t GetInternalResolution();

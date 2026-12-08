@@ -1,4 +1,5 @@
 set(_engine_sources
+    disk_worker.cpp
     frame_clock.cpp
     keybindings.cpp
     options.cpp
@@ -7,6 +8,7 @@ set(_engine_sources
 )
 
 set(_engine_headers
+    disk_worker.h
     frame_clock.h
     game.h
     images.h

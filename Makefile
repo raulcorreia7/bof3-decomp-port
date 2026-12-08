@@ -13,11 +13,12 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup debug release build package run test format lint check slice soak doctor clean
+.PHONY: help presets setup update debug release build package run test format lint check slice soak doctor clean
 
 help:
 	@echo "Build:"
 	@echo "  setup    Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
+	@echo "  update   Fast-forward repo and update bof3-decomp & submodules to latest upstream."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
@@ -51,6 +52,12 @@ presets:
 
 setup:
 	tools/bootstrap.sh
+
+update:
+	git pull --ff-only
+	git submodule sync --recursive
+	git submodule update --init --recursive
+	git submodule update --remote third_party/bof3-decomp
 
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)

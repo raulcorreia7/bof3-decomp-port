@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/pad_bits.h"
 
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -759,20 +760,20 @@ struct InputPadChip
 };
 
 constexpr std::array<InputPadChip, 14> kInputPadChips = {{
-    {0x0010U, "U"},
-    {0x0040U, "D"},
-    {0x0080U, "L"},
-    {0x0020U, "R"},
-    {0x4000U, "X"},
-    {0x2000U, "O"},
-    {0x8000U, "[]"},
-    {0x1000U, "/\\"},
-    {0x0400U, "L1"},
-    {0x0800U, "R1"},
-    {0x0100U, "L2"},
-    {0x0200U, "R2"},
-    {0x0001U, "SL"},
-    {0x0008U, "ST"},
+    {psx::PadBit::kUp, "U"},
+    {psx::PadBit::kDown, "D"},
+    {psx::PadBit::kLeft, "L"},
+    {psx::PadBit::kRight, "R"},
+    {psx::PadBit::kCross, "X"},
+    {psx::PadBit::kCircle, "O"},
+    {psx::PadBit::kSquare, "[]"},
+    {psx::PadBit::kTriangle, "/\\"},
+    {psx::PadBit::kL1, "L1"},
+    {psx::PadBit::kR1, "R1"},
+    {psx::PadBit::kL2, "L2"},
+    {psx::PadBit::kR2, "R2"},
+    {psx::PadBit::kSelect, "SL"},
+    {psx::PadBit::kStart, "ST"},
 }};
 } // namespace
 

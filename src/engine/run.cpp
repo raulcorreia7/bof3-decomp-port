@@ -4,6 +4,7 @@
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/override_disc.h"
+#include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
 
@@ -163,6 +164,7 @@ struct Session
     InputScript script;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
+    bool turbo_confirm_phase = false;
 
     psx::Console console;
     MetricsTracker metrics;
@@ -235,8 +237,6 @@ void Shutdown(int status, const char* why)
 
 Pads SoakInput(Session& app)
 {
-    constexpr std::uint16_t kSelect = 0x0001U;
-    constexpr std::uint16_t kStart = 0x0008U;
     constexpr std::uint32_t kHoldMask = 0x0FU;
     constexpr unsigned kXorshiftA = 13U;
     constexpr unsigned kXorshiftB = 17U;
@@ -250,9 +250,10 @@ Pads SoakInput(Session& app)
         x ^= x >> kXorshiftB;
         x ^= x << kXorshiftC;
         app.soak_buttons = static_cast<std::uint16_t>(x >> kUpperWordShift);
-        if ((app.soak_buttons & (kSelect | kStart)) == (kSelect | kStart))
+        if ((app.soak_buttons & (psx::PadBit::kSelect | psx::PadBit::kStart)) ==
+            (psx::PadBit::kSelect | psx::PadBit::kStart))
         {
-            app.soak_buttons &= static_cast<std::uint16_t>(~kSelect);
+            app.soak_buttons &= static_cast<std::uint16_t>(~psx::PadBit::kSelect);
         }
         app.soak_hold = static_cast<int>(x & kHoldMask);
     }
@@ -270,17 +271,23 @@ bool Windowed(const Options& options)
            options.input_script.empty() && !options.load_only && !options.list_missing;
 }
 
-void ApplyTurboConfirm(const Session& app, Pads& pads)
+void ApplyTurboConfirm(Session& app, Pads& pads)
 {
     if (!Windowed(app.options) || !app.settings.turbo_confirm)
     {
+        app.turbo_confirm_phase = false;
         return;
     }
-    constexpr std::uint16_t kPs1CrossBit = 0x4000U;
-    if ((pads.port1 & kPs1CrossBit) != 0U && (app.vsyncs & 1L) != 0L)
+    if ((pads.port1 & psx::PadBit::kCross) == 0U)
     {
-        pads.port1 = static_cast<std::uint16_t>(pads.port1 & ~kPs1CrossBit);
+        app.turbo_confirm_phase = false;
+        return;
     }
+    if (app.turbo_confirm_phase)
+    {
+        pads.port1 = static_cast<std::uint16_t>(pads.port1 & ~psx::PadBit::kCross);
+    }
+    app.turbo_confirm_phase = !app.turbo_confirm_phase;
 }
 
 Pads AfterVBlank(Session& app, const VBlankStep& step, bool display_presented,

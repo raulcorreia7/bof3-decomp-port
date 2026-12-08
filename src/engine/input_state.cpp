@@ -8,6 +8,7 @@
 #include "engine/keybindings.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
@@ -106,10 +107,6 @@ bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
 
 void AppendHiddenTokens(const KeyChord& chord, int* codes, std::size_t cap, std::size_t& count)
 {
-    if (chord.tokens.size() < 2U)
-    {
-        return;
-    }
     for (const int token : chord.tokens)
     {
         if (count < cap)
@@ -304,18 +301,34 @@ void InputManager::OnSdlEvent(const SDL_Event* event)
     }
 }
 
+bool MatchesShellKeyPass(const KeyChord& chord, const bool* state, int key_count, bool multi_key,
+                         const int* hidden, std::size_t hidden_count)
+{
+    const bool is_multi = chord.tokens.size() >= 2U;
+    if (is_multi != multi_key || !KeyChordPressed(chord, state, key_count))
+    {
+        return false;
+    }
+    return is_multi || !KeyChordBlocked(chord, hidden, hidden_count);
+}
+
 std::uint32_t InputManager::ReadShellKeyboardActions(const bool* state, int key_count,
                                                      HiddenKeys& hidden) const
 {
     std::uint32_t mask = 0;
-    for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
+    for (const bool multi_key : {true, false})
     {
-        for (const KeyChord& chord : m_key_chords[i])
+        for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
-            if (KeyChordPressed(chord, state, key_count))
+            for (const KeyChord& chord : m_key_chords[i])
             {
-                mask |= (1U << i);
-                AppendHiddenTokens(chord, hidden.codes.data(), hidden.codes.size(), hidden.count);
+                if (MatchesShellKeyPass(chord, state, key_count, multi_key, hidden.codes.data(),
+                                        hidden.count))
+                {
+                    mask |= (1U << i);
+                    AppendHiddenTokens(chord, hidden.codes.data(), hidden.codes.size(),
+                                       hidden.count);
+                }
             }
         }
     }
@@ -376,6 +389,7 @@ void InputManager::Install(std::filesystem::path file)
 
     if (!SDL_WasInit(SDL_INIT_GAMEPAD))
     {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
         if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         {
             core::Log::Warn("input", "cannot start gamepad support; keyboard input stays active");
@@ -417,6 +431,7 @@ void InputManager::Close()
         m_pads[i] = ConnectedPad{};
     }
     m_pad_count = 0U;
+    m_last_pad_state = PadDeviceState{};
     m_last_pad_poll_us = 0.0F;
     m_active = false;
 }
@@ -439,7 +454,7 @@ void InputManager::ApplyBindings(const Keybindings& bindings)
 
 PadDeviceState InputManager::GamepadState()
 {
-    return m_active ? ReadGamepadState() : PadDeviceState{};
+    return m_active ? m_last_pad_state : PadDeviceState{};
 }
 
 int InputManager::ConnectedGamepadCount() const
@@ -462,7 +477,13 @@ RouterOutput InputManager::PollRouter()
         return RouterOutput{};
     }
     MaybeReloadFile();
-    return m_router.Update(ReadKeyboardActions(), ReadGamepadState());
+    if (!psx::IsWindowFocused())
+    {
+        m_last_pad_state = PadDeviceState{};
+        return m_router.Update(0U, m_last_pad_state);
+    }
+    m_last_pad_state = ReadGamepadState();
+    return m_router.Update(ReadKeyboardActions(), m_last_pad_state);
 }
 
 void SetInputLayer(InputLayer layer)

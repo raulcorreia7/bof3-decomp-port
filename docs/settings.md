@@ -60,7 +60,7 @@ trigger_threshold = 0.25 # 0.05..0.95; analog trigger threshold for L2/R2
 [input.keys]            # SDL key names or chords ("Ctrl+R"); a list binds several keys
 cross = ["Z", "Space"]
 
-[input.pad]             # SDL gamepad names or chords ("guide+start"); a list binds several
+[input.pad]             # SDL gamepad names or chords ("back+start"); a list binds several
 cross = "south"
 ```
 
@@ -76,10 +76,10 @@ right stick turns the camera (`l1`/`r1`, using `right_deadzone`), and the trigge
 how the game runs. The original game uses a digital pad only (`PadInit(0)`) and never drives
 vibration, so there is no vibration setting.
 
-Chords use `+` (for example `guide+start` or `left_stick+right_stick`). Holding the `Guide` modifier
-hides other chord buttons from the game, `left_stick+right_stick` opens the menu on pads without a
-Guide button without passing L3/R3 to the game, and holding `right_stick` (`radial`) hides
-right-stick camera turns from the game.
+Chords use `+` (for example `back+start` or `left_stick+right_stick`). The `Guide` button is left
+unbound by default so it never clashes with Steam or OS overlays, `left_stick+right_stick` opens the
+menu without passing L3/R3 to the game, `back+start` opens help without passing Select/Start, and
+holding `right_stick` (`radial`) hides R3 and right-stick camera turns from the game.
 
 <!-- BEGIN GENERATED:controls -->
 
@@ -101,8 +101,8 @@ right-stick camera turns from the game.
 | r3                 | 4               | right_stick                       |
 | start              | Return          | start                             |
 | select             | Backspace       | back                              |
-| menu               | Escape          | guide, left_stick+right_stick     |
-| help               | F1              | guide+start                       |
+| menu               | Escape          | left_stick+right_stick            |
+| help               | F1              | back+start                        |
 | radial             | G               | right_stick                       |
 | fast_forward       | Tab             | (none)                            |
 | quick_save         | F5              | (none)                            |

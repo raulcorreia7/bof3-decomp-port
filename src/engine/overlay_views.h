@@ -124,6 +124,9 @@ struct OverlayNavInput
 void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad,
                        float stick_deadzone = kDefaultLeftDeadzone);
 
+void SyncGamepadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, bool has_pad, bool active,
+                           float stick_deadzone = kDefaultLeftDeadzone);
+
 [[nodiscard]] bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings);
 
 [[nodiscard]] bool DrawAudioSettingsView(const UiFonts& fonts, Settings& settings);

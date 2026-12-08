@@ -16,6 +16,7 @@ set(_engine_headers
     frame_clock.h
     game.h
     images.h
+    input_state.h
     keybindings.h
     metrics.h
     options.h

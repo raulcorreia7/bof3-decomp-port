@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/sys_stats.h"
 #include "engine/disk_worker.h"
+#include "engine/input_state.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -17,11 +18,9 @@
 #include "engine/save_states.h"
 #include "engine/ui_fonts.h"
 #include "engine/ui_theme.h"
-#include "input_state.h"
 #include "machine.h"
 #include "window_state.h"
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_scancode.h>
@@ -300,9 +299,17 @@ void SaveCurrentSettings()
     (void)SaveSettings(Ov().cfg.settings_file, *Ov().cfg.settings);
 }
 
+PadDeviceState ActivePadState()
+{
+    return Ov().cfg.input != nullptr ? Ov().cfg.input->GamepadState() : PadDeviceState{};
+}
+
 void SaveCurrentKeybindings()
 {
-    ApplyKeybindings(Ov().bindings);
+    if (Ov().cfg.input != nullptr)
+    {
+        Ov().cfg.input->ApplyBindings(Ov().bindings);
+    }
     (void)SaveKeybindingsFile(Ov().cfg.settings_file, Ov().bindings);
 }
 
@@ -419,14 +426,20 @@ void SetMode(OverlayMode next)
         Ov().rebind.Cancel();
         Ov().confirm_reset_open = false;
     }
-    SetInputLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
+    if (Ov().cfg.input != nullptr)
+    {
+        Ov().cfg.input->SetLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
+    }
     SyncEffectiveAudio();
 }
 
 void OpenMenuOnTab(OverlayTab tab)
 {
     Ov().tab = tab;
-    Ov().bindings = CurrentKeybindings();
+    if (Ov().cfg.input != nullptr)
+    {
+        Ov().bindings = Ov().cfg.input->CurrentBindings();
+    }
     RefreshSlotSummaries();
     SetMode(OverlayMode::MainMenu);
 }
@@ -1043,7 +1056,7 @@ void UpdateRewindScrubInput(float dt_sec)
     {
         return;
     }
-    const PadDeviceState pad = CurrentGamepadState();
+    const PadDeviceState pad = ActivePadState();
     const OverlayKeyNav keys{
         .left = ImGui::IsKeyDown(ImGuiKey_LeftArrow),
         .right = ImGui::IsKeyDown(ImGuiKey_RightArrow),
@@ -1436,7 +1449,7 @@ void UpdateMenuGamepadShortcuts()
     {
         return;
     }
-    const PadDeviceState pad = CurrentGamepadState();
+    const PadDeviceState pad = ActivePadState();
     const bool circle_hit = PadRising(pad, PadToken::East, Ov().prev_circle_down);
     const bool l1_hit = PadRising(pad, PadToken::LeftShoulder, Ov().prev_l1_down);
     const bool r1_hit = PadRising(pad, PadToken::RightShoulder, Ov().prev_r1_down);
@@ -1499,11 +1512,10 @@ void RefreshLiveMetrics()
         Ov().cfg.disc != nullptr ? static_cast<float>(Ov().cfg.disc->CacheStats().HitRatePct())
                                  : 0.0F;
     Ov().metrics.input_gamepad = Ov().last_input_gamepad;
-    Ov().metrics.connected_gamepads = Ov().cfg.input != nullptr
-                                          ? Ov().cfg.input->ConnectedGamepadCount()
-                                          : ConnectedGamepadCount();
+    Ov().metrics.connected_gamepads =
+        Ov().cfg.input != nullptr ? Ov().cfg.input->ConnectedGamepadCount() : 0;
     Ov().metrics.gamepad_poll_us =
-        Ov().cfg.input != nullptr ? Ov().cfg.input->LastGamepadPollUs() : LastGamepadPollUs();
+        Ov().cfg.input != nullptr ? Ov().cfg.input->LastGamepadPollUs() : 0.0F;
     RefreshMetricsTracker();
     Ov().metrics.rewind_used_mb = static_cast<float>(Ov().rewind.MemoryBytes()) / kBytesPerMb;
     Ov().metrics.rewind_frames = Ov().rewind.Size();
@@ -1686,7 +1698,7 @@ void DrawRewindMode(float dt_sec)
 
 void DrawRadialMode()
 {
-    const PadDeviceState pad = CurrentGamepadState();
+    const PadDeviceState pad = ActivePadState();
     const OverlayKeyNav keys{
         .up = ImGui::IsKeyDown(ImGuiKey_UpArrow),
         .down = ImGui::IsKeyDown(ImGuiKey_DownArrow),
@@ -1750,20 +1762,6 @@ void DrawActiveOverlayLayers(float dt)
     DrawOsdToasts(Ov().fonts, Ov().toasts);
 }
 
-void SyncImGuiGamepadInput()
-{
-    if (IsInteractiveMode(Ov().mode) && Ov().cfg.input != nullptr)
-    {
-        std::array<SDL_Gamepad*, InputManager::kMaxGamepads> handles{};
-        const std::size_t count = Ov().cfg.input->CopyGamepadHandles(handles);
-        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual,
-                                      count > 0U ? handles.data() : nullptr,
-                                      static_cast<int>(count));
-        return;
-    }
-    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-}
-
 void OnOverlayFrame()
 {
     if (s_active_ov == nullptr)
@@ -1787,20 +1785,19 @@ void OnOverlayFrame()
     TickTimersAndToasts(dt);
     RefreshLiveMetrics();
 
-    if (Ov().rebind.active && Ov().rebind.PollGamepadCapture(CurrentGamepadState(), Ov().bindings))
+    const PadDeviceState pad = ActivePadState();
+    if (Ov().rebind.active && Ov().rebind.PollGamepadCapture(pad, Ov().bindings))
     {
         SaveCurrentKeybindings();
         PushToast("Gamepad binding updated", theme::kAccent);
     }
 
-    SyncImGuiGamepadInput();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
-    if (IsInteractiveMode(Ov().mode) && !Ov().rebind.active)
-    {
-        FeedPadNavToImGui(ImGui::GetIO(), CurrentGamepadState(),
+    const bool has_pad = Ov().cfg.input != nullptr && Ov().cfg.input->ConnectedGamepadCount() > 0;
+    SyncGamepadNavToImGui(ImGui::GetIO(), pad, has_pad,
+                          IsInteractiveMode(Ov().mode) && !Ov().rebind.active,
                           Ov().bindings.sticks.left_deadzone);
-    }
     const float dpi = Ov().window != nullptr ? SDL_GetWindowDisplayScale(Ov().window) : 1.0F;
     SyncResponsiveUiScale(ImGui::GetIO().DisplaySize, dpi, Ov().applied_ui_scale);
     ImGui::NewFrame();
@@ -1917,7 +1914,7 @@ void OverlayController::Install(const OverlayConfig& config)
     Ov().fast_forward_toggled = false;
     Ov().fast_forward_active = false;
     Ov().bindings =
-        config.input != nullptr ? config.input->CurrentBindings() : CurrentKeybindings();
+        config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
     const unsigned mb =
         config.settings != nullptr ? config.settings->rewind_buffer_mb : kDefaultRewindBufferMb;
     Ov().rewind = psx::RewindBuffer(

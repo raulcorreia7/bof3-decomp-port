@@ -1,95 +1,112 @@
 #pragma once
 
-#include "psx/backend.h"
-
 #include "engine/keybindings.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <span>
-#include <string>
-#include <vector>
-
-struct SDL_Gamepad;
-union SDL_Event;
 
 namespace engine
 {
 
-class InputManager
+class IInput
 {
 public:
     static constexpr std::size_t kMaxGamepads = 4U;
 
-    InputManager() = default;
-    ~InputManager();
+    IInput() = default;
+    IInput(const IInput&) = delete;
+    IInput& operator=(const IInput&) = delete;
+    virtual ~IInput() = default;
 
-    InputManager(const InputManager&) = delete;
-    InputManager& operator=(const InputManager&) = delete;
+    virtual void Install(std::filesystem::path file) = 0;
+    virtual void Close() = 0;
 
-    void Install(std::filesystem::path file);
-    void Close();
+    virtual void SetLayer(InputLayer layer) = 0;
+    [[nodiscard]] virtual const Keybindings& CurrentBindings() const noexcept = 0;
+    virtual void ApplyBindings(const Keybindings& bindings) = 0;
 
-    void SetLayer(InputLayer layer);
-    [[nodiscard]] const Keybindings& CurrentBindings() const noexcept;
-    void ApplyBindings(const Keybindings& bindings);
+    [[nodiscard]] virtual PadDeviceState GamepadState() const noexcept = 0;
+    [[nodiscard]] virtual int ConnectedGamepadCount() const noexcept = 0;
+    [[nodiscard]] virtual float LastGamepadPollUs() const noexcept = 0;
 
-    [[nodiscard]] PadDeviceState GamepadState();
-    [[nodiscard]] int ConnectedGamepadCount() const;
-    [[nodiscard]] std::size_t CopyGamepadHandles(std::span<SDL_Gamepad*> out) const noexcept;
-
-    [[nodiscard]] float LastGamepadPollUs() const noexcept { return m_last_pad_poll_us; }
-
-    RouterOutput PollRouter();
-
-    static InputManager* Active() noexcept;
-
-private:
-    struct ConnectedPad
-    {
-        std::uint32_t id = 0;
-        SDL_Gamepad* pad = nullptr;
-        std::string name;
-    };
-
-    static void OnSdlEvent(const SDL_Event* event, void* userdata);
-
-    void CompileBindings(const Keybindings& bindings);
-    void LoadOrReload(bool log_reload);
-    void MaybeReloadFile();
-    void AddGamepad(std::uint32_t id);
-    void RemoveGamepad(std::uint32_t id);
-    static constexpr std::size_t kMaxHiddenKeys = 32U;
-
-    struct HiddenKeys
-    {
-        std::array<int, kMaxHiddenKeys> codes{};
-        std::size_t count = 0U;
-    };
-
-    std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
-                                           HiddenKeys& hidden) const;
-    std::uint32_t ReadKeyboardActions() const;
-    PadDeviceState ReadGamepadState();
-
-    std::filesystem::path m_file;
-    bool m_active = false;
-    Keybindings m_current_bindings = DefaultKeybindings();
-    std::array<std::vector<Chord<int>>, kInputActionCount> m_key_chords{};
-    std::array<ConnectedPad, kMaxGamepads> m_pads{};
-    std::size_t m_pad_count = 0U;
-    PadDeviceState m_last_pad_state{};
-    float m_last_pad_poll_us = 0.0F;
-    InputRouter m_router;
+    virtual RouterOutput PollRouter() = 0;
 };
 
-void SetInputLayer(InputLayer layer);
-[[nodiscard]] Keybindings CurrentKeybindings();
-void ApplyKeybindings(const Keybindings& bindings);
-[[nodiscard]] PadDeviceState CurrentGamepadState();
-[[nodiscard]] int ConnectedGamepadCount();
-[[nodiscard]] float LastGamepadPollUs();
+class CFakeInput final : public IInput
+{
+public:
+    void Install(std::filesystem::path) override
+    {
+        m_bindings = DefaultKeybindings();
+        m_router.Configure(m_bindings);
+        m_installed = true;
+    }
+
+    void Close() override
+    {
+        m_installed = false;
+        m_pad_state = PadDeviceState{};
+        m_connected_pads = 0;
+        m_keyboard_mask = 0U;
+    }
+
+    void SetLayer(InputLayer layer) override { m_router.SetLayer(layer); }
+
+    [[nodiscard]] const Keybindings& CurrentBindings() const noexcept override
+    {
+        return m_bindings;
+    }
+
+    void ApplyBindings(const Keybindings& bindings) override
+    {
+        m_bindings = bindings;
+        m_router.Configure(m_bindings);
+    }
+
+    [[nodiscard]] PadDeviceState GamepadState() const noexcept override { return m_pad_state; }
+
+    [[nodiscard]] int ConnectedGamepadCount() const noexcept override { return m_connected_pads; }
+
+    [[nodiscard]] float LastGamepadPollUs() const noexcept override { return m_poll_us; }
+
+    RouterOutput PollRouter() override
+    {
+        if (!m_installed)
+        {
+            return RouterOutput{};
+        }
+        if (!m_focused)
+        {
+            return m_router.Update(0U, PadDeviceState{});
+        }
+        return m_router.Update(m_keyboard_mask, m_pad_state);
+    }
+
+    void SetGamepadState(const PadDeviceState& pad) noexcept { m_pad_state = pad; }
+
+    void SetConnectedGamepads(int count) noexcept { m_connected_pads = count; }
+
+    void SetLastGamepadPollUs(float poll_us) noexcept { m_poll_us = poll_us; }
+
+    void SetKeyboardMask(std::uint32_t mask) noexcept { m_keyboard_mask = mask; }
+
+    void SetFocused(bool focused) noexcept { m_focused = focused; }
+
+    void SuppressHeld(std::uint32_t key_mask, const PadDeviceState& pad)
+    {
+        m_router.SuppressCurrentHeld(key_mask, pad);
+    }
+
+private:
+    bool m_installed = false;
+    bool m_focused = true;
+    Keybindings m_bindings = DefaultKeybindings();
+    PadDeviceState m_pad_state{};
+    int m_connected_pads = 0;
+    float m_poll_us = 0.0F;
+    std::uint32_t m_keyboard_mask = 0U;
+    InputRouter m_router;
+};
 
 } // namespace engine

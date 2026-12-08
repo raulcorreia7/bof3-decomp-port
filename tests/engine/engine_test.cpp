@@ -260,6 +260,8 @@ void CheckObserveOptions()
     CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
+    CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
+    CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
 }
 
 void CheckCommandLine()
@@ -279,6 +281,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.show_fps = true;
     extended.volume = 0.65F;
     extended.muted = true;
+    extended.mute_output = true;
     extended.mute_on_focus_loss = false;
     extended.pause_on_focus_loss = true;
     extended.fast_forward_speed = 4;
@@ -291,7 +294,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
           roundtrip.fullscreen && roundtrip.aspect_mode == 2 && roundtrip.linear_filter &&
           roundtrip.dither_mode == 2 && roundtrip.vsync_mode == 1 && roundtrip.show_fps);
-    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted &&
+    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
           !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
     CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
           !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled &&

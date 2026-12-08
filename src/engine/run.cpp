@@ -627,10 +627,6 @@ void ApplyRuntimeCliHints(Session& app)
     {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     }
-    if (app.options.no_audio_output)
-    {
-        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
-    }
     if (app.options.hud_mode >= 0)
     {
         constexpr int kMaxHudMode = 4;
@@ -648,6 +644,8 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     psx::SetHeadlessMode(!Windowed(app.options));
+    psx::SetAudioOutputMuted(app.options.mute_audio || app.options.headless ||
+                             app.settings.mute_output);
     psx::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || app.options.dump_after > 0)
     {

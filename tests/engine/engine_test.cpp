@@ -199,6 +199,40 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
     registry.ForgetAll();
 }
 
+void CheckDataOnlyOverlay()
+{
+    std::array<std::uint8_t, 16> slot{};
+    const std::array<std::uint8_t, 16> payload_a = {1, 2, 3, 4, 5, 6, 7, 8};
+    const std::array<std::uint8_t, 16> payload_b = {9, 8, 7, 6, 5, 4, 3, 2};
+    const std::array binds_a = {
+        OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
+    };
+    const std::array binds_b = {
+        OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
+    };
+    const std::array images = {
+        ProgramImage{"data_a", "", {}, binds_a, kWindow, kFirstWordA, 0, 0},
+        ProgramImage{"data_b", "", {}, binds_b, kWindow, kFirstWordB, 0, 0},
+    };
+    OverlayRegistry registry(images);
+    CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
+    CHECK(registry.Find(kWindow, kFirstWordB) == &registry.All()[1]);
+
+    registry.Activate(registry.All()[0]);
+    CHECK(registry.IsInstalled(registry.All()[0]));
+    CHECK(slot == payload_a);
+
+    registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
+    CHECK(registry.IsInstalled(registry.All()[0]));
+
+    registry.ForgetOverlapping(kWindow, kWindow + kCodeSize);
+    CHECK(!registry.IsInstalled(registry.All()[0]));
+
+    registry.Activate(registry.All()[1]);
+    CHECK(registry.IsInstalled(registry.All()[1]));
+    CHECK(slot == payload_b);
+}
+
 } // namespace
 
 void TestProgramImages()
@@ -225,6 +259,7 @@ void TestProgramImages()
     CheckReplacement(registry, registry.All());
     CheckForgotten(registry, registry.All());
     CheckSnapshotGuardsAndRestore(registry, registry.All());
+    CheckDataOnlyOverlay();
 }
 
 namespace

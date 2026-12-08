@@ -69,17 +69,19 @@ def cmd_units(args: argparse.Namespace) -> None:
         if args.overlays
         else {}
     )
-    file_overrides = (
-        native_gen.write_static_fn_wrappers(
-            units, res_set, args.gen, ov_meta, sdk, decomp / "src", decomp=decomp
-        )
-        if args.overlays
-        else {}
+    file_overrides: dict[str, str] = {}
+    native_gen.write_resident_addr_wrappers(
+        units, args.gen, file_overrides, decomp=decomp, ov_meta=ov_meta, img_dir=folder
     )
+    if args.overlays:
+        file_overrides.update(
+            native_gen.write_static_fn_wrappers(
+                units, res_set, args.gen, ov_meta, sdk, decomp / "src", decomp=decomp
+            )
+        )
     native_gen.write_if_changed(
         args.gen / "ov_meta.json", json.dumps(ov_meta, sort_keys=True) + "\n"
     )
-    native_gen.write_resident_addr_wrappers(units, args.gen, file_overrides)
     native_gen.write_sub_alias_wrappers(
         decomp,
         units,

@@ -31,6 +31,15 @@ frames = 2000
 input = { policy = "none" }
 expect = { shots = [550, 1500, 1800], shots_not_black = true }
 
+[[cases]]
+id = "frontier-dauna-exit"
+suite = "frontier"
+start = "boot"
+frames = 6650
+until_image = "emi/world00/area002/09"
+input = { policy = "route", route = "tests/routes/dauna-exit.txt" }
+expect = { shots = [3600, 4500, 5700, 6600], shots_not_black = true }
+
 # --- Slice checks (replaces tools/slice.sh) ---
 
 [[cases]]

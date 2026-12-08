@@ -23,6 +23,7 @@ class SimulateSuiteTest(unittest.TestCase):
         ids = {c.case_id for c in cases}
         self.assertIn("frontier-new-game", ids)
         self.assertIn("frontier-idle-title", ids)
+        self.assertIn("frontier-dauna-exit", ids)
         self.assertIn("slice-no-disc", ids)
         self.assertIn("slice-title-budget", ids)
         self.assertIn("slice-boot-cue", ids)

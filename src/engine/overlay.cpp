@@ -2,6 +2,7 @@
 
 #include "psx/backend.h"
 #include "psx/disc_source.h"
+#include "psx/host_platform.h"
 #include "psx/snapshot.h"
 
 #include "core/fs.h"
@@ -141,7 +142,6 @@ struct OverlayState
     psx::OverlayGpuPrepareFn prev_prepare = nullptr;
     psx::OverlayGpuRenderFn prev_render = nullptr;
     psx::OverlayFrameFn prev_frame = nullptr;
-    psx::OverlaySdlEventFn prev_event = nullptr;
     psx::OverlayDestroyFn prev_destroy = nullptr;
 
     OverlayMode mode = OverlayMode::Hidden;
@@ -1573,17 +1573,9 @@ void UpdateLastInputDevice(Uint32 type)
     }
 }
 
-void OnSdlEvent(const SDL_Event* event)
+void OnSdlEvent(const SDL_Event* event, [[maybe_unused]] void* userdata)
 {
-    if (s_active_ov == nullptr)
-    {
-        return;
-    }
-    if (Ov().prev_event != nullptr)
-    {
-        Ov().prev_event(event);
-    }
-    if (event == nullptr)
+    if (s_active_ov == nullptr || event == nullptr)
     {
         return;
     }
@@ -1885,7 +1877,7 @@ void OverlayController::Install(const OverlayConfig& config)
     Ov().prev_prepare = psx::SetOverlayGpuPrepareCallback(OnGpuPrepare);
     Ov().prev_render = psx::SetOverlayGpuRenderCallback(OnGpuRender);
     Ov().prev_frame = psx::SetOverlayFrameCallback(OnOverlayFrame);
-    Ov().prev_event = psx::SetOverlaySdlEventCallback(OnSdlEvent);
+    psx::SetHostEventListener(psx::HostEventPriority::Overlay, OnSdlEvent, m_state.get());
     Ov().prev_destroy = psx::SetOverlayDestroyCallback(OnGpuDestroy);
     if (config.settings != nullptr)
     {
@@ -1901,6 +1893,7 @@ void OverlayController::Close()
         return;
     }
     s_active_ov = m_state.get();
+    psx::SetHostEventListener(psx::HostEventPriority::Overlay, nullptr, nullptr);
     if (Ov().gpu_ready)
     {
         ReleaseSlotTextures();

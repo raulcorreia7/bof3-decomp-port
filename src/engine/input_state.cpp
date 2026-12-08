@@ -1,6 +1,7 @@
 #include "input_state.h"
 
 #include "psx/backend.h"
+#include "psx/host_platform.h"
 
 #include "core/log.h"
 #include "core/strings.h"
@@ -280,18 +281,10 @@ void InputManager::RemoveGamepad(std::uint32_t id)
     }
 }
 
-void InputManager::OnSdlEvent(const SDL_Event* event)
+void InputManager::OnSdlEvent(const SDL_Event* event, void* userdata)
 {
-    InputManager* self = s_active_input;
-    if (self == nullptr)
-    {
-        return;
-    }
-    if (self->m_prev_event_cb != nullptr)
-    {
-        self->m_prev_event_cb(event);
-    }
-    if (!self->m_active || event == nullptr)
+    auto* self = static_cast<InputManager*>(userdata);
+    if (self == nullptr || !self->m_active || event == nullptr)
     {
         return;
     }
@@ -408,7 +401,7 @@ void InputManager::Install(std::filesystem::path file)
         }
         SDL_free(ids);
     }
-    m_prev_event_cb = psx::SetOverlaySdlEventCallback(&InputManager::OnSdlEvent);
+    psx::SetHostEventListener(psx::HostEventPriority::Input, &InputManager::OnSdlEvent, this);
 
     if (m_file.empty())
     {
@@ -423,6 +416,7 @@ void InputManager::Close()
 {
     if (s_active_input == this)
     {
+        psx::SetHostEventListener(psx::HostEventPriority::Input, nullptr, nullptr);
         SharedDiskWorker().WatchFile({});
         s_active_input = nullptr;
     }

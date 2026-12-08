@@ -5,7 +5,6 @@
 
 #include <SDL3/SDL.h>
 #include <psyz/overlay.h>
-#include <psyz/overlay_sdl3.h>
 #include <psyz/overlay_sdl3_gpu.h>
 #include <psyz/video.h>
 
@@ -17,11 +16,6 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_AudioDestroy(void);
-    int Psyz_AudioIsPaused(void);
-    void Psyz_AudioPause(void);
-    void Psyz_AudioUnpause(void);
-
     // PsyZ defines u_long as pointer-sized (unsigned long long on _WIN64, unsigned long elsewhere).
     using GpuPacketWord = std::uintptr_t;
 
@@ -219,8 +213,6 @@ struct GpuContext
     bool headless_mode = false;
     bool initialized = false;
     bool init_ok = false;
-    bool window_visible = false;
-    bool fullscreen = false;
     bool debug_show_vram = false;
     bool present_linear = false;
     bool aspect_fill = false;
@@ -231,12 +223,6 @@ struct GpuContext
     float frame_flash_peak = 0.0F;
     float flash_damp_alpha = 0.0F;
     SDL_Rect last_dst_rect{0, 0, 0, 0};
-    bool event_watch_installed = false;
-
-    SDL_AtomicInt quit_requested{0};
-    SDL_AtomicInt in_background{0};
-    SDL_AtomicInt timing_reset{0};
-    SDL_AtomicInt resume_audio{0};
 
     SDL_GPUTexture* vram_1x = nullptr;
     SDL_GPUTexture* vram_sample = nullptr;
@@ -315,8 +301,6 @@ struct GpuContext
     PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
     PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
     bool vsync_dirty = false;
-    bool pending_fullscreen = false;
-    bool fullscreen_dirty = false;
     int applied_present_mode = -1;
     PsyzDitherMode dither_mode = PSYZ_DITHER_AUTO;
     PsyzSize res_request{0, 0};
@@ -339,12 +323,9 @@ struct GpuContext
     std::uint32_t last_hazard_flushes = 0;
     std::vector<std::uint8_t> vram_rgba_scratch;
 
-    std::array<char, gpu_detail::kTitleCapacity> title{"PSY-Z"};
-
     PsyzOverlayInitCB_SDL3GPU overlay_init_cb = nullptr;
     psx::OverlayGpuPrepareFn overlay_prepare_cb = nullptr;
     PsyzOverlayRenderCB_SDL3GPU overlay_render_cb = nullptr;
-    PsyzOverlayEventCB_SDL3 overlay_event_cb = nullptr;
     PsyzOverlayFrameCB overlay_frame_cb = nullptr;
     PsyzOverlayDestroyCB overlay_destroy_cb = nullptr;
 };
@@ -414,20 +395,22 @@ inline SDL_Rect ScaleRect(const SDL_Rect& r, unsigned scale)
     return {r.x * n, r.y * n, r.w * n, r.h * n};
 }
 
-// Device / command-buffer / platform functions (gpu_sdl3_device.cpp)
+// Device / command-buffer functions (gpu_sdl3_device.cpp)
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
 void SubmitCmdAndWait();
 void SubmitFrame();
 void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
-void SetWindowSizeInPixels(int width, int height);
-void SetFullscreenState(bool fullscreen);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
-void PollEvents();
 void PaceOneVBlank();
-void QuitPlatform();
+bool InitGpuDevice(SDL_Window* window, bool headless);
+void ShutdownGpuDevice();
+void ResetGpuState();
+void GpuNotifyWindowResized(int width, int height);
+void GpuNotifyDisplayChanged();
+void GpuPrepareForSurfaceChange();
 
 // VRAM / staging / readback / RGB24 functions (gpu_sdl3_vram.cpp)
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);

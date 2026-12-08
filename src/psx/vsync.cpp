@@ -117,5 +117,12 @@ extern "C"
         psx::YieldAtVSync();
         return hblank;
     }
+
+    void MyPadInit(int mode)
+    {
+        (void)mode;
+    }
+
+    void Psyz_PadsPoll(void) {}
 }
 // NOLINTEND(readability-identifier-naming)

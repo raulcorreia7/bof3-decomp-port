@@ -1,11 +1,11 @@
 #include "psx/backend.h"
+#include "psx/host_platform.h"
 #include "psx/shaders/psx_hlsl.h"
 #include "psx/shaders/psx_msl.h"
 #include "psx/shaders/psx_spv.h"
 
 #include "core/log.h"
 #include "gpu_sdl3_internal.h"
-#include <SDL3/SDL_hints.h>
 
 #include <algorithm>
 #include <array>
@@ -15,11 +15,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
-
-#ifdef __linux__
-#include <linux/prctl.h>
-#include <sys/prctl.h>
-#endif
 
 namespace psx
 {
@@ -295,35 +290,6 @@ bool SetDriverVsync(bool enable)
     return enable;
 }
 
-bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
-{
-    if (event->type == SDL_EVENT_TERMINATING)
-    {
-        SDL_SetAtomicInt(&ActiveGpu().quit_requested, 1);
-        Psyz_AudioPause();
-    }
-    else if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
-             event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
-    {
-        if (SDL_GetAtomicInt(&ActiveGpu().in_background) == 0)
-        {
-            SDL_SetAtomicInt(&ActiveGpu().resume_audio, Psyz_AudioIsPaused() != 0 ? 0 : 1);
-        }
-        SDL_SetAtomicInt(&ActiveGpu().in_background, 1);
-        Psyz_AudioPause();
-    }
-    else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
-    {
-        SDL_SetAtomicInt(&ActiveGpu().in_background, 0);
-        SDL_SetAtomicInt(&ActiveGpu().timing_reset, 1);
-        if (SDL_SetAtomicInt(&ActiveGpu().resume_audio, 0) != 0)
-        {
-            Psyz_AudioUnpause();
-        }
-    }
-    return true;
-}
-
 template <typename T, typename ReleaseFn> void ReleaseHandle(T*& handle, ReleaseFn release)
 {
     if (handle != nullptr)
@@ -367,14 +333,8 @@ void ReleaseGpuResources()
     ActiveGpu().rgb24_shadow_valid = false;
 }
 
-bool CreateDeviceAndWindow()
+bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-    if (!SDL_Init(SDL_INIT_VIDEO))
-    {
-        core::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
-        return false;
-    }
     const SDL_GPUShaderFormat formats =
 #if defined(_WIN32)
         SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC;
@@ -393,59 +353,20 @@ bool CreateDeviceAndWindow()
     }
     core::Log::Info("psyz", "SDL_GPU with driver {}", SDL_GetGPUDeviceDriver(ActiveGpu().device));
 
-    if (ActiveGpu().headless_mode)
+    ActiveGpu().headless_mode = headless;
+    ActiveGpu().window = headless ? nullptr : window;
+    if (ActiveGpu().window == nullptr)
     {
-        ActiveGpu().window = nullptr;
         ActiveGpu().swapchain_ok = false;
-        ActiveGpu().window_visible = false;
         return true;
     }
 
-    ActiveGpu().window =
-        SDL_CreateWindow(ActiveGpu().title.data(), kDefaultWindowWidth, kDefaultWindowHeight,
-                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (ActiveGpu().window == nullptr)
-    {
-        core::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
-        return false;
-    }
-    SDL_SyncWindow(ActiveGpu().window);
     ActiveGpu().swapchain_ok = SDL_ClaimWindowForGPUDevice(ActiveGpu().device, ActiveGpu().window);
     if (!ActiveGpu().swapchain_ok)
     {
         core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
     }
-    ActiveGpu().window_visible = true;
     return true;
-}
-
-void HandleSdlEvent(const SDL_Event& event)
-{
-    switch (event.type)
-    {
-    case SDL_EVENT_QUIT:
-        SDL_SetAtomicInt(&ActiveGpu().quit_requested, 1);
-        break;
-    case SDL_EVENT_WINDOW_RESIZED:
-    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        if (ActiveGpu().window != nullptr)
-        {
-            SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
-        }
-        break;
-    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
-    case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-        if (ActiveGpu().init_ok)
-        {
-            ActiveGpu().vsync_dirty = true;
-        }
-        break;
-    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-        SetWindowSizeInPixels(ActiveGpu().win_w, ActiveGpu().win_h);
-        break;
-    default:
-        break;
-    }
 }
 
 }
@@ -569,48 +490,34 @@ void UpdateTargetFramerate(double fps)
     ConfigureVSync(fps);
 }
 
-void SetWindowSizeInPixels(int width, int height)
+bool InitGpuDevice(SDL_Window* window, bool headless)
 {
-    if (ActiveGpu().window == nullptr)
+    if (ActiveGpu().initialized)
     {
-        return;
+        return ActiveGpu().init_ok;
     }
-    ActiveGpu().win_w = width;
-    ActiveGpu().win_h = height;
-    float density = SDL_GetWindowPixelDensity(ActiveGpu().window);
-    if (density <= 0.0F)
+    ActiveGpu().initialized = true;
+    if (!CreateDeviceAndSwapchain(window, headless) || !CreateBuffersAndTextures() ||
+        !CreatePipelines())
     {
-        density = 1.0F;
+        return false;
     }
-    constexpr float kRoundHalf = 0.5F;
-    SDL_SetWindowSize(ActiveGpu().window,
-                      static_cast<int>((static_cast<float>(width) / density) + kRoundHalf),
-                      static_cast<int>((static_cast<float>(height) / density) + kRoundHalf));
+    ActiveGpu().perf_freq = SDL_GetPerformanceFrequency();
+    ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
+    ActiveGpu().finish_time = ActiveGpu().last_frame_time;
+    ActiveGpu().vsync_mode = ActiveGpu().pending_vsync_mode;
+    ActiveGpu().vsync_dirty = false;
+    UpdateTargetFramerate(kNtscFps);
+    ActiveGpu().init_ok = true;
+    if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
+    {
+        ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device);
+    }
+    return true;
 }
 
-void SetFullscreenState(bool fullscreen)
+void ShutdownGpuDevice()
 {
-    ActiveGpu().fullscreen = fullscreen;
-    if (ActiveGpu().window == nullptr)
-    {
-        return;
-    }
-    if (!SDL_SetWindowFullscreen(ActiveGpu().window, ActiveGpu().fullscreen))
-    {
-        ActiveGpu().fullscreen = !ActiveGpu().fullscreen;
-        return;
-    }
-    SDL_SyncWindow(ActiveGpu().window);
-    SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
-}
-
-void QuitPlatform()
-{
-    if (ActiveGpu().event_watch_installed)
-    {
-        SDL_RemoveEventWatch(OnAppEvent, nullptr);
-        ActiveGpu().event_watch_installed = false;
-    }
     if (ActiveGpu().overlay_destroy_cb != nullptr)
     {
         ActiveGpu().overlay_destroy_cb();
@@ -618,7 +525,7 @@ void QuitPlatform()
     if (ActiveGpu().device != nullptr)
     {
         ReleaseGpuResources();
-        if (ActiveGpu().swapchain_ok)
+        if (ActiveGpu().swapchain_ok && ActiveGpu().window != nullptr)
         {
             SDL_ReleaseWindowFromGPUDevice(ActiveGpu().device, ActiveGpu().window);
             ActiveGpu().swapchain_ok = false;
@@ -626,62 +533,61 @@ void QuitPlatform()
         SDL_DestroyGPUDevice(ActiveGpu().device);
         ActiveGpu().device = nullptr;
     }
-    if (ActiveGpu().window != nullptr)
-    {
-        SDL_DestroyWindow(ActiveGpu().window);
-        ActiveGpu().window = nullptr;
-        ActiveGpu().window_visible = false;
-    }
-    Psyz_AudioDestroy();
+    ActiveGpu().window = nullptr;
     if (ActiveGpu().d3d_compiler != nullptr)
     {
         SDL_UnloadObject(ActiveGpu().d3d_compiler);
         ActiveGpu().d3d_compiler = nullptr;
     }
-    SDL_Quit();
     ActiveGpu().initialized = false;
     ActiveGpu().init_ok = false;
     ActiveGpu().swapchain_acquire_warned = false;
     ActiveGpu().applied_present_mode = -1;
 }
 
-void PollEvents()
+void ResetGpuState()
 {
-    SDL_Event event{};
-    while (SDL_PollEvent(&event))
+    ActiveGpu().cur_tpage = 0;
+    ActiveGpu().internal_res = 1U;
+    ActiveGpu().pending_internal_res = 1U;
+}
+
+void GpuNotifyWindowResized(int width, int height)
+{
+    ActiveGpu().win_w = width;
+    ActiveGpu().win_h = height;
+}
+
+void GpuNotifyDisplayChanged()
+{
+    if (ActiveGpu().init_ok)
     {
-        if (ActiveGpu().overlay_event_cb != nullptr)
-        {
-            ActiveGpu().overlay_event_cb(&event);
-        }
-        HandleSdlEvent(event);
+        ActiveGpu().vsync_dirty = true;
     }
 }
 
-void ApplyPendingDisplaySettings()
+void GpuPrepareForSurfaceChange()
 {
-    if (ActiveGpu().device == nullptr || !ActiveGpu().init_ok ||
-        (!ActiveGpu().fullscreen_dirty && !ActiveGpu().vsync_dirty))
+    if (ActiveGpu().device == nullptr || !ActiveGpu().init_ok)
     {
         return;
     }
     Draw_FlushBuffer();
     SubmitCmdAndWait();
     SDL_WaitForGPUIdle(ActiveGpu().device);
-    if (ActiveGpu().fullscreen_dirty)
+}
+
+void ApplyPendingDisplaySettings()
+{
+    ApplyPendingHostFullscreen();
+    if (ActiveGpu().device == nullptr || !ActiveGpu().init_ok || !ActiveGpu().vsync_dirty)
     {
-        ActiveGpu().fullscreen_dirty = false;
-        if (ActiveGpu().pending_fullscreen != ActiveGpu().fullscreen)
-        {
-            SetFullscreenState(ActiveGpu().pending_fullscreen);
-        }
+        return;
     }
-    if (ActiveGpu().vsync_dirty)
-    {
-        ActiveGpu().vsync_dirty = false;
-        ActiveGpu().vsync_mode = ActiveGpu().pending_vsync_mode;
-        ConfigureVSync(ActiveGpu().target_fps);
-    }
+    GpuPrepareForSurfaceChange();
+    ActiveGpu().vsync_dirty = false;
+    ActiveGpu().vsync_mode = ActiveGpu().pending_vsync_mode;
+    ConfigureVSync(ActiveGpu().target_fps);
 }
 
 void PaceOneVBlank()
@@ -751,31 +657,11 @@ constexpr int kVsyncLimitlessMode = 3;
 
 using namespace gpu_detail;
 
-void SetHeadlessMode(bool headless)
-{
-    ActiveGpu().headless_mode = headless;
-}
-
 OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
 {
     const OverlayGpuPrepareFn prev = ActiveGpu().overlay_prepare_cb;
     ActiveGpu().overlay_prepare_cb = callback;
     return prev;
-}
-
-void SetFullscreen(bool fullscreen)
-{
-    if (fullscreen == ActiveGpu().pending_fullscreen && !ActiveGpu().fullscreen_dirty)
-    {
-        return;
-    }
-    ActiveGpu().pending_fullscreen = fullscreen;
-    ActiveGpu().fullscreen_dirty = true;
-}
-
-bool IsFullscreen()
-{
-    return ActiveGpu().fullscreen_dirty ? ActiveGpu().pending_fullscreen : ActiveGpu().fullscreen;
 }
 
 void SetAspectMode(int mode)
@@ -901,30 +787,6 @@ VideoStats GetVideoStats()
     return out;
 }
 
-bool IsWindowFocused()
-{
-    if (ActiveGpu().window == nullptr)
-    {
-        return true;
-    }
-    return (SDL_GetWindowFlags(ActiveGpu().window) & SDL_WINDOW_INPUT_FOCUS) != 0U;
-}
-
-bool QuitRequested()
-{
-    return SDL_GetAtomicInt(&ActiveGpu().quit_requested) != 0;
-}
-
-void RequestQuit()
-{
-    SDL_SetAtomicInt(&ActiveGpu().quit_requested, 1);
-}
-
-void ShutdownPlatform()
-{
-    QuitPlatform();
-}
-
 void ResetGpuForSoftReset()
 {
     Draw_Reset();
@@ -960,69 +822,10 @@ extern "C"
 {
     using namespace psx::gpu_detail;
 
-    bool InitPlatform(void)
-    {
-        if (ActiveGpu().initialized)
-        {
-            return ActiveGpu().init_ok;
-        }
-        ActiveGpu().initialized = true;
-        if (!CreateDeviceAndWindow() || !CreateBuffersAndTextures() || !CreatePipelines())
-        {
-            return false;
-        }
-#ifdef __linux__
-        prctl(PR_SET_TIMERSLACK, 1);
-#endif
-        ActiveGpu().perf_freq = SDL_GetPerformanceFrequency();
-        ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
-        ActiveGpu().finish_time = ActiveGpu().last_frame_time;
-        ActiveGpu().event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
-        ActiveGpu().vsync_mode = ActiveGpu().pending_vsync_mode;
-        ActiveGpu().vsync_dirty = false;
-        UpdateTargetFramerate(kNtscFps);
-        ActiveGpu().init_ok = true;
-        if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
-        {
-            ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device);
-            SDL_GetWindowSizeInPixels(ActiveGpu().window, &ActiveGpu().win_w, &ActiveGpu().win_h);
-        }
-        if (ActiveGpu().pending_fullscreen || ActiveGpu().fullscreen)
-        {
-            ActiveGpu().fullscreen_dirty = false;
-            SetFullscreenState(true);
-        }
-        return true;
-    }
-
-    void ResetPlatform(void)
-    {
-        ActiveGpu().cur_tpage = 0;
-        ActiveGpu().internal_res = 1U;
-        ActiveGpu().pending_internal_res = 1U;
-        QuitPlatform();
-    }
-
-    void Psyz_SetTitle(const char* str)
-    {
-        std::strncpy(ActiveGpu().title.data(), str, ActiveGpu().title.size() - 1);
-        ActiveGpu().title.back() = '\0';
-        if (ActiveGpu().window != nullptr)
-        {
-            SDL_SetWindowTitle(ActiveGpu().window, ActiveGpu().title.data());
-        }
-    }
-
-    int Psyz_QuitRequested(void)
-    {
-        return SDL_GetAtomicInt(&ActiveGpu().quit_requested) != 0 ? 1 : 0;
-    }
-
     int Psyz_VideoVSync(int mode)
     {
-        if (SDL_GetAtomicInt(&ActiveGpu().timing_reset) != 0)
+        if (psx::ConsumeHostTimingReset())
         {
-            SDL_SetAtomicInt(&ActiveGpu().timing_reset, 0);
             ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
             ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
             ActiveGpu().finish_time = ActiveGpu().last_frame_time;
@@ -1034,7 +837,6 @@ extern "C"
         if (mode == 0 || mode > 1)
         {
             PresentFrame();
-            PollEvents();
             PaceOneVBlank();
         }
         return 0;
@@ -1179,13 +981,6 @@ extern "C"
         return prev;
     }
 
-    PsyzOverlayEventCB_SDL3 Psyz_OverlayEvent_SDL3(PsyzOverlayEventCB_SDL3 cb)
-    {
-        PsyzOverlayEventCB_SDL3 prev = ActiveGpu().overlay_event_cb;
-        ActiveGpu().overlay_event_cb = cb;
-        return prev;
-    }
-
     PsyzOverlayFrameCB Psyz_OverlayFrameCB(PsyzOverlayFrameCB cb)
     {
         PsyzOverlayFrameCB prev = ActiveGpu().overlay_frame_cb;
@@ -1199,12 +994,5 @@ extern "C"
         ActiveGpu().overlay_destroy_cb = cb;
         return prev;
     }
-
-    void MyPadInit(int mode)
-    {
-        (void)mode;
-    }
-
-    void Psyz_PadsPoll(void) {}
 }
 // NOLINTEND(readability-identifier-naming)

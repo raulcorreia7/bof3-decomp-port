@@ -54,7 +54,7 @@ private:
         std::string name;
     };
 
-    static void OnSdlEvent(const SDL_Event* event);
+    static void OnSdlEvent(const SDL_Event* event, void* userdata);
 
     void CompileBindings(const Keybindings& bindings);
     void LoadOrReload(bool log_reload);
@@ -83,7 +83,6 @@ private:
     PadDeviceState m_last_pad_state{};
     float m_last_pad_poll_us = 0.0F;
     InputRouter m_router;
-    psx::OverlaySdlEventFn m_prev_event_cb = nullptr;
 };
 
 void SetInputLayer(InputLayer layer);

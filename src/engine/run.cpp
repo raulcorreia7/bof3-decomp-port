@@ -1,6 +1,7 @@
 #include "psx/backend.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
+#include "psx/host_platform.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/override_disc.h"
@@ -853,6 +854,18 @@ void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_rest
     }
 }
 
+void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latched_port1, Pads& pads,
+                          std::chrono::steady_clock::time_point& prev_clock_tp,
+                          std::chrono::steady_clock::time_point& prev_frame_tp)
+{
+    clock.SetPaused(true);
+    clock.Reset();
+    latched_port1 = 0U;
+    pads = Pads{};
+    app.overlay.StepPaused();
+    prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
+}
+
 void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
 {
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
@@ -864,14 +877,14 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
     auto prev_frame_tp = prev_clock_tp;
     while (!psx::QuitRequested())
     {
+        psx::PollHostEvents();
+        if (psx::QuitRequested())
+        {
+            break;
+        }
         if (app.overlay.IsPaused())
         {
-            clock.SetPaused(true);
-            clock.Reset();
-            latched_port1 = 0U;
-            pads = Pads{};
-            app.overlay.StepPaused();
-            prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
+            StepPausedPacedFrame(app, clock, latched_port1, pads, prev_clock_tp, prev_frame_tp);
             continue;
         }
         clock.SetPaused(false);

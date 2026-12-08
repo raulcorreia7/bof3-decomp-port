@@ -1,3 +1,4 @@
+#include "psx/host_platform.h"
 #include "psx/psyq/libgpu.h"
 
 #include "core/log.h"
@@ -254,7 +255,7 @@ void UpdateFlashDamping()
 
 void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 {
-    if (!ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr || !ActiveGpu().window_visible)
+    if (!ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
     {
         return;
     }
@@ -289,8 +290,7 @@ void PresentFrame()
     {
         return;
     }
-    PollEvents();
-    if (SDL_GetAtomicInt(&ActiveGpu().in_background) != 0)
+    if (psx::IsHostInBackground())
     {
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
         return;
@@ -325,9 +325,8 @@ using namespace gpu_detail;
 void PresentDisplay()
 {
     BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
-    if (SDL_GetAtomicInt(&ActiveGpu().timing_reset) != 0)
+    if (ConsumeHostTimingReset())
     {
-        SDL_SetAtomicInt(&ActiveGpu().timing_reset, 0);
         ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
         ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
         ActiveGpu().finish_time = ActiveGpu().last_frame_time;

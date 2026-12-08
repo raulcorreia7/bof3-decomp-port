@@ -120,6 +120,23 @@ void ArmAudioSmoothRamp()
     s_audio.resampler.ArmSmoothRamp();
 }
 
+void ShutdownAudio()
+{
+    if (s_audio.stream != nullptr)
+    {
+        SDL_DestroyAudioStream(s_audio.stream);
+        s_audio.stream = nullptr;
+    }
+    s_audio.tap = nullptr;
+    s_audio.tap_userdata = nullptr;
+    s_audio.digest_tap = nullptr;
+    s_audio.digest_tap_userdata = nullptr;
+    s_audio.rate_remainder = 0;
+    s_audio.paused.store(false, std::memory_order_release);
+    s_audio.last_spu_pull_us.store(0.0F, std::memory_order_release);
+    s_audio.initialized = false;
+}
+
 void PumpAudioVBlank(unsigned ff_substeps)
 {
     BOF3_ZONE_SCOPED_N("SPU::PumpVBlank");
@@ -272,19 +289,7 @@ extern "C"
 
     void Psyz_AudioDestroy(void)
     {
-        if (s_audio.stream != nullptr)
-        {
-            SDL_DestroyAudioStream(s_audio.stream);
-            s_audio.stream = nullptr;
-        }
-        s_audio.tap = nullptr;
-        s_audio.tap_userdata = nullptr;
-        s_audio.digest_tap = nullptr;
-        s_audio.digest_tap_userdata = nullptr;
-        s_audio.rate_remainder = 0;
-        s_audio.paused.store(false, std::memory_order_release);
-        s_audio.last_spu_pull_us.store(0.0F, std::memory_order_release);
-        s_audio.initialized = false;
+        psx::ShutdownAudio();
     }
 
     void Psyz_AudioLock(void) {}

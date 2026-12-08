@@ -45,9 +45,9 @@ public:
     void SetSpuFlushSink(FlushSpuFn flush_spu) noexcept { m_flush_spu = flush_spu; }
 
     void Reset();
-    void AttachDisc(DiscSource& source);
+    void AttachDisc(IDiscSource& source);
 
-    [[nodiscard]] DiscSource* AttachedDisc() const noexcept { return m_source; }
+    [[nodiscard]] IDiscSource* AttachedDisc() const noexcept { return m_source; }
 
     void SetSyncCallback(CallbackFn cb) noexcept { m_cbsync = cb; }
 
@@ -115,7 +115,7 @@ private:
                           std::uint8_t* result);
     void DeliverFastSectors(std::size_t fast_cap);
 
-    DiscSource* m_source = nullptr;
+    IDiscSource* m_source = nullptr;
     XaDecoder* m_xa = nullptr;
     RaiseEventFn m_raise_event = nullptr;
     FlushSpuFn m_flush_spu = nullptr;
@@ -144,9 +144,9 @@ private:
     CallbackFn m_cbready = nullptr;
 };
 
-bool AttachDisc(DiscSource& source);
+bool AttachDisc(IDiscSource& source);
 
-DiscSource* AttachedDisc();
+IDiscSource* AttachedDisc();
 
 void DeliverCdSectors();
 

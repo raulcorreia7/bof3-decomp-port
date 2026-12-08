@@ -10,7 +10,7 @@
 
 namespace psx
 {
-class DiscSource;
+class IDiscSource;
 }
 
 namespace engine
@@ -24,7 +24,7 @@ struct OverlayConfig
 {
     const Game* game = nullptr;
     Machine* machine = nullptr;
-    psx::DiscSource* disc = nullptr;
+    psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     MetricsTracker* metrics = nullptr;
     InputManager* input = nullptr;

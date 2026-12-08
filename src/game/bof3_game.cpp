@@ -52,7 +52,7 @@ namespace
 constexpr std::size_t kEmiSlotCount = 887;
 constexpr std::uint32_t kLogoMovieSectors = 1155;
 
-bool OnBoot(psx::DiscSource& disc, engine::OverlayRegistry& overlays)
+bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
 {
     psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
     psx::ActiveArenas()->Reset();

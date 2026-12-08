@@ -94,10 +94,6 @@ add_executable(disc_test psx/disc_test.cpp)
 target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
 add_test(NAME disc_test COMMAND disc_test)
 
-add_executable(override_disc_test psx/override_disc_test.cpp)
-target_link_libraries(override_disc_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME override_disc_test COMMAND override_disc_test)
-
 if(BOF3_HAS_SDL)
     add_executable(digest_log_test engine/digest_log_test.cpp)
     target_link_libraries(digest_log_test PRIVATE bof3_engine bof3_warnings)

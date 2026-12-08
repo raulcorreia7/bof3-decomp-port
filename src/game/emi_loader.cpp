@@ -62,7 +62,7 @@ bool TransferCoversCode(const engine::ProgramImage& image, std::uint32_t destina
     return destination <= image.code_begin && static_cast<std::uint64_t>(image.code_end) <= end;
 }
 
-std::vector<std::uint8_t> ReadEmiToc(psx::DiscSource& disc, std::string_view path)
+std::vector<std::uint8_t> ReadEmiToc(psx::IDiscSource& disc, std::string_view path)
 {
     const auto file = disc.Find(path);
     if (!file || file->size < kEmiHeaderSize)
@@ -117,8 +117,9 @@ std::optional<EmiTocRow> ReadTocRow(const std::vector<std::uint8_t>& toc, std::s
     };
 }
 
-void ResolveDirectImage(engine::OverlayRegistry& registry, psx::DiscSource& disc, std::size_t index,
-                        const engine::ProgramImage& image, std::string_view disc_id)
+void ResolveDirectImage(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+                        std::size_t index, const engine::ProgramImage& image,
+                        std::string_view disc_id)
 {
     const auto file = disc.Find(disc_id);
     std::array<std::uint8_t, psx::kRawSectorSize> raw{};
@@ -129,7 +130,7 @@ void ResolveDirectImage(engine::OverlayRegistry& registry, psx::DiscSource& disc
     }
 }
 
-void ResolveArchiveImage(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+void ResolveArchiveImage(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                          std::unordered_map<std::string, std::vector<std::uint8_t>>& tocs,
                          std::size_t index, const engine::ProgramImage& image,
                          std::string_view disc_id, std::size_t hash)
@@ -165,7 +166,7 @@ void ResolveArchiveImage(engine::OverlayRegistry& registry, psx::DiscSource& dis
     registry.SetIdentity(index, row->load_arg, row->first_word);
 }
 
-void ResolveOneImage(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+void ResolveOneImage(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                      std::unordered_map<std::string, std::vector<std::uint8_t>>& tocs,
                      std::size_t index, const engine::ProgramImage& image)
 {
@@ -272,7 +273,7 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     return 0;
 }
 
-bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                         const EmiLoaderBindings& bindings)
 {
     disc.BindSlotLbas({bindings.slot_lbas, bindings.slot_count});
@@ -305,7 +306,7 @@ void EmiLoader::ResetPending()
     }
 }
 
-void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::DiscSource& disc)
+void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::IDiscSource& disc)
 {
     std::unordered_map<std::string, std::vector<std::uint8_t>> tocs;
     const auto images = registry.All();
@@ -315,7 +316,7 @@ void ResolveEmiDiscImages(engine::OverlayRegistry& registry, psx::DiscSource& di
     }
 }
 
-bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::DiscSource& disc,
+bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings)
 {
     return DefaultLoader().Install(registry, disc, bindings);

@@ -27,16 +27,6 @@
 #include <sys/prctl.h>
 #endif
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
@@ -522,11 +512,11 @@ void SubmitFrame()
 #ifdef _WIN32
 struct D3dBlobVtbl
 {
-    HRESULT(WINAPI* query_interface)(void*, const void*, void**);
-    ULONG(WINAPI* add_ref)(void*);
-    ULONG(WINAPI* release)(void*);
-    void*(WINAPI* get_buffer_pointer)(void*);
-    SIZE_T(WINAPI* get_buffer_size)(void*);
+    std::int32_t(__stdcall* query_interface)(void*, const void*, void**);
+    std::uint32_t(__stdcall* add_ref)(void*);
+    std::uint32_t(__stdcall* release)(void*);
+    void*(__stdcall* get_buffer_pointer)(void*);
+    std::size_t(__stdcall* get_buffer_size)(void*);
 };
 
 struct D3dBlob
@@ -534,18 +524,19 @@ struct D3dBlob
     D3dBlobVtbl* vtbl;
 };
 
-using D3dCompileFn = HRESULT(WINAPI*)(const void*, SIZE_T, const char*, const void*, void*,
-                                      const char*, const char*, UINT, UINT, D3dBlob**, D3dBlob**);
+using D3dCompileFn = std::int32_t(__stdcall*)(const void*, std::size_t, const char*, const void*,
+                                              void*, const char*, const char*, std::uint32_t,
+                                              std::uint32_t, D3dBlob**, D3dBlob**);
 
 bool CompileHlslDxbc(const char* source, const char* profile, std::vector<std::uint8_t>& out)
 {
-    static HMODULE s_d3d = LoadLibraryA("d3dcompiler_47.dll");
+    static SDL_SharedObject* s_d3d = SDL_LoadObject("d3dcompiler_47.dll");
     if (s_d3d == nullptr)
     {
         bof3::Log::Error("psyz", "cannot load d3dcompiler_47.dll for D3D12 shaders");
         return false;
     }
-    const FARPROC raw_proc = GetProcAddress(s_d3d, "D3DCompile");
+    const SDL_FunctionPointer raw_proc = SDL_LoadFunction(s_d3d, "D3DCompile");
     D3dCompileFn compile = nullptr;
     std::memcpy(&compile, &raw_proc, sizeof(compile));
     if (compile == nullptr)
@@ -554,8 +545,8 @@ bool CompileHlslDxbc(const char* source, const char* profile, std::vector<std::u
     }
     D3dBlob* code = nullptr;
     D3dBlob* errors = nullptr;
-    const HRESULT hr = compile(source, std::strlen(source), nullptr, nullptr, nullptr, "main",
-                               profile, 0, 0, &code, &errors);
+    const std::int32_t hr = compile(source, std::strlen(source), nullptr, nullptr, nullptr, "main",
+                                    profile, 0, 0, &code, &errors);
     if (errors != nullptr)
     {
         if (hr < 0)

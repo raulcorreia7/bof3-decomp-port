@@ -200,7 +200,8 @@ extern "C"
     {
         DrawSyncCbFn prev = s_draw_sync_cb;
         s_draw_sync_cb = func;
-        return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(prev));
+        const auto prev_addr = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(prev));
+        return prev_addr;
     }
 
     DRAWENV* PutDrawEnv(DRAWENV* env)

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "psx/arena.h"
 #include "psx/cd.h"
 #include "psx/cd_xa.h"
+#include "psx/gfx_arena.h"
 #include "psx/memcard.h"
 #include "psx/spu.h"
 #include "psx/vsync.h"
@@ -29,12 +31,16 @@ struct Console
     [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> in);
     [[nodiscard]] bool CaptureMemCardSnapshot(std::vector<std::uint8_t>& out);
     [[nodiscard]] bool RestoreMemCardSnapshot(std::span<const std::uint8_t> in);
+    [[nodiscard]] bool CaptureArenasSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] bool RestoreArenasSnapshot(std::span<const std::uint8_t> in);
 
     Spu spu{};
     XaDecoder xa{};
     CdDrive cd{};
     MemoryCards memcards{};
     EventKernel events{};
+    MemoryArenas arenas{};
+    GfxPacketArena gfx_arena{};
 };
 
 // Single process-wide C-ABI binding pointer used by PsyQ extern "C" shims.

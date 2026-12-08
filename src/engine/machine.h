@@ -67,6 +67,10 @@ public:
     [[nodiscard]] static bool Read(std::uint32_t address, std::span<std::uint8_t> out);
     static bool Write(std::uint32_t address, std::span<const std::uint8_t> in);
 
+    [[nodiscard]] static bool PlayLogoMovie();
+    static void OnFrameBoundary();
+    [[nodiscard]] static std::uint64_t FrameBoundaryCount();
+
     [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 
     [[nodiscard]] long FrameCount() const { return m_frame; }

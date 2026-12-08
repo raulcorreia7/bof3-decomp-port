@@ -3,6 +3,8 @@
 #include "core/platform.h"
 
 #if !CORE_PTR32
+#include "psx/arena.h"
+
 #include <array>
 #include <cstddef>
 #endif
@@ -19,36 +21,34 @@ constexpr std::uint32_t kTcbTable = 0x8000E000U;
 #if !CORE_PTR32
 constexpr std::size_t kGuestRamAlign = 16;
 alignas(kGuestRamAlign) std::array<std::uint8_t, kRamSize> s_guest_ram{};
-alignas(kGuestRamAlign) std::array<std::uint8_t, kScratchpadSize> s_guest_scratchpad{};
 #endif
 }
 
 #if !CORE_PTR32
 std::uint8_t* HostPointer(std::uint32_t address)
 {
+    if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
+    {
+        return arena_ptr;
+    }
     if (InRam(address))
     {
         return s_guest_ram.data() + (address - kRamBase);
-    }
-    if (InScratchpad(address))
-    {
-        return s_guest_scratchpad.data() + (address - kScratchpadBase);
     }
     return nullptr;
 }
 
 std::uint32_t GuestAddress(const void* host)
 {
+    if (const std::uint32_t arena_addr = ActiveArenas()->GuestAddress(host); arena_addr != 0U)
+    {
+        return arena_addr;
+    }
     const auto addr = reinterpret_cast<std::uintptr_t>(host);
     const auto ram_base = reinterpret_cast<std::uintptr_t>(s_guest_ram.data());
     if (addr >= ram_base && addr - ram_base < kRamSize)
     {
         return kRamBase + static_cast<std::uint32_t>(addr - ram_base);
-    }
-    const auto sp_base = reinterpret_cast<std::uintptr_t>(s_guest_scratchpad.data());
-    if (addr >= sp_base && addr - sp_base < kScratchpadSize)
-    {
-        return kScratchpadBase + static_cast<std::uint32_t>(addr - sp_base);
     }
     return 0;
 }

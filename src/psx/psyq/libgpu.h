@@ -593,12 +593,18 @@ PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, 12);
 
 #define setlen(p, _len) (((P_TAG*)(p))->len = (uint32_t)(_len) & 0xffu)
 #define getlen(p) ((uint8_t)(((const P_TAG*)(p))->len))
-#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint32_t)((uintptr_t)(_addr) & 0x00ffffffu))
 #define getaddr(p) ((uint32_t)(((const P_TAG*)(p))->addr))
 #define setcode(p, _code) (((P_TAG*)(p))->code = (uint8_t)(_code))
 #define getcode(p) ((uint8_t)(((const P_TAG*)(p))->code))
 
+#if defined(PSYQ_PORTABLE_PTAG) && PSYQ_PORTABLE_PTAG
+#define setaddr(p, _addr)                                                                          \
+    (((P_TAG*)(p))->addr = Psyq_EncodePrimAddr((uintptr_t)(_addr)) & 0x00ffffffu)
+#define nextPrim(p) (Psyq_DecodePrimAddr(getaddr(p)))
+#else
+#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint32_t)((uintptr_t)(_addr) & 0x00ffffffu))
 #define nextPrim(p) ((void*)((uintptr_t)getaddr(p) | 0x80000000u))
+#endif
 #define isendprim(p) (getaddr(p) == 0x00ffffffu)
 #define termPrim(p) setaddr((p), 0x00ffffffu)
 
@@ -696,6 +702,11 @@ PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, 12);
 #define setVector(v, _x, _y, _z) ((v)->vx = (_x), (v)->vy = (_y), (v)->vz = (_z))
 
 PSYQ_EXTERN_C_BEGIN
+
+#if defined(PSYQ_PORTABLE_PTAG) && PSYQ_PORTABLE_PTAG
+uint32_t Psyq_EncodePrimAddr(uintptr_t ptr_or_addr);
+void* Psyq_DecodePrimAddr(uint32_t addr24);
+#endif
 
 int ResetGraph(int mode);
 int SetGraphDebug(int level);

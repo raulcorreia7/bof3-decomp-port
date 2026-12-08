@@ -252,7 +252,6 @@ def run_port_digest(
         tmp_path = Path(tmp)
         env = os.environ.copy()
         env.setdefault("SDL_VIDEO_DRIVER", "offscreen")
-        env.setdefault("SDL_AUDIO_DRIVER", "dummy")
         if mcr is not None:
             env["BOF3_SAVE_DIR"] = str(_stage_save_dir(mcr, tmp_path))
         cmd = [
@@ -260,6 +259,7 @@ def run_port_digest(
             "--disc",
             str(disc),
             "--headless",
+            "--mute-audio",
             "--frames",
             str(frames),
             "--out",

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <format>
@@ -54,7 +55,8 @@ bool BeginCard(const char* id, const UiFonts& fonts, const char* title)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kCardPad, kCardPad));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, kCardRounding);
     const bool ok = ImGui::BeginChild(id, ImVec2(0.0F, 0.0F),
-                                      ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+                                      ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                                          ImGuiChildFlags_NavFlattened);
     if (title != nullptr && title[0] != '\0')
     {
         PushUiFont(fonts.semibold);
@@ -387,7 +389,8 @@ void DrawSingleSlotCard(const UiFonts& fonts, const SaveSlotCard& card, float ca
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kCardPad, kCardPad));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, kCardRounding);
     ImGui::PushStyleColor(ImGuiCol_Border, is_active ? theme::kAccent : theme::kBorder);
-    ImGui::BeginChild("##slot_card", ImVec2(card_w, card_h), ImGuiChildFlags_Borders);
+    ImGui::BeginChild("##slot_card", ImVec2(card_w, card_h),
+                      ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
     DrawSlotCardHeader(fonts, card.summary, is_active);
     DrawSlotThumbnail(card, thumb_w);
     if (is_active && card.summary.occupied)
@@ -955,6 +958,98 @@ void DrawSaveStatesView(const UiFonts& fonts, std::span<const SaveSlotCard> slot
         DrawSingleSlotCard(fonts, slots[i], card_w, active_slot, save_slot_req, load_slot_req,
                            delete_slot_req);
     }
+}
+
+namespace
+{
+constexpr float kMinNavDeadzone = 0.1F;
+constexpr float kRadialStickThreshold = 0.35F;
+
+bool PadButtonDown(const PadDeviceState& pad, PadToken token)
+{
+    return pad.buttons[static_cast<std::size_t>(token)];
+}
+
+bool HasAnyPadNavInput(const PadDeviceState& pad, float deadzone)
+{
+    return PadButtonDown(pad, PadToken::DpadUp) || PadButtonDown(pad, PadToken::DpadDown) ||
+           PadButtonDown(pad, PadToken::DpadLeft) || PadButtonDown(pad, PadToken::DpadRight) ||
+           PadButtonDown(pad, PadToken::South) || PadButtonDown(pad, PadToken::East) ||
+           std::fabs(pad.left_x) >= deadzone || std::fabs(pad.left_y) >= deadzone;
+}
+
+void ResolveRadialVector(const PadDeviceState& pad, const OverlayNavInput& nav, float& out_x,
+                         float& out_y)
+{
+    const float l_sq = (pad.left_x * pad.left_x) + (pad.left_y * pad.left_y);
+    const float r_sq = (pad.right_x * pad.right_x) + (pad.right_y * pad.right_y);
+    const float thresh_sq = kRadialStickThreshold * kRadialStickThreshold;
+    if (r_sq >= thresh_sq && r_sq >= l_sq)
+    {
+        out_x = pad.right_x;
+        out_y = pad.right_y;
+        return;
+    }
+    if (l_sq >= thresh_sq)
+    {
+        out_x = pad.left_x;
+        out_y = pad.left_y;
+        return;
+    }
+    const float dx = (nav.right ? 1.0F : 0.0F) - (nav.left ? 1.0F : 0.0F);
+    const float dy = (nav.down ? 1.0F : 0.0F) - (nav.up ? 1.0F : 0.0F);
+    const float len = std::hypot(dx, dy);
+    if (len > 0.0F)
+    {
+        out_x = dx / len;
+        out_y = dy / len;
+    }
+}
+}
+
+OverlayNavInput ResolveOverlayNav(const PadDeviceState& pad, const OverlayKeyNav& keys,
+                                  float stick_deadzone)
+{
+    const float dz = std::max(stick_deadzone, kMinNavDeadzone);
+    const bool raw_up = keys.up || PadButtonDown(pad, PadToken::DpadUp) || pad.left_y <= -dz;
+    const bool raw_down = keys.down || PadButtonDown(pad, PadToken::DpadDown) || pad.left_y >= dz;
+    const bool raw_left = keys.left || PadButtonDown(pad, PadToken::DpadLeft) || pad.left_x <= -dz;
+    const bool raw_right =
+        keys.right || PadButtonDown(pad, PadToken::DpadRight) || pad.left_x >= dz;
+
+    OverlayNavInput out{};
+    out.up = raw_up && !raw_down;
+    out.down = raw_down && !raw_up;
+    out.left = raw_left && !raw_right;
+    out.right = raw_right && !raw_left;
+    out.confirm = keys.confirm || PadButtonDown(pad, PadToken::South);
+    out.back = keys.back || PadButtonDown(pad, PadToken::East);
+    ResolveRadialVector(pad, out, out.dir_x, out.dir_y);
+    return out;
+}
+
+void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, float stick_deadzone)
+{
+    const float dz = std::max(stick_deadzone, kMinNavDeadzone);
+    const OverlayNavInput nav = ResolveOverlayNav(pad, OverlayKeyNav{}, dz);
+    if (HasAnyPadNavInput(pad, dz))
+    {
+        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    }
+    if ((io.BackendFlags & ImGuiBackendFlags_HasGamepad) == 0)
+    {
+        return;
+    }
+    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, nav.up);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, nav.down);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, nav.left);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, nav.right);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, nav.confirm);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, nav.back);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, false, 0.0F);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, false, 0.0F);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, false, 0.0F);
+    io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, false, 0.0F);
 }
 
 }

@@ -95,6 +95,35 @@ struct OsdToast
     float total_sec = 0.0F;
 };
 
+struct OverlayKeyNav
+{
+    bool up = false;
+    bool down = false;
+    bool left = false;
+    bool right = false;
+    bool confirm = false;
+    bool back = false;
+};
+
+struct OverlayNavInput
+{
+    bool up = false;
+    bool down = false;
+    bool left = false;
+    bool right = false;
+    bool confirm = false;
+    bool back = false;
+    float dir_x = 0.0F;
+    float dir_y = 0.0F;
+};
+
+[[nodiscard]] OverlayNavInput ResolveOverlayNav(const PadDeviceState& pad,
+                                                const OverlayKeyNav& keys,
+                                                float stick_deadzone = kDefaultLeftDeadzone);
+
+void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad,
+                       float stick_deadzone = kDefaultLeftDeadzone);
+
 [[nodiscard]] bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings);
 
 [[nodiscard]] bool DrawAudioSettingsView(const UiFonts& fonts, Settings& settings);

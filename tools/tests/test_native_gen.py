@@ -157,7 +157,10 @@ class SubAliasBoundsTests(unittest.TestCase):
             self.assertTrue(meta["g_LocalSubHandlers"]["static"])
 
             res_wrap = Path(file_overrides[res_c.as_posix()]).read_text()
-            self.assertIn("#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8", res_wrap)
+            self.assertIn(
+                "#if (defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 8) || defined(_WIN64)",
+                res_wrap,
+            )
             self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x10", res_wrap)
             self.assertIn(".set g_ResSubHandlers, g_ResHandlers + 0x8", res_wrap)
             ov_a_wrap = Path(file_overrides[ov_a_c.as_posix()]).read_text()

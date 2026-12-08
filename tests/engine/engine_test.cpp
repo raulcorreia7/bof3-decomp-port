@@ -54,9 +54,6 @@ namespace
 {
 constexpr std::uint32_t kWindow = 0x80100000U;
 constexpr std::uint32_t kFunctionSize = 16;
-#if CORE_PTR32 && !defined(_WIN32)
-constexpr int kUnservedExitStatus = 3;
-#endif
 }
 
 const void* NoBody(std::uint32_t address)
@@ -69,37 +66,6 @@ int CallResolved(std::uint32_t address)
     const void* fn = psx::ResolveNativeFunction(address);
     return fn ? reinterpret_cast<int (*)()>(const_cast<void*>(fn))() : -1;
 }
-
-#if CORE_PTR32
-int CallAt(std::uint32_t address)
-{
-    return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))();
-}
-
-#if CORE_PTR32 && !defined(_WIN32)
-int ExitStatusOfCall(std::uint32_t address)
-{
-    const pid_t child = fork();
-    if (child == 0)
-    {
-        const int null = open("/dev/null", O_WRONLY);
-        if (null >= 0)
-        {
-            dup2(null, STDERR_FILENO);
-            close(null);
-        }
-        CallAt(address);
-        _exit(0);
-    }
-
-    int status = 0;
-    waitpid(child, &status, 0);
-    // NOLINTBEGIN(misc-include-cleaner)
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    // NOLINTEND(misc-include-cleaner)
-}
-#endif
-#endif
 
 namespace
 {
@@ -294,6 +260,8 @@ void CheckObserveOptions()
     CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
+    CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
+    CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
 }
 
 void CheckCommandLine()
@@ -313,6 +281,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.show_fps = true;
     extended.volume = 0.65F;
     extended.muted = true;
+    extended.mute_output = true;
     extended.mute_on_focus_loss = false;
     extended.pause_on_focus_loss = true;
     extended.fast_forward_speed = 4;
@@ -325,7 +294,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
           roundtrip.fullscreen && roundtrip.aspect_mode == 2 && roundtrip.linear_filter &&
           roundtrip.dither_mode == 2 && roundtrip.vsync_mode == 1 && roundtrip.show_fps);
-    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted &&
+    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
           !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
     CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
           !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled &&

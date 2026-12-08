@@ -90,137 +90,117 @@ GROWN_GLOBALS: list[tuple[int, int, str, str]] = [
     (0x801EC330, 32 * 0x78, "g_BattleEffects", "BattleEffect g_BattleEffects[32];"),
 ]
 
-# Exact 64-bit sub-field alias mapping inside grown structs (verified by _Static_assert in resident_bss.c).
-# Maps PS1 address -> (base_symbol, 64bit_offset)
-GROWN_SUBFIELD_MAP: dict[int, tuple[str, int]] = {
-    # ScratchPad (0x1F800000..0x1F800400) -> bof3_psx_scratchpad
-    0x1F800000: ("bof3_psx_scratchpad", 0x00),
-    0x1F800002: ("bof3_psx_scratchpad", 0x02),
-    0x1F800004: ("bof3_psx_scratchpad", 0x04),
-    0x1F800006: ("bof3_psx_scratchpad", 0x06),
-    0x1F800008: ("bof3_psx_scratchpad", 0x08),
-    0x1F80000A: ("bof3_psx_scratchpad", 0x0A),
-    0x1F80000C: ("bof3_psx_scratchpad", 0x0C),
-    0x1F80000E: ("bof3_psx_scratchpad", 0x0E),
-    0x1F800010: ("bof3_psx_scratchpad", 0x10),
-    0x1F800014: ("bof3_psx_scratchpad", 0x18),  # vectors[0]
-    0x1F800016: ("bof3_psx_scratchpad", 0x1A),  # vectors[0].vy
-    0x1F800018: ("bof3_psx_scratchpad", 0x1C),  # vectors[0].vz
-    0x1F80001C: ("bof3_psx_scratchpad", 0x20),  # vectors[1]
-    0x1F800024: ("bof3_psx_scratchpad", 0x28),  # vectors[2]
-    0x1F80002C: ("bof3_psx_scratchpad", 0x30),  # vectors[3]
-    0x1F800034: ("bof3_psx_scratchpad", 0x38),  # screen
-    0x1F800038: ("bof3_psx_scratchpad", 0x3C),  # emit_extent
-    0x1F80003A: ("bof3_psx_scratchpad", 0x3E),  # emit_mode
-    0x1F800044: ("bof3_psx_scratchpad", 0x48),  # self
-    # AreaCellPacketList[6] (sizeof=0x10, tail=0x08)
-    0x80142CC0: ("g_AreaCellPacketLists", 0x00),
-    0x80142CC4: ("g_AreaCellPacketLists", 0x08),
-    # Thread[4] (sizeof=0x90, tail=0x58; 32-bit was sizeof=0x80, tail=0x48)
-    0x80143B90: ("g_SysThreads", 0x00 + 0x58 + 0x08),  # slot 0 game_entry.state
-    0x80143B92: ("g_SysThreads", 0x00 + 0x58 + 0x0A),  # slot 0 game_entry.substate
-    0x80143BB0: ("g_SysThreads", 0x00 + 0x58 + 0x28),  # slot 0 game_entry.request
-    0x80143BB1: ("g_SysThreads", 0x00 + 0x58 + 0x29),
-    0x80143C10: ("g_SysThreads", 0x90 + 0x58 + 0x08),  # slot 1 title_screen.state
-    0x80143C12: ("g_SysThreads", 0x90 + 0x58 + 0x0A),  # slot 1 title_screen.substate
-    0x80143C20: ("g_SysThreads", 0x90 + 0x58 + 0x18),  # slot 1 title_screen.timer
-    0x80143C22: ("g_SysThreads", 0x90 + 0x58 + 0x1A),  # banner_scroll
-    0x80143C24: ("g_SysThreads", 0x90 + 0x58 + 0x1C),  # banner_alpha
-    0x80143C26: ("g_SysThreads", 0x90 + 0x58 + 0x1E),  # primary_alpha
-    0x80143C28: ("g_SysThreads", 0x90 + 0x58 + 0x20),  # secondary_alpha
-    0x80143C30: ("g_SysThreads", 0x90 + 0x58 + 0x28),  # popup.pending
-    0x80143C31: ("g_SysThreads", 0x90 + 0x58 + 0x29),  # popup.fade_phase
-    0x80143C32: ("g_SysThreads", 0x90 + 0x58 + 0x2A),  # popup.choice_phase
-    0x80143C33: ("g_SysThreads", 0x90 + 0x58 + 0x2B),  # popup.input_gate
-    0x80143C40: ("g_SysThreads", 0x120 + 0x00),  # slot 2 state (g_UIWindowEffectBusy)
-    0x80143C90: ("g_SysThreads", 0x120 + 0x58 + 0x08),  # slot 2 screen_effect.mode
-    # GameState (g_Game at 0x80145E90, PartyMember sizeof=0x160)
-    0x80145E90: ("g_Game", 0x000),
-    0x80145E91: ("g_Game", 0x001),
-    0x80145E92: ("g_Game", 0x002),
-    0x80145E93: ("g_Game", 0x003),
-    0x80145E94: ("g_Game", 0x004),
-    0x80145E98: ("g_Game", 0x008),
-    0x80145E9B: ("g_Game", 0x00B),
-    0x80145EC4: ("g_Game", 0x034),  # members[0].pos.x
-    0x80145EC8: ("g_Game", 0x038),  # members[0].pos.y
-    0x80145F00: ("g_Game", 0x080),  # members[0].speed
-    0x80145F04: ("g_Game", 0x084),  # members[0].chr
-    0x80145FAC: ("g_Game", 0x12C),  # members[0].u.field.counter (0x128 + 4)
-    0x80145FB8: ("g_Game", 0x140),  # members[0].u + 0x18 (field.step/mode)
-    0x80145FBC: ("g_Game", 0x148),  # members[0].status
-    0x80145FDB: ("g_Game", 0x160 + 0x00B),  # members[1].param
-    0x8014611B: ("g_Game", 0x2C0 + 0x00B),  # members[2].param
-    0x80146250: ("g_Game", 0x420),  # current
-    0x80146254: ("g_Game", 0x428),  # party_size
-    0x80146255: ("g_Game", 0x429),  # battle_order
-    0x80146256: ("g_Game", 0x42A),  # unk_3C6
-    0x80146258: ("g_Game", 0x42C),  # flags
-    0x8014625A: ("g_Game", 0x42E),  # walk_flags
-    0x8014625C: ("g_Game", 0x430),  # input
-    0x80146260: ("g_Game", 0x434),  # gather.active
-    0x80146261: ("g_Game", 0x435),  # gather.mode
-    0x80146262: ("g_Game", 0x436),  # gather.member_index
-    0x80146264: ("g_Game", 0x438),  # gather.origin_x
-    0x80146266: ("g_Game", 0x43A),
-    0x80146268: ("g_Game", 0x43C),  # gather.origin_y
-    0x8014626A: ("g_Game", 0x43E),
-    0x8014626C: ("g_Game", 0x440),  # pad_3DC
-    0x8014626D: ("g_Game", 0x441),
-    0x8014626E: ("g_Game", 0x442),
-    0x8014626F: ("g_Game", 0x443),
-    0x80146270: ("g_Game", 0x444),
-    0x801462AA: ("g_Game", 0x47E),  # base_z high half
+# Exact 64-bit sub-field alias mapping inside grown structs using C offsetof() expressions.
+# Maps PS1 address -> (base_symbol, c_offset_expr)
+GROWN_SUBFIELD_MAP: dict[int, tuple[str, str]] = {
+    # AreaCellPacketList[6]
+    0x80142CC0: ("g_AreaCellPacketLists", "0"),
+    0x80142CC4: ("g_AreaCellPacketLists", "offsetof(AreaCellPacketList, tail)"),
+    # Thread[4]
+    0x80143B90: ("g_SysThreads", "offsetof(Thread, tail) + 0x08"),
+    0x80143B92: ("g_SysThreads", "offsetof(Thread, tail) + 0x0A"),
+    0x80143BB0: ("g_SysThreads", "offsetof(Thread, tail) + 0x28"),
+    0x80143BB1: ("g_SysThreads", "offsetof(Thread, tail) + 0x29"),
+    0x80143C10: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x08"),
+    0x80143C12: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x0A"),
+    0x80143C20: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x18"),
+    0x80143C22: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1A"),
+    0x80143C24: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1C"),
+    0x80143C26: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x1E"),
+    0x80143C28: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x20"),
+    0x80143C30: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x28"),
+    0x80143C31: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x29"),
+    0x80143C32: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x2A"),
+    0x80143C33: ("g_SysThreads", "sizeof(Thread) + offsetof(Thread, tail) + 0x2B"),
+    0x80143C40: ("g_SysThreads", "2 * sizeof(Thread)"),
+    0x80143C90: ("g_SysThreads", "2 * sizeof(Thread) + offsetof(Thread, tail) + 0x08"),
+    # GameState (g_Game at 0x80145E90)
+    0x80145E90: ("g_Game", "0"),
+    0x80145E91: ("g_Game", "1"),
+    0x80145E92: ("g_Game", "2"),
+    0x80145E93: ("g_Game", "3"),
+    0x80145E94: ("g_Game", "4"),
+    0x80145E98: ("g_Game", "8"),
+    0x80145E9B: ("g_Game", "0x0B"),
+    0x80145EC4: ("g_Game", "offsetof(PartyMember, pos.x)"),
+    0x80145EC8: ("g_Game", "offsetof(PartyMember, pos.y)"),
+    0x80145F00: ("g_Game", "offsetof(PartyMember, speed)"),
+    0x80145F04: ("g_Game", "offsetof(PartyMember, chr)"),
+    0x80145FAC: ("g_Game", "offsetof(PartyMember, u) + 0x04"),
+    0x80145FB8: ("g_Game", "offsetof(PartyMember, u) + 0x18"),
+    0x80145FBC: ("g_Game", "offsetof(PartyMember, status)"),
+    0x80145FDB: ("g_Game", "sizeof(PartyMember) + 0x0B"),
+    0x8014611B: ("g_Game", "2 * sizeof(PartyMember) + 0x0B"),
+    0x80146250: ("g_Game", "offsetof(GameState, current)"),
+    0x80146254: ("g_Game", "offsetof(GameState, party_size)"),
+    0x80146255: ("g_Game", "offsetof(GameState, battle_order)"),
+    0x80146256: ("g_Game", "offsetof(GameState, battle_order) + 1"),
+    0x80146258: ("g_Game", "offsetof(GameState, flags)"),
+    0x8014625A: ("g_Game", "offsetof(GameState, walk_flags)"),
+    0x8014625C: ("g_Game", "offsetof(GameState, input)"),
+    0x80146260: ("g_Game", "offsetof(GameState, gather)"),
+    0x80146261: ("g_Game", "offsetof(GameState, gather) + 1"),
+    0x80146262: ("g_Game", "offsetof(GameState, gather) + 2"),
+    0x80146264: ("g_Game", "offsetof(GameState, gather) + 4"),
+    0x80146266: ("g_Game", "offsetof(GameState, gather) + 6"),
+    0x80146268: ("g_Game", "offsetof(GameState, gather) + 8"),
+    0x8014626A: ("g_Game", "offsetof(GameState, gather) + 0x0A"),
+    0x8014626C: ("g_Game", "offsetof(GameState, gather) + 0x0C"),
+    0x8014626D: ("g_Game", "offsetof(GameState, gather) + 0x0D"),
+    0x8014626E: ("g_Game", "offsetof(GameState, gather) + 0x0E"),
+    0x8014626F: ("g_Game", "offsetof(GameState, gather) + 0x0F"),
+    0x80146270: ("g_Game", "offsetof(GameState, gather) + 0x10"),
+    0x801462AA: ("g_Game", "offsetof(GameState, base_z) + 2"),
     # BattleState (g_Battle at 0x801462E0)
-    0x8014637C: ("g_Battle", 0xA0),  # active_actor
-    0x80146380: ("g_Battle", 0xA8),  # action
-    0x80146384: ("g_Battle", 0xAC),  # target_selector
-    0x8014638C: ("g_Battle", 0xB8),  # selected_actor
-    0x80146394: ("g_Battle", 0xC4),  # target
-    0x801463A0: ("g_Battle", 0xD0),  # target_record
-    0x801463A4: ("g_Battle", 0xD8),  # choose_ending_hook
-    0x801463A8: ("g_Battle", 0xE0),  # end_hook
-    0x801463AC: ("g_Battle", 0xE8),  # boss_event_hook
-    0x801463C0: ("g_Battle", 0x100),  # action_id
-    0x801463C4: ("g_Battle", 0x104),  # genes
-    0x801463C7: ("g_Battle", 0x107),  # gene_count
-    0x801463C9: ("g_Battle", 0x109),  # dragon_form
-    0x801463CE: ("g_Battle", 0x10E),  # action_lock
-    0x801463D8: ("g_Battle", 0x118),  # pending_status
-    # ActorPool (g_ActorPool at 0x80146888, Actor sizeof=0xA8, split.party=0x13B0)
-    0x80146888: ("g_ActorPool", 0x0000),  # g_Actors
-    0x80146900: ("g_ActorPool", 0x0088),  # move_mode
-    0x80146904: ("g_ActorPool", 0x008C),  # message_id
-    0x80146908: ("g_ActorPool", 0x0090),  # walk_dest_x
-    0x8014690C: ("g_ActorPool", 0x0094),  # walk_dest_y
-    0x80146910: ("g_ActorPool", 0x0098),  # best_dist_sq
-    0x8014691C: ("g_ActorPool", 0x00A4),
-    0x80147A58: ("g_ActorPool", 0x13B0),  # g_PartyActors
-    0x80147A8C: ("g_ActorPool", 0x13B0 + 0x34),  # g_AreaFocus (party[0].pos.x)
-    0x80147A90: ("g_ActorPool", 0x13B0 + 0x38),  # g_AreaFocusY (party[0].pos.y)
-    # MenuPanelTask[22] (sizeof=0x28)
-    0x80148334: ("g_UIPanelTasks", 0x04),
-    0x8014833A: ("g_UIPanelTasks", 0x0A),
-    0x801483C3: ("g_UIPanelTasks", 4 * 0x28 + 0x03),  # g_BattleMessageState
+    0x8014637C: ("g_Battle", "offsetof(BattleState, active_actor)"),
+    0x80146380: ("g_Battle", "offsetof(BattleState, action)"),
+    0x80146384: ("g_Battle", "offsetof(BattleState, target_selector)"),
+    0x8014638C: ("g_Battle", "offsetof(BattleState, selected_actor)"),
+    0x80146394: ("g_Battle", "offsetof(BattleState, target)"),
+    0x801463A0: ("g_Battle", "offsetof(BattleState, target_record)"),
+    0x801463A4: ("g_Battle", "offsetof(BattleState, choose_ending_hook)"),
+    0x801463A8: ("g_Battle", "offsetof(BattleState, end_hook)"),
+    0x801463AC: ("g_Battle", "offsetof(BattleState, boss_event_hook)"),
+    0x801463C0: ("g_Battle", "offsetof(BattleState, action_id)"),
+    0x801463C4: ("g_Battle", "offsetof(BattleState, genes)"),
+    0x801463C7: ("g_Battle", "offsetof(BattleState, gene_count)"),
+    0x801463C9: ("g_Battle", "offsetof(BattleState, dragon_form)"),
+    0x801463CE: ("g_Battle", "offsetof(BattleState, action_lock)"),
+    0x801463D8: ("g_Battle", "offsetof(BattleState, pending_status)"),
+    # ActorPool (g_ActorPool at 0x80146888)
+    0x80146888: ("g_ActorPool", "0"),
+    0x80146900: ("g_ActorPool", "offsetof(Actor, move_mode)"),
+    0x80146904: ("g_ActorPool", "offsetof(Actor, message_id)"),
+    0x80146908: ("g_ActorPool", "offsetof(Actor, walk_dest_x)"),
+    0x8014690C: ("g_ActorPool", "offsetof(Actor, walk_dest_y)"),
+    0x80146910: ("g_ActorPool", "offsetof(Actor, best_dist_sq)"),
+    0x8014691C: ("g_ActorPool", "offsetof(Actor, best_dist_sq) + 0x0C"),
+    0x80147A58: ("g_ActorPool", "offsetof(ActorPool, split.party)"),
+    0x80147A8C: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.x)"),
+    0x80147A90: ("g_ActorPool", "offsetof(ActorPool, split.party) + offsetof(Actor, pos.y)"),
+    # MenuPanelTask[22]
+    0x80148334: ("g_UIPanelTasks", "0x04"),
+    0x8014833A: ("g_UIPanelTasks", "0x0A"),
+    0x801483C3: ("g_UIPanelTasks", "4 * sizeof(MenuPanelTask) + 0x03"),
     # MessageState (g_UIMessageState at 0x801490A0)
-    0x801490AC: ("g_UIMessageState", 0x10),  # entry
-    0x801490B0: ("g_UIMessageState", 0x18),  # cursor
-    0x801490B8: ("g_UIMessageState", 0x24),  # phase
-    0x801490B9: ("g_UIMessageState", 0x25),  # index
-    0x801490BA: ("g_UIMessageState", 0x26),  # pad_1A[0]
-    0x801490BB: ("g_UIMessageState", 0x27),  # pad_1A[1]
-    0x801490BC: ("g_UIMessageState", 0x28),  # g_UIMessageWindow
-    0x801490C7: ("g_UIMessageState", 0x33),  # g_UIMessageChoice
-    0x801490C8: ("g_UIMessageState", 0x34),  # scroll
-    0x801490CA: ("g_UIMessageState", 0x36),
-    0x801490CE: ("g_UIMessageState", 0x3A),  # panel_placement
-    0x801490CF: ("g_UIMessageState", 0x3B),  # pad_2F
+    0x801490AC: ("g_UIMessageState", "offsetof(MessageState, entry)"),
+    0x801490B0: ("g_UIMessageState", "offsetof(MessageState, cursor)"),
+    0x801490B8: ("g_UIMessageState", "offsetof(MessageState, phase)"),
+    0x801490B9: ("g_UIMessageState", "offsetof(MessageState, index)"),
+    0x801490BA: ("g_UIMessageState", "offsetof(MessageState, index) + 1"),
+    0x801490BB: ("g_UIMessageState", "offsetof(MessageState, index) + 2"),
+    0x801490BC: ("g_UIMessageState", "offsetof(MessageState, index) + 3"),
+    0x801490C7: ("g_UIMessageState", "offsetof(MessageState, scroll) - 1"),
+    0x801490C8: ("g_UIMessageState", "offsetof(MessageState, scroll)"),
+    0x801490CA: ("g_UIMessageState", "offsetof(MessageState, scroll) + 2"),
+    0x801490CE: ("g_UIMessageState", "offsetof(MessageState, panel_placement)"),
+    0x801490CF: ("g_UIMessageState", "offsetof(MessageState, panel_placement) + 1"),
     # AreaMap (g_AreaMap at 0x8014931C)
-    0x8014931C: ("g_AreaMap", 0x00),  # g_AreaCellCodes
-    0x80149320: ("g_AreaMap", 0x08),  # tile_origin_x
-    0x80149322: ("g_AreaMap", 0x0A),  # tile_origin_y
-    0x80149324: ("g_AreaMap", 0x0C),  # grid_column
-    0x80149326: ("g_AreaMap", 0x0E),  # grid_row
+    0x8014931C: ("g_AreaMap", "0"),
+    0x80149320: ("g_AreaMap", "offsetof(AreaMap, tile_origin_x)"),
+    0x80149322: ("g_AreaMap", "offsetof(AreaMap, tile_origin_y)"),
+    0x80149324: ("g_AreaMap", "offsetof(AreaMap, grid_column)"),
+    0x80149326: ("g_AreaMap", "offsetof(AreaMap, grid_row)"),
 }
 
 
@@ -937,16 +917,51 @@ def write_sub_alias_wrappers(
     return emitted_meta
 
 
+_RET_NOISE_RE = re.compile(r"\b(?:extern|static|inline|MATCH|NONMATCH|return\s+\d+)\b")
+
+
+def _clean_ret_type(raw_ret: str) -> str:
+    cleaned = _RET_NOISE_RE.sub(" ", raw_ret)
+    return " ".join(cleaned.split()) or "void"
+
+
 def collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:
-    """Collect function prototypes from decomp headers: name -> (ret_type, params)."""
+    """Collect function prototypes from decomp headers and C definitions: name -> (ret_type, params)."""
     protos: dict[str, tuple[str, str]] = {}
-    for root_dir in (decomp / "include", decomp / "src/engine", decomp / "src/overlays"):
+    for root_dir in (
+        decomp / "include",
+        decomp / "src/shared",
+        decomp / "src/engine",
+        decomp / "src/overlays",
+    ):
         if not root_dir.is_dir():
             continue
         for p in sorted(root_dir.rglob("*.h")):
-            txt = p.read_text(errors="replace")
+            txt = COMMENT_RE.sub(" ", p.read_text(errors="replace"))
             for m in PROTO_RE.finditer(txt):
-                ret = " ".join(m.group(1).split())
+                ret = _clean_ret_type(m.group(1))
+                name = m.group(2)
+                params = " ".join(m.group(3).split()) or "void"
+                if name not in protos or (
+                    protos[name] == ("void", "void") and (ret, params) != ("void", "void")
+                ):
+                    protos[name] = (ret, params)
+    # Also scan non-static C function definitions so overlay functions without headers get real signatures.
+    c_def_re = re.compile(
+        r"^[ \t]*(?:(?:MATCH|NONMATCH)\s+)?((?:const\s+|volatile\s+|struct\s+|unsigned\s+|signed\s+)*"
+        r"[A-Za-z_][A-Za-z0-9_]*[\s*]+?)([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}()]*)\)\s*\{",
+        re.M,
+    )
+    for root_dir in (decomp / "src/engine", decomp / "src/overlays"):
+        if not root_dir.is_dir():
+            continue
+        for p in sorted(root_dir.rglob("*.c")):
+            txt = COMMENT_RE.sub(" ", p.read_text(errors="replace"))
+            for m in c_def_re.finditer(txt):
+                raw_ret = m.group(1)
+                if re.search(r"\bstatic\b", raw_ret):
+                    continue
+                ret = _clean_ret_type(raw_ret)
                 name = m.group(2)
                 params = " ".join(m.group(3).split()) or "void"
                 if name not in protos or (
@@ -956,7 +971,7 @@ def collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:
     return protos
 
 
-def _resolve_bss_target(addr: int) -> tuple[str, int] | None:
+def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
     """Map a PS1 BSS/arena address to (base_symbol, offset)."""
     if addr in GROWN_SUBFIELD_MAP:
         return GROWN_SUBFIELD_MAP[addr]
@@ -1026,7 +1041,10 @@ def _load_all_toml_data_addrs(decomp: Path) -> dict[str, int]:
 
 
 def _emit_resident_bss_c(
-    out_path: Path, alias_entries: list[tuple[str, str, int]], sym_prefix: str
+    out_path: Path,
+    alias_entries: list[tuple[str, str, int | str]],
+    window_slot_names: list[str],
+    sym_prefix: str,
 ) -> None:
     lines = [
         "/* Generated by tools/gen.py; never edit. Native 64-bit resident BSS definitions. */",
@@ -1060,39 +1078,6 @@ def _emit_resident_bss_c(
         "DECOMP_STATIC_ASSERT(pod_EMIStream, sizeof(EMIStream) == 0x50);",
         "DECOMP_STATIC_ASSERT(pod_POLY_FT4, sizeof(POLY_FT4) == 0x28);",
         "",
-        "/* Verify 64-bit offsets used by resident BSS aliases. */",
-        "DECOMP_STATIC_ASSERT(off_ScratchPad_vectors, DECOMP_OFFSETOF(ScratchPad, vectors) == 0x18);",
-        "DECOMP_STATIC_ASSERT(off_ScratchPad_screen, DECOMP_OFFSETOF(ScratchPad, screen) == 0x38);",
-        "DECOMP_STATIC_ASSERT(off_ScratchPad_self, DECOMP_OFFSETOF(ScratchPad, self) == 0x48);",
-        "DECOMP_STATIC_ASSERT(off_AreaCellPacketList_tail, DECOMP_OFFSETOF(AreaCellPacketList, tail) == 0x08);",
-        "DECOMP_STATIC_ASSERT(off_Thread_size, sizeof(Thread) == 0x90);",
-        "DECOMP_STATIC_ASSERT(off_Thread_tail, DECOMP_OFFSETOF(Thread, tail) == 0x58);",
-        "DECOMP_STATIC_ASSERT(off_PartyMember_size, sizeof(PartyMember) == 0x160);",
-        "DECOMP_STATIC_ASSERT(off_PartyMember_speed, DECOMP_OFFSETOF(PartyMember, speed) == 0x80);",
-        "DECOMP_STATIC_ASSERT(off_PartyMember_chr, DECOMP_OFFSETOF(PartyMember, chr) == 0x84);",
-        "DECOMP_STATIC_ASSERT(off_PartyMember_u, DECOMP_OFFSETOF(PartyMember, u) == 0x128);",
-        "DECOMP_STATIC_ASSERT(off_PartyMember_status, DECOMP_OFFSETOF(PartyMember, status) == 0x148);",
-        "DECOMP_STATIC_ASSERT(off_GameState_current, DECOMP_OFFSETOF(GameState, current) == 0x420);",
-        "DECOMP_STATIC_ASSERT(off_GameState_party_size, DECOMP_OFFSETOF(GameState, party_size) == 0x428);",
-        "DECOMP_STATIC_ASSERT(off_GameState_flags, DECOMP_OFFSETOF(GameState, flags) == 0x42C);",
-        "DECOMP_STATIC_ASSERT(off_GameState_walk_flags, DECOMP_OFFSETOF(GameState, walk_flags) == 0x42E);",
-        "DECOMP_STATIC_ASSERT(off_GameState_gather, DECOMP_OFFSETOF(GameState, gather) == 0x434);",
-        "DECOMP_STATIC_ASSERT(off_GameState_base_z, DECOMP_OFFSETOF(GameState, base_z) == 0x47C);",
-        "DECOMP_STATIC_ASSERT(off_BattleState_active_actor, DECOMP_OFFSETOF(BattleState, active_actor) == 0xA0);",
-        "DECOMP_STATIC_ASSERT(off_BattleState_selected_actor, DECOMP_OFFSETOF(BattleState, selected_actor) == 0xB8);",
-        "DECOMP_STATIC_ASSERT(off_BattleState_choose_ending, DECOMP_OFFSETOF(BattleState, choose_ending_hook) == 0xD8);",
-        "DECOMP_STATIC_ASSERT(off_BattleState_action_id, DECOMP_OFFSETOF(BattleState, action_id) == 0x100);",
-        "DECOMP_STATIC_ASSERT(off_Actor_size, sizeof(Actor) == 0xA8);",
-        "DECOMP_STATIC_ASSERT(off_Actor_move_mode, DECOMP_OFFSETOF(Actor, move_mode) == 0x88);",
-        "DECOMP_STATIC_ASSERT(off_Actor_walk_dest_x, DECOMP_OFFSETOF(Actor, walk_dest_x) == 0x90);",
-        "DECOMP_STATIC_ASSERT(off_ActorPool_party, DECOMP_OFFSETOF(ActorPool, split.party) == 0x13B0);",
-        "DECOMP_STATIC_ASSERT(off_MenuPanelTask_size, sizeof(MenuPanelTask) == 0x28);",
-        "DECOMP_STATIC_ASSERT(off_MessageState_entry, DECOMP_OFFSETOF(MessageState, entry) == 0x10);",
-        "DECOMP_STATIC_ASSERT(off_MessageState_phase, DECOMP_OFFSETOF(MessageState, phase) == 0x24);",
-        "DECOMP_STATIC_ASSERT(off_MessageState_scroll, DECOMP_OFFSETOF(MessageState, scroll) == 0x34);",
-        "DECOMP_STATIC_ASSERT(off_MessageState_placement, DECOMP_OFFSETOF(MessageState, panel_placement) == 0x3A);",
-        "DECOMP_STATIC_ASSERT(off_AreaMap_tile_origin_x, DECOMP_OFFSETOF(AreaMap, tile_origin_x) == 0x08);",
-        "",
         "uint8_t D_80150000;",
         "uint8_t D_8016432C;",
         "",
@@ -1116,6 +1101,12 @@ def _emit_resident_bss_c(
         else:
             lines.append(decl)
 
+    if window_slot_names:
+        lines.append("")
+        lines.append("/* Mutable overlay window data slots (defined in overlay_windows.c). */")
+        for wname in window_slot_names:
+            lines.append(f"extern uint8_t {wname}[0x200];")
+
     lines += [
         "",
         "typedef struct Bof3StateRegion {",
@@ -1131,6 +1122,8 @@ def _emit_resident_bss_c(
     ]
     for _, _, cname, _ in GROWN_GLOBALS:
         lines.append(f"    {{&{cname}, sizeof({cname})}},")
+    for wname in window_slot_names:
+        lines.append(f"    {{{wname}, sizeof({wname})}},")
     lines += [
         "};",
         "",
@@ -1144,12 +1137,33 @@ def _emit_resident_bss_c(
         "    }",
         "}",
         "",
-        "/* Same-TU symbol aliases for resident BSS, arenas, scratchpad, and grown-struct subfields. */",
+        "/* Same-TU symbol aliases for resident BSS, arenas, and scratchpad. */",
     ]
     p = sym_prefix
+    expr_aliases: list[tuple[str, str, str]] = []
     for sym, base, offset in alias_entries:
-        rhs = f"{p}{base}" if offset == 0 else f"{p}{base} + 0x{offset:X}"
-        lines.extend(_format_alias_asm(sym, rhs, offset, sym_prefix, is_global=True))
+        if isinstance(offset, int):
+            rhs = f"{p}{base}" if offset == 0 else f"{p}{base} + 0x{offset:X}"
+            lines.extend(_format_alias_asm(sym, rhs, offset, sym_prefix, is_global=True))
+        elif offset == "0":
+            lines.extend(_format_alias_asm(sym, f"{p}{base}", 0, sym_prefix, is_global=True))
+        else:
+            expr_aliases.append((sym, base, offset))
+    if expr_aliases:
+        lines += [
+            "",
+            "/* Grown-struct subfield aliases computed via C offsetof() at compile time. */",
+            "static __attribute__((used)) void bof3_emit_grown_aliases(void) {",
+        ]
+        for sym, base, expr in expr_aliases:
+            lines += [
+                "#ifdef __APPLE__",
+                f'    __asm__(".globl {p}{sym}\\n.alt_entry {p}{sym}\\n.set {p}{sym}, {p}{base} + %c0\\n" :: "i"({expr}));',
+                "#else",
+                f'    __asm__(".globl {p}{sym}\\n.set {p}{sym}, {p}{base} + %c0\\n" :: "i"({expr}));',
+                "#endif",
+            ]
+        lines.append("}")
     lines.append("")
     write_if_changed(out_path, "\n".join(lines))
 
@@ -1285,9 +1299,11 @@ def _emit_overlay_windows_and_trampolines(
         '#include "area/map.h"',
         "",
     ]
+    emitted_window_slots: list[str] = []
     for name in sorted(window_slot_syms):
         if name not in res_defined and name not in grown_names and name not in ov_unprefixed_vars:
             win_lines.append(f"uint8_t {name}[0x200] __attribute__((aligned(16)));")
+            emitted_window_slots.append(name)
     write_if_changed(gen_dir / "overlay_windows.c", "\n".join(win_lines) + "\n")
 
     tramp_exclude = (
@@ -1320,6 +1336,7 @@ def _emit_overlay_windows_and_trampolines(
     tramp_lines = [
         "/* Generated by tools/gen.py; never edit. Portable 64-bit overlay call trampolines. */",
         '#include "common.h"',
+        '#include "battle/functions.h"',
         '#include "game/state.h"',
         '#include "menu/panel.h"',
         '#include "sys/actor.h"',
@@ -1327,11 +1344,10 @@ def _emit_overlay_windows_and_trampolines(
     ]
     for name in sorted(tramp_syms):
         ret, params = protos.get(name, ("void", "void"))
-        if not _types_known(ret, params):
-            ret, params = "void", "void"
+        ret, params = _normalize_trampoline_sig(ret, params)
         tramp_lines += _emit_trampoline(name, tramp_syms[name], ret, params)
     write_if_changed(gen_dir / "overlay_trampolines.c", "\n".join(tramp_lines) + "\n")
-    return tramp_syms
+    return tramp_syms, emitted_window_slots
 
 
 def generate_native_sources(
@@ -1360,7 +1376,7 @@ def generate_native_sources(
     spelled_d, spelled_f = _scan_spelled_symbols(decomp)
     window_slot_syms = _scan_window_slot_syms(decomp)
 
-    tramp_syms = _emit_overlay_windows_and_trampolines(
+    tramp_syms, emitted_window_slots = _emit_overlay_windows_and_trampolines(
         decomp,
         gen_dir,
         window_slot_syms,
@@ -1381,7 +1397,7 @@ def generate_native_sources(
     sub_alias_syms = (
         set(json.loads(sub_alias_path.read_text())) if sub_alias_path.is_file() else set()
     )
-    alias_entries: list[tuple[str, str, int]] = []
+    alias_entries: list[tuple[str, str, int | str]] = []
     emitted_aliases: set[str] = set()
     already_defined = (
         res_defined
@@ -1429,7 +1445,9 @@ def generate_native_sources(
         }
     )
 
-    _emit_resident_bss_c(gen_dir / "resident_bss.c", alias_entries, sym_prefix)
+    _emit_resident_bss_c(
+        gen_dir / "resident_bss.c", alias_entries, emitted_window_slots, sym_prefix
+    )
     _emit_program_images_cpp(
         gen_dir / "program_images.cpp",
         img_dir,
@@ -1469,18 +1487,101 @@ _SAFE_TYPES = {
     "SVECTOR",
     "VECTOR",
     "MATRIX",
+    "Coord",
+    "ItemCategory",
+    "BattleEffectMode",
+    "BattleRange",
+    "EnemyBattler",
+    "SPRT",
+    "POLY_F3",
+    "POLY_F4",
+    "POLY_FT3",
+    "POLY_FT4",
+    "POLY_G3",
+    "POLY_G4",
+    "POLY_GT3",
+    "POLY_GT4",
+    "TILE",
+    "RECT",
+    "CVECTOR",
+    "DVECTOR",
 }
 
 
+def _normalize_c_type(part: str, is_param: bool) -> str | None:
+    """Normalize a C return/parameter type for overlay_trampolines.c.
+
+    Unknown pointer types (e.g. FallingSpark*, BattleRange*) are normalized to
+    `const void*` / `void*` since all object pointers share the same C ABI.
+    """
+    part = part.strip()
+    if not part or part == "void":
+        return "void"
+    if part == "...":
+        return None
+    if "*" in part:
+        # Preserve pointer-ness; if the base type is unknown, erase to void* (preserving const).
+        star_idx = part.find("*")
+        prefix = part[:star_idx].strip()
+        stars = "".join(ch for ch in part[star_idx:] if ch == "*")
+        tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", prefix)
+        base_tokens = [
+            t for t in tokens if t not in ("const", "volatile", "struct", "union", "enum")
+        ]
+        if base_tokens and all(t in _SAFE_TYPES for t in base_tokens):
+            return part
+        const_prefix = "const " if "const" in tokens else ""
+        return f"{const_prefix}void{stars}"
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", part)
+    if not tokens:
+        return None
+    if is_param and len(tokens) >= 2 and tokens[-1] not in _SAFE_TYPES:
+        type_tokens = tokens[:-1]
+    else:
+        type_tokens = tokens
+    if all(t in _SAFE_TYPES for t in type_tokens):
+        return part
+    return None
+
+
+def _normalize_trampoline_sig(ret: str, params: str) -> tuple[str, str]:
+    norm_ret = _normalize_c_type(ret, is_param=False)
+    if norm_ret is None:
+        return "void", "void"
+    if params == "void" or not params.strip():
+        return norm_ret, "void"
+    out_params: list[str] = []
+    for p in params.split(","):
+        norm_p = _normalize_c_type(p, is_param=True)
+        if norm_p is None:
+            return "void", "void"
+        out_params.append(norm_p)
+    return norm_ret, ", ".join(out_params)
+
+
 def _types_known(ret: str, params: str) -> bool:
-    for part in [ret] + [p.strip() for p in params.split(",") if p.strip()]:
-        tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", part)
-        if not tokens:
-            continue
-        ty = tokens[1] if tokens[0] in ("const", "volatile") and len(tokens) > 1 else tokens[0]
-        if ty not in _SAFE_TYPES:
-            return False
-    return True
+    norm_ret = _normalize_c_type(ret, is_param=False)
+    if norm_ret is None:
+        return False
+    if params == "void" or not params.strip():
+        return True
+    return all(_normalize_c_type(p, is_param=True) is not None for p in params.split(","))
+
+
+def _binding_copy_size(
+    addr: int, name: str, sorted_addrs: list[int], addr_index: dict[int, int]
+) -> int:
+    """Compute safe byte size for an overlay window data binding without OOB reads."""
+    if name == "g_AreaLoad":
+        return 0x88
+    idx = addr_index[addr]
+    ps1_span = sorted_addrs[idx + 1] - addr if idx + 1 < len(sorted_addrs) else 0x88
+    if ps1_span <= 0:
+        ps1_span = 0x88
+    # Pointer-array tables (Callback[] / script pointer tables) double in size on 64-bit.
+    if name.endswith(("Handlers", "Scripts")):
+        return min(ps1_span * 2, 0x200)
+    return min(ps1_span, 0x200)
 
 
 def _collect_program_image_entries(
@@ -1522,8 +1623,14 @@ def _collect_program_image_entries(
                 fns.append((a, sz, n, n, None))
             elif n in static_slots:
                 fns.append((a, sz, pref + n, None, static_slots[n]))
+        sorted_addrs = sorted({a for a, _ in h.data} | {a for a, _, _ in h.funcs} | {h.code[1]})
+        addr_index = {a: i for i, a in enumerate(sorted_addrs)}
         bindings = [
-            (addr_to_win_slot[a], pref + n, 0x88 if n == "g_AreaLoad" else 0x100)
+            (
+                addr_to_win_slot[a],
+                pref + n,
+                _binding_copy_size(a, n, sorted_addrs, addr_index),
+            )
             for a, n in sorted(h.data)
             if n in def_vars and a in addr_to_win_slot
         ]

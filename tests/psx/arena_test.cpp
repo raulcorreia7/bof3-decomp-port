@@ -7,6 +7,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -100,6 +101,25 @@ void TestScratchpadAndSnapshot()
     CHECK(arenas.Region(ArenaId::SndHeap).back() == 0x50U);
     CHECK(arenas.Scratchpad()[0x44U] == 0x5AU);
     CHECK(!arenas.RestoreSnapshot(std::span<const std::uint8_t>(snap.data(), 16U)));
+
+    // Verify external scratchpad binding applies exact 64-bit ScratchPad struct shifts:
+    // < 0x14 -> +0, [0x14, 0x48) -> +4, >= 0x48 -> +8, and GuestAddress inverts them.
+    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab{};
+    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp{};
+    BindDefaultArenas(ext_slab.data(), ext_sp.data());
+    MemoryArenas* prev_active = SetActiveArenas(nullptr);
+    MemoryArenas& def = *ActiveArenas();
+    CHECK(def.Resolve(kArenaScratchpadBase + 0x10U) == ext_sp.data() + 0x10U);
+    CHECK(def.Resolve(kArenaScratchpadBase + 0x14U) == ext_sp.data() + 0x18U);
+    CHECK(def.Resolve(kArenaScratchpadBase + 0x34U) == ext_sp.data() + 0x38U);
+    CHECK(def.Resolve(kArenaScratchpadBase + 0x44U) == ext_sp.data() + 0x48U);
+    CHECK(def.Resolve(kArenaScratchpadBase + 0x48U) == ext_sp.data() + 0x50U);
+    CHECK(def.GuestAddress(ext_sp.data() + 0x10U) == kArenaScratchpadBase + 0x10U);
+    CHECK(def.GuestAddress(ext_sp.data() + 0x18U) == kArenaScratchpadBase + 0x14U);
+    CHECK(def.GuestAddress(ext_sp.data() + 0x48U) == kArenaScratchpadBase + 0x44U);
+    CHECK(def.GuestAddress(ext_sp.data() + 0x50U) == kArenaScratchpadBase + 0x48U);
+    BindDefaultArenas(nullptr, nullptr);
+    SetActiveArenas(prev_active);
 }
 
 void TestCAbiAndAddressSpace()

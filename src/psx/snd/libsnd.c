@@ -37,6 +37,8 @@
 #define NOISE_VAG 0xFF
 
 extern void Psyz_SpuBindExternalRegs(unsigned short* regs);
+extern void Psx_SpuSetMusicVoiceMask(unsigned int mask);
+extern void Psx_SpuMarkNextKeyOnMusic(int voice);
 
 typedef struct {
     unsigned char msb;
@@ -149,6 +151,7 @@ void _SsInit(void) {
 
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
+    Psx_SpuSetMusicVoiceMask(0);
     for (i = 0; i < NUM_VOICES; i++) {
         SetVoiceData(i, default_voice);
         s_voice_damper_deferred[i] = 0;
@@ -312,6 +315,7 @@ void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel) {
         _svm_voice[i].unk1b = 1;
         s_voice_damper_deferred[i] = 0;
         _SsVmDoAllocate();
+        Psx_SpuMarkNextKeyOnMusic(i);
         if (_svm_cur.tone_vag_idx == NOISE_VAG) {
             vmNoiseOn(i);
         } else {
@@ -524,6 +528,10 @@ static void SetTempoRate(struct SeqStruct* score) {
     unsigned ticks = (unsigned)(score->resolution * score->tempo);
     unsigned frame = 60 * VBLANK_MINUS;
 
+    if (ticks == 0) {
+        score->unk52 = score->unk54 = 1;
+        return;
+    }
     if (ticks * 10 < frame) {
         score->unk52 = score->unk54 = (s16)(10 * frame / ticks);
     } else {

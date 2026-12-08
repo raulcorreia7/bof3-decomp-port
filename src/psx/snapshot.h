@@ -53,6 +53,8 @@ inline constexpr ChunkId kChunkCoros = MakeChunkId('C', 'O', 'R', 'O');
 inline constexpr ChunkId kChunkImages = MakeChunkId('I', 'M', 'G', 'S');
 inline constexpr ChunkId kChunkMeta = MakeChunkId('M', 'E', 'T', 'A');
 inline constexpr ChunkId kChunkResident = MakeChunkId('R', 'B', 'S', 'S');
+inline constexpr ChunkId kChunkMemCard = MakeChunkId('M', 'C', 'R', 'D');
+inline constexpr ChunkId kChunkGfxArena = MakeChunkId('G', 'F', 'X', 'A');
 
 enum class SnapshotError : std::uint8_t
 {

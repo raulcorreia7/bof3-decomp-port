@@ -33,6 +33,8 @@ struct Console
     [[nodiscard]] bool RestoreMemCardSnapshot(std::span<const std::uint8_t> in);
     [[nodiscard]] bool CaptureArenasSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreArenasSnapshot(std::span<const std::uint8_t> in);
+    [[nodiscard]] bool CaptureGfxArenaSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] bool RestoreGfxArenaSnapshot(std::span<const std::uint8_t> in);
 
     Spu spu{};
     XaDecoder xa{};

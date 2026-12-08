@@ -32,7 +32,7 @@ int RestartCallback(void);
 int CheckCallback(void);
 
 int VSync(int mode);
-int VSyncCallback(void (*func)(void));
+intptr_t VSyncCallback(void (*func)(void));
 
 int32_t GetVideoMode(void);
 int32_t SetVideoMode(int32_t mode);

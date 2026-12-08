@@ -201,12 +201,11 @@ extern "C"
         return 0;
     }
 
-    std::uint32_t DrawSyncCallback(void (*func)())
+    std::uintptr_t DrawSyncCallback(void (*func)())
     {
         DrawSyncCbFn prev = s_draw_sync_cb;
         s_draw_sync_cb = func;
-        const auto prev_addr = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(prev));
-        return prev_addr;
+        return reinterpret_cast<std::uintptr_t>(prev);
     }
 
     DRAWENV* PutDrawEnv(DRAWENV* env)

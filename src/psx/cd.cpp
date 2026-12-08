@@ -59,8 +59,8 @@ constexpr std::uint32_t kHwCdRom = 0xF0000003U;
 constexpr std::uint32_t kEvSpTrap = 0x1000U;
 constexpr std::uint32_t kSpuMainVolumeLeft = 0x180U;
 constexpr std::uint32_t kSpuMainVolumeRight = 0x182U;
-constexpr std::uint32_t kSpuMainVolumeCurrentLeft = 0x184U;
-constexpr std::uint32_t kSpuMainVolumeCurrentRight = 0x186U;
+constexpr std::uint32_t kSpuMainVolumeCurrentLeft = 0x1B8U;
+constexpr std::uint32_t kSpuMainVolumeCurrentRight = 0x1BAU;
 constexpr std::uint32_t kSpuControl = 0x1AAU;
 constexpr std::uint32_t kSpuCdVolumeLeft = 0x1B0U;
 constexpr std::uint32_t kSpuCdVolumeRight = 0x1B2U;
@@ -625,6 +625,11 @@ void CdDrive::DeliverSectors()
     {
         m_budget_num = 0;
     }
+}
+
+std::size_t CdDrive::SnapshotSize() noexcept
+{
+    return sizeof(CdSnapshotPod);
 }
 
 bool CdDrive::CaptureSnapshot(std::vector<std::uint8_t>& out) const

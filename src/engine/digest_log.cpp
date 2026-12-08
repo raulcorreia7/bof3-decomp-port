@@ -5,6 +5,7 @@
 #include "psx/backend.h"
 #include "psx/spu.h"
 
+#include "core/fs.h"
 #include "core/hash.h"
 #include "core/log.h"
 #include "core/platform.h"
@@ -65,7 +66,7 @@ bool DigestLogger::Open(const std::filesystem::path& file)
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
     }
-    m_log = std::fopen(file.string().c_str(), "w");
+    m_log = core::OpenFile(file, "w");
     if (m_log == nullptr)
     {
         core::Log::Error("digest", "cannot write the digest log \"{}\"", file.string());

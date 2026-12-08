@@ -39,8 +39,13 @@ class NativeGenTests(unittest.TestCase):
     def test_resolve_bss_target_arenas_and_grown_subfields(self) -> None:
         self.assertEqual(native_gen._resolve_bss_target(0x80010004), ("bof3_psx_arenas", 0x04))
         self.assertEqual(native_gen._resolve_bss_target(0x1F800044), ("bof3_psx_scratchpad", 0x48))
-        self.assertEqual(native_gen._resolve_bss_target(0x80146250), ("g_Game", 0x420))
-        self.assertEqual(native_gen._resolve_bss_target(0x80147A58), ("g_ActorPool", 0x13B0))
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80146250), ("g_Game", "offsetof(GameState, current)")
+        )
+        self.assertEqual(
+            native_gen._resolve_bss_target(0x80147A58),
+            ("g_ActorPool", "offsetof(ActorPool, split.party)"),
+        )
         self.assertEqual(native_gen._resolve_bss_target(0x80143F00), ("bof3_slus_bss_1", 0x3F00))
 
     def test_emit_trampoline_void_and_typed(self) -> None:

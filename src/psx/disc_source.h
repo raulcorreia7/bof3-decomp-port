@@ -115,6 +115,8 @@ public:
 
     [[nodiscard]] virtual std::filesystem::path Cue() const { return {}; }
 
+    [[nodiscard]] virtual std::uint32_t TotalSectors() const { return 0U; }
+
     [[nodiscard]] virtual DiscCacheStats CacheStats() const { return {}; }
 
     [[nodiscard]] virtual std::string Describe() const = 0;

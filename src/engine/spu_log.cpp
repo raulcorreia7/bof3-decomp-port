@@ -2,12 +2,12 @@
 
 #include "psx/backend.h"
 
+#include "core/fs.h"
 #include "core/log.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <string>
 
 namespace engine
 {
@@ -37,7 +37,7 @@ void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
 bool SpuLogger::Open(const std::filesystem::path& file)
 {
     Close();
-    m_log = std::fopen(file.string().c_str(), "w");
+    m_log = core::OpenFile(file, "w");
     if (m_log == nullptr)
     {
         core::Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());

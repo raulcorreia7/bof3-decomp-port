@@ -161,8 +161,8 @@ struct Session
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
     InputScript script;
-    long frame = 0;
-    long vsyncs = 0;
+    std::int64_t frame = 0;
+    std::int64_t vsyncs = 0;
 
     psx::Console console;
     MetricsTracker metrics;
@@ -214,7 +214,7 @@ void Shutdown(int status, const char* why)
     int height = 0;
     unsigned char* rgb = psx::AllocVramDump(width, height);
     const char* path = s_session->options.dump_path.c_str();
-    std::FILE* out = rgb != nullptr ? std::fopen(path, "wb") : nullptr;
+    std::FILE* out = rgb != nullptr ? core::OpenFile(s_session->options.dump_path, "wb") : nullptr;
     if (out != nullptr)
     {
         const auto pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -276,7 +276,7 @@ void ApplyTurboConfirm(const Session& app, Pads& pads)
     {
         return;
     }
-    constexpr std::uint16_t kPs1CrossBit = 0x0040U;
+    constexpr std::uint16_t kPs1CrossBit = 0x4000U;
     if ((pads.port1 & kPs1CrossBit) != 0U && (app.vsyncs & 1L) != 0L)
     {
         pads.port1 = static_cast<std::uint16_t>(pads.port1 & ~kPs1CrossBit);
@@ -285,7 +285,7 @@ void ApplyTurboConfirm(const Session& app, Pads& pads)
 
 Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample)
 {
-    app.vsyncs = static_cast<long>(step.vsync);
+    app.vsyncs = static_cast<std::int64_t>(step.vsync);
     app.frame = step.frame;
     app.window.Poll();
     const RouterOutput router = app.input.PollRouter();
@@ -296,7 +296,7 @@ Pads AfterVBlank(Session& app, const VBlankStep& step, const FrameSample& sample
     if (step.presented)
     {
         app.observer.OnFrame();
-        long& frames_left = app.options.dump_after;
+        std::int64_t& frames_left = app.options.dump_after;
         if (frames_left > 0)
         {
             --frames_left;
@@ -479,17 +479,21 @@ std::filesystem::path ResolveModsDir(const Options& options, const psx::DiscSour
     return settings_dir.empty() ? std::filesystem::path{} : settings_dir / "mods";
 }
 
-void TryRestoreSuspendState(const Session& app, Machine& machine)
+bool TryRestoreSuspendState(const Session& app, Machine& machine)
 {
     if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
-        return;
+        return true;
+    }
+    if (!machine.CanSnapshot())
+    {
+        return false;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
     std::error_code ec;
     if (path.empty() || !std::filesystem::exists(path, ec))
     {
-        return;
+        return true;
     }
     psx::SnapshotArchive archive;
     std::string err;
@@ -499,6 +503,7 @@ void TryRestoreSuspendState(const Session& app, Machine& machine)
         core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
     }
     (void)DeleteSaveSlotFile(path);
+    return true;
 }
 
 void TrySaveSuspendState(const Session& app, const Machine& machine)
@@ -793,6 +798,7 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
     FrameClock clock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     Pads pads;
     bool first_frame = true;
+    bool suspend_restore_pending = true;
     auto prev_frame_tp = std::chrono::steady_clock::now();
     while (!psx::QuitRequested())
     {
@@ -808,12 +814,17 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         const bool uncapped_ff = app.overlay.IsUncappedFastForward();
         const auto sim_start = std::chrono::steady_clock::now();
         StepPlan plan{};
-        const unsigned vblanks =
+        const unsigned planned =
             PlanPacedVBlanks(app, clock, uncapped_ff, sim_start, prev_frame_tp, plan);
+        const unsigned vblanks = (first_frame && planned == 0U) ? 1U : planned;
         const VBlankStep step = StepBatch(machine, app.digest_log, pads, vblanks, false);
         if (!step.running)
         {
             break;
+        }
+        if (suspend_restore_pending && machine.CanSnapshot())
+        {
+            suspend_restore_pending = !TryRestoreSuspendState(app, machine);
         }
         const auto present_start = std::chrono::steady_clock::now();
         psx::PresentDisplay();
@@ -879,7 +890,6 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
-    TryRestoreSuspendState(app, *machine);
     RunGame(app, *machine, started);
     TrySaveSuspendState(app, *machine);
     Shutdown(0, "the game returned");

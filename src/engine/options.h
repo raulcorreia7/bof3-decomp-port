@@ -37,7 +37,7 @@ struct Options
     std::filesystem::path save_io;
     int save_slot = 0;
     std::string save_format;
-    long dump_after = 0;
+    std::int64_t dump_after = 0;
     std::string dump_path;
     unsigned internal_res = 0;
     bool internal_res_given = false;
@@ -45,17 +45,15 @@ struct Options
     std::filesystem::path input_script;
 
     bool headless = false;
-    long frames = 0;
+    std::int64_t frames = 0;
     std::string until_image;
-    std::vector<long> shots;
+    std::vector<std::int64_t> shots;
     bool vram_dump = false;
     std::filesystem::path out_dir;
     std::filesystem::path report;
     std::filesystem::path audio_out;
     std::filesystem::path spu_log;
     std::filesystem::path digest_log;
-    std::string diff_function;
-    unsigned diff_nth = 1;
 };
 
 std::string HelpText(bool all, const Game& game);

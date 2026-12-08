@@ -5,7 +5,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent / "gen"
 COMMANDS = {
     "image": "the unit probe and native 64-bit table generator",
-    "psyz": "PsyZ source list",
     "lint": "clang-tidy over the port",
     "compare": "compare two VRAM dumps",
 }

@@ -557,8 +557,8 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
     return slot;
 }
 
-long MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, bool is_write,
-                                 RaiseEventFn fallback_raise)
+std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, bool is_write,
+                                         RaiseEventFn fallback_raise)
 {
     OpenFile* file = LookupFd(fd);
     if (file == nullptr || buf == nullptr)
@@ -600,7 +600,7 @@ long MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, bool is_w
     {
         RaiseEvent(kSwCard, kEvSpIoe, fallback_raise);
     }
-    return static_cast<long>(done);
+    return static_cast<std::int32_t>(done);
 }
 
 void MemoryCards::Configure(const std::filesystem::path& save_dir)
@@ -778,12 +778,13 @@ int MemoryCards::Open(const char* devname, int flag)
     return AllocFdSlot(parsed->port, slot, size, flag);
 }
 
-long MemoryCards::Read(int fd, void* buf, std::size_t count, RaiseEventFn fallback_raise)
+std::int32_t MemoryCards::Read(int fd, void* buf, std::size_t count, RaiseEventFn fallback_raise)
 {
     return TransferCardFd(fd, buf, count, false, fallback_raise);
 }
 
-long MemoryCards::Write(int fd, const void* buf, std::size_t count, RaiseEventFn fallback_raise)
+std::int32_t MemoryCards::Write(int fd, const void* buf, std::size_t count,
+                                RaiseEventFn fallback_raise)
 {
     return TransferCardFd(fd, const_cast<void*>(buf), count, true, fallback_raise);
 }
@@ -803,12 +804,13 @@ int MemoryCards::Close(int fd)
     return 0;
 }
 
-unsigned long MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
+std::uint32_t MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
 {
+    constexpr std::uint32_t kSeekError = ~std::uint32_t{0U};
     OpenFile* file = LookupFd(fd);
     if (file == nullptr)
     {
-        return static_cast<unsigned long>(-1);
+        return kSeekError;
     }
     std::int64_t target = 0;
     const auto signed_offset = static_cast<std::int32_t>(offset);
@@ -826,11 +828,11 @@ unsigned long MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
     }
     else
     {
-        return static_cast<unsigned long>(-1);
+        return kSeekError;
     }
     if (target < 0 || std::cmp_greater(target, file->size))
     {
-        return static_cast<unsigned long>(-1);
+        return kSeekError;
     }
     file->offset = static_cast<std::uint32_t>(target);
     return file->offset;

@@ -123,7 +123,7 @@ void PumpAudioVBlank(unsigned ff_substeps)
 {
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
     const bool live_active = s_audio.stream != nullptr && !paused;
-    if (!live_active && s_audio.tap == nullptr && s_audio.digest_tap == nullptr)
+    if (paused && s_audio.tap == nullptr && s_audio.digest_tap == nullptr)
     {
         return;
     }
@@ -275,6 +275,13 @@ extern "C"
             SDL_DestroyAudioStream(s_audio.stream);
             s_audio.stream = nullptr;
         }
+        s_audio.tap = nullptr;
+        s_audio.tap_userdata = nullptr;
+        s_audio.digest_tap = nullptr;
+        s_audio.digest_tap_userdata = nullptr;
+        s_audio.rate_remainder = 0;
+        s_audio.paused.store(false, std::memory_order_release);
+        s_audio.last_spu_pull_us.store(0.0F, std::memory_order_release);
         s_audio.initialized = false;
     }
 

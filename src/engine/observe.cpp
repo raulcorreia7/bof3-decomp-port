@@ -111,7 +111,7 @@ SessionObserver* SessionObserver::Active() noexcept
     return s_active_observer;
 }
 
-void SessionObserver::WriteShot(long frame)
+void SessionObserver::WriteShot(std::int64_t frame)
 {
     int width = 0;
     int height = 0;
@@ -140,12 +140,12 @@ std::vector<std::string> SessionObserver::LogTail() const
 
 void SessionObserver::WatchdogLoop(SessionObserver* self)
 {
-    long seen = -1;
+    std::int64_t seen = -1;
     int still = 0;
     for (;;)
     {
         std::this_thread::sleep_for(std::chrono::seconds(1));
-        const long now = self->m_frame.load();
+        const std::int64_t now = self->m_frame.load();
         still = (now == seen) ? still + 1 : 0;
         seen = now;
         if (still >= kHangSeconds)
@@ -193,7 +193,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
 
 void SessionObserver::OnFrame()
 {
-    const long frame = ++m_frame;
+    const std::int64_t frame = ++m_frame;
     const std::clock_t now = std::clock();
     if (m_last_clock != 0)
     {

@@ -26,16 +26,16 @@ constexpr std::uint32_t kRCnt3 = kRCntBase | 3U;
 
 constexpr std::uint32_t kEvSpInt = 0x0002U;
 constexpr std::uint32_t kEvSpTrap = 0x1000U;
-constexpr long kEvMdIntr = 0x1000;
-constexpr long kEvMdNoIntr = 0x2000;
-constexpr long kEvStUnused = 0x0000;
-constexpr long kEvStWait = 0x1000;
-constexpr long kEvStActive = 0x2000;
-constexpr long kEvStAlready = 0x4000;
+constexpr std::int32_t kEvMdIntr = 0x1000;
+constexpr std::int32_t kEvMdNoIntr = 0x2000;
+constexpr std::int32_t kEvStUnused = 0x0000;
+constexpr std::int32_t kEvStWait = 0x1000;
+constexpr std::int32_t kEvStActive = 0x2000;
+constexpr std::int32_t kEvStAlready = 0x4000;
 
-constexpr long kRCntMdIntr = 0x1000;
-constexpr long kRCntMdSc = 0x0001;
-constexpr long kModePal = 1;
+constexpr std::int32_t kRCntMdIntr = 0x1000;
+constexpr std::int32_t kRCntMdSc = 0x0001;
+constexpr std::int32_t kModePal = 1;
 
 constexpr std::uint32_t kSystemClockHz = 33868800U;
 constexpr std::uint32_t kSystemClockDiv8 = 8U;
@@ -61,21 +61,12 @@ constexpr int kBaseHBlankLine = 0x20;
 constexpr int kHBlankStep = 0x10;
 constexpr int kMaxHBlankLine = 0xC0;
 
-struct VSyncSnapshotPod
-{
-    std::uint64_t count = 0;
-    std::int32_t pending_vblanks = 0;
-    std::int32_t hblank_queries = 0;
-    std::int32_t last_yield_mode = 0;
-    std::int32_t reserved = 0;
-};
-
 bool IsDue(std::uint32_t deadline_us, std::uint32_t now_us)
 {
     return static_cast<std::int32_t>(now_us - deadline_us) >= 0;
 }
 
-int CounterLine(long spec)
+int CounterLine(std::int32_t spec)
 {
     const auto index = static_cast<unsigned>(spec) & kEventSlotMask;
     if (index < EventKernel::kCounterCount)
@@ -146,13 +137,13 @@ void EventKernel::SetPadBuffers(char* buf_a, int len_a, char* buf_b, int len_b) 
     m_pad_lens = {len_a, len_b};
 }
 
-EventKernel::EventSlot* EventKernel::EventAt(long event)
+EventKernel::EventSlot* EventKernel::EventAt(std::int32_t event)
 {
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(event) & kEventSlotMask);
     return slot < kEventCount ? &m_events[slot] : nullptr;
 }
 
-long EventKernel::SetEventStatus(long event, long status)
+std::int32_t EventKernel::SetEventStatus(std::int32_t event, std::int32_t status)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -295,7 +286,7 @@ void EventKernel::ServicePending()
     m_in_interrupt = false;
 }
 
-std::uint32_t EventKernel::CounterClock(std::size_t index, long mode) const
+std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) const
 {
     if ((mode & kRCntMdSc) != 0)
     {
@@ -451,7 +442,8 @@ void EventKernel::ExitCriticalSection()
     ServicePending();
 }
 
-long EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, long mode, EventHandlerFn func)
+std::int32_t EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, std::int32_t mode,
+                                    EventHandlerFn func)
 {
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
@@ -463,13 +455,13 @@ long EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, long mode, E
             ev.mode = mode;
             ev.handler = func;
             ev.status = kEvStWait;
-            return static_cast<long>(kDescEv | static_cast<std::uint32_t>(i));
+            return static_cast<std::int32_t>(kDescEv | static_cast<std::uint32_t>(i));
         }
     }
     return -1;
 }
 
-long EventKernel::CloseEvent(long event)
+std::int32_t EventKernel::CloseEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -480,17 +472,17 @@ long EventKernel::CloseEvent(long event)
     return 1;
 }
 
-long EventKernel::EnableEvent(long event)
+std::int32_t EventKernel::EnableEvent(std::int32_t event)
 {
     return SetEventStatus(event, kEvStActive);
 }
 
-long EventKernel::DisableEvent(long event)
+std::int32_t EventKernel::DisableEvent(std::int32_t event)
 {
     return SetEventStatus(event, kEvStWait);
 }
 
-long EventKernel::TestEvent(long event)
+std::int32_t EventKernel::TestEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -511,7 +503,7 @@ long EventKernel::TestEvent(long event)
     return 0;
 }
 
-long EventKernel::WaitEvent(long event)
+std::int32_t EventKernel::WaitEvent(std::int32_t event)
 {
     EventSlot* ev = EventAt(event);
     if (ev == nullptr)
@@ -533,7 +525,7 @@ long EventKernel::WaitEvent(long event)
         ExitCriticalSection();
     }
     ServiceTimers();
-    const long ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
+    const std::int32_t ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
     if (was_crit)
     {
         EnterCriticalSection();
@@ -557,7 +549,7 @@ void EventKernel::UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
     }
 }
 
-long EventKernel::SetRCnt(long spec, std::uint16_t target, long mode)
+std::int32_t EventKernel::SetRCnt(std::int32_t spec, std::uint16_t target, std::int32_t mode)
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -589,7 +581,7 @@ long EventKernel::SetRCnt(long spec, std::uint16_t target, long mode)
     return 1;
 }
 
-long EventKernel::GetRCnt(long spec) const
+std::int32_t EventKernel::GetRCnt(std::int32_t spec) const
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -603,10 +595,10 @@ long EventKernel::GetRCnt(long spec) const
     }
     const std::uint32_t phase = (NowUs() - c.last_us) % c.period_us;
     const std::uint32_t ticks = (phase * c.ticks_per_us_q15) >> kQ15Shift;
-    return static_cast<long>(std::min(ticks, c.target - 1U));
+    return static_cast<std::int32_t>(std::min(ticks, c.target - 1U));
 }
 
-long EventKernel::ResetRCnt(long spec)
+std::int32_t EventKernel::ResetRCnt(std::int32_t spec)
 {
     const auto idx = static_cast<std::size_t>(static_cast<unsigned>(spec) & kEventSlotMask);
     if (idx >= kCounterCount)
@@ -621,7 +613,7 @@ long EventKernel::ResetRCnt(long spec)
     return 1;
 }
 
-long EventKernel::StartRCnt(long spec)
+std::int32_t EventKernel::StartRCnt(std::int32_t spec)
 {
     const int line = CounterLine(spec);
     if (line < 0)
@@ -633,7 +625,7 @@ long EventKernel::StartRCnt(long spec)
     return line != kIrqVBlank ? 1 : 0;
 }
 
-long EventKernel::StopRCnt(long spec)
+std::int32_t EventKernel::StopRCnt(std::int32_t spec)
 {
     const int line = CounterLine(spec);
     if (line < 0)
@@ -644,19 +636,19 @@ long EventKernel::StopRCnt(long spec)
     return 1;
 }
 
-long EventKernel::ChangeClearRCnt(long t, long flag)
+std::int32_t EventKernel::ChangeClearRCnt(std::int32_t t, std::int32_t flag)
 {
     if (t < 0 || std::cmp_greater_equal(t, kAutoAckCount))
     {
         return 0;
     }
     const auto idx = static_cast<std::size_t>(t);
-    const long prev = m_rcnt_auto_ack[idx];
+    const std::int32_t prev = m_rcnt_auto_ack[idx];
     m_rcnt_auto_ack[idx] = flag;
     return prev;
 }
 
-int EventKernel::VSyncCallbacks(int ch, CallbackFn f)
+std::intptr_t EventKernel::VSyncCallbacks(int ch, CallbackFn f)
 {
     if (ch < 0 || std::cmp_greater_equal(ch, kVSyncChCount))
     {
@@ -665,11 +657,10 @@ int EventKernel::VSyncCallbacks(int ch, CallbackFn f)
     const auto idx = static_cast<std::size_t>(ch);
     const CallbackFn prev = m_vsync_callbacks[idx];
     m_vsync_callbacks[idx] = f;
-    const auto prev_addr = static_cast<int>(reinterpret_cast<std::intptr_t>(prev));
-    return prev_addr;
+    return reinterpret_cast<std::intptr_t>(prev);
 }
 
-int EventKernel::VSyncCallback(CallbackFn f)
+std::intptr_t EventKernel::VSyncCallback(CallbackFn f)
 {
     return VSyncCallbacks(kVSyncDefaultCh, f);
 }
@@ -750,16 +741,109 @@ int EventKernel::RestartCallback()
     return 1;
 }
 
+struct EventSlotSnapshotPod
+{
+    std::int32_t status = 0;
+    std::uint32_t desc = 0;
+    std::uint32_t spec = 0;
+    std::int32_t mode = 0;
+};
+
+struct RootCounterSnapshotPod
+{
+    std::uint32_t last_us = 0;
+    std::uint32_t next_us = 0;
+    std::uint32_t period_us = 0;
+    std::uint32_t period_frac = 0;
+    std::uint32_t frac_acc = 0;
+    std::uint32_t clock_hz = 0;
+    std::uint32_t ticks_per_us_q15 = 0;
+    std::uint32_t target = 0;
+    std::uint32_t irq = 0;
+};
+
+struct PendingEventSnapshotPod
+{
+    std::uint32_t desc = 0;
+    std::uint32_t spec = 0;
+};
+
+struct EventKernelSnapshotPod
+{
+    std::uint64_t count = 0;
+    std::int32_t pending_vblanks = 0;
+    std::int32_t hblank_queries = 0;
+    std::int32_t last_yield_mode = 0;
+    std::uint32_t pending_len = 0;
+    std::uint32_t irq_mask = 1U;
+    std::uint32_t irq_latched = 0;
+    std::uint32_t irq_saved_mask = 0;
+    std::uint32_t dma_pending = 0;
+    std::uint32_t flags = 0;
+    std::array<std::int32_t, EventKernel::kAutoAckCount> rcnt_auto_ack{};
+    std::array<EventSlotSnapshotPod, EventKernel::kEventCount> events{};
+    std::array<RootCounterSnapshotPod, EventKernel::kCounterCount> counters{};
+    std::array<PendingEventSnapshotPod, EventKernel::kPendingCap> pending{};
+};
+
+constexpr std::uint32_t kEventFlagDefaultVSync = 1U << 0U;
+constexpr std::uint32_t kEventFlagCallbacksRunning = 1U << 1U;
+constexpr std::uint32_t kEventFlagInCritical = 1U << 2U;
+constexpr std::uint32_t kEventFlagInInterrupt = 1U << 3U;
+constexpr std::uint32_t kEventFlagAnyTimerActive = 1U << 4U;
+
+std::size_t EventKernel::VSyncSnapshotSize() noexcept
+{
+    return sizeof(EventKernelSnapshotPod);
+}
+
+bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    if (data.size() != sizeof(EventKernelSnapshotPod))
+    {
+        return false;
+    }
+    EventKernelSnapshotPod pod{};
+    std::memcpy(&pod, data.data(), sizeof(pod));
+    return pod.pending_len <= kPendingCap;
+}
+
 bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
 {
-    const VSyncSnapshotPod pod{
-        .count = m_vsync_count,
-        .pending_vblanks = static_cast<std::int32_t>(m_pending_vblanks),
-        .hblank_queries = static_cast<std::int32_t>(m_hblank_queries),
-        .last_yield_mode = static_cast<std::int32_t>(m_last_yield_mode),
-        .reserved = 0,
-    };
-    out.clear();
+    EventKernelSnapshotPod pod{};
+    pod.count = m_vsync_count;
+    pod.pending_vblanks = static_cast<std::int32_t>(m_pending_vblanks);
+    pod.hblank_queries = static_cast<std::int32_t>(m_hblank_queries);
+    pod.last_yield_mode = static_cast<std::int32_t>(m_last_yield_mode);
+    pod.pending_len = static_cast<std::uint32_t>(m_pending_len);
+    pod.irq_mask = m_irq_mask;
+    pod.irq_latched = m_irq_latched;
+    pod.irq_saved_mask = m_irq_saved_mask;
+    pod.dma_pending = m_dma_pending;
+    pod.flags = (m_default_vsync_dispatch ? kEventFlagDefaultVSync : 0U) |
+                (m_callbacks_running ? kEventFlagCallbacksRunning : 0U) |
+                (m_in_critical_section ? kEventFlagInCritical : 0U) |
+                (m_in_interrupt ? kEventFlagInInterrupt : 0U) |
+                (m_any_timer_active ? kEventFlagAnyTimerActive : 0U);
+    for (std::size_t i = 0; i < kAutoAckCount; ++i)
+    {
+        pod.rcnt_auto_ack[i] = static_cast<std::int32_t>(m_rcnt_auto_ack[i]);
+    }
+    for (std::size_t i = 0; i < kEventCount; ++i)
+    {
+        pod.events[i] = {static_cast<std::int32_t>(m_events[i].status), m_events[i].desc,
+                         m_events[i].spec, static_cast<std::int32_t>(m_events[i].mode)};
+    }
+    for (std::size_t i = 0; i < kCounterCount; ++i)
+    {
+        const RootCounter& c = m_counters[i];
+        pod.counters[i] = {c.last_us,  c.next_us,          c.period_us, c.period_frac,  c.frac_acc,
+                           c.clock_hz, c.ticks_per_us_q15, c.target,    c.irq ? 1U : 0U};
+    }
+    for (std::size_t i = 0; i < kPendingCap; ++i)
+    {
+        pod.pending[i] = {m_pending[i].desc, m_pending[i].spec};
+    }
     out.resize(sizeof(pod));
     std::memcpy(out.data(), &pod, sizeof(pod));
     return true;
@@ -767,16 +851,48 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
 
 bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
 {
-    if (data.size() != sizeof(VSyncSnapshotPod))
+    if (!ValidateVSyncSnapshot(data))
     {
         return false;
     }
-    VSyncSnapshotPod pod{};
+    EventKernelSnapshotPod pod{};
     std::memcpy(&pod, data.data(), sizeof(pod));
     m_vsync_count = pod.count;
     m_pending_vblanks = static_cast<int>(pod.pending_vblanks);
     m_hblank_queries = static_cast<int>(pod.hblank_queries);
     m_last_yield_mode = static_cast<int>(pod.last_yield_mode);
+    m_pending_len = pod.pending_len;
+    m_irq_mask = pod.irq_mask;
+    m_irq_latched = pod.irq_latched;
+    m_irq_saved_mask = pod.irq_saved_mask;
+    m_dma_pending = pod.dma_pending;
+    m_default_vsync_dispatch = (pod.flags & kEventFlagDefaultVSync) != 0U;
+    m_callbacks_running = (pod.flags & kEventFlagCallbacksRunning) != 0U;
+    m_in_critical_section = (pod.flags & kEventFlagInCritical) != 0U;
+    m_in_interrupt = (pod.flags & kEventFlagInInterrupt) != 0U;
+    m_any_timer_active = (pod.flags & kEventFlagAnyTimerActive) != 0U;
+    for (std::size_t i = 0; i < kAutoAckCount; ++i)
+    {
+        m_rcnt_auto_ack[i] = pod.rcnt_auto_ack[i];
+    }
+    for (std::size_t i = 0; i < kEventCount; ++i)
+    {
+        m_events[i].status = pod.events[i].status;
+        m_events[i].desc = pod.events[i].desc;
+        m_events[i].spec = pod.events[i].spec;
+        m_events[i].mode = pod.events[i].mode;
+    }
+    for (std::size_t i = 0; i < kCounterCount; ++i)
+    {
+        const RootCounterSnapshotPod& s = pod.counters[i];
+        m_counters[i] = {s.last_us,  s.next_us,          s.period_us, s.period_frac, s.frac_acc,
+                         s.clock_hz, s.ticks_per_us_q15, s.target,    s.irq != 0U};
+    }
+    for (std::size_t i = 0; i < kPendingCap; ++i)
+    {
+        m_pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
+    }
+    m_posted_len = 0U;
     return true;
 }
 
@@ -871,6 +987,16 @@ bool Console::CaptureArenasSnapshot(std::vector<std::uint8_t>& out) const
 bool Console::RestoreArenasSnapshot(std::span<const std::uint8_t> in)
 {
     return arenas.RestoreSnapshot(in);
+}
+
+bool Console::CaptureGfxArenaSnapshot(std::vector<std::uint8_t>& out) const
+{
+    return gfx_arena.CaptureSnapshot(out);
+}
+
+bool Console::RestoreGfxArenaSnapshot(std::span<const std::uint8_t> in)
+{
+    return gfx_arena.RestoreSnapshot(in);
 }
 
 Console* ActiveConsole()

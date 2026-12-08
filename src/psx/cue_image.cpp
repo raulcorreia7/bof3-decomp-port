@@ -1,9 +1,11 @@
 #include "psx/disc_source.h"
 
 #include "core/endian.h"
+#include "core/fs.h"
 #include "disc_path.h"
 
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace psx
@@ -53,8 +56,8 @@ std::string RecordName(const std::uint8_t* record)
 class CueImage final : public DiscSource
 {
 public:
-    CueImage(std::filesystem::path cue, File track)
-        : m_cue(std::move(cue)), m_track(std::move(track))
+    CueImage(std::filesystem::path cue, File track, std::uint32_t total_sectors)
+        : m_cue(std::move(cue)), m_track(std::move(track)), m_total_sectors(total_sectors)
     {
     }
 
@@ -83,8 +86,9 @@ public:
         {
             return true;
         }
-        const long offset = static_cast<long>(lba) * static_cast<long>(kRawSectorSize);
-        if (std::fseek(m_track.get(), offset, SEEK_SET) != 0)
+        const std::int64_t offset =
+            static_cast<std::int64_t>(lba) * static_cast<std::int64_t>(kRawSectorSize);
+        if (!core::SeekFile(m_track.get(), offset))
         {
             return false;
         }
@@ -104,6 +108,8 @@ public:
     }
 
     [[nodiscard]] std::filesystem::path Cue() const override { return m_cue; }
+
+    [[nodiscard]] std::uint32_t TotalSectors() const override { return m_total_sectors; }
 
     [[nodiscard]] DiscCacheStats CacheStats() const override { return m_cache.Stats(); }
 
@@ -134,8 +140,26 @@ private:
 
     std::filesystem::path m_cue;
     File m_track;
+    std::uint32_t m_total_sectors = 0;
     SectorCache m_cache;
 };
+
+bool StartsWithAsciiInsensitive(std::string_view text, std::string_view prefix)
+{
+    if (text.size() < prefix.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < prefix.size(); ++i)
+    {
+        if (std::toupper(static_cast<unsigned char>(text[i])) !=
+            std::toupper(static_cast<unsigned char>(prefix[i])))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)
 {
@@ -144,7 +168,8 @@ std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path&
     while (std::getline(in, line))
     {
         const std::size_t start = line.find_first_not_of(" \t");
-        if (start == std::string::npos || line.compare(start, kFilePrefix.size(), kFilePrefix) != 0)
+        if (start == std::string::npos ||
+            !StartsWithAsciiInsensitive(std::string_view(line).substr(start), kFilePrefix))
         {
             continue;
         }
@@ -166,12 +191,20 @@ std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path&
 std::unique_ptr<DiscSource> OpenCueImage(const std::filesystem::path& cue)
 {
     const auto bin = FirstTrackFile(cue);
-    File track(bin ? std::fopen(bin->string().c_str(), "rb") : nullptr);
+    if (!bin)
+    {
+        return nullptr;
+    }
+    File track(core::OpenFile(*bin, "rb"));
     if (!track)
     {
         return nullptr;
     }
-    return std::make_unique<CueImage>(cue, std::move(track));
+    std::error_code ec;
+    const auto bytes = std::filesystem::file_size(*bin, ec);
+    const std::uint32_t total_sectors =
+        ec ? 0U : static_cast<std::uint32_t>(bytes / kRawSectorSize);
+    return std::make_unique<CueImage>(cue, std::move(track), total_sectors);
 }
 
 }

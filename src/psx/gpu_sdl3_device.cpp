@@ -590,6 +590,12 @@ void QuitPlatform()
         ActiveGpu().window = nullptr;
         ActiveGpu().window_visible = false;
     }
+    Psyz_AudioDestroy();
+    if (ActiveGpu().d3d_compiler != nullptr)
+    {
+        SDL_UnloadObject(ActiveGpu().d3d_compiler);
+        ActiveGpu().d3d_compiler = nullptr;
+    }
     SDL_Quit();
     ActiveGpu().initialized = false;
     ActiveGpu().init_ok = false;
@@ -720,7 +726,9 @@ void ApplyDisplayPendingChanges()
     if (!ActiveGpu().window_visible)
     {
         SDL_ShowWindow(ActiveGpu().window);
+        SDL_SyncWindow(ActiveGpu().window);
         ActiveGpu().window_visible = true;
+        PollEvents();
     }
 }
 

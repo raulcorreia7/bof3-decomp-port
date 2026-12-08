@@ -17,6 +17,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
+    void Psyz_AudioDestroy(void);
     int Psyz_AudioIsPaused(void);
     void Psyz_AudioPause(void);
     void Psyz_AudioUnpause(void);

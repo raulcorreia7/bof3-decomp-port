@@ -13,7 +13,7 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup debug release build package run test format lint check slice soak diff doctor clean
+.PHONY: help presets setup debug release build package run test format lint check slice soak doctor clean
 
 help:
 	@echo "Build:"
@@ -37,7 +37,6 @@ help:
 	@echo "  check    Run format, build, lint, tests, and slice when BOF3_DISC is set."
 	@echo ""
 	@echo "Tools:"
-	@echo "  diff     Compare native vs retail MIPS for one function (FUNC=Name, DISC=...)."
 	@echo "  doctor   Report host tools, submodules, decomp and disc status."
 	@echo ""
 	@echo "Variables:"
@@ -122,13 +121,6 @@ slice: build
 
 soak: build
 	BUILD_DIR=$(BUILD_DIR) tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)
-
-diff: build
-	cargo build -q --release --manifest-path tools/reference/Cargo.toml --target-dir build/reference
-	$(BUILD_DIR)/src/game/bof3 --disc "$(DISC)" --headless --out build/observe/diff-$(FUNC) \
-		--diff $(FUNC):$(or $(N),1) $(if $(SEED),--seed $(SEED)) --frames $(or $(FRAMES),6000); \
-	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
-		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
 doctor:
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"

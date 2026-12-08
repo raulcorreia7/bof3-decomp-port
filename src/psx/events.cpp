@@ -45,83 +45,84 @@ extern "C"
         psx::ActiveConsole()->events.ExitCriticalSection();
     }
 
-    long OpenEvent(unsigned long desc, long spec, long mode, long (*func)())
+    std::int32_t OpenEvent(std::uint32_t desc, std::int32_t spec, std::int32_t mode,
+                           std::int32_t (*func)())
     {
-        return psx::ActiveConsole()->events.OpenEvent(static_cast<std::uint32_t>(desc),
-                                                      static_cast<std::uint32_t>(spec), mode, func);
+        return psx::ActiveConsole()->events.OpenEvent(desc, static_cast<std::uint32_t>(spec), mode,
+                                                      func);
     }
 
-    long CloseEvent(long event)
+    std::int32_t CloseEvent(std::int32_t event)
     {
         return psx::ActiveConsole()->events.CloseEvent(event);
     }
 
-    long EnableEvent(long event)
+    std::int32_t EnableEvent(std::int32_t event)
     {
         return psx::ActiveConsole()->events.EnableEvent(event);
     }
 
-    long DisableEvent(long event)
+    std::int32_t DisableEvent(std::int32_t event)
     {
         return psx::ActiveConsole()->events.DisableEvent(event);
     }
 
-    long TestEvent(long event)
+    std::int32_t TestEvent(std::int32_t event)
     {
         return psx::ActiveConsole()->events.TestEvent(event);
     }
 
-    long WaitEvent(long event)
+    std::int32_t WaitEvent(std::int32_t event)
     {
         return psx::ActiveConsole()->events.WaitEvent(event);
     }
 
-    void DeliverEvent(unsigned ev1, unsigned ev2)
+    void DeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
     {
         psx::ActiveConsole()->events.DeliverEvent(ev1, ev2);
     }
 
-    void UnDeliverEvent(unsigned ev1, unsigned ev2)
+    void UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
     {
         psx::ActiveConsole()->events.UnDeliverEvent(ev1, ev2);
     }
 
-    long SetRCnt(long spec, unsigned short target, long mode)
+    std::int32_t SetRCnt(std::int32_t spec, std::uint16_t target, std::int32_t mode)
     {
         return psx::ActiveConsole()->events.SetRCnt(spec, target, mode);
     }
 
-    long GetRCnt(long spec)
+    std::int32_t GetRCnt(std::int32_t spec)
     {
         return psx::ActiveConsole()->events.GetRCnt(spec);
     }
 
-    long ResetRCnt(long spec)
+    std::int32_t ResetRCnt(std::int32_t spec)
     {
         return psx::ActiveConsole()->events.ResetRCnt(spec);
     }
 
-    long StartRCnt(long spec)
+    std::int32_t StartRCnt(std::int32_t spec)
     {
         return psx::ActiveConsole()->events.StartRCnt(spec);
     }
 
-    long StopRCnt(long spec)
+    std::int32_t StopRCnt(std::int32_t spec)
     {
         return psx::ActiveConsole()->events.StopRCnt(spec);
     }
 
-    long ChangeClearRCnt(long t, long flag)
+    std::int32_t ChangeClearRCnt(std::int32_t t, std::int32_t flag)
     {
         return psx::ActiveConsole()->events.ChangeClearRCnt(t, flag);
     }
 
-    int VSyncCallbacks(int ch, void (*f)())
+    std::intptr_t VSyncCallbacks(int ch, void (*f)())
     {
         return psx::ActiveConsole()->events.VSyncCallbacks(ch, f);
     }
 
-    int VSyncCallback(void (*f)())
+    std::intptr_t VSyncCallback(void (*f)())
     {
         return psx::ActiveConsole()->events.VSyncCallback(f);
     }

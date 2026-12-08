@@ -95,6 +95,7 @@ public:
 
     [[nodiscard]] bool IsReading() const noexcept { return m_reading; }
 
+    [[nodiscard]] static std::size_t SnapshotSize() noexcept;
     [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> data);
 

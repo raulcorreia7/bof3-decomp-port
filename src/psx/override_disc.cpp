@@ -2,6 +2,7 @@
 
 #include "psx/disc_source.h"
 
+#include "core/fs.h"
 #include "disc_path.h"
 
 #include <algorithm>
@@ -25,7 +26,20 @@ namespace psx
 {
 namespace
 {
-constexpr std::uint32_t kOverrideLbaBase = 0x10000000U;
+constexpr std::size_t kOpenFdCacheCapacity = 8U;
+
+struct FileCloser
+{
+    void operator()(std::FILE* fp) const noexcept
+    {
+        if (fp != nullptr)
+        {
+            std::fclose(fp);
+        }
+    }
+};
+
+using FileHandle = std::unique_ptr<std::FILE, FileCloser>;
 
 struct OverrideEntry
 {
@@ -36,7 +50,6 @@ struct OverrideEntry
     std::uint32_t sector_count = 0;
     bool is_xa = false;
     std::optional<DiscFile> base_file;
-    std::uint32_t base_sectors = 0;
 };
 
 bool IsXaOverride(std::string_view disc_path, std::uint32_t byte_size)
@@ -79,29 +92,6 @@ std::map<std::string, std::filesystem::path> ScanModDirectory(const std::filesys
     return files;
 }
 
-bool ReadOverrideSectorPayload(const OverrideEntry& entry, std::uint32_t sector_index,
-                               std::span<std::uint8_t> out)
-{
-    const std::uint64_t offset = static_cast<std::uint64_t>(sector_index) * SectorUnit(entry);
-    if (offset >= entry.byte_size)
-    {
-        return false;
-    }
-    std::FILE* fp = std::fopen(entry.host_path.string().c_str(), "rb");
-    if (fp == nullptr)
-    {
-        return false;
-    }
-    bool ok = std::fseek(fp, static_cast<long>(offset), SEEK_SET) == 0;
-    if (ok)
-    {
-        const std::size_t got = std::fread(out.data(), 1U, out.size(), fp);
-        ok = got > 0U || std::feof(fp) != 0;
-    }
-    std::fclose(fp);
-    return ok;
-}
-
 class OverrideDisc final : public DiscSource
 {
 public:
@@ -109,7 +99,6 @@ public:
                  const std::map<std::string, std::filesystem::path>& files)
         : m_base(std::move(base)), m_mods_dir(std::move(mods_dir))
     {
-        std::uint32_t next_lba = kOverrideLbaBase;
         m_entries.reserve(files.size());
         for (const auto& [disc_path, host_path] : files)
         {
@@ -122,18 +111,18 @@ public:
             m_entries.push_back(OverrideEntry{
                 .disc_path = disc_path,
                 .host_path = host_path,
-                .synthetic_lba = next_lba,
+                .synthetic_lba = 0U,
                 .byte_size = size,
                 .sector_count = sectors,
                 .is_xa = xa,
                 .base_file = std::nullopt,
-                .base_sectors = 0U,
             });
             m_by_path.emplace(disc_path, m_entries.size() - 1U);
-            next_lba += sectors;
         }
         RefreshBaseBindings();
     }
+
+    ~OverrideDisc() override { CloseCachedFiles(); }
 
     std::optional<DiscFile> Find(std::string_view path) override
     {
@@ -149,7 +138,7 @@ public:
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
-        if (lba >= kOverrideLbaBase)
+        if (lba >= m_override_lba_base && lba < m_override_lba_end)
         {
             return ReadSyntheticSector(lba, raw);
         }
@@ -165,10 +154,13 @@ public:
     void BindSlotLbas(std::span<const std::uint32_t> slot_lbas) override
     {
         m_base->BindSlotLbas(slot_lbas);
+        CloseCachedFiles();
         RefreshBaseBindings();
     }
 
     [[nodiscard]] std::filesystem::path Cue() const override { return m_base->Cue(); }
+
+    [[nodiscard]] std::uint32_t TotalSectors() const override { return m_override_lba_end; }
 
     [[nodiscard]] DiscCacheStats CacheStats() const override { return m_base->CacheStats(); }
 
@@ -179,25 +171,103 @@ public:
     }
 
 private:
+    struct CachedFd
+    {
+        std::filesystem::path path;
+        FileHandle file;
+        std::uint64_t last_use = 0;
+    };
+
+    void CloseCachedFiles() noexcept
+    {
+        for (CachedFd& slot : m_fd_cache)
+        {
+            slot.file.reset();
+            slot.path.clear();
+            slot.last_use = 0;
+        }
+    }
+
+    std::FILE* AcquireFile(const std::filesystem::path& path)
+    {
+        ++m_fd_clock;
+        std::size_t victim = 0;
+        std::uint64_t oldest = m_fd_cache[0].last_use;
+        for (std::size_t i = 0; i < m_fd_cache.size(); ++i)
+        {
+            if (m_fd_cache[i].file && m_fd_cache[i].path == path)
+            {
+                m_fd_cache[i].last_use = m_fd_clock;
+                return m_fd_cache[i].file.get();
+            }
+            if (!m_fd_cache[i].file)
+            {
+                victim = i;
+                oldest = 0;
+            }
+            else if (oldest != 0 && m_fd_cache[i].last_use < oldest)
+            {
+                oldest = m_fd_cache[i].last_use;
+                victim = i;
+            }
+        }
+        FileHandle opened(core::OpenFile(path, "rb"));
+        if (!opened)
+        {
+            return nullptr;
+        }
+        m_fd_cache[victim].path = path;
+        m_fd_cache[victim].file = std::move(opened);
+        m_fd_cache[victim].last_use = m_fd_clock;
+        return m_fd_cache[victim].file.get();
+    }
+
+    bool ReadOverrideSectorPayload(const OverrideEntry& entry, std::uint32_t sector_index,
+                                   std::span<std::uint8_t> out)
+    {
+        const std::uint64_t offset = static_cast<std::uint64_t>(sector_index) * SectorUnit(entry);
+        if (offset >= entry.byte_size)
+        {
+            return false;
+        }
+        std::FILE* fp = AcquireFile(entry.host_path);
+        if (fp == nullptr)
+        {
+            return false;
+        }
+        if (!core::SeekFile(fp, static_cast<std::int64_t>(offset)))
+        {
+            return false;
+        }
+        const std::size_t got = std::fread(out.data(), 1U, out.size(), fp);
+        return got > 0U || std::feof(fp) != 0;
+    }
+
     void RefreshBaseBindings()
     {
+        std::uint32_t post_disc_lba = m_base->TotalSectors();
         for (OverrideEntry& entry : m_entries)
         {
             entry.base_file = m_base->Find(entry.disc_path);
             if (entry.base_file)
             {
-                entry.base_sectors = std::max<std::uint32_t>(
+                const std::uint32_t base_sectors = std::max<std::uint32_t>(
                     1U, (entry.base_file->size + kSectorSize - 1U) / kSectorSize);
-            }
-            else
-            {
-                entry.base_sectors = 0U;
+                post_disc_lba = std::max(post_disc_lba, entry.base_file->lba + base_sectors);
             }
         }
+        m_override_lba_base = post_disc_lba;
+        std::uint32_t next_lba = m_override_lba_base;
+        for (OverrideEntry& entry : m_entries)
+        {
+            entry.synthetic_lba = next_lba;
+            next_lba += entry.sector_count;
+        }
+        m_override_lba_end = next_lba;
     }
 
-    static bool ComposeOverrideSector(const OverrideEntry& entry, std::uint32_t rel_sector,
-                                      std::uint32_t target_lba, std::uint8_t* raw)
+    bool ComposeOverrideSector(const OverrideEntry& entry, std::uint32_t rel_sector,
+                               std::uint32_t target_lba, std::uint8_t* raw)
     {
         std::array<std::uint8_t, kXaSectorSize> payload{};
         const std::uint32_t unit = SectorUnit(entry);
@@ -209,7 +279,7 @@ private:
         return true;
     }
 
-    bool ReadSyntheticSector(std::uint32_t lba, std::uint8_t* raw) const
+    bool ReadSyntheticSector(std::uint32_t lba, std::uint8_t* raw)
     {
         const auto next =
             std::ranges::upper_bound(m_entries, lba, {}, &OverrideEntry::synthetic_lba);
@@ -231,7 +301,7 @@ private:
         for (const OverrideEntry& entry : m_entries)
         {
             if (entry.base_file && lba >= entry.base_file->lba &&
-                lba < entry.base_file->lba + entry.base_sectors)
+                lba < entry.base_file->lba + entry.sector_count)
             {
                 return &entry;
             }
@@ -243,6 +313,10 @@ private:
     std::filesystem::path m_mods_dir;
     std::vector<OverrideEntry> m_entries;
     std::map<std::string, std::size_t> m_by_path;
+    std::uint32_t m_override_lba_base = 0;
+    std::uint32_t m_override_lba_end = 0;
+    std::array<CachedFd, kOpenFdCacheCapacity> m_fd_cache{};
+    std::uint64_t m_fd_clock = 0;
 };
 
 } // namespace

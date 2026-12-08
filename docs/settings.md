@@ -14,24 +14,36 @@ internal_res = 0        # 0 = auto, 1 = native PS1, 2..8 = a multiple (--interna
 fullscreen = false      # true = borderless fullscreen (F11 / Alt+Enter)
 aspect = "display"      # display (4:3), native, or fill
 filter = "nearest"      # nearest or bilinear
+tex_3d_filter = "nearest" # nearest, bilinear, or sharp_bilinear
 dither = "auto"         # auto, off, or on
+color_24bit = false     # true = 24-bit color output instead of 15-bit PS1 RGB555
+post_shader = "off"     # off, scanlines, crt, or lcd
+flash_reduction = false # soften full-screen white flashes
 vsync = "auto"          # auto, off, or on
+metrics_hud_mode = 0    # 0 = off, 1 = compact, 2 = frametime graph, 3 = full systems (F8)
 show_fps = false        # compact top-right performance HUD pill
 debug_vram = false      # show the full 1024x512 PS1 VRAM
 
 [audio]
 volume = 1.0            # 0.0..1.0 master output volume
+music_volume = 1.0      # 0.0..1.0 music (BGM / XA) volume
+sfx_volume = 1.0        # 0.0..1.0 sound effects volume
+latency = "balanced"    # low (25 ms), balanced (35 ms), or safe (50 ms)
 muted = false           # silence all audio output
 mute_on_focus_loss = true
 pause_on_focus_loss = false
 
 [gameplay]
-fast_forward_speed = 2  # 2, 3 or 4
+fast_forward_speed = 4  # 2, 3, 4, 8, or 0 (uncapped)
 fast_forward_mode = "hold" # hold or toggle
 mute_fast_forward = true
 rewind_enabled = true
-rewind_buffer_mb = 64   # 32, 64 or 128
+rewind_buffer_mb = 64   # 32, 64, or 128
 fast_cd_load = true     # accelerate non-XA disc data reads in normal play
+glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
+turbo_confirm = false   # rapid-fire confirm button while held
+input_display = false   # on-screen controller input overlay
+suspend_on_quit = false # save a suspend state on exit and resume on next launch
 
 [window]                # written by bof3 when the window is resized
 width = 960
@@ -113,14 +125,23 @@ right-stick camera turns from the game.
 | option             | effect                                                                |
 | ------------------ | --------------------------------------------------------------------- |
 | `FILE.cue`         | the disc image (the same as `--disc`)                                 |
-| `--disc PATH`      | a `.cue` or a folder                                                  |
+| `--disc PATH`      | a `.cue` image or an extracted folder                                 |
+| `--mods PATH`      | loose-file override directory (`OverrideDisc`)                        |
 | `--config PATH`    | another settings file                                                 |
+| `--doctor`         | check disc, mods, saves, audio, and video setup and exit              |
 | `--internal-res N` | the `[video] internal_res` value; a VRAM dump and headless runs use 1 |
-| `--log-level L`    | the `[log] level` value: error, warn, info (default) or debug         |
+| `--log-level L`    | the `[log] level` value: error, warn, info (default), or debug        |
 | `-v`, `--verbose`  | one log level more; `-q`, `--quiet` one less (repeat to step again)   |
 | `--log-file PATH`  | write the log here instead of `bof3.log` in the user folder           |
 | `--list-missing`   | print the game functions with no native body                          |
 | `--load-only`      | stop after loading the executable                                     |
+
+Save card CLI:
+
+```sh
+bof3 save export <card.mcr> <out.toml> [--slot N] [--format toml|json]
+bof3 save import <card.mcr> <in.toml> [--slot N] [--format toml|json]
+```
 
 The options for runs without a window (`--headless`, `--seed`, `--frames`, `--shot` and the rest)
 are in [observe.md](observe.md).

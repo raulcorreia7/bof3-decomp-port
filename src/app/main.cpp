@@ -1,6 +1,7 @@
 #include "app/disc_prompt.h"
 #include "app/keybindings.h"
 #include "app/options.h"
+#include "app/overlay.h"
 #include "app/overlay_registry.h"
 #include "base/fs.h"
 #include "base/log.h"
@@ -8,6 +9,7 @@
 #include "game/interface.h"
 #include "psx/backend.h"
 #include "psx/disc_source.h"
+#include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/psyq_ext.h"
 
@@ -20,6 +22,7 @@
 #include "spu_log.h"
 #include "window_state.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -30,6 +33,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -67,6 +71,7 @@ struct Session
     bof3::Options options;
     bof3::Settings settings;
     std::filesystem::path settings_file;
+    std::filesystem::path save_dir;
     std::uint32_t soak_state = 0;
     std::uint16_t soak_buttons = 0;
     int soak_hold = 0;
@@ -79,10 +84,13 @@ Session* s_session = nullptr;
 
 void Shutdown(int status, const char* why)
 {
+    bof3::CloseOverlay();
+    bof3::ShutdownKernel();
     bof3::CloseInputState();
     bof3::FlushWindowState();
     bof3::CloseAudioOut();
     bof3::CloseSpuLog();
+    bof3::ShutdownPlatform();
     bof3::ReportStubs();
     bof3::ObserveWriteReport(status, why);
     bof3::Log::Close();
@@ -146,12 +154,16 @@ bof3::Pads ScriptInput(const Session& app)
     return {.port1 = bof3::SampleInputScript(app.script, app.frame, app.vsyncs)};
 }
 
-bof3::Pads AfterVBlank(const bof3::VBlankStep& step)
+bof3::Pads AfterVBlank(const bof3::VBlankStep& step, float frame_ms, float sim_ms, float gpu_ms,
+                       float present_ms, float sim_rate)
 {
     s_session->vsyncs = static_cast<long>(step.vsync);
     s_session->frame = step.frame;
     bof3::PollWindowState();
-    bof3::Pads pads{.port1 = bof3::PollInputState()};
+    const bof3::RouterOutput router = bof3::PollInputRouter();
+    bof3::OverlayAfterVBlank(router, step.presented, frame_ms, sim_ms, gpu_ms, present_ms,
+                             sim_rate);
+    bof3::Pads pads{.port1 = router.game_pad};
     bof3::AdvanceSpuLog();
     if (step.presented)
     {
@@ -344,17 +356,19 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(Session& app, const std::filesystem::
     std::optional<std::filesystem::path> picked;
     if (!disc && Windowed(app.options))
     {
-        bof3::AskForDisc(problem,
-                         [&](const std::filesystem::path& path)
-                         {
-                             std::string why;
-                             disc = OpenChosen(path, game, why);
-                             if (disc)
-                             {
-                                 picked = path;
-                             }
-                             return why;
-                         });
+        bof3::AskForDisc(
+            problem,
+            [&](const std::filesystem::path& path)
+            {
+                std::string why;
+                disc = OpenChosen(path, game, why);
+                if (disc)
+                {
+                    picked = path;
+                }
+                return why;
+            },
+            app.settings_file, &app.settings);
     }
     if (!disc)
     {
@@ -369,7 +383,7 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(Session& app, const std::filesystem::
     return disc;
 }
 
-bool PrepareToRun(Session& app, const bof3::Machine& machine)
+bool PrepareToRun(Session& app, bof3::Machine& machine, bof3::DiscSource& disc)
 {
     if (!bof3::ArmDiffCapture(app.options, bof3::Machine::Functions(), machine.Images()))
     {
@@ -382,6 +396,14 @@ bool PrepareToRun(Session& app, const bof3::Machine& machine)
                                  app.settings.window_height);
         bof3::InstallInputState(app.settings_file);
         bof3::InitAudio();
+        bof3::InstallOverlay(bof3::OverlayConfig{
+            .machine = &machine,
+            .disc = &disc,
+            .settings = &app.settings,
+            .settings_file = app.settings_file,
+            .save_dir = app.save_dir,
+            .internal_res_locked = app.options.internal_res_given,
+        });
     }
     if (!app.options.audio_out.empty() && !bof3::OpenAudioOut(app.options.audio_out))
     {
@@ -412,18 +434,56 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
-void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point started)
+bof3::VBlankStep StepBatch(bof3::Machine& machine, const bof3::Pads& pads, unsigned substeps)
 {
-    bof3::Pads pads;
-    bool first_frame = true;
-    for (;;)
+    bof3::VBlankStep step{};
+    bool any_presented = false;
+    for (unsigned s = 0; s < substeps; ++s)
     {
-        const bof3::VBlankStep step = machine.StepVBlank(pads);
+        step = machine.StepVBlank(pads, (s + 1U) == substeps);
+        any_presented = any_presented || step.presented;
         if (!step.running)
         {
             break;
         }
-        pads = AfterVBlank(step);
+    }
+    step.presented = any_presented;
+    return step;
+}
+
+void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point started)
+{
+    constexpr float kMsPerSec = 1000.0F;
+    bof3::Pads pads;
+    bool first_frame = true;
+    auto prev_frame_tp = std::chrono::steady_clock::now();
+    while (!bof3::QuitRequested())
+    {
+        if (bof3::OverlayIsPaused())
+        {
+            bof3::StepOverlayPaused();
+            prev_frame_tp = std::chrono::steady_clock::now();
+            continue;
+        }
+        const unsigned substeps = bof3::OverlayFastForwardSteps();
+        const auto sim_start = std::chrono::steady_clock::now();
+        const bof3::VBlankStep step = StepBatch(machine, pads, substeps);
+        if (!step.running)
+        {
+            break;
+        }
+        const auto after_tp = std::chrono::steady_clock::now();
+        const auto total_ms = static_cast<float>(
+            std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
+        const auto step_ms = static_cast<float>(
+            std::chrono::duration<double, std::milli>(after_tp - sim_start).count());
+        prev_frame_tp = after_tp;
+        const auto gpu_ms = static_cast<float>(bof3::GetVideoStats().draw_time_ms);
+        const float present_ms = std::max(0.0F, total_ms - gpu_ms);
+        const float sim_ms = std::max(0.0F, step_ms - present_ms);
+        const float sim_rate =
+            total_ms > 0.0F ? (static_cast<float>(substeps) * kMsPerSec / total_ms) : 0.0F;
+        pads = AfterVBlank(step, total_ms, sim_ms, gpu_ms, present_ms, sim_rate);
         if (first_frame && step.presented)
         {
             first_frame = false;
@@ -432,6 +492,41 @@ void RunGame(bof3::Machine& machine, std::chrono::steady_clock::time_point start
                             std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
         }
     }
+}
+
+int RunSession(Session& app, std::chrono::steady_clock::time_point started)
+{
+    const auto settings_dir = bof3::SettingsDir();
+    app.save_dir = bof3::ResolveSaveDir(settings_dir, !Windowed(app.options));
+    bof3::ConfigureMemCards(app.save_dir);
+    const auto disc = OpenDisc(app, settings_dir);
+    if (!disc)
+    {
+        return kUsageExitCode;
+    }
+    const auto machine = bof3::Machine::Boot(*disc, Shutdown);
+    if (!machine)
+    {
+        Fatal(app,
+              "The game could not start. Start bof3 again; if it keeps failing, check that the "
+              "disc is intact.");
+        return 1;
+    }
+    ReportMissingBodies(machine->Images(), app.options.list_missing);
+    if (app.options.load_only || app.options.list_missing)
+    {
+        return 0;
+    }
+    if (!PrepareToRun(app, *machine, *disc))
+    {
+        Fatal(app,
+              "The game could not set up its window or sound. Close other programs that use them "
+              "and start bof3 again.");
+        return 1;
+    }
+    RunGame(*machine, started);
+    Shutdown(0, "the game returned");
+    return 0;
 }
 
 }
@@ -454,37 +549,5 @@ int main(int argc, char** argv)
     }
     bof3::InstallSdlLog();
     bof3::ObserveStart(s_app.options, bof3::generated::kProgramImages);
-
-    const auto settings_dir = bof3::SettingsDir();
-    bof3::ConfigureMemCards(bof3::ResolveSaveDir(settings_dir, !Windowed(s_app.options)));
-    const auto disc = OpenDisc(s_app, settings_dir);
-    if (!disc)
-    {
-        return kUsageExitCode;
-    }
-    const auto machine = bof3::Machine::Boot(*disc, Shutdown);
-    if (!machine)
-    {
-        Fatal(s_app,
-              "The game could not start. Start bof3 again; if it keeps failing, check that the "
-              "disc is intact.");
-        return 1;
-    }
-
-    ReportMissingBodies(machine->Images(), s_app.options.list_missing);
-    if (s_app.options.load_only || s_app.options.list_missing)
-    {
-        return 0;
-    }
-    if (!PrepareToRun(s_app, *machine))
-    {
-        Fatal(s_app,
-              "The game could not set up its window or sound. Close other programs that use them "
-              "and start bof3 again.");
-        return 1;
-    }
-
-    RunGame(*machine, started);
-    Shutdown(0, "the game returned");
-    return 0;
+    return RunSession(s_app, started);
 }

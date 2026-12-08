@@ -2,12 +2,15 @@
 #include "app/keybindings.h"
 #include "app/options.h"
 #include "app/overlay_registry.h"
+#include "app/save_states.h"
+#include "base/endian.h"
 #include "base/log.h"
 #include "base/platform.h"
 #include "game/images.h"
 #include "psx/address_space.h"
 #include "psx/call_hooks.h"
 #include "psx/psx_exe.h"
+#include "psx/snapshot.h"
 #if BOF3_PTR32
 #include "app/call_redirect.h"
 #include "psx/memory.h"
@@ -22,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -383,6 +387,50 @@ void CheckCommandLine()
     CheckObserveOptions();
 }
 
+void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base, Keybindings& kept)
+{
+    Settings extended = base;
+    extended.fullscreen = true;
+    extended.aspect_mode = 2;
+    extended.linear_filter = true;
+    extended.dither_mode = 2;
+    extended.vsync_mode = 1;
+    extended.show_fps = true;
+    extended.volume = 0.65F;
+    extended.muted = true;
+    extended.mute_on_focus_loss = false;
+    extended.pause_on_focus_loss = true;
+    extended.fast_forward_speed = 4;
+    extended.fast_forward_toggle = true;
+    extended.mute_fast_forward = false;
+    extended.rewind_enabled = false;
+    extended.rewind_buffer_mb = 128;
+    CHECK(SaveSettings(file, extended));
+    const Settings roundtrip = ReadSettings(file);
+    CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
+          roundtrip.fullscreen && roundtrip.aspect_mode == 2 && roundtrip.linear_filter &&
+          roundtrip.dither_mode == 2 && roundtrip.vsync_mode == 1 && roundtrip.show_fps);
+    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted &&
+          !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
+    CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
+          !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled &&
+          roundtrip.rewind_buffer_mb == 128);
+
+    kept.keys[static_cast<std::size_t>(InputAction::FastForward)] = {"LShift"};
+    kept.pad[static_cast<std::size_t>(InputAction::QuickSave)] = {"guide+north"};
+    kept.sticks.left_deadzone = 0.30F;
+    CHECK(SaveKeybindingsFile(file, kept));
+    Keybindings reloaded_kb;
+    std::string error;
+    CHECK(LoadKeybindingsFile(file, reloaded_kb, error));
+    CHECK(reloaded_kb.keys[static_cast<std::size_t>(InputAction::FastForward)] ==
+          std::vector<std::string>{"LShift"});
+    CHECK(reloaded_kb.pad[static_cast<std::size_t>(InputAction::QuickSave)] ==
+          std::vector<std::string>{"guide+north"});
+    CHECK(std::abs(reloaded_kb.sticks.left_deadzone - 0.30F) < 0.01F);
+    CHECK(ReadSettings(file).disc == "/discs/updated");
+}
+
 void CheckSettingsFile()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -420,7 +468,87 @@ void CheckSettingsFile()
     std::string error;
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
     CHECK(kept.keys[static_cast<std::size_t>(PadButton::Cross)] == std::vector<std::string>{"J"});
+    CheckExtendedSettingsAndRebinds(folder / "good.toml", updated, kept);
     fs::remove_all(folder);
+}
+
+void CheckRewindScrub()
+{
+    RewindBuffer rewind(RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
+    std::vector<std::uint8_t> state(64U, 0U);
+    for (std::uint64_t i = 0; i < 6U; ++i)
+    {
+        state[0] = static_cast<std::uint8_t>(i + 1U);
+        CHECK(rewind.Push(i * 15U, state));
+    }
+    std::uint64_t vs = 0;
+    std::vector<std::uint8_t> out_state;
+    CHECK(rewind.PeekAt(2U, vs, out_state) && vs == 30U && out_state[0] == 3U);
+    CHECK(rewind.PeekAt(5U, vs, out_state) && vs == 75U && out_state[0] == 6U);
+    rewind.TruncateTo(3U);
+    CHECK(rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U);
+}
+
+void CheckCorruptSaveSlot(const fs::path& slot1)
+{
+    std::vector<std::uint8_t> raw;
+    {
+        std::ifstream in(slot1, std::ios::binary);
+        raw.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    raw.back() ^= 0x5AU;
+    {
+        std::ofstream out(slot1, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(raw.data()),
+                  static_cast<std::streamsize>(raw.size()));
+    }
+    SnapshotArchive loaded;
+    std::string err;
+    const SaveSlotSummary corrupt = InspectSaveSlotFile(slot1, 1);
+    CHECK(corrupt.occupied && corrupt.corrupted);
+    CHECK(ReadSaveSlotArchive(slot1, loaded, err) == SnapshotError::CrcMismatch);
+    CHECK(DeleteSaveSlotFile(slot1));
+    CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
+}
+
+void CheckSaveStateSlotsAndRewind()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-states-" + std::to_string(stamp));
+    fs::create_directories(folder);
+
+    const fs::path slot1 = SaveStatePath(folder, 1);
+    CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
+
+    const std::array<std::uint8_t, 12> src_rgb = {
+        255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0,
+    };
+    const std::vector<std::uint8_t> thumb = DownscaleRgb24(src_rgb, 2, 2, 2, 2);
+    CHECK(thumb.size() == 12U);
+
+    std::vector<std::uint8_t> meta(32U + thumb.size(), 0U);
+    WriteInt<std::uint32_t, false>(meta.data() + 12U, 420U);
+    WriteInt<std::uint64_t, false>(meta.data() + 16U, 1700000000ULL);
+    WriteInt<std::uint32_t, false>(meta.data() + 24U, 2U);
+    WriteInt<std::uint32_t, false>(meta.data() + 28U, 2U);
+    std::memcpy(meta.data() + 32U, thumb.data(), thumb.size());
+
+    SnapshotArchive archive(999U);
+    CHECK(archive.AddChunk(kChunkMeta, meta) == SnapshotError::Ok);
+    std::string err;
+    CHECK(WriteSaveSlotArchive(slot1, archive, err) == SnapshotError::Ok);
+
+    const SaveSlotSummary summary = InspectSaveSlotFile(slot1, 1);
+    CHECK(summary.occupied && !summary.corrupted && summary.frame == 420U &&
+          summary.timestamp_sec == 1700000000LL && summary.thumb_w == 2U && summary.thumb_h == 2U &&
+          summary.thumb_rgb == thumb);
+
+    SnapshotArchive loaded;
+    CHECK(ReadSaveSlotArchive(slot1, loaded, err) == SnapshotError::Ok);
+    CHECK(loaded.Header().vsync_count == 999U);
+    CheckCorruptSaveSlot(slot1);
+    fs::remove_all(folder);
+    CheckRewindScrub();
 }
 
 std::vector<std::string> ReadLines(const fs::path& file, std::size_t mask)
@@ -687,6 +815,7 @@ void TestOptions()
     CheckControlsDocMatchesRegistry();
     CheckLog();
     CheckDiscSentence();
+    CheckSaveStateSlotsAndRewind();
 }
 
 }

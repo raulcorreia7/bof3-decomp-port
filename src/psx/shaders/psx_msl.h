@@ -48,9 +48,8 @@ vertex VsOut main0(VsIn in [[stage_in]], constant VertexUbo& ubo [[buffer(0)]])
 {
     VsOut out;
     uint texWord = in.tc.y;
-    float2 shift = (texWord & 0x2000u) != 0u ? ubo.halfPixel : float2(0.0);
-    float x = ((float(in.pos.x) + ubo.drawOffset.x + shift.x) / (ubo.targetSize.x * 0.5)) - 1.0;
-    float y = ((float(in.pos.y) + ubo.drawOffset.y + shift.y) / (ubo.targetSize.y * 0.5)) - 1.0;
+    float x = ((float(in.pos.x) + ubo.drawOffset.x) / (ubo.targetSize.x * 0.5)) - 1.0;
+    float y = ((float(in.pos.y) + ubo.drawOffset.y) / (ubo.targetSize.y * 0.5)) - 1.0;
     out.position = float4(x, -y, 0.0, 1.0);
 
     out.vertexColor = in.color;
@@ -147,7 +146,7 @@ inline uint2 wrapVram(int2 pos)
 
 inline uint2 resolveTexel(PsIn in)
 {
-    int2 snapped = clamp(int2(floor(in.rawUV + float2(1.0 / 512.0))), in.uvBounds.xy, in.uvBounds.zw);
+    int2 snapped = clamp(int2(floor(in.rawUV + float2(1.0 / 65536.0))), in.uvBounds.xy, in.uvBounds.zw);
     uint2 wrapped = uint2(snapped) & 255u;
     return (wrapped & in.texWindow.xy) | in.texWindow.zw;
 }

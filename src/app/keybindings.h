@@ -58,7 +58,17 @@ enum class InputAction : std::size_t
     Menu = 16,
     Help = 17,
     Radial = 18,
-    Count = 19,
+    FastForward = 19,
+    QuickSave = 20,
+    QuickLoad = 21,
+    PrevSlot = 22,
+    NextSlot = 23,
+    Rewind = 24,
+    Fullscreen = 25,
+    Screenshot = 26,
+    Pause = 27,
+    SoftReset = 28,
+    Count = 29,
 };
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
@@ -165,6 +175,7 @@ struct RouterOutput
 {
     std::uint16_t game_pad = 0;
     std::uint32_t overlay_actions = 0;
+    std::uint32_t shell_active = 0;
     std::uint32_t shell_triggers = 0;
     bool radial_held = false;
 };
@@ -276,6 +287,8 @@ struct InputScript
 
 [[nodiscard]] PadToken ParsePadToken(std::string_view name);
 
+[[nodiscard]] std::string_view PadTokenName(PadToken token);
+
 [[nodiscard]] bool ParsePadChord(std::string_view spec, PadChord& out);
 
 [[nodiscard]] std::string FormatControlsMarkdown();
@@ -283,6 +296,8 @@ struct InputScript
 bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string& error);
 
 bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, std::string& error);
+
+bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& bindings);
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
 

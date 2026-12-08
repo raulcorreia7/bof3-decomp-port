@@ -7,3 +7,6 @@
 [submodule "third_party/minicoro"]
 	path = third_party/minicoro
 	url = https://github.com/edubart/minicoro
+[submodule "third_party/imgui"]
+	path = third_party/imgui
+	url = https://github.com/ocornut/imgui.git

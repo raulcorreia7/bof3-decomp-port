@@ -25,6 +25,8 @@ void SetProgramRunner(ProgramRunner runner);
 
 bool StartGame(void (*entry)());
 
+void ShutdownKernel();
+
 bool ResumeGame();
 
 void YieldAtVSync();

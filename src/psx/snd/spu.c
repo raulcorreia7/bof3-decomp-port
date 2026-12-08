@@ -39,9 +39,89 @@ static struct {
     short cd_ring[CD_RING_FRAMES * N_CHANNELS];
     unsigned cd_ring_read;
     unsigned cd_ring_count; // number of valid frames in ring
+    int last_cd_l;
+    int last_cd_r;
 
     u8 initialized;
 } spu;
+
+typedef struct {
+    u8 ram[PSYZ_SPU_RAM_SIZE];
+    unsigned transfer_addr;
+    u16 capture_pos;
+    unsigned ticks;
+    unsigned reverb_cur;
+    int reverb_in[64][2];
+    short reverb_out[2][32];
+    unsigned reverb_ticks[2];
+    VoiceState voice[PSYZ_SPU_NUM_VOICES];
+    SPU_RXX rxx;
+    int last_cd_l;
+    int last_cd_r;
+} SpuSnapshotPod;
+
+size_t Psyz_SpuSnapshotSize(void) { return sizeof(SpuSnapshotPod); }
+
+int Psyz_SpuCaptureSnapshot(void* dst, size_t size) {
+    if (!spu.initialized || dst == NULL || size != sizeof(SpuSnapshotPod)) {
+        return 0;
+    }
+    SpuSnapshotPod snap;
+    memset(&snap, 0, sizeof(snap));
+    memcpy(snap.ram, spu.ram, sizeof(snap.ram));
+    snap.transfer_addr = spu.transfer_addr;
+    snap.capture_pos = spu.capture_pos;
+    snap.ticks = spu.ticks;
+    snap.reverb_cur = spu.reverb_cur;
+    memcpy(snap.reverb_in, spu.reverb_in, sizeof(snap.reverb_in));
+    memcpy(snap.reverb_out, spu.reverb_out, sizeof(snap.reverb_out));
+    memcpy(snap.reverb_ticks, spu.reverb_ticks, sizeof(snap.reverb_ticks));
+    memcpy(snap.voice, spu.voice, sizeof(snap.voice));
+    memcpy(&snap.rxx, (const void*)&_spu_RXX->rxx, sizeof(snap.rxx));
+    snap.last_cd_l = spu.last_cd_l;
+    snap.last_cd_r = spu.last_cd_r;
+    memcpy(dst, &snap, sizeof(snap));
+    return 1;
+}
+
+int Psyz_SpuRestoreSnapshot(const void* src, size_t size) {
+    if (src == NULL || size != sizeof(SpuSnapshotPod)) {
+        return 0;
+    }
+    SpuSnapshotPod snap;
+    memcpy(&snap, src, sizeof(snap));
+    if (!spu.initialized) {
+        Psyz_SpuInit();
+    }
+    memcpy(spu.ram, snap.ram, sizeof(spu.ram));
+    spu.transfer_addr = snap.transfer_addr & (PSYZ_SPU_RAM_SIZE - 1);
+    spu.capture_pos = snap.capture_pos & 0x3FFu;
+    spu.ticks = snap.ticks;
+    spu.reverb_cur = snap.reverb_cur & 63u;
+    memcpy(spu.reverb_in, snap.reverb_in, sizeof(spu.reverb_in));
+    memcpy(spu.reverb_out, snap.reverb_out, sizeof(spu.reverb_out));
+    memcpy(spu.reverb_ticks, snap.reverb_ticks, sizeof(spu.reverb_ticks));
+    memcpy(spu.voice, snap.voice, sizeof(spu.voice));
+    memcpy((void*)&_spu_RXX->rxx, &snap.rxx, sizeof(snap.rxx));
+    spu.cd_ring_read = 0;
+    spu.cd_ring_count = 0;
+    spu.last_cd_l = snap.last_cd_l;
+    spu.last_cd_r = snap.last_cd_r;
+    return 1;
+}
+
+unsigned Psyz_SpuActiveVoiceCount(void) {
+    if (!spu.initialized) {
+        return 0;
+    }
+    unsigned active = 0;
+    for (int v = 0; v < PSYZ_SPU_NUM_VOICES; v++) {
+        if (spu.voice[v].active) {
+            active++;
+        }
+    }
+    return active;
+}
 
 u8* Psyz_SpuGetRam(void) { return spu.ram; }
 
@@ -54,6 +134,14 @@ void Psyz_SpuInit(void) {
     if (spu.initialized)
         return;
     memset(&spu, 0, sizeof(spu));
+    // Authentic PS1 BIOS boot defaults so early CD/XA playback (e.g. Capcom logo
+    // before SND_Init) is audible from frame 0.
+    _spu_RXX->rxx.spucnt = SPU_CTRL_MASK_SPU_ENABLE | SPU_CTRL_MASK_MUTE_SPU |
+                           SPU_CTRL_MASK_CD_AUDIO_ENABLE;
+    _spu_RXX->rxx.main_vol.left = 0x3FFF;
+    _spu_RXX->rxx.main_vol.right = 0x3FFF;
+    _spu_RXX->rxx.cd_vol.left = 0x7FFF;
+    _spu_RXX->rxx.cd_vol.right = 0x7FFF;
     spu.initialized = 1;
     INFOF("SPU emulation initialized");
 }
@@ -338,13 +426,22 @@ static void spu_tick(short* out) {
         spu.cd_ring_count += got;
     }
 
-    // Read one stereo frame from CD ring buffer
+    // Read one stereo frame from CD ring buffer, decaying smoothly on underrun/stop
     int cd_left = 0, cd_right = 0;
     if (spu.cd_ring_count > 0) {
         cd_left = spu.cd_ring[spu.cd_ring_read * 2];
         cd_right = spu.cd_ring[spu.cd_ring_read * 2 + 1];
         spu.cd_ring_read = (spu.cd_ring_read + 1) & CD_RING_MASK;
         spu.cd_ring_count--;
+        spu.last_cd_l = cd_left;
+        spu.last_cd_r = cd_right;
+    } else {
+        int step_l = spu.last_cd_l / 32;
+        int step_r = spu.last_cd_r / 32;
+        spu.last_cd_l = (step_l != 0) ? (spu.last_cd_l - step_l) : 0;
+        spu.last_cd_r = (step_r != 0) ? (spu.last_cd_r - step_r) : 0;
+        cd_left = spu.last_cd_l;
+        cd_right = spu.last_cd_r;
     }
 
     // decode+resample, scale volume by ADSR envelope, then mix voices

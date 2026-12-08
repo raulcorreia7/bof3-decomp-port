@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
+#include <vector>
 
 namespace
 {
@@ -54,6 +56,7 @@ constexpr std::uint64_t kVSyncRateDen = 1001;
 constexpr std::uint64_t kSingleSpeedSectors = 75;
 constexpr std::uint64_t kDoubleSpeedSectors = 150;
 constexpr std::uint64_t kMaxBudgetNum = 16 * kVSyncRateNum;
+constexpr std::size_t kFastLoadSectorsPerVBlank = 64U;
 constexpr std::size_t kSectorUserSize = 2048;
 constexpr std::size_t kSectorRawUserSize = 2328;
 constexpr std::size_t kSectorWholeSize = 2340;
@@ -140,6 +143,7 @@ struct CdDrive
     bool valid = false;
     bool has_header = false;
     bool consumed = false;
+    bool fast_cd_load = false;
 
     void CacheResult(const std::uint8_t* result, std::size_t size, int interrupt)
     {
@@ -366,6 +370,19 @@ int ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param, std::uin
     return 0;
 }
 
+void DeliverFastSectors()
+{
+    for (std::size_t i = 0; i < kFastLoadSectorsPerVBlank && s_drive.reading; ++i)
+    {
+        s_drive.budget_num = kVSyncRateNum;
+        if (!s_drive.StepSector())
+        {
+            return;
+        }
+    }
+    s_drive.budget_num = 0;
+}
+
 }
 
 namespace bof3
@@ -378,8 +395,23 @@ void AttachDiscDrive(DiscSource& source)
     s_drive.reading = false;
 }
 
+void SetFastCdLoad(bool enabled)
+{
+    s_drive.fast_cd_load = enabled;
+}
+
+bool FastCdLoadEnabled()
+{
+    return s_drive.fast_cd_load;
+}
+
 void DeliverCdSectors()
 {
+    if (s_drive.fast_cd_load && s_drive.reading && (CD_mode & kModeRt) == 0U)
+    {
+        DeliverFastSectors();
+        return;
+    }
     const std::uint64_t rate =
         (CD_mode & kModeSpeed) != 0 ? kDoubleSpeedSectors : kSingleSpeedSectors;
     s_drive.budget_num = std::min(s_drive.budget_num + (rate * kVSyncRateDen), kMaxBudgetNum);
@@ -570,4 +602,98 @@ extern "C"
         return 0;
     }
 }
+
 // NOLINTEND(readability-identifier-naming)
+
+namespace bof3
+{
+namespace
+{
+constexpr std::size_t kCdSnapPadBytes = 3U;
+
+struct CdSnapshotPod
+{
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    std::array<std::uint8_t, kResultBytes> last_result{};
+    std::uint32_t last_result_size = 0;
+    std::int32_t last_interrupt = kComplete;
+    std::uint32_t lba = 0;
+    std::uint32_t getsector_calls = 0;
+    std::uint64_t budget_num = 0;
+    std::int32_t cd_status = 0;
+    std::int32_t cd_status1 = 0;
+    std::int32_t cd_cbread = 0;
+    CdlLOC cd_pos{};
+    std::uint8_t cd_mode = 0;
+    std::uint8_t cd_com = 0;
+    std::uint8_t filter_file = 0;
+    std::uint8_t filter_channel = 0;
+    std::uint8_t flags = 0;
+    std::array<std::uint8_t, kCdSnapPadBytes> pad{};
+};
+
+constexpr std::uint8_t kCdFlagReading = 0x01U;
+constexpr std::uint8_t kCdFlagValid = 0x02U;
+constexpr std::uint8_t kCdFlagHasHeader = 0x04U;
+constexpr std::uint8_t kCdFlagConsumed = 0x08U;
+}
+
+std::vector<std::uint8_t> CaptureCdSnapshot()
+{
+    CdSnapshotPod pod{};
+    pod.raw = s_drive.raw;
+    pod.last_result = s_drive.last_result;
+    pod.last_result_size = static_cast<std::uint32_t>(s_drive.last_result_size);
+    pod.last_interrupt = static_cast<std::int32_t>(s_drive.last_interrupt);
+    pod.lba = s_drive.lba;
+    pod.getsector_calls = s_drive.getsector_calls;
+    pod.budget_num = s_drive.budget_num;
+    pod.cd_status = static_cast<std::int32_t>(CD_status);
+    pod.cd_status1 = static_cast<std::int32_t>(CD_status1);
+    pod.cd_cbread = static_cast<std::int32_t>(CD_cbread);
+    pod.cd_pos = CD_pos;
+    pod.cd_mode = CD_mode;
+    pod.cd_com = CD_com;
+    pod.filter_file = s_drive.filter_file;
+    pod.filter_channel = s_drive.filter_channel;
+    pod.flags = static_cast<std::uint8_t>(
+        (s_drive.reading ? kCdFlagReading : 0U) | (s_drive.valid ? kCdFlagValid : 0U) |
+        (s_drive.has_header ? kCdFlagHasHeader : 0U) | (s_drive.consumed ? kCdFlagConsumed : 0U));
+    std::vector<std::uint8_t> out(sizeof(pod));
+    std::memcpy(out.data(), &pod, sizeof(pod));
+    return out;
+}
+
+bool RestoreCdSnapshot(std::span<const std::uint8_t> data)
+{
+    if (data.size() != sizeof(CdSnapshotPod))
+    {
+        return false;
+    }
+    CdSnapshotPod pod{};
+    std::memcpy(&pod, data.data(), sizeof(pod));
+    s_drive.raw = pod.raw;
+    s_drive.last_result = pod.last_result;
+    s_drive.last_result_size = std::min<std::size_t>(pod.last_result_size, kResultBytes);
+    s_drive.last_interrupt = static_cast<int>(pod.last_interrupt);
+    s_drive.lba = pod.lba;
+    s_drive.getsector_calls = pod.getsector_calls;
+    s_drive.budget_num = pod.budget_num;
+    CD_status = static_cast<int>(pod.cd_status);
+    CD_status1 = static_cast<int>(pod.cd_status1);
+    CD_cbread = static_cast<int>(pod.cd_cbread);
+    CD_pos = pod.cd_pos;
+    CD_mode = pod.cd_mode;
+    CD_com = pod.cd_com;
+    s_drive.filter_file = pod.filter_file;
+    s_drive.filter_channel = pod.filter_channel;
+    s_drive.reading = (pod.flags & kCdFlagReading) != 0U;
+    s_drive.valid = (pod.flags & kCdFlagValid) != 0U;
+    s_drive.has_header = (pod.flags & kCdFlagHasHeader) != 0U;
+    s_drive.consumed = (pod.flags & kCdFlagConsumed) != 0U;
+    XaReset();
+    Psyz_SpuFlushCdRing();
+    return true;
+}
+
+}

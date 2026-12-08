@@ -263,6 +263,14 @@ SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)
 {
 }
 
+void SnapshotWriter::Reset(std::uint64_t vsync_count, std::uint32_t flags)
+{
+    m_vsync_count = vsync_count;
+    m_flags = flags;
+    m_chunk_ids.clear();
+    m_payload.clear();
+}
+
 SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                        std::uint32_t chunk_version)
 {
@@ -296,9 +304,9 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
     return SnapshotError::Ok;
 }
 
-std::vector<std::uint8_t> SnapshotWriter::Finish() const
+void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
 {
-    std::vector<std::uint8_t> out;
+    out.clear();
     out.reserve(kSnapshotHeaderSize + m_payload.size());
     for (const char ch : kSnapshotMagic)
     {
@@ -310,6 +318,12 @@ std::vector<std::uint8_t> SnapshotWriter::Finish() const
     AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
     AppendLe<std::uint32_t>(out, ComputeCrc32(m_payload));
     out.insert(out.end(), m_payload.begin(), m_payload.end());
+}
+
+std::vector<std::uint8_t> SnapshotWriter::Finish() const
+{
+    std::vector<std::uint8_t> out;
+    FinishInto(out);
     return out;
 }
 
@@ -660,6 +674,87 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         (void)XorRleApplyInPlace(m_latest, popped.delta);
     }
     return true;
+}
+
+bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
+                          std::vector<std::uint8_t>& out_bytes) const
+{
+    if (index >= m_frame_count)
+    {
+        return false;
+    }
+    const Gop* target_gop = nullptr;
+    std::size_t local = 0;
+    std::size_t cursor = 0;
+    for (const Gop& gop : m_gops)
+    {
+        const std::size_t gop_frames = 1U + gop.deltas.size();
+        if (index < cursor + gop_frames)
+        {
+            target_gop = &gop;
+            local = index - cursor;
+            break;
+        }
+        cursor += gop_frames;
+    }
+    if (target_gop == nullptr)
+    {
+        return false;
+    }
+    out_bytes = target_gop->keyframe;
+    if (local == 0U)
+    {
+        out_vsync = target_gop->keyframe_vsync;
+        return true;
+    }
+    for (std::size_t i = 0; i < local; ++i)
+    {
+        if (!XorRleApplyInPlace(out_bytes, target_gop->deltas[i].delta))
+        {
+            out_bytes.clear();
+            return false;
+        }
+    }
+    out_vsync = target_gop->deltas[local - 1U].vsync;
+    return true;
+}
+
+std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const
+{
+    if (index >= m_frame_count)
+    {
+        return std::nullopt;
+    }
+    std::size_t cursor = 0;
+    for (const Gop& gop : m_gops)
+    {
+        const std::size_t gop_frames = 1U + gop.deltas.size();
+        if (index < cursor + gop_frames)
+        {
+            const std::size_t local = index - cursor;
+            return local == 0U ? gop.keyframe_vsync : gop.deltas[local - 1U].vsync;
+        }
+        cursor += gop_frames;
+    }
+    return std::nullopt;
+}
+
+void RewindBuffer::TruncateTo(std::size_t keep_count)
+{
+    if (keep_count >= m_frame_count)
+    {
+        return;
+    }
+    if (keep_count == 0U)
+    {
+        Clear();
+        return;
+    }
+    std::uint64_t dummy_vsync = 0;
+    std::vector<std::uint8_t> dummy_bytes;
+    while (m_frame_count > keep_count && Pop(dummy_vsync, dummy_bytes))
+    {
+    }
 }
 
 }

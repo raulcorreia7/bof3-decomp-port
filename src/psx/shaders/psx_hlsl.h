@@ -45,9 +45,8 @@ VsOut main(VsIn input)
 {
     VsOut o;
     uint texWord = input.tc.y;
-    float2 shift = (texWord & 0x2000u) != 0u ? halfPixel : float2(0.0, 0.0);
-    float x = ((float(input.pos.x) + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
-    float y = ((float(input.pos.y) + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
+    float x = ((float(input.pos.x) + drawOffset.x) / (targetSize.x * 0.5)) - 1.0;
+    float y = ((float(input.pos.y) + drawOffset.y) / (targetSize.y * 0.5)) - 1.0;
     o.position = float4(x, -y, 0.0, 1.0);
 
     o.vertexColor = input.color;
@@ -146,7 +145,7 @@ int2 wrapVram(int2 pos)
 
 uint2 resolveTexel(PsIn input)
 {
-    int2 snapped = clamp(int2(floor(input.rawUV + float2(1.0 / 512.0, 1.0 / 512.0))),
+    int2 snapped = clamp(int2(floor(input.rawUV + float2(1.0 / 65536.0, 1.0 / 65536.0))),
                          input.uvBounds.xy, input.uvBounds.zw);
     uint2 wrapped = uint2(snapped) & 255u;
     return (wrapped & input.texWindow.xy) | input.texWindow.zw;

@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C"
@@ -19,6 +20,9 @@ extern "C"
     int VSyncCallbacks(int ch, void (*f)());
     int GetVideoMode(void);
     void Psyz_SpuFlushCdRing(void);
+    std::size_t Psyz_SpuSnapshotSize(void);
+    int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size);
+    int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size);
     void __real_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
     void __wrap_Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
 }
@@ -72,6 +76,23 @@ void FlushSpuCdRing()
     Psyz_SpuFlushCdRing();
 }
 
+bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
+{
+    const std::size_t size = Psyz_SpuSnapshotSize();
+    spu_out.resize(size);
+    if (Psyz_SpuCaptureSnapshot(spu_out.data(), spu_out.size()) == 0)
+    {
+        spu_out.clear();
+        return false;
+    }
+    return true;
+}
+
+bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
+{
+    return Psyz_SpuRestoreSnapshot(spu_in.data(), spu_in.size()) != 0;
+}
+
 bool IsPalVideoMode()
 {
     return GetVideoMode() != 0;
@@ -85,6 +106,11 @@ void PresentVBlank()
 void SetInternalResolution(std::uint32_t scale)
 {
     Psyz_VideoSetInternalResolution(scale);
+}
+
+std::uint32_t GetInternalResolution()
+{
+    return Psyz_VideoGetInternalResolution();
 }
 
 unsigned char* AllocVramDump(int& width, int& height)
@@ -112,9 +138,9 @@ void SetVSyncChannelCallback(int channel, void (*callback)())
     VSyncCallbacks(channel, callback);
 }
 
-void SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
+OverlayGpuInitFn SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
 {
-    Psyz_OverlayInit_SDL3GPU(callback);
+    return Psyz_OverlayInit_SDL3GPU(callback);
 }
 
 OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback)
@@ -132,9 +158,9 @@ OverlaySdlEventFn SetOverlaySdlEventCallback(OverlaySdlEventFn callback)
     return Psyz_OverlayEvent_SDL3(callback);
 }
 
-void SetOverlayDestroyCallback(OverlayDestroyFn callback)
+OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback)
 {
-    Psyz_OverlayDestroyCB(callback);
+    return Psyz_OverlayDestroyCB(callback);
 }
 
 void SetSpuWriteObserver(SpuWriteObserverFn observer)

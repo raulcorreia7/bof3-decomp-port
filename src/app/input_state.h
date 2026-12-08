@@ -13,8 +13,14 @@ void CloseInputState();
 
 void SetInputLayer(InputLayer layer);
 
-RouterOutput PollInputRouter();
+[[nodiscard]] Keybindings CurrentKeybindings();
 
-std::uint16_t PollInputState();
+void ApplyKeybindings(const Keybindings& bindings);
+
+[[nodiscard]] PadDeviceState CurrentGamepadState();
+
+[[nodiscard]] int ConnectedGamepadCount();
+
+RouterOutput PollInputRouter();
 
 }

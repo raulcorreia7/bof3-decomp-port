@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/options.h"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -19,7 +21,8 @@ std::filesystem::path ExecutableDir();
 
 std::filesystem::path SettingsDir();
 
-bool AskForDisc(std::string_view message, const DiscCheck& check);
+bool AskForDisc(std::string_view message, const DiscCheck& check,
+                const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
 
 void ShowFatal(std::string_view sentence);
 

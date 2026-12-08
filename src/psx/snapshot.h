@@ -110,6 +110,8 @@ class SnapshotWriter
 public:
     explicit SnapshotWriter(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
 
+    void Reset(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
+
     [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
                                          std::uint32_t chunk_version = 1);
 
@@ -127,6 +129,7 @@ public:
     }
 
     [[nodiscard]] std::vector<std::uint8_t> Finish() const;
+    void FinishInto(std::vector<std::uint8_t>& out) const;
 
 private:
     std::uint64_t m_vsync_count = 0;
@@ -229,6 +232,13 @@ public:
     [[nodiscard]] bool CanRewind() const { return m_frame_count > 0; }
 
     [[nodiscard]] bool Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_bytes);
+
+    [[nodiscard]] bool PeekAt(std::size_t index, std::uint64_t& out_vsync,
+                              std::vector<std::uint8_t>& out_bytes) const;
+
+    [[nodiscard]] std::optional<std::uint64_t> VSyncAt(std::size_t index) const;
+
+    void TruncateTo(std::size_t keep_count);
 
     [[nodiscard]] std::size_t Size() const { return m_frame_count; }
 

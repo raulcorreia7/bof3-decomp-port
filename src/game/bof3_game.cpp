@@ -1,7 +1,6 @@
 #include "game/bof3_game.h"
 
 #include "game/emi_loader.h"
-#include "game/lz77.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
@@ -57,7 +56,6 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
 {
     psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
     psx::ActiveArenas()->Reset();
-    ResetLz77Decoder();
     psx::ClearBssSlabs();
     psx::RegisterBssSlab(kSlusBss1Ps1Base, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
     psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));

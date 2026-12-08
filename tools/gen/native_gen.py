@@ -43,8 +43,7 @@ D_ADDR_RE = re.compile(r"^D_([0-9A-F]{8})$")
 GAP_ADDR_RE = re.compile(r"^s_gap_([0-9A-Fa-f]{8})$")
 FUNC_ADDR_RE = re.compile(r"^func_([0-9A-F]{8})$")
 
-# Resident decomp functions replaced by native port implementations in src/game/.
-PORT_RESIDENT_FUNCS: frozenset[str] = frozenset({"LZ77_DecodeBegin", "LZ77_DecodeStep"})
+PORT_RESIDENT_FUNCS: frozenset[str] = frozenset()
 
 WINDOW_SLOT_BYTES = 0x400
 _AREA_LOAD_BASE = 0x801F2C00
@@ -2049,10 +2048,37 @@ def _validate_grown_globals_coverage(
         )
 
 
-def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
-    """Map a PS1 BSS/arena address to (base_symbol, offset)."""
+def _grown_globals_for_manifest(manifest: dict | None) -> list[tuple[int, int, str, str]]:
+    if manifest is None:
+        return list(GROWN_GLOBALS)
+    names = {str(g.get("name", "")) for g in manifest.get("grown_globals", [])}
+    out: list[tuple[int, int, str, str]] = []
+    for addr, size, cname, decl in GROWN_GLOBALS:
+        if cname == "g_ActorPool" and "g_Actors" in names:
+            out.append((addr, size, "g_Actors", "Actor g_Actors[34];"))
+            continue
+        if cname == "g_BattleEnemyBattlers" and "g_BattleEventSlots" in names:
+            out.append(
+                (
+                    0x801EB630,
+                    8 * 0x118,
+                    "g_BattleEnemyBattlers",
+                    "EnemyBattler g_BattleEnemyBattlers[8];",
+                )
+            )
+            continue
+        out.append((addr, size, cname, decl))
+    return out
+
+
+def _resolve_bss_target(addr: int, use_g_actors: bool = False) -> tuple[str, int | str] | None:
     if addr in GROWN_SUBFIELD_MAP:
-        return GROWN_SUBFIELD_MAP[addr]
+        base, off = GROWN_SUBFIELD_MAP[addr]
+        if use_g_actors and base == "g_ActorPool":
+            base = "g_Actors"
+            if isinstance(off, str):
+                off = off.replace("offsetof(ActorPool, split.party)", "(30u * sizeof(Actor))")
+        return (base, off)
     # Check if addr falls inside ScrollActor before 0x80143F94 (all offsets < 0x4C are identical!)
     if 0x80143F48 <= addr < 0x80143F94:
         return ("g_ScrollActor", addr - 0x80143F48)
@@ -2083,24 +2109,33 @@ def _resolve_bss_target(addr: int) -> tuple[str, int | str] | None:
     return None
 
 
-def _scan_spelled_symbols(decomp: Path) -> tuple[dict[str, int], dict[str, int]]:
-    manifest = load_manifest(decomp)
+def _load_manifest_spelled_symbols(
+    manifest: dict | None,
+) -> tuple[dict[str, int], dict[str, int]]:
     d_syms: dict[str, int] = {}
     f_syms: dict[str, int] = {}
-    if manifest is not None and "addr_data_symbols" in manifest:
-        raw_ads = manifest["addr_data_symbols"]
-        if isinstance(raw_ads, dict):
-            for name, addr in raw_ads.items():
-                d_syms[str(name)] = int(addr)
-        else:
-            for row in raw_ads:
-                if len(row) >= 2:
-                    d_syms[str(row[1])] = int(row[0])
-        for img in manifest.get("images", []):
-            for row in img.get("imports", []):
-                if len(row) >= 2 and FUNC_ADDR_RE.match(str(row[1])):
-                    f_syms[str(row[1])] = int(row[0])
+    if manifest is None or "addr_data_symbols" not in manifest:
         return d_syms, f_syms
+    raw_ads = manifest["addr_data_symbols"]
+    if isinstance(raw_ads, dict):
+        for name, addr in raw_ads.items():
+            d_syms[str(name)] = int(addr)
+    else:
+        for row in raw_ads:
+            if len(row) >= 2:
+                d_syms[str(row[1])] = int(row[0])
+    for row in manifest.get("code_trampolines", []):
+        if len(row) >= 2 and FUNC_ADDR_RE.match(str(row[1])):
+            f_syms[str(row[1])] = int(row[0])
+    for img in manifest.get("images", []):
+        for row in img.get("imports", []):
+            if len(row) >= 2 and FUNC_ADDR_RE.match(str(row[1])):
+                f_syms[str(row[1])] = int(row[0])
+    return d_syms, f_syms
+
+
+def _scan_spelled_symbols(decomp: Path) -> tuple[dict[str, int], dict[str, int]]:
+    d_syms, f_syms = _load_manifest_spelled_symbols(load_manifest(decomp))
     f_re = re.compile(r"\bfunc_([0-9A-F]{8})\b")
     for root_dir in (decomp / "src", decomp / "include"):
         for p in root_dir.rglob("*"):
@@ -2108,9 +2143,9 @@ def _scan_spelled_symbols(decomp: Path) -> tuple[dict[str, int], dict[str, int]]
                 continue
             txt = p.read_text(errors="replace")
             for m in EXTENDED_D_RE.finditer(txt):
-                d_syms[m[1]] = int(m[2], 16)
+                d_syms.setdefault(m[1], int(m[2], 16))
             for m in f_re.finditer(txt):
-                f_syms[m[0]] = int(m[1], 16)
+                f_syms.setdefault(m[0], int(m[1], 16))
     return d_syms, f_syms
 
 
@@ -2142,7 +2177,14 @@ def _emit_resident_bss_c(
     alias_entries: list[tuple[str, str, int | str]],
     window_slot_names: list[str],
     sym_prefix: str,
+    grown_globals: list[tuple[int, int, str, str]] | None = None,
 ) -> None:
+    grown_list = GROWN_GLOBALS if grown_globals is None else grown_globals
+    extra_inc = (
+        ['#include "overlays/battle/battle.h"']
+        if any(cname == "g_BattleEventSlots" for _, _, cname, _ in grown_list)
+        else []
+    )
     lines = [
         "/* Generated by tools/gen.py; never edit. Native 64-bit resident BSS definitions. */",
         "#include <stddef.h>",
@@ -2153,6 +2195,7 @@ def _emit_resident_bss_c(
         '#include "area/map.h"',
         '#include "engine/area/map/map.h"',
         '#include "battle/records.h"',
+        *extra_inc,
         '#include "game/game.h"',
         '#include "game/state.h"',
         '#include "menu/gameui.h"',
@@ -2190,7 +2233,7 @@ def _emit_resident_bss_c(
         "",
     ]
     aliased_bases = {base for _, base, _ in alias_entries}
-    for _, _, cname, decl in GROWN_GLOBALS:
+    for _, _, cname, decl in grown_list:
         if cname in aliased_bases:
             init = "0" if ("*" in decl and "[" not in decl) else "{0}"
             lines.append(f"{decl.rstrip(';')} BOF3_BSS_SLAB_ATTR = {init};")
@@ -2218,7 +2261,7 @@ def _emit_resident_bss_c(
         "    {bof3_overlay_bss, sizeof(bof3_overlay_bss), NULL, NULL},",
         "    {g_AreaCellPrims, sizeof(g_AreaCellPrims), NULL, NULL},",
     ]
-    for _, _, cname, _ in GROWN_GLOBALS:
+    for _, _, cname, _ in grown_list:
         lines.append(f"    {{&{cname}, sizeof({cname}), NULL, NULL}},")
     for wname in window_slot_names:
         lines.append(f"    {{{wname}, sizeof({wname}), NULL, NULL}},")
@@ -2478,11 +2521,12 @@ def _emit_overlay_windows_and_trampolines(
     if tramp_syms:
         tramp_lines.append("")
     for name in sorted(tramp_syms):
-        if name in data_code_ptrs:
+        if name in protos:
+            ret, params = _normalize_trampoline_sig(*protos[name])
+        elif name in data_code_ptrs:
             _, ret, params = data_code_ptrs[name]
         else:
-            ret, params = protos.get(name, ("void", "void"))
-            ret, params = _normalize_trampoline_sig(ret, params)
+            ret, params = "void", "void"
         tramp_lines += _emit_trampoline(name, tramp_syms[name], ret, params)
     write_if_changed(gen_dir / "overlay_trampolines.c", "\n".join(tramp_lines) + "\n")
     write_if_changed(
@@ -2512,7 +2556,10 @@ def generate_native_sources(
     res_defined = res_def_funcs | res_def_vars
     ov_unprefixed_vars = {v for info in ov_meta.values() for v in info.get("unprefixed_vars", [])}
     ov_unprefixed_funcs = {f for info in ov_meta.values() for f in info.get("unprefixed_funcs", [])}
-    grown_names = {cname for _, _, cname, _ in GROWN_GLOBALS}
+    manifest = load_manifest(decomp)
+    grown_list = _grown_globals_for_manifest(manifest)
+    use_g_actors = any(cname == "g_Actors" for _, _, cname, _ in grown_list)
+    grown_names = {cname for _, _, cname, _ in grown_list}
 
     res_data_addrs, res_func_addrs, ov_func_by_name, ov_var_by_name, ov_all_imports = (
         _collect_symbol_maps(img_dir, resident_images, ov_meta, sdk)
@@ -2572,12 +2619,11 @@ def generate_native_sources(
         for name, addr in sorted(mapping.items()):
             if name in already_defined or name in emitted_aliases:
                 continue
-            target = _resolve_bss_target(addr)
+            target = _resolve_bss_target(addr, use_g_actors=use_g_actors)
             if target is not None:
                 emitted_aliases.add(name)
                 alias_entries.append((name, target[0], target[1]))
 
-    manifest = load_manifest(decomp)
     manifest_aliases = (
         {
             str(row["symbol"]): int(row["addr"])
@@ -2606,7 +2652,11 @@ def generate_native_sources(
     _validate_grown_globals_coverage(manifest, alias_entries, all_symbol_addrs)
 
     _emit_resident_bss_c(
-        gen_dir / "resident_bss.c", alias_entries, emitted_window_slots, sym_prefix
+        gen_dir / "resident_bss.c",
+        alias_entries,
+        emitted_window_slots,
+        sym_prefix,
+        grown_globals=grown_list,
     )
     _emit_program_images_cpp(
         gen_dir / "program_images.cpp",

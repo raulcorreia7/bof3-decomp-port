@@ -177,10 +177,8 @@ class NativeGenTests(unittest.TestCase):
             )
 
     def test_port_replaced_lz77_resident_funcs(self) -> None:
-        self.assertIn("src/engine/cd/lz77/lz77_decode_begin.c", image.PORT_REPLACED_UNITS)
-        self.assertIn("src/engine/cd/lz77/lz77_decode_step.c", image.PORT_REPLACED_UNITS)
-        self.assertIn("LZ77_DecodeBegin", native_gen.PORT_RESIDENT_FUNCS)
-        self.assertIn("LZ77_DecodeStep", native_gen.PORT_RESIDENT_FUNCS)
+        self.assertEqual(image.PORT_REPLACED_UNITS, frozenset())
+        self.assertEqual(native_gen.PORT_RESIDENT_FUNCS, frozenset())
 
 
 if __name__ == "__main__":

@@ -80,7 +80,7 @@ def emit_images(decomp: Path, folder: Path) -> None:
             load_addr = int(img.get("load", 0))
             code = img.get("code") or [load_addr, load_addr]
             end_addr = int(code[1]) if len(code) >= 2 else load_addr
-            module_id = int(img.get("module_id", 0))
+            module_id = int(img.get("module_id") or 0)
             lines = [
                 f'IMAGE("{img_id}", "{disc_id}", 0x{load_addr:08X}, 0x{end_addr:08X}, 0x{module_id:08X})'
             ]

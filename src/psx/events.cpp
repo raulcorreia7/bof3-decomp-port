@@ -661,7 +661,8 @@ extern "C"
         const auto idx = static_cast<std::size_t>(ch);
         const CallbackFn prev = s_irq.vsync_callbacks[idx];
         s_irq.vsync_callbacks[idx] = f;
-        return static_cast<int>(reinterpret_cast<std::intptr_t>(prev));
+        const auto prev_addr = static_cast<int>(reinterpret_cast<std::intptr_t>(prev));
+        return prev_addr;
     }
 
     int VSyncCallback(void (*f)())

@@ -71,7 +71,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 41> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 42> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -81,6 +81,7 @@ constexpr std::array<OptionSpec, 41> kOptionSpecs = {{
     {"--mute-audio", 0, SetFlag<&Options::mute_audio>},
     {"--no-audio-output", 0, SetFlag<&Options::mute_audio>},
     {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
+    {"--fast-cd-load", 0, SetFlag<&Options::fast_cd_load>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
@@ -313,6 +314,7 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
     out.input_display = table["gameplay"]["input_display"].value_or(false);
     out.suspend_on_quit = table["gameplay"]["suspend_on_quit"].value_or(false);
+    out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(false);
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -399,6 +401,9 @@ constexpr HelpLine kHelp[] = {
     {"--mute-audio", "Settings",
      "Mute system audio output while still running the SPU mixer and --audio-out "
      "([audio] mute_output)"},
+    {"--fast-cd-load", "Settings",
+     "Accelerate non-streaming CD loads within the game's sector buffer limit "
+     "([gameplay] fast_cd_load)"},
     {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
     {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
     {"--no-audio-output", "Developer", "Alias for --mute-audio"},
@@ -625,6 +630,7 @@ void WriteGameplayTable(toml::table& table, const Settings& settings)
     gameplay.insert_or_assign("turbo_confirm", settings.turbo_confirm);
     gameplay.insert_or_assign("input_display", settings.input_display);
     gameplay.insert_or_assign("suspend_on_quit", settings.suspend_on_quit);
+    gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
 }
 } // namespace
 
@@ -646,6 +652,11 @@ unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
     }
 
     return options.dump_after > 0 || options.headless ? 1U : settings.internal_res;
+}
+
+bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept
+{
+    return options.fast_cd_load || settings.fast_cd_load;
 }
 
 std::vector<std::filesystem::path> DiscCandidates(const Options& options, const Settings& settings,

@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/host_platform.h"
@@ -675,12 +676,14 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
             .settings_file = app.settings_file,
             .save_dir = app.save_dir,
             .data_dir = app.data_dir,
+            .force_fast_cd_load = app.options.fast_cd_load,
         });
     }
     if (!OpenTelemetryOutputs(app))
     {
         return false;
     }
+    psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     return true;
 }

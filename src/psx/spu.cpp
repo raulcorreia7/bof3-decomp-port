@@ -889,15 +889,30 @@ std::uint32_t Spu::ReverbAddr(std::uint32_t base, std::int64_t offset_bytes) con
 {
     const std::int64_t span =
         static_cast<std::int64_t>(kSpuRamSize) - static_cast<std::int64_t>(base);
-    const std::int64_t rel =
+    std::int64_t rel =
         (static_cast<std::int64_t>(m_reverb.cursor) - static_cast<std::int64_t>(base)) +
         offset_bytes;
-    std::int64_t mod = rel % span;
-    if (mod < 0)
+    if (rel < 0)
     {
-        mod += span;
+        rel += span;
+        if (rel < 0)
+        {
+            rel = (rel % span) + span;
+            if (rel == span)
+            {
+                rel = 0;
+            }
+        }
     }
-    return (base + static_cast<std::uint32_t>(mod)) & ~1U;
+    else if (rel >= span)
+    {
+        rel -= span;
+        if (rel >= span)
+        {
+            rel %= span;
+        }
+    }
+    return (base + static_cast<std::uint32_t>(rel)) & ~1U;
 }
 
 std::int16_t Spu::ReverbRead(std::uint32_t base, std::int64_t offset_bytes) const
@@ -1189,7 +1204,12 @@ void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, std::int32_t dry_l, st
     }
     std::int32_t ro_l = 0;
     std::int32_t ro_r = 0;
-    ReverbTick(Clamp16(rev_l), Clamp16(rev_r), ro_l, ro_r);
+    const bool reverb_active = (spucnt & kCntRevMasterEnable) != 0U || m_regs[kRegRevVolL] != 0U ||
+                               m_regs[kRegRevVolR] != 0U;
+    if (reverb_active)
+    {
+        ReverbTick(Clamp16(rev_l), Clamp16(rev_r), ro_l, ro_r);
+    }
     StepVolumeSweep(m_main_vol_l, m_regs[kRegMainVolL]);
     StepVolumeSweep(m_main_vol_r, m_regs[kRegMainVolR]);
     out[idx * 2U] = Clamp16(

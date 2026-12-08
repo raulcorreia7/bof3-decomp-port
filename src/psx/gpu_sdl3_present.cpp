@@ -1,6 +1,7 @@
 #include "psx/psyq/libgpu.h"
 
 #include "core/log.h"
+#include "core/profile.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -132,7 +133,7 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
         src_rect = {0, 0, kVramWidth * scale, kVramHeight * scale};
         aspect = static_cast<float>(kVramWidth) / static_cast<float>(kVramHeight);
     }
-    else if (rgb24 == nullptr)
+    else if (rgb24 == nullptr && ActiveGpu().present_linear)
     {
         src_tex = StagePresentCrop(cmd, src_tex, src_rect, n, src_rect);
     }
@@ -196,8 +197,8 @@ SDL_GPUTexture* PrepareFrameTargets()
         (ActiveGpu().disp_on && ActiveGpu().display_rgb24 && !ActiveGpu().debug_show_vram)
             ? PrepareRgb24()
             : nullptr;
-    if (ActiveGpu().disp_on && !ActiveGpu().debug_show_vram && rgb24 == nullptr &&
-        ActiveGpu().disp_w > 0 && ActiveGpu().disp_h > 0)
+    if (ActiveGpu().present_linear && ActiveGpu().disp_on && !ActiveGpu().debug_show_vram &&
+        rgb24 == nullptr && ActiveGpu().disp_w > 0 && ActiveGpu().disp_h > 0)
     {
         EnsurePresentTexture(static_cast<unsigned>(ActiveGpu().disp_w) * ActiveGpu().internal_res,
                              static_cast<unsigned>(ActiveGpu().disp_h) * ActiveGpu().internal_res);
@@ -323,6 +324,7 @@ using namespace gpu_detail;
 
 void PresentDisplay()
 {
+    BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
     if (SDL_GetAtomicInt(&ActiveGpu().timing_reset) != 0)
     {
         SDL_SetAtomicInt(&ActiveGpu().timing_reset, 0);
@@ -334,8 +336,8 @@ void PresentDisplay()
             ConfigureVSync(ActiveGpu().target_fps);
         }
     }
+    const std::uint64_t draw_start = SDL_GetPerformanceCounter();
     PresentFrame();
-    PollEvents();
     if (ActiveGpu().perf_freq == 0)
     {
         return;
@@ -347,8 +349,7 @@ void PresentDisplay()
                static_cast<double>(ActiveGpu().perf_freq);
     };
     ActiveGpu().stats.last_frame_time_us = to_us(ActiveGpu().last_frame_time, end);
-    ActiveGpu().stats.last_draw_time_us =
-        to_us(ActiveGpu().last_frame_time, ActiveGpu().finish_time);
+    ActiveGpu().stats.last_draw_time_us = to_us(draw_start, ActiveGpu().finish_time);
     ActiveGpu().stats.target_frame_time_us = ActiveGpu().target_frame_us;
     ++ActiveGpu().stats.total_frames;
     ActiveGpu().stats.using_driver_vsync = ActiveGpu().use_driver_vsync;
@@ -358,7 +359,6 @@ void PresentDisplay()
 void PresentPausedFrame()
 {
     PresentFrame();
-    PollEvents();
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
         SDL_DelayPrecise(kPausedFallbackNs);

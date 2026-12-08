@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,7 @@ public:
 
     [[nodiscard]] PadDeviceState GamepadState();
     [[nodiscard]] int ConnectedGamepadCount() const;
+    [[nodiscard]] std::size_t CopyGamepadHandles(std::span<SDL_Gamepad*> out) const noexcept;
 
     [[nodiscard]] float LastGamepadPollUs() const noexcept { return m_last_pad_poll_us; }
 

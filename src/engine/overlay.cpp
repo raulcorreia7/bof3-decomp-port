@@ -1453,8 +1453,11 @@ void RefreshMetricsTracker()
 void RefreshLiveMetrics()
 {
     const psx::VideoStats vs = psx::GetVideoStats();
+    const psx::DisplayViewport vp = psx::GetDisplayViewport();
     Ov().metrics.audio = psx::GetAudioStats();
     Ov().metrics.internal_res = vs.internal_res;
+    Ov().metrics.display_w = static_cast<std::uint32_t>(std::max(1, vp.disp_w));
+    Ov().metrics.display_h = static_cast<std::uint32_t>(std::max(1, vp.disp_h));
     Ov().metrics.gpu_batches = vs.gpu_batches;
     Ov().metrics.gpu_triangles = vs.gpu_triangles;
     Ov().metrics.gpu_hazard_flushes = vs.gpu_hazard_flushes;
@@ -1496,6 +1499,11 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     {
         return;
     }
+    const SDL_GPUTextureFormat swapchain_format = SDL_GetGPUSwapchainTextureFormat(device, window);
+    if (swapchain_format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return;
+    }
     Ov().window = window;
     Ov().device = device;
     IMGUI_CHECKVERSION();
@@ -1507,9 +1515,10 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     const float scale = SDL_GetWindowDisplayScale(window);
     ApplyRpgTheme(scale > 0.0F ? scale : 1.0F);
     ImGui_ImplSDL3_InitForSDLGPU(window);
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplSDLGPU3_InitInfo info{};
     info.Device = device;
-    info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(device, window);
+    info.ColorTargetFormat = swapchain_format;
     info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
     if (ImGui_ImplSDLGPU3_Init(&info))
     {
@@ -1587,6 +1596,10 @@ void OnSdlEvent(const SDL_Event* event)
             SaveCurrentKeybindings();
             PushToast("Binding updated", theme::kAccent);
         }
+        return;
+    }
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED || event->type == SDL_EVENT_GAMEPAD_REMOVED)
+    {
         return;
     }
     if (Ov().gpu_ready && (!IsInteractiveInputEvent(event->type) || IsInteractiveMode(Ov().mode)))
@@ -1729,6 +1742,19 @@ void OnOverlayFrame()
     {
         SaveCurrentKeybindings();
         PushToast("Gamepad binding updated", theme::kAccent);
+    }
+
+    if (IsInteractiveMode(Ov().mode) && Ov().cfg.input != nullptr)
+    {
+        std::array<SDL_Gamepad*, InputManager::kMaxGamepads> handles{};
+        const std::size_t count = Ov().cfg.input->CopyGamepadHandles(handles);
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual,
+                                      count > 0U ? handles.data() : nullptr,
+                                      static_cast<int>(count));
+    }
+    else
+    {
+        ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     }
 
     ImGui_ImplSDLGPU3_NewFrame();

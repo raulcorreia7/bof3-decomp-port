@@ -682,6 +682,18 @@ void CheckChordsAndLayers()
     CHECK(router.Update(0, pad).game_pad == 0U);
     CHECK(router.Update(0, PadDeviceState{}).game_pad == 0U);
     CHECK(router.Update(0, pad).game_pad == Ps1Bit(PadButton::Cross));
+
+    PadDeviceState wake_pad{};
+    wake_pad.buttons[static_cast<std::size_t>(PadToken::South)] = true;
+    wake_pad.buttons[static_cast<std::size_t>(PadToken::LeftStick)] = true;
+    wake_pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
+    router.SuppressCurrentHeld(0U, wake_pad);
+    const RouterOutput suppressed = router.Update(0U, wake_pad);
+    CHECK(suppressed.game_pad == 0U);
+    CHECK(suppressed.shell_triggers == 0U);
+    CHECK(router.Update(0U, PadDeviceState{}).game_pad == 0U);
+    const RouterOutput after_release = router.Update(0U, pad);
+    CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
 }
 
 void CheckRouteClockAndNeutrality()

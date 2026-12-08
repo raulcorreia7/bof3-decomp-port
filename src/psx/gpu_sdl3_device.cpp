@@ -1205,9 +1205,6 @@ extern "C"
         (void)mode;
     }
 
-    void Psyz_PadsPoll(void)
-    {
-        PollEvents();
-    }
+    void Psyz_PadsPoll(void) {}
 }
 // NOLINTEND(readability-identifier-naming)

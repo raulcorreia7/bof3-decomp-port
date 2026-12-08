@@ -4,6 +4,7 @@
 #include "psx/spu.h"
 
 #include "core/log.h"
+#include "core/profile.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_hints.h>
@@ -121,6 +122,7 @@ void ArmAudioSmoothRamp()
 
 void PumpAudioVBlank(unsigned ff_substeps)
 {
+    BOF3_ZONE_SCOPED_N("SPU::PumpVBlank");
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
     const bool live_active = s_audio.stream != nullptr && !paused;
     if (paused && s_audio.tap == nullptr && s_audio.digest_tap == nullptr)

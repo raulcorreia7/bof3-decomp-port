@@ -1,3 +1,4 @@
+#include "core/profile.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -598,12 +599,18 @@ void UpdateScissor()
     {
         return;
     }
+    const SDL_Rect next{ActiveGpu().area_start_x, ActiveGpu().area_start_y, width, height};
+    if (next.x == ActiveGpu().scissor.x && next.y == ActiveGpu().scissor.y &&
+        next.w == ActiveGpu().scissor.w && next.h == ActiveGpu().scissor.h)
+    {
+        return;
+    }
     if (ActiveGpu().device == nullptr && !InitPlatform())
     {
         return;
     }
     Draw_FlushBuffer();
-    ActiveGpu().scissor = {ActiveGpu().area_start_x, ActiveGpu().area_start_y, width, height};
+    ActiveGpu().scissor = next;
 }
 
 bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
@@ -684,12 +691,11 @@ extern "C"
     {
         if (std::cmp_not_equal(ActiveGpu().disp_x, x) || std::cmp_not_equal(ActiveGpu().disp_y, y))
         {
+            ActiveGpu().disp_x = static_cast<int>(x);
+            ActiveGpu().disp_y = static_cast<int>(y);
             ActiveGpu().rgb24_dirty = true;
+            ApplyDisplayPendingChanges();
         }
-        ActiveGpu().disp_x = static_cast<int>(x);
-        ActiveGpu().disp_y = static_cast<int>(y);
-        Draw_FlushBuffer();
-        ApplyDisplayPendingChanges();
     }
 
     void Draw_DisplayHorizontalRange(unsigned int start, unsigned int end)
@@ -781,9 +787,14 @@ extern "C"
 
     void Draw_SetOffset(int x, int y)
     {
-        Draw_FlushBuffer();
-        ActiveGpu().draw_offset_x = x % kVramWidth;
-        ActiveGpu().draw_offset_y = y % kVramHeight;
+        const int next_x = x % kVramWidth;
+        const int next_y = y % kVramHeight;
+        if (next_x != ActiveGpu().draw_offset_x || next_y != ActiveGpu().draw_offset_y)
+        {
+            Draw_FlushBuffer();
+            ActiveGpu().draw_offset_x = next_x;
+            ActiveGpu().draw_offset_y = next_y;
+        }
     }
 
     int Draw_SetHorizontalGrid(unsigned int source_width, unsigned int target_width)
@@ -850,6 +861,7 @@ extern "C"
         {
             return;
         }
+        BOF3_ZONE_SCOPED_N("GPU::FlushBatch");
         if (ActiveGpu().device == nullptr && !InitPlatform())
         {
             Draw_ResetBuffer();
@@ -874,7 +886,7 @@ extern "C"
         ActiveGpu().frame_triangles +=
             static_cast<std::uint32_t>(ActiveGpu().index_count / kTriIndices);
         ActiveGpu().rgb24_shadow_valid = false;
-        MarkVramDirty(ActiveGpu().scissor);
+        MarkVramDirty(ClampToVram(ActiveGpu().pending_box));
         Draw_ResetBuffer();
     }
 }

@@ -43,6 +43,7 @@ struct FrameSample
     float sim_ms = 0.0F;
     float gpu_ms = 0.0F;
     float present_ms = 0.0F;
+    float pace_ms = 0.0F;
     float audio_fill_ms = 0.0F;
     float spu_pull_us = 0.0F;
     std::uint32_t vblanks = 0U;
@@ -65,6 +66,7 @@ struct MetricsSummary
     float sim_avg_ms = 0.0F;
     float gpu_avg_ms = 0.0F;
     float present_avg_ms = 0.0F;
+    float pace_avg_ms = 0.0F;
     float spu_avg_us = 0.0F;
     float spu_max_us = 0.0F;
 };

@@ -20,6 +20,7 @@ target_sources(
             hash.h
             log.h
             platform.h
+            profile.h
             strings.h
 )
 target_link_libraries(bof3_core PRIVATE bof3_warnings)

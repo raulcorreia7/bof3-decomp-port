@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -255,6 +256,9 @@ void InputManager::AddGamepad(std::uint32_t id)
     std::string name = raw_name != nullptr ? raw_name : "Gamepad";
     core::Log::Info("input", "gamepad connected: \"{}\"", name);
     m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = pad, .name = std::move(name)};
+    PadDeviceState initial_state{};
+    MergeGamepad(pad, initial_state);
+    m_router.SuppressCurrentHeld(0U, initial_state);
 }
 
 void InputManager::RemoveGamepad(std::uint32_t id)
@@ -468,6 +472,19 @@ int InputManager::ConnectedGamepadCount() const
         }
     }
     return count;
+}
+
+std::size_t InputManager::CopyGamepadHandles(std::span<SDL_Gamepad*> out) const noexcept
+{
+    std::size_t written = 0U;
+    for (std::size_t i = 0; i < m_pad_count && written < out.size(); ++i)
+    {
+        if (m_pads[i].pad != nullptr && SDL_GamepadConnected(m_pads[i].pad))
+        {
+            out[written++] = m_pads[i].pad;
+        }
+    }
+    return written;
 }
 
 RouterOutput InputManager::PollRouter()

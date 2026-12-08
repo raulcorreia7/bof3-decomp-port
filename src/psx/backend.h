@@ -15,6 +15,10 @@ namespace psx
 {
 
 inline constexpr std::size_t kPadBufferSize = 34;
+inline constexpr std::size_t kCanonicalVramWidth = 1024U;
+inline constexpr std::size_t kCanonicalVramHeight = 512U;
+inline constexpr std::size_t kCanonicalVramBytes =
+    kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
 
 struct VideoStats
 {
@@ -83,6 +87,7 @@ void SetDebugShowVram(bool show);
 void RequestQuit();
 void ShutdownPlatform();
 void ResetGpuForSoftReset();
+[[nodiscard]] bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out);
 [[nodiscard]] bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
                                              std::vector<std::uint8_t>& gpu_out);
 [[nodiscard]] bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,

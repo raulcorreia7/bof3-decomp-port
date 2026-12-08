@@ -730,10 +730,10 @@ void ApplyGpuSnapshotPod(const GpuSnapshotPod& pod)
 
 }
 
-bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
-                               std::vector<std::uint8_t>& gpu_out)
+bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out)
 {
-    if (!ActiveGpu().init_ok || ActiveGpu().vram_1x == nullptr)
+    if (!ActiveGpu().init_ok || ActiveGpu().vram_1x == nullptr ||
+        vram_out.size() != kVramRgb5551Bytes)
     {
         return false;
     }
@@ -744,10 +744,20 @@ bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
     {
         return false;
     }
-    vram_out.clear();
-    vram_out.resize(kVramRgb5551Bytes);
     ConvertRgbaToRgb5551(ActiveGpu().vram_rgba_scratch.data(),
                          reinterpret_cast<std::uint16_t*>(vram_out.data()), kVramPixels);
+    return true;
+}
+
+bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
+                               std::vector<std::uint8_t>& gpu_out)
+{
+    vram_out.resize(kVramRgb5551Bytes);
+    if (!ReadCanonicalVram16(vram_out))
+    {
+        vram_out.clear();
+        return false;
+    }
     const GpuSnapshotPod pod = PackGpuSnapshotPod();
     gpu_out.clear();
     gpu_out.resize(sizeof(pod));

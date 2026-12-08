@@ -1,0 +1,96 @@
+"""Unit tests for tools/reference/lockstep.py."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lockstep
+
+
+def _make_row(frame: int, seed: int = 0) -> lockstep.DigestRow:
+    return lockstep.DigestRow(
+        frame=frame,
+        ram=f"{0x1000 + frame + seed:016x}",
+        scratchpad=f"{0x2000 + frame + seed:016x}",
+        vram=f"{0x3000 + frame + seed:016x}",
+        spu_ram=f"{0x4000 + frame + seed:016x}",
+        audio_pcm=f"{0x5000 + frame + seed:016x}",
+    )
+
+
+class LockstepTest(unittest.TestCase):
+    def test_parse_digest_log_with_header(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "digests.tsv"
+            path.write_text(
+                "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n"
+                "1\t0000000000000001\t0000000000000002\t0000000000000003\t0000000000000004\t0000000000000005\n"
+                "2\t0000000000000011\t0000000000000012\t0000000000000013\t0000000000000014\t0000000000000015\n",
+                encoding="utf-8",
+            )
+            rows = lockstep.parse_digest_log(path)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0].frame, 1)
+            self.assertEqual(rows[0].vram, "0000000000000003")
+            self.assertEqual(rows[1].frame, 2)
+            self.assertEqual(rows[1].audio_pcm, "0000000000000015")
+
+    def test_identical_series_passes(self) -> None:
+        rows = [_make_row(i) for i in range(1, 25)]
+        res = lockstep.compare_digests("boot", rows, rows)
+        self.assertTrue(res.passed)
+        self.assertEqual(res.compared_frames, 24)
+        self.assertIsNone(res.first_divergence)
+        self.assertTrue(all(v is None for v in res.per_domain_first.values()))
+
+    def test_bisect_finds_earliest_divergence_even_if_later_reconverges(self) -> None:
+        expected = [_make_row(i) for i in range(1, 50)]
+        actual = list(expected)
+        actual[17] = lockstep.DigestRow(
+            frame=expected[17].frame,
+            ram=expected[17].ram,
+            scratchpad=expected[17].scratchpad,
+            vram="deadbeefdeadbeef",
+            spu_ram=expected[17].spu_ram,
+            audio_pcm="cafebabecafebabe",
+        )
+        res = lockstep.compare_digests("title", expected, actual)
+        self.assertFalse(res.passed)
+        self.assertIsNotNone(res.first_divergence)
+        assert res.first_divergence is not None
+        self.assertEqual(res.first_divergence.index, 17)
+        self.assertEqual(res.first_divergence.actual_frame, 18)
+        self.assertEqual(res.first_divergence.domains, ("vram", "audio_pcm"))
+        self.assertIsNone(res.per_domain_first["ram"])
+        self.assertEqual(res.per_domain_first["vram"], 18)
+        self.assertEqual(res.per_domain_first["audio_pcm"], 18)
+
+    def test_frame_offset_alignment(self) -> None:
+        expected = [_make_row(i) for i in range(1, 20)]
+        actual = [_make_row(0, seed=99), _make_row(0, seed=100), *expected]
+        res = lockstep.compare_digests("offset", expected, actual, frame_offset=2)
+        self.assertTrue(res.passed)
+        self.assertEqual(res.compared_frames, len(expected))
+
+    def test_cli_compare_mode_and_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            a = Path(tmp) / "a.tsv"
+            b = Path(tmp) / "b.tsv"
+            content = (
+                "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n"
+                "1\t000000000000000a\t000000000000000b\t000000000000000c\t000000000000000d\t000000000000000e\n"
+            )
+            a.write_text(content, encoding="utf-8")
+            b.write_text(content, encoding="utf-8")
+            exit_code = lockstep.main(
+                ["--mode", "compare", "--baseline", str(a), "--candidate", str(b)]
+            )
+            self.assertEqual(exit_code, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

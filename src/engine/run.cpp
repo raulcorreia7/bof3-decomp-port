@@ -9,6 +9,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "diff_capture.h"
+#include "engine/digest_log.h"
 #include "engine/disc_prompt.h"
 #include "engine/disk_worker.h"
 #include "engine/frame_clock.h"
@@ -164,6 +165,7 @@ struct Session
     WindowController window;
     AudioRecorder audio_out;
     SpuLogger spu_log;
+    DigestLogger digest_log;
     SessionObserver observer;
     OverlayController overlay;
 };
@@ -188,6 +190,7 @@ void Shutdown(int status, const char* why)
         s_session->window.Flush();
         s_session->audio_out.Close();
         s_session->spu_log.Close();
+        s_session->digest_log.Close();
     }
     psx::ShutdownPlatform();
     psx::ReportStubs();
@@ -482,6 +485,23 @@ std::unique_ptr<psx::DiscSource> OpenDisc(Session& app, const std::filesystem::p
     return disc;
 }
 
+bool OpenTelemetryOutputs(Session& app)
+{
+    if (!app.options.audio_out.empty() && !app.audio_out.Open(app.options.audio_out))
+    {
+        return false;
+    }
+    if (!app.options.spu_log.empty() && !app.spu_log.Open(app.options.spu_log))
+    {
+        return false;
+    }
+    if (!app.options.digest_log.empty() && !app.digest_log.Open(app.options.digest_log))
+    {
+        return false;
+    }
+    return true;
+}
+
 bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
 {
     if (!ArmDiffCapture(app.options, app.game->overlays, machine.Images()))
@@ -522,11 +542,7 @@ bool PrepareToRun(Session& app, Machine& machine, psx::DiscSource& disc)
             .save_dir = app.save_dir,
         });
     }
-    if (!app.options.audio_out.empty() && !app.audio_out.Open(app.options.audio_out))
-    {
-        return false;
-    }
-    if (!app.options.spu_log.empty() && !app.spu_log.Open(app.options.spu_log))
+    if (!OpenTelemetryOutputs(app))
     {
         return false;
     }
@@ -551,7 +567,8 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
-VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps, bool present_last)
+VBlankStep StepBatch(Machine& machine, DigestLogger& digest_log, const Pads& pads,
+                     unsigned substeps, bool present_last)
 {
     VBlankStep step{.vsync = machine.VSync(),
                     .frame = machine.FrameCount(),
@@ -561,6 +578,10 @@ VBlankStep StepBatch(Machine& machine, const Pads& pads, unsigned substeps, bool
     for (unsigned s = 0; s < substeps; ++s)
     {
         step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), substeps);
+        if (digest_log.IsOpen() && step.running)
+        {
+            digest_log.RecordVBlank(step.vsync);
+        }
         any_presented = any_presented || step.presented;
         if (!step.running)
         {
@@ -591,7 +612,7 @@ void RunGameUncapped(Session& app, Machine& machine, std::chrono::steady_clock::
     while (!psx::QuitRequested())
     {
         const auto sim_start = std::chrono::steady_clock::now();
-        const VBlankStep step = StepBatch(machine, pads, 1U, true);
+        const VBlankStep step = StepBatch(machine, app.digest_log, pads, 1U, true);
         if (!step.running)
         {
             break;
@@ -700,7 +721,7 @@ void RunGamePaced(Session& app, Machine& machine, std::chrono::steady_clock::tim
         StepPlan plan{};
         const unsigned vblanks =
             PlanPacedVBlanks(app, clock, uncapped_ff, sim_start, prev_frame_tp, plan);
-        const VBlankStep step = StepBatch(machine, pads, vblanks, false);
+        const VBlankStep step = StepBatch(machine, app.digest_log, pads, vblanks, false);
         if (!step.running)
         {
             break;
@@ -815,7 +836,7 @@ int Run(int argc, char** argv, const Game& game)
         return kUsageExitCode;
     }
     InstallSdlLog();
-    app->observer.Start(app->options, game.overlays, &app->audio_out);
+    app->observer.Start(app->options, game.overlays, &app->audio_out, &app->digest_log);
     return RunSession(*app, started);
 }
 

@@ -1,5 +1,4 @@
 INFO  disc    disc image PATH (serial SLUS-N)
 INFO  psyz    SDL_GPU with driver NAME
-WARN  psyz    no swapchain, presentation disabled: This surface does not support presenting!
 INFO  game    ready in N ms
 INFO  game    frames reached after N frames

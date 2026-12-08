@@ -51,7 +51,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS ON
     )
-    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64 GTE_64BIT)
+    target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64)
     target_include_directories(psyz SYSTEM PUBLIC "${PSYZ_ROOT}/include")
     target_include_directories(
         psyz

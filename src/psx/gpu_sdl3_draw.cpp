@@ -598,7 +598,7 @@ void UpdateScissor()
     {
         return;
     }
-    if (ActiveGpu().window == nullptr && !InitPlatform())
+    if (ActiveGpu().device == nullptr && !InitPlatform())
     {
         return;
     }
@@ -850,7 +850,7 @@ extern "C"
         {
             return;
         }
-        if (ActiveGpu().window == nullptr && !InitPlatform())
+        if (ActiveGpu().device == nullptr && !InitPlatform())
         {
             Draw_ResetBuffer();
             return;

@@ -1,7 +1,7 @@
 id: port-no-raw-uintptr-max
 valid:
   - |
-    #if BOF3_PTR32
+    #if CORE_PTR32
     int x = 1;
     #endif
 invalid:

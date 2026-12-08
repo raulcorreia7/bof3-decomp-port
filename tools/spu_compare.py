@@ -121,4 +121,5 @@ def main():
     print(f"identical prefix: {same if shown else min(len(tail_ref), len(tail_port))} writes")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,6 @@
-#include "engine/input_state.h"
-
 #include "psx/host_platform.h"
 
+#include "engine/input_state.h"
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_timer.h>

@@ -16,7 +16,7 @@ flowchart TD
     engine["engine (Machine, FrameClock, overlay, save CLI)"]
     psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, IDiscSource)"]
     psyq["psx/psyq (clean-room C ABI headers)"]
-    core["core (logging, fs, endian, crc32, platform)"]
+    core["core (logging, fs, endian, platform)"]
 
     game --> engine
     game --> psx

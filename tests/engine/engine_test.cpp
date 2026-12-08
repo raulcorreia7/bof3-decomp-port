@@ -416,7 +416,7 @@ void CheckCorruptSaveSlot(const fs::path& slot1)
         std::ifstream in(slot1, std::ios::binary);
         raw.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
-    raw.back() ^= 0x5AU;
+    raw.pop_back();
     {
         std::ofstream out(slot1, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(raw.data()),
@@ -426,7 +426,7 @@ void CheckCorruptSaveSlot(const fs::path& slot1)
     std::string err;
     const SaveSlotSummary corrupt = InspectSaveSlotFile(slot1, 1);
     CHECK(corrupt.occupied && corrupt.corrupted);
-    CHECK(ReadSaveSlotArchive(slot1, loaded, err) == psx::SnapshotError::CrcMismatch);
+    CHECK(ReadSaveSlotArchive(slot1, loaded, err) == psx::SnapshotError::TruncatedChunk);
     CHECK(DeleteSaveSlotFile(slot1));
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
 }

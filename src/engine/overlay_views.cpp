@@ -796,6 +796,9 @@ bool DrawQolSettingsCard(const UiFonts& fonts, Settings& settings)
             DrawToggleRow("Suspend & Resume on Quit",
                           "Save a suspend state on exit and resume automatically next launch",
                           &settings.suspend_on_quit);
+        changed |= DrawToggleRow("Fast CD Loading",
+                                 "Accelerate non-streaming disc loads (off = original PS1 speed)",
+                                 &settings.fast_cd_load);
     }
     EndCard();
     return changed;

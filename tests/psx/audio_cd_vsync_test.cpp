@@ -290,20 +290,43 @@ void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] un
     }
 }
 
-void TestFastCdBurstCapAndBackpressure()
+void BeginDoubleSpeedRead(MemoryDiscSource& disc)
 {
-    MemoryDiscSource disc(64);
     AttachDisc(disc);
     ResetVSyncState();
     CD_cbready = OnFastReadyConsume;
-
     std::uint8_t mode = 0x80U; // double-speed, non-realtime
     CHECK(CD_cw(0x0EU, &mode, nullptr, 0) == 0);
     CdlLOC loc = {0x00U, 0x02U, 0x00U, 0x00U};
     CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
     CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0); // CdlReadN
+}
 
-    // Unbounded consumer: burst must stay strictly below BOF3's 23-slot EMI ring (22).
+void TestVanillaDefaultCdRate()
+{
+    MemoryDiscSource disc(64);
+    BeginDoubleSpeedRead(disc);
+    CHECK(!IsFastCdLoadEnabled());
+
+    // Vanilla PS1 default (double speed = 150 sectors/sec = 2.5 sectors/VBlank): 2 then 3 sectors.
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 100U;
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == 2U);
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == 5U);
+    CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    CD_cbready = nullptr;
+}
+
+void TestFastCdBurstCapAndBackpressure()
+{
+    MemoryDiscSource disc(64);
+    BeginDoubleSpeedRead(disc);
+    SetFastCdLoad(true);
+    CHECK(IsFastCdLoadEnabled());
+
+    // Opt-in fast CD load: burst must stay strictly below BOF3's 23-slot EMI ring (22).
     s_fast_ready_calls = 0U;
     s_fast_consume_limit = 100U;
     DeliverCdSectors();
@@ -328,6 +351,7 @@ void TestFastCdBurstCapAndBackpressure()
     CHECK(s_fast_ready_calls == 5U);
 
     // Header-only consumer (native code overlay skipping payload copy): must still advance LBA.
+    CdlLOC loc = {0x00U, 0x02U, 0x00U, 0x00U};
     CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
     CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0); // CdlReadN
     s_fast_ready_calls = 0U;
@@ -338,6 +362,10 @@ void TestFastCdBurstCapAndBackpressure()
     s_fast_header_only = false;
 
     CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    ActiveConsole()->cd.Reset();
+    CHECK(IsFastCdLoadEnabled());
+    SetFastCdLoad(false);
+    CHECK(!IsFastCdLoadEnabled());
     CD_cbready = nullptr;
 }
 
@@ -507,6 +535,7 @@ int main()
     psx::test::TestXaRangeClampAndEightBit();
     psx::test::TestXaHalfRateResampler();
     psx::test::TestCdSeekGetlocLAndFlush();
+    psx::test::TestVanillaDefaultCdRate();
     psx::test::TestFastCdBurstCapAndBackpressure();
     psx::test::TestDeterministicVSync();
     psx::test::TestVBlankDeadlineRates();

@@ -49,6 +49,7 @@ struct Options
     bool offscreen = false;
     bool mute_audio = false;
     bool unthrottled = false;
+    bool fast_cd_load = false;
     int hud_mode = -1;
     std::int64_t frames = 0;
     std::string until_image;
@@ -113,6 +114,7 @@ struct Settings
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
+    bool fast_cd_load = false;
 };
 
 Settings ReadSettings(const std::filesystem::path& file);
@@ -124,6 +126,8 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
 bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
 
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings);
+
+[[nodiscard]] bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept;
 
 std::vector<std::filesystem::path> DiscCandidates(const Options& options, const Settings& settings,
                                                   const std::filesystem::path& exe_dir,

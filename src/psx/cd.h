@@ -49,6 +49,10 @@ public:
 
     [[nodiscard]] DiscSource* AttachedDisc() const noexcept { return m_source; }
 
+    void SetFastLoad(bool enabled) noexcept { m_fast_load = enabled; }
+
+    [[nodiscard]] bool FastLoadEnabled() const noexcept { return m_fast_load; }
+
     void SetSyncCallback(CallbackFn cb) noexcept { m_cbsync = cb; }
 
     void SetReadyCallback(CallbackFn cb) noexcept { m_cbready = cb; }
@@ -133,6 +137,7 @@ private:
     bool m_valid = false;
     bool m_has_header = false;
     bool m_consumed = false;
+    bool m_fast_load = false;
 
     CdLocation m_pos{};
     std::uint8_t m_mode = 0;
@@ -149,6 +154,10 @@ bool AttachDisc(DiscSource& source);
 DiscSource* AttachedDisc();
 
 void DeliverCdSectors();
+
+void SetFastCdLoad(bool enabled);
+
+[[nodiscard]] bool IsFastCdLoadEnabled();
 
 [[nodiscard]] bool CaptureCdSnapshot(std::vector<std::uint8_t>& out);
 

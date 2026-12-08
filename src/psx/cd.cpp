@@ -13,6 +13,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -393,16 +394,20 @@ bool CdDrive::StepSector()
         ++m_lba;
         return true;
     }
-    if (m_cbready == nullptr)
+    const bool rt_stream = (m_mode & kModeRt) != 0U;
+    if (m_cbready != nullptr)
+    {
+        std::array<std::uint8_t, kResultBytes> result{};
+        result[0] = static_cast<std::uint8_t>(m_status);
+        m_cbready(static_cast<unsigned char>(kDataReady), result.data());
+        if (!m_consumed && m_getsector_calls == 0U && !rt_stream)
+        {
+            return false;
+        }
+    }
+    else if (!rt_stream)
     {
         m_budget_num = 0;
-        return false;
-    }
-    std::array<std::uint8_t, kResultBytes> result{};
-    result[0] = static_cast<std::uint8_t>(m_status);
-    m_cbready(static_cast<unsigned char>(kDataReady), result.data());
-    if (!m_consumed && m_getsector_calls == 0U)
-    {
         return false;
     }
     m_valid = false;
@@ -754,8 +759,10 @@ extern "C"
                    psx::ToBcd(frames / psx::kFramesPerSecond % psx::kSecondsPerMinute),
                    psx::ToBcd(frames % psx::kFramesPerSecond), 0};
         fp->size = file->size;
-        std::strncpy(fp->name, name, sizeof(fp->name) - 1);
-        fp->name[sizeof(fp->name) - 1] = 0;
+        const std::string_view src_name = (name != nullptr) ? std::string_view(name) : "";
+        const std::size_t copy_len = std::min(src_name.size(), sizeof(fp->name) - 1U);
+        std::ranges::copy_n(src_name.data(), static_cast<std::ptrdiff_t>(copy_len), fp->name);
+        fp->name[copy_len] = '\0';
         return fp;
     }
 

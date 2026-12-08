@@ -27,6 +27,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "../decomp/src/libsnd/ssstop.c"
         "../decomp/src/libsnd/decres.c"
         "../decomp/src/libsnd/vm_n2p.c"
+        "../decomp/src/libsnd/vm_seq.c"
         "src/dbgserver/dbgserver.c"
     )
 

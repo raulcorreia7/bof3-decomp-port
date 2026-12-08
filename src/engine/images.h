@@ -32,6 +32,18 @@ struct OverlayDataBinding
     void* dest = nullptr;
     const void* src = nullptr;
     std::size_t size = 0;
+    const void* const* src_slot = nullptr;
+    const std::size_t* size_slot = nullptr;
+
+    [[nodiscard]] const void* ResolvedSrc() const noexcept
+    {
+        return src != nullptr ? src : (src_slot != nullptr ? *src_slot : nullptr);
+    }
+
+    [[nodiscard]] std::size_t ResolvedSize() const noexcept
+    {
+        return size_slot != nullptr ? *size_slot : size;
+    }
 };
 
 struct StateRegion

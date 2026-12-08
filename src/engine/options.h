@@ -97,7 +97,6 @@ struct Settings
     bool mute_fast_forward = true;
     bool rewind_enabled = true;
     unsigned rewind_buffer_mb = kDefaultRewindBufferMb;
-    bool fast_cd_load = true;
     int glyph_style = 0; // 0 = Auto, 1 = PlayStation, 2 = Xbox, 3 = Switch
     bool turbo_confirm = false;
     bool input_display = false;

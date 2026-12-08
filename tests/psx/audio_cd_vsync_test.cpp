@@ -1,5 +1,6 @@
 #include "psx/cd.h"
 #include "psx/cd_xa.h"
+#include "psx/console.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libcd.h"
 #include "psx/vsync.h"
@@ -269,8 +270,9 @@ void TestCdSeekGetlocLAndFlush()
     CD_cbsync = nullptr;
 }
 
-int s_fast_ready_calls = 0;
-int s_fast_consume_limit = 0;
+std::uint32_t s_fast_ready_calls = 0U;
+std::uint32_t s_fast_consume_limit = 0U;
+bool s_fast_header_only = false;
 
 void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] unsigned char* result)
 {
@@ -278,9 +280,12 @@ void OnFastReadyConsume([[maybe_unused]] unsigned char intr, [[maybe_unused]] un
     if (s_fast_ready_calls <= s_fast_consume_limit)
     {
         std::array<std::uint32_t, 3> hdr{};
-        std::array<std::uint32_t, 512> user{};
         (void)CD_getsector(hdr.data(), 3);
-        (void)CD_getsector(user.data(), 512);
+        if (!s_fast_header_only)
+        {
+            std::array<std::uint32_t, 512> user{};
+            (void)CD_getsector(user.data(), 512);
+        }
     }
 }
 
@@ -288,7 +293,7 @@ void TestFastCdBurstCapAndBackpressure()
 {
     MemoryDiscSource disc(64);
     AttachDisc(disc);
-    SetFastCdLoad(true);
+    ResetVSyncState();
     CD_cbready = OnFastReadyConsume;
 
     std::uint8_t mode = 0x80U; // double-speed, non-realtime
@@ -297,20 +302,41 @@ void TestFastCdBurstCapAndBackpressure()
     CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
     CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0); // CdlReadN
 
-    // Unbounded consumer: burst must stay safely below BOF3's 23-slot EMI ring (<= 20).
-    s_fast_ready_calls = 0;
-    s_fast_consume_limit = 100;
+    // Unbounded consumer: burst must stay strictly below BOF3's 23-slot EMI ring (22).
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 100U;
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == 20);
+    CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
+
+    // Intermediate VBlank of VSync(2): must not deliver fast sectors until PendingVBlanks() <= 1.
+    ActiveConsole()->events.SetPendingVBlanks(2);
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 100U;
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == 0U);
+    ConsumeOneVBlank();
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
+    ConsumeOneVBlank();
 
     // Backpressure: if callback does not consume sector 5, burst stops immediately on sector 5.
-    s_fast_ready_calls = 0;
-    s_fast_consume_limit = 4;
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 4U;
+    s_fast_header_only = false;
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == 5);
+    CHECK(s_fast_ready_calls == 5U);
+
+    // Header-only consumer (native code overlay skipping payload copy): must still advance LBA.
+    CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
+    CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0); // CdlReadN
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 100U;
+    s_fast_header_only = true;
+    DeliverCdSectors();
+    CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
+    s_fast_header_only = false;
 
     CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
-    SetFastCdLoad(false);
     CD_cbready = nullptr;
 }
 

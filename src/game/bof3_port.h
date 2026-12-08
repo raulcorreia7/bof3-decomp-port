@@ -18,6 +18,10 @@ int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
 
 #include <psx/mem.h>
+#include <sys/actor.h>
+
+#undef ACTOR_SIZE
+#define ACTOR_SIZE sizeof(Actor)
 
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))

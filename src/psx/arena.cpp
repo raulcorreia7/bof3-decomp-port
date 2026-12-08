@@ -26,11 +26,19 @@ MemoryArenas& DefaultArenas()
     return s_default_arenas;
 }
 
+void MemoryArenas::BindExternal(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept
+{
+    m_external_slab = slab;
+    m_external_scratchpad = scratchpad;
+}
+
 void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept
 {
-    MemoryArenas& def = DefaultArenas();
-    def.m_external_slab = slab;
-    def.m_external_scratchpad = scratchpad;
+    DefaultArenas().BindExternal(slab, scratchpad);
+    if (s_active_arenas != nullptr && s_active_arenas != &DefaultArenas())
+    {
+        s_active_arenas->BindExternal(slab, scratchpad);
+    }
 }
 
 static_assert(kArenaTotalBytes % kArenaAlign == 0U);

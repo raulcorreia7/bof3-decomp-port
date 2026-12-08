@@ -1,7 +1,6 @@
 #include "psx/movie.h"
 
 #include "psx/backend.h"
-#include "psx/cd.h"
 #include "psx/disc_source.h"
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
@@ -43,7 +42,6 @@ constexpr int kMdecRgb24 = 1;
 constexpr int kClearWidth = 960;
 constexpr int kClearHeight = 480;
 constexpr int kVSyncsPerFrame = 2;
-constexpr int kStartVSyncs = 32;
 constexpr int kFullVolume = 128;
 constexpr int kFadeStep = 8;
 constexpr std::uint32_t kFadeOutLeadFrames = 16U;
@@ -260,10 +258,6 @@ bool PlayLogoMovie(DiscSource& disc, const LogoMovieSpec& spec)
 
     MovieDecoder decoder;
     decoder.Init(spec.is_pal);
-    if (!FastCdLoadEnabled())
-    {
-        WaitVSyncs(kStartVSyncs);
-    }
     XaReset();
     FlushSpuCdRing();
     int volume = 0;

@@ -115,9 +115,11 @@ void OverlayRegistry::Activate(const ProgramImage& image)
     }
     for (const OverlayDataBinding& binding : image.data_bindings)
     {
-        if (binding.dest != nullptr && binding.src != nullptr && binding.size > 0U)
+        const void* src = binding.ResolvedSrc();
+        const std::size_t size = binding.ResolvedSize();
+        if (binding.dest != nullptr && src != nullptr && size > 0U)
         {
-            std::memcpy(binding.dest, binding.src, binding.size);
+            std::memcpy(binding.dest, src, size);
         }
     }
     m_installed.push_back(&image);

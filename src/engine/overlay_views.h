@@ -35,7 +35,6 @@ struct RuntimeMetrics
     std::uint32_t gpu_hazard_flushes = 0U;
     bool driver_vsync = false;
     bool is_pal = false;
-    bool fast_cd_load = true;
     float cd_cache_hit_pct = 0.0F;
     bool input_gamepad = false;
     int connected_gamepads = 0;

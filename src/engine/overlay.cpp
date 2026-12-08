@@ -1,7 +1,6 @@
 #include "engine/overlay.h"
 
 #include "psx/backend.h"
-#include "psx/cd.h"
 #include "psx/disc_source.h"
 #include "psx/snapshot.h"
 
@@ -1452,7 +1451,6 @@ void RefreshLiveMetrics()
     Ov().metrics.gpu_hazard_flushes = vs.gpu_hazard_flushes;
     Ov().metrics.driver_vsync = vs.driver_vsync;
     Ov().metrics.is_pal = psx::IsPalVideoMode();
-    Ov().metrics.fast_cd_load = Ov().cfg.settings != nullptr && Ov().cfg.settings->fast_cd_load;
     Ov().metrics.cd_cache_hit_pct =
         Ov().cfg.disc != nullptr ? static_cast<float>(Ov().cfg.disc->CacheStats().HitRatePct())
                                  : 0.0F;
@@ -1963,7 +1961,6 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetAudioSfxVolume(settings.sfx_volume);
     psx::SetAudioLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
     psx::SetAudioMuted(settings.muted);
-    psx::SetFastCdLoad(settings.fast_cd_load);
     SetGlyphStyleOverride(settings.glyph_style);
 }
 

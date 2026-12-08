@@ -288,9 +288,7 @@ void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y,
                                 : kAmberSpike;
     DrawHudRow(dl, x0, x1, y, "VOICES / XRUNS", voice_val.CStr(), xrun_col);
 
-    const auto disc_val =
-        FormatStack<96>("{}  ({:.0f}% cache hit)", metrics.fast_cd_load ? "Fast CD" : "1x CD",
-                        metrics.cd_cache_hit_pct);
+    const auto disc_val = FormatStack<96>("{:.0f}% cache hit", metrics.cd_cache_hit_pct);
     DrawHudRow(dl, x0, x1, y, "DISC / CACHE", disc_val.CStr());
 
     const std::string_view ov_view =

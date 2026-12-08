@@ -11,7 +11,8 @@ inline constexpr std::uint32_t kScratchpadBase = 0x1F800000u;
 inline constexpr std::uint32_t kScratchpadSize = 0x00000400u;
 
 void SeedKernelRam();
-void RegisterBssSlab(std::uint8_t* base, std::size_t size) noexcept;
+void ClearBssSlabs() noexcept;
+void RegisterBssSlab(std::uint32_t ps1_base, std::uint8_t* host_base, std::size_t size) noexcept;
 
 inline bool InRam(std::uint32_t address)
 {

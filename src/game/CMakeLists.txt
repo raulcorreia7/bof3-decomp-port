@@ -5,6 +5,7 @@ if(BOF3_HAS_SDL)
         STATIC
         bof3_game.cpp
         emi_loader.cpp
+        lz77.cpp
     )
     target_sources(
         bof3_game
@@ -14,6 +15,7 @@ if(BOF3_HAS_SDL)
             FILES
                 bof3_game.h
                 emi_loader.h
+                lz77.h
     )
     target_link_libraries(
         bof3_game

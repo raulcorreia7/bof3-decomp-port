@@ -93,7 +93,6 @@ constexpr std::uint64_t kVSyncRateDen = 1001;
 constexpr std::uint64_t kSingleSpeedSectors = 75;
 constexpr std::uint64_t kDoubleSpeedSectors = 150;
 constexpr std::uint64_t kMaxBudgetNum = 16 * kVSyncRateNum;
-constexpr std::size_t kFastLoadSectorsPerVBlank = 20U;
 constexpr std::size_t kSectorUserSize = 2048;
 constexpr std::size_t kSectorRawUserSize = 2328;
 constexpr std::size_t kSectorWholeSize = 2340;
@@ -226,13 +225,11 @@ void CdDrive::Reset()
     XaDecoder* saved_xa = m_xa;
     const RaiseEventFn saved_raise = m_raise_event;
     const FlushSpuFn saved_flush = m_flush_spu;
-    const bool saved_fast = m_fast_cd_load;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
     m_raise_event = saved_raise;
     m_flush_spu = saved_flush;
-    m_fast_cd_load = saved_fast;
 }
 
 void CdDrive::AttachDisc(DiscSource& source)
@@ -404,11 +401,13 @@ bool CdDrive::StepSector()
     std::array<std::uint8_t, kResultBytes> result{};
     result[0] = static_cast<std::uint8_t>(m_status);
     m_cbready(static_cast<unsigned char>(kDataReady), result.data());
-    if (!m_consumed)
+    if (!m_consumed && m_getsector_calls == 0U)
     {
         return false;
     }
     m_valid = false;
+    m_consumed = false;
+    m_getsector_calls = 0;
     ++m_lba;
     return true;
 }
@@ -536,7 +535,6 @@ int CdDrive::GetSector(void* destination, int words)
     if (offset == kUserOffset)
     {
         m_consumed = true;
-        m_getsector_calls = 0;
     }
     return 0;
 }
@@ -591,9 +589,9 @@ int CdDrive::SetVolume(const CdAtvVolume& volume) const
     return 0;
 }
 
-void CdDrive::DeliverFastSectors()
+void CdDrive::DeliverFastSectors(std::size_t fast_cap)
 {
-    for (std::size_t i = 0; i < kFastLoadSectorsPerVBlank && m_reading; ++i)
+    for (std::size_t i = 0; i < fast_cap && m_reading; ++i)
     {
         m_budget_num = kVSyncRateNum;
         if (!StepSector())
@@ -604,11 +602,11 @@ void CdDrive::DeliverFastSectors()
     m_budget_num = 0;
 }
 
-void CdDrive::DeliverSectors()
+void CdDrive::DeliverSectors(std::size_t fast_cap)
 {
-    if (m_fast_cd_load && m_reading && (m_mode & kModeRt) == 0U)
+    if (m_reading && (m_mode & kModeRt) == 0U)
     {
-        DeliverFastSectors();
+        DeliverFastSectors(fast_cap);
         return;
     }
     const std::uint64_t rate =
@@ -704,21 +702,13 @@ DiscSource* AttachedDisc()
     return ActiveCd().AttachedDisc();
 }
 
-void SetFastCdLoad(bool enabled)
-{
-    ActiveCd().SetFastCdLoad(enabled);
-}
-
-bool FastCdLoadEnabled()
-{
-    return ActiveCd().FastCdLoadEnabled();
-}
-
 void DeliverCdSectors()
 {
     CdDrive& drive = ActiveCd();
     SyncFromPsyqGlobals(drive);
-    drive.DeliverSectors();
+    const std::size_t fast_cap =
+        ActiveConsole()->events.PendingVBlanks() <= 1 ? CdDrive::kFastLoadSectorsPerFrame : 0U;
+    drive.DeliverSectors(fast_cap);
     SyncToPsyqGlobals(drive);
 }
 

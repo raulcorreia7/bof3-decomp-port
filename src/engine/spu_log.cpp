@@ -1,6 +1,6 @@
 #include "spu_log.h"
 
-#include "psx/backend.h"
+#include "psx/audio.h"
 
 #include "core/fs.h"
 #include "core/log.h"
@@ -16,7 +16,7 @@ namespace
 constexpr unsigned kSpuFifoReg = 0x1A8U;
 
 SpuLogger* s_active_logger = nullptr;
-} // namespace
+}
 
 SpuLogger::~SpuLogger()
 {
@@ -26,9 +26,9 @@ SpuLogger::~SpuLogger()
 void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
 {
     SpuLogger* self = s_active_logger;
-    if (self != nullptr && self->m_log != nullptr && reg_offset != kSpuFifoReg)
+    if (self != nullptr && self->m_log && reg_offset != kSpuFifoReg)
     {
-        std::fprintf(self->m_log, "%llu %03x %04x\n",
+        std::fprintf(self->m_log.get(), "%llu %03x %04x\n",
                      static_cast<unsigned long long>(self->m_frame), reg_offset,
                      static_cast<unsigned>(value));
     }
@@ -37,8 +37,8 @@ void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
 bool SpuLogger::Open(const std::filesystem::path& file)
 {
     Close();
-    m_log = core::OpenFile(file, "w");
-    if (m_log == nullptr)
+    m_log.reset(core::OpenFile(file, "w"));
+    if (!m_log)
     {
         core::Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());
         return false;
@@ -56,11 +56,7 @@ void SpuLogger::Close()
         psx::SetSpuWriteObserver(nullptr);
         s_active_logger = nullptr;
     }
-    if (m_log != nullptr)
-    {
-        std::fclose(m_log);
-        m_log = nullptr;
-    }
+    m_log.reset();
 }
 
-} // namespace engine
+}

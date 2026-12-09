@@ -1,14 +1,18 @@
 #include "psx/audio.h"
 #include "psx/audio_resampler.h"
-#include "psx/backend.h"
+#include "psx/console.h"
+#include "psx/host_platform.h"
 #include "psx/spu.h"
 
 #include "core/log.h"
 #include "core/profile.h"
+#include "core/raii.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
+#include <psyz/audio.h>
+#include <psyz/spu.h>
 
 #include <algorithm>
 #include <array>
@@ -16,11 +20,26 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    long GetVideoMode(void);
+    void Psyz_SpuFlushCdRing(void);
+    std::size_t Psyz_SpuSnapshotSize(void);
+    int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size);
+    int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size);
+}
+
+// NOLINTEND(readability-identifier-naming)
 
 namespace
 {
 constexpr int kChannels = 2;
-constexpr int kBytesPerFrame = kChannels * static_cast<int>(sizeof(std::int16_t));
+constexpr int kBytesPerS16Frame = kChannels * static_cast<int>(sizeof(std::int16_t));
+constexpr int kBytesPerF32Frame = kChannels * static_cast<int>(sizeof(float));
 constexpr std::uint64_t kSampleRate = psx::kSpuSampleRate;
 constexpr std::uint64_t kNtscRateNum = 60000;
 constexpr std::uint64_t kNtscRateDen = 1001;
@@ -30,9 +49,23 @@ constexpr int kChunkFrames = 1024;
 constexpr int kPullChunkFrames = 512;
 constexpr std::uint32_t kDefaultDevFrames = 512U;
 
+struct AudioStreamDeleter
+{
+    void operator()(SDL_AudioStream* stream) const noexcept
+    {
+        if (stream != nullptr)
+        {
+            SDL_DestroyAudioStream(stream);
+        }
+    }
+};
+
+using UniqueAudioStream = core::UniqueHandle<SDL_AudioStream, AudioStreamDeleter>;
+
 struct AudioStreamState
 {
-    SDL_AudioStream* stream = nullptr;
+    UniqueAudioStream stream;
+    bool use_float = false;
     psx::AudioTapFn tap = nullptr;
     void* tap_userdata = nullptr;
     psx::AudioTapFn digest_tap = nullptr;
@@ -45,6 +78,7 @@ struct AudioStreamState
     std::atomic<bool> output_muted{false};
     std::atomic<bool> paused{false};
     std::atomic<float> last_spu_pull_us{0.0F};
+    std::atomic<std::uint32_t> active_voices{0U};
 
     psx::AudioRingResampler resampler;
 };
@@ -69,19 +103,33 @@ void SDLCALL AudioPullCallback([[maybe_unused]] void* userdata, SDL_AudioStream*
     {
         return;
     }
-    int frames_needed = (additional_amount + kBytesPerFrame - 1) / kBytesPerFrame;
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
     const bool muted = s_audio.muted.load(std::memory_order_acquire) ||
                        s_audio.output_muted.load(std::memory_order_acquire);
     const float target_gain =
         (paused || muted) ? 0.0F : s_audio.volume.load(std::memory_order_acquire);
 
+    if (s_audio.use_float)
+    {
+        int frames_needed = (additional_amount + kBytesPerF32Frame - 1) / kBytesPerF32Frame;
+        std::array<float, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
+        while (frames_needed > 0)
+        {
+            const int batch = std::min(frames_needed, kPullChunkFrames);
+            s_audio.resampler.PullFloat(out.data(), static_cast<std::uint32_t>(batch), paused,
+                                        target_gain);
+            SDL_PutAudioStreamData(stream, out.data(), batch * kBytesPerF32Frame);
+            frames_needed -= batch;
+        }
+        return;
+    }
+    int frames_needed = (additional_amount + kBytesPerS16Frame - 1) / kBytesPerS16Frame;
     std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
     while (frames_needed > 0)
     {
         const int batch = std::min(frames_needed, kPullChunkFrames);
         s_audio.resampler.Pull(out.data(), static_cast<std::uint32_t>(batch), paused, target_gain);
-        SDL_PutAudioStreamData(stream, out.data(), batch * kBytesPerFrame);
+        SDL_PutAudioStreamData(stream, out.data(), batch * kBytesPerS16Frame);
         frames_needed -= batch;
     }
 }
@@ -122,19 +170,22 @@ bool OpenLiveAudioStream()
         dev_frames > 0 ? static_cast<std::uint32_t>(dev_frames) : kDefaultDevFrames;
     s_audio.resampler.Configure(out_freq, out_frames);
 
+    const bool prefer_float = SDL_AUDIO_ISFLOAT(dev_spec.format) || dev_spec.format == 0;
+    s_audio.use_float = prefer_float;
     const SDL_AudioSpec spec{
-        .format = SDL_AUDIO_S16,
+        .format = prefer_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16,
         .channels = kChannels,
         .freq = static_cast<int>(out_freq),
     };
-    s_audio.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
-                                               AudioPullCallback, &s_audio);
-    if (s_audio.stream == nullptr)
+    s_audio.stream.reset(SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                                   AudioPullCallback, &s_audio));
+    if (!s_audio.stream)
     {
         core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
         return false;
     }
-    if (!SDL_ResumeAudioStreamDevice(s_audio.stream))
+    if (!s_audio.paused.load(std::memory_order_acquire) &&
+        !SDL_ResumeAudioStreamDevice(s_audio.stream.get()))
     {
         core::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
     }
@@ -145,6 +196,51 @@ bool OpenLiveAudioStream()
 
 namespace psx
 {
+
+void InitAudio()
+{
+    Psyz_AudioInit();
+}
+
+void InitSpu()
+{
+    ActiveConsole()->events.SetVideoModeSource(
+        []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
+    Psyz_SpuInit();
+}
+
+void PullSpuSamples(std::int16_t* dst, int frames)
+{
+    Psyz_SpuPullSamples(dst, frames);
+}
+
+void FlushSpuCdRing()
+{
+    Psyz_SpuFlushCdRing();
+}
+
+bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
+{
+    const std::size_t size = Psyz_SpuSnapshotSize();
+    spu_out.clear();
+    spu_out.resize(size);
+    if (Psyz_SpuCaptureSnapshot(spu_out.data(), spu_out.size()) == 0)
+    {
+        spu_out.clear();
+        return false;
+    }
+    return true;
+}
+
+bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
+{
+    return Psyz_SpuRestoreSnapshot(spu_in.data(), spu_in.size()) != 0;
+}
+
+void SetSpuWriteObserver(SpuWriteObserverFn observer)
+{
+    SetGlobalSpuWriteObserver(observer);
+}
 
 void SetAudioTap(AudioTapFn tap, void* userdata)
 {
@@ -165,11 +261,8 @@ void ArmAudioSmoothRamp()
 
 void ShutdownAudio()
 {
-    if (s_audio.stream != nullptr)
-    {
-        SDL_DestroyAudioStream(s_audio.stream);
-        s_audio.stream = nullptr;
-    }
+    s_audio.stream.reset();
+    s_audio.use_float = false;
     s_audio.tap = nullptr;
     s_audio.tap_userdata = nullptr;
     s_audio.digest_tap = nullptr;
@@ -177,6 +270,7 @@ void ShutdownAudio()
     s_audio.rate_remainder = 0;
     s_audio.paused.store(false, std::memory_order_release);
     s_audio.last_spu_pull_us.store(0.0F, std::memory_order_release);
+    s_audio.active_voices.store(0U, std::memory_order_release);
     s_audio.initialized = false;
 }
 
@@ -184,7 +278,7 @@ void PumpAudioVBlank(unsigned ff_substeps)
 {
     BOF3_ZONE_SCOPED_N("SPU::PumpVBlank");
     const bool paused = s_audio.paused.load(std::memory_order_acquire);
-    const bool live_active = s_audio.stream != nullptr && !paused;
+    const bool live_active = static_cast<bool>(s_audio.stream) && !paused;
     if (paused && s_audio.tap == nullptr && s_audio.digest_tap == nullptr)
     {
         return;
@@ -219,6 +313,7 @@ void PumpAudioVBlank(unsigned ff_substeps)
     constexpr float kNsPerUs = 1000.0F;
     s_audio.last_spu_pull_us.store(static_cast<float>(spu_ns) / kNsPerUs,
                                    std::memory_order_release);
+    s_audio.active_voices.store(GlobalSpu().ActiveVoiceCount(), std::memory_order_release);
 }
 
 void SetAudioVolume(float volume)
@@ -259,7 +354,19 @@ bool IsAudioOutputMuted()
 void SetAudioPaused(bool paused)
 {
     const bool prev = s_audio.paused.exchange(paused, std::memory_order_acq_rel);
-    if (prev && !paused)
+    if (s_audio.stream)
+    {
+        if (paused && !prev)
+        {
+            (void)SDL_PauseAudioStreamDevice(s_audio.stream.get());
+        }
+        else if (prev && !paused)
+        {
+            s_audio.resampler.ArmSmoothRamp();
+            (void)SDL_ResumeAudioStreamDevice(s_audio.stream.get());
+        }
+    }
+    else if (prev && !paused)
     {
         s_audio.resampler.ArmSmoothRamp();
     }
@@ -283,7 +390,7 @@ AudioStats GetAudioStats()
         .device_sample_rate = s_audio.resampler.DeviceFreq(),
         .underruns = rs.underruns,
         .overflows = rs.overflows,
-        .active_voices = GlobalSpu().ActiveVoiceCount(),
+        .active_voices = s_audio.active_voices.load(std::memory_order_acquire),
     };
 }
 

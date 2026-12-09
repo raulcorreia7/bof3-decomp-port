@@ -1,4 +1,4 @@
-#include "engine/flight_recorder.h"
+#include "engine/crash_reporter.h"
 
 #include "core/log.h"
 #include "core/platform.h"
@@ -39,7 +39,7 @@ constexpr std::size_t kSpanLineBufSize = 64U;
 constexpr std::size_t kDecBufSize = 32U;
 constexpr std::size_t kJoinPathBufSize = 640U;
 
-std::atomic<FlightRecorder*> s_active_recorder{nullptr};
+std::atomic<CCrashReporter*> s_active_recorder{nullptr};
 
 void CopyTruncated(std::span<char> dst, std::string_view src) noexcept
 {
@@ -157,25 +157,25 @@ void FormatBundleDirRaw(std::span<char> out, std::string_view root, std::string_
 
 } // namespace
 
-FlightRecorder::~FlightRecorder()
+CCrashReporter::~CCrashReporter()
 {
     Stop();
 }
 
-FlightRecorder* FlightRecorder::Active() noexcept
+CCrashReporter* CCrashReporter::Active() noexcept
 {
     return s_active_recorder.load(std::memory_order_acquire);
 }
 
-void FlightRecorder::HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack)
+void CCrashReporter::HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack)
 {
-    if (FlightRecorder* active = Active())
+    if (CCrashReporter* active = Active())
     {
         (void)active->DumpFault(reason, stack);
     }
 }
 
-void FlightRecorder::Start(const FlightRecorderConfig& config)
+void CCrashReporter::Start(const CrashReporterConfig& config)
 {
     Stop();
     m_dumped.store(false, std::memory_order_relaxed);
@@ -211,16 +211,16 @@ void FlightRecorder::Start(const FlightRecorderConfig& config)
     core::RecordObservedThread();
     if (config.install_handlers)
     {
-        core::InstallCrashHandlers(&FlightRecorder::HandleCrashSignal);
+        core::InstallCrashHandlers(&CCrashReporter::HandleCrashSignal);
         m_handlers_installed = true;
     }
     if (m_hang_timeout_seconds > 0)
     {
-        m_watchdog = std::thread(&FlightRecorder::WatchdogLoop, this);
+        m_watchdog = std::thread(&CCrashReporter::WatchdogLoop, this);
     }
 }
 
-void FlightRecorder::Stop()
+void CCrashReporter::Stop()
 {
     m_stop_watchdog.store(true, std::memory_order_release);
     if (m_watchdog.joinable())
@@ -239,7 +239,7 @@ void FlightRecorder::Stop()
         core::UninstallCrashHandlers();
         m_handlers_installed = false;
     }
-    FlightRecorder* expected = this;
+    CCrashReporter* expected = this;
     s_active_recorder.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
     if (!m_record_input_out.empty() && !m_dumped.load(std::memory_order_acquire))
     {
@@ -248,7 +248,7 @@ void FlightRecorder::Stop()
     }
 }
 
-void FlightRecorder::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
+void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
 {
     m_last_vsync.store(vsync + 1U, std::memory_order_release);
     const auto tick = static_cast<std::int64_t>(vsync);
@@ -280,31 +280,31 @@ void FlightRecorder::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
     m_open_span_valid.store(true, std::memory_order_release);
 }
 
-void FlightRecorder::NoteFrame(std::int64_t frame) noexcept
+void CCrashReporter::NoteFrame(std::int64_t frame) noexcept
 {
     m_last_frame.store(frame, std::memory_order_release);
 }
 
-void FlightRecorder::SetPaused(bool paused) noexcept
+void CCrashReporter::SetPaused(bool paused) noexcept
 {
     m_paused.store(paused, std::memory_order_release);
 }
 
-void FlightRecorder::SetLoadedImages(std::string_view summary) noexcept
+void CCrashReporter::SetLoadedImages(std::string_view summary) noexcept
 {
     const int next = 1 - m_images_active.load(std::memory_order_relaxed);
     CopyTruncated(m_images_bufs[static_cast<std::size_t>(next)], summary);
     m_images_active.store(next, std::memory_order_release);
 }
 
-std::vector<std::uint8_t>& FlightRecorder::NextSnapshotBuffer() noexcept
+std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
 {
     const int active = m_snap_active.load(std::memory_order_relaxed);
     const std::size_t next = (active == 0) ? 1U : 0U;
     return m_snap_bufs[next];
 }
 
-void FlightRecorder::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept
+void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept
 {
     const int active = m_snap_active.load(std::memory_order_relaxed);
     const int next = (active == 0) ? 1 : 0;
@@ -313,7 +313,7 @@ void FlightRecorder::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) no
     m_snap_active.store(next, std::memory_order_release);
 }
 
-std::string FlightRecorder::FormatInputScript() const
+std::string CCrashReporter::FormatInputScript() const
 {
     std::string out = "# clock: vsync\n";
     const std::size_t count = m_published_spans.load(std::memory_order_acquire);
@@ -343,7 +343,7 @@ std::string FlightRecorder::FormatInputScript() const
     return out;
 }
 
-bool FlightRecorder::WriteInputScript(const std::filesystem::path& path) const
+bool CCrashReporter::WriteInputScript(const std::filesystem::path& path) const
 {
     std::error_code ec;
     if (path.has_parent_path())
@@ -360,7 +360,7 @@ bool FlightRecorder::WriteInputScript(const std::filesystem::path& path) const
     return out.good();
 }
 
-void FlightRecorder::WatchdogLoop()
+void CCrashReporter::WatchdogLoop()
 {
     std::uint64_t seen = m_last_vsync.load(std::memory_order_acquire);
     int still_polls = 0;
@@ -395,7 +395,7 @@ void FlightRecorder::WatchdogLoop()
     }
 }
 
-void FlightRecorder::WriteInputFileRaw(const char* dir) const noexcept
+void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, "input.txt");
@@ -417,7 +417,7 @@ void FlightRecorder::WriteInputFileRaw(const char* dir) const noexcept
     core::CloseFileRaw(fd);
 }
 
-void FlightRecorder::WriteSnapshotFileRaw(const char* dir) const noexcept
+void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
 {
     const int slot = m_snap_active.load(std::memory_order_acquire);
     if (slot < 0 || slot > 1)
@@ -441,7 +441,7 @@ void FlightRecorder::WriteSnapshotFileRaw(const char* dir) const noexcept
     core::CloseFileRaw(fd);
 }
 
-void FlightRecorder::WriteLogFileRaw(const char* dir) noexcept
+void CCrashReporter::WriteLogFileRaw(const char* dir) noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, "log.txt");
@@ -455,7 +455,7 @@ void FlightRecorder::WriteLogFileRaw(const char* dir) noexcept
     core::CloseFileRaw(fd);
 }
 
-void FlightRecorder::WriteBacktraceFileRaw(const char* dir, const char* reason,
+void CCrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
                                            std::span<const std::uintptr_t> stack) const noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
@@ -490,7 +490,7 @@ void FlightRecorder::WriteBacktraceFileRaw(const char* dir, const char* reason,
     core::CloseFileRaw(fd);
 }
 
-std::string_view FlightRecorder::FormatReplayCommandRaw(const char* dir) noexcept
+std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcept
 {
     FixedWriter cmd{.data = m_replay_cmd.data(), .cap = m_replay_cmd.size(), .len = 0U};
     cmd.Put(std::string_view(m_executable.data()));
@@ -507,7 +507,7 @@ std::string_view FlightRecorder::FormatReplayCommandRaw(const char* dir) noexcep
     return cmd.View();
 }
 
-void FlightRecorder::WriteReplayFileRaw(const char* dir, std::string_view cmd) noexcept
+void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, "replay.txt");
@@ -521,7 +521,7 @@ void FlightRecorder::WriteReplayFileRaw(const char* dir, std::string_view cmd) n
     core::CloseFileRaw(fd);
 }
 
-void FlightRecorder::AnnounceFaultRaw(const char* reason, std::string_view dir,
+void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
                                       std::string_view cmd) const noexcept
 {
     std::array<char, kReplayBufSize> msg{};
@@ -540,7 +540,7 @@ void FlightRecorder::AnnounceFaultRaw(const char* reason, std::string_view dir,
     core::WriteStderrRaw(w.View());
 }
 
-std::string_view FlightRecorder::DumpFault(const char* reason,
+std::string_view CCrashReporter::DumpFault(const char* reason,
                                            std::span<const std::uintptr_t> stack) noexcept
 {
     if (m_dumped.exchange(true, std::memory_order_acq_rel))
@@ -562,12 +562,12 @@ std::string_view FlightRecorder::DumpFault(const char* reason,
     return LastBundleDir();
 }
 
-std::string_view FlightRecorder::LastBundleDir() const noexcept
+std::string_view CCrashReporter::LastBundleDir() const noexcept
 {
     return {m_bundle_dir.data()};
 }
 
-std::size_t FlightRecorder::RecordedSpanCount() const noexcept
+std::size_t CCrashReporter::RecordedSpanCount() const noexcept
 {
     return m_published_spans.load(std::memory_order_acquire) +
            (m_open_span_valid.load(std::memory_order_acquire) ? 1U : 0U);

@@ -17,7 +17,6 @@ set(_psx_sources
     disc_path.cpp
     disc_source.cpp
     extracted_tree.cpp
-    gfx_arena.cpp
     memcard.cpp
     snapshot.cpp
     spu.cpp
@@ -31,7 +30,6 @@ set(_psx_headers
     cd_xa.h
     console.h
     disc_source.h
-    gfx_arena.h
     memcard.h
     pad_bits.h
     snapshot.h
@@ -43,7 +41,6 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_sources
         audio_stream.cpp
-        backend.cpp
         events.cpp
         gpu.cpp
         gpu_primitives.cpp
@@ -60,11 +57,11 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_headers
         audio.h
-        backend.h
         host_platform.h
         kernel.h
         movie.h
         psyq_ext.h
+        video.h
     )
 endif()
 
@@ -79,9 +76,8 @@ target_sources(
 target_link_libraries(
     bof3_psx
     PUBLIC bof3_core
-    PRIVATE bof3_warnings
+    PRIVATE bof3_warnings bof3_lz4
 )
-target_compile_definitions(bof3_psx PUBLIC PSYQ_PORTABLE_PTAG=1)
 if(BOF3_HAS_SDL)
     target_link_libraries(
         bof3_psx

@@ -2,16 +2,21 @@
 #include "core/endian.h"
 #include "core/fs.h"
 #include "core/platform.h"
+#include "core/raii.h"
+#include "core/spsc_ring.h"
 #include "core/strings.h"
+#include "core/triple_buffer.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #define CHECK(...) ::core::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
@@ -104,11 +109,88 @@ CORE_NOINLINE void TestStringsAndFs()
           !u::OpenBinaryOutput(dir, &err).has_value() && !err.empty());
     fs::remove_all(dir, ec);
 }
-} // namespace
-} // namespace core::test
+
+struct DummyOwner
+{
+    int release_count = 0;
+    int last_id = 0;
+};
+
+struct DummyResource
+{
+    int id = 0;
+};
+
+void ReleaseDummyResource(DummyOwner* owner, DummyResource* res)
+{
+    ++owner->release_count;
+    owner->last_id = res->id;
+}
+
+using DummyBound = core::BoundHandle<DummyOwner, DummyResource, ReleaseDummyResource>;
+
+void TestRaii()
+{
+    int exit_hits = 0;
+    {
+        auto guard = core::MakeScopeExit([&]() { ++exit_hits; });
+        auto moved = std::move(guard);
+    }
+    CHECK(exit_hits == 1);
+    {
+        auto released = core::MakeScopeExit([&]() { ++exit_hits; });
+        released.Release();
+    }
+    CHECK(exit_hits == 1);
+
+    DummyOwner owner{};
+    DummyResource r1{.id = 7};
+    DummyResource r2{.id = 9};
+    {
+        DummyBound h(&owner, &r1);
+        CHECK(static_cast<bool>(h) && h.Get() == &r1 && h.OwnerPtr() == &owner);
+        DummyBound h2 = std::move(h);
+        CHECK(owner.release_count == 0 && h2.Get() == &r1);
+        h2.Reset(&owner, &r2);
+        CHECK(owner.release_count == 1 && owner.last_id == 7);
+    }
+    CHECK(owner.release_count == 2 && owner.last_id == 9);
+
+    core::UniqueMalloc<int> mem(static_cast<int*>(std::malloc(sizeof(int))));
+    CHECK(mem != nullptr);
+}
+
+void TestConcurrency()
+{
+    core::SpscRing<int, 4U> ring;
+    CHECK(ring.Empty() && ring.UsableCapacity() == 3U);
+    CHECK(ring.TryPush(10) && ring.TryPush(20) && ring.TryPush(30) && !ring.TryPush(40));
+    CHECK(ring.Size() == 3U);
+    int val = 0;
+    CHECK(ring.TryPop(val) && val == 10);
+    CHECK(ring.TryPush(40));
+    CHECK(ring.TryPop(val) && val == 20);
+    CHECK(ring.TryPop(val) && val == 30);
+    CHECK(ring.TryPop(val) && val == 40);
+    CHECK(!ring.TryPop(val) && ring.Empty());
+
+    core::TripleBuffer<int> tb;
+    CHECK(!tb.HasNewData() && !tb.AcquireLatest());
+    tb.WriteBuffer() = 111;
+    tb.Publish();
+    CHECK(tb.HasNewData());
+    tb.WriteBuffer() = 222;
+    tb.Publish();
+    CHECK(tb.AcquireLatest() && tb.ReadBuffer() == 222);
+    CHECK(!tb.AcquireLatest());
+}
+}
+}
 
 int main()
 {
     core::test::TestStringsAndFs();
+    core::test::TestRaii();
+    core::test::TestConcurrency();
     return core::test::g_failures == 0 ? 0 : 1;
 }

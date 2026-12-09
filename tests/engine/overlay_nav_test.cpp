@@ -2,6 +2,7 @@
 #include "engine/options.h"
 #include "engine/overlay_views.h"
 #include "engine/save_states.h"
+#include "engine/ui_nav.h"
 #include "engine/ui_theme.h"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -221,9 +222,9 @@ void CheckVideoMenuNavParity()
     CHECK(dpad.aspect_mode == 1);
     CHECK(stick.aspect_mode == 1);
     CHECK(arrows.aspect_mode == 1);
-    CHECK(dpad.internal_res == 1U);
-    CHECK(stick.internal_res == 1U);
-    CHECK(arrows.internal_res == 1U);
+    CHECK(dpad.internal_res == 2U);
+    CHECK(stick.internal_res == 2U);
+    CHECK(arrows.internal_res == 2U);
 }
 
 struct SaveTrace
@@ -396,6 +397,22 @@ void CheckOppositesAndFaceButtons()
     CHECK(nav.dir_x == 0.0F && nav.dir_y == 0.0F);
     CHECK(nav.confirm && nav.back);
 }
+
+void CheckCImGuiNavTableAndTabs()
+{
+    static_assert(kUINavTable.size() == kUINavActionCount);
+    for (std::size_t i = 0; i < kUINavActionCount; ++i)
+    {
+        const auto action = static_cast<UINavAction>(i);
+        CHECK(kUINavTable[i].action == action);
+        CHECK(CImGuiNav::PrimaryKey(action) != ImGuiKey_None);
+        CHECK(CImGuiNav::AltKey(action) != ImGuiKey_None);
+    }
+    CHECK(CImGuiNav::TabStepDelta(true, false, false) == -1);
+    CHECK(CImGuiNav::TabStepDelta(false, true, false) == 1);
+    CHECK(CImGuiNav::TabStepDelta(true, true, false) == 0);
+    CHECK(CImGuiNav::TabStepDelta(true, false, true) == 0);
+}
 }
 }
 
@@ -406,6 +423,7 @@ int main()
     engine::overlay_test::CheckRailAndToggleParity();
     engine::overlay_test::CheckRadialNavParity();
     engine::overlay_test::CheckOppositesAndFaceButtons();
+    engine::overlay_test::CheckCImGuiNavTableAndTabs();
 
     if (engine::overlay_test::g_failures != 0)
     {

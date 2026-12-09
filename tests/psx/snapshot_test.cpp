@@ -137,13 +137,47 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
     }
     CHECK(!buf.CanRewind() && buf.MemoryBytes() == 0U);
 }
-} // namespace
-} // namespace psx::test
+
+void TestLz4DeltaCodec()
+{
+    CLZ4DeltaCodec codec;
+    constexpr std::size_t kFrame = std::size_t{256U} * 1024U;
+    const auto base = MakeBytes(kFrame, 42U);
+    auto sparse = base;
+    for (std::size_t i = 0; i < 64U; ++i)
+    {
+        sparse[(i * 1021U) + 13U] ^= 0xA5U;
+    }
+    std::vector<std::uint8_t> encoded;
+    std::vector<std::uint8_t> decoded;
+    CHECK(codec.Encode(base, sparse, encoded));
+    CHECK(encoded.size() < kFrame / 20U);
+    CHECK(codec.Decode(base, encoded, decoded));
+    CHECK(decoded == sparse);
+
+    std::vector<std::uint8_t> identical;
+    CHECK(codec.Encode(base, base, identical));
+    CHECK(identical.size() < kFrame / 100U);
+    CHECK(codec.Decode(base, identical, decoded));
+    CHECK(decoded == base);
+
+    const std::vector<std::uint8_t> wrong_sz(kFrame - 1U, 0U);
+    std::vector<std::uint8_t> bad_out;
+    CHECK(!codec.Encode(base, wrong_sz, bad_out));
+    const std::array<std::uint8_t, 3> too_short = {0U, 0U, 0U};
+    CHECK(!codec.Decode(base, too_short, decoded));
+    auto bad_hdr = encoded;
+    bad_hdr[0] ^= 0xFFU;
+    CHECK(!codec.Decode(base, bad_hdr, decoded));
+}
+}
+}
 
 int main()
 {
     psx::test::TestChunksAndCorruption();
     psx::test::TestXorRle();
+    psx::test::TestLz4DeltaCodec();
     psx::test::RunRewind(std::size_t{1024} * 1024U, 14U, false);
     psx::test::RunRewind(10000U, 30U, true);
     return psx::test::g_failures == 0 ? 0 : 1;

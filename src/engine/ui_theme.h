@@ -84,7 +84,14 @@ void DrawBadgePill(const char* text, ImVec4 fill, ImVec4 text_col);
 [[nodiscard]] bool DrawChoiceRow(const char* label, int* value,
                                  std::span<const char* const> options);
 
+struct PromptHint
+{
+    std::string_view key;
+    std::string_view label;
+};
+
 void DrawFooterBar(const UiFonts& fonts, std::string_view text);
+void DrawPromptBar(const UiFonts& fonts, std::span<const PromptHint> hints);
 
 void SetGlyphStyleOverride(int style) noexcept;
 

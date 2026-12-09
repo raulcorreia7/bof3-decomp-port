@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/cheats.h"
 #include "engine/game.h"
 
 #include <cstdint>
@@ -74,46 +75,46 @@ Options ParseOptions(int argc, char** argv);
 struct Settings
 {
     std::filesystem::path disc;
-    unsigned internal_res = 0;
+    unsigned internal_res = 1U;
     unsigned window_width = 0;
     unsigned window_height = 0;
     std::string log_level = {};
 
-    // Video
     bool fullscreen = false;
-    int aspect_mode = 0; // 0 = 4:3 Display, 1 = Native, 2 = Fill
+    int aspect_mode = 0;
     bool linear_filter = false;
-    int tex_3d_filter = 0; // 0 = Nearest, 1 = Bilinear, 2 = Sharp Bilinear
-    int dither_mode = 0; // 0 = Auto, 1 = Off, 2 = On
+    int present_shader = 0;
+    int tex_3d_filter = 0;
+    int dither_mode = 0;
     bool color_24bit = false;
-    int post_shader = 0; // 0 = Off, 1 = Scanlines, 2 = CRT, 3 = LCD
+    int post_shader = 0;
     bool flash_reduction = false;
-    int vsync_mode = 0; // 0 = Auto, 1 = Off, 2 = On
-    int metrics_hud_mode = 0; // 0 = Off, 1 = Horizontal, 2 = Compact, 3 = Graph, 4 = Full Systems
+    int vsync_mode = 0;
+    int metrics_hud_mode = 0;
     bool show_fps = false;
     bool debug_vram = false;
 
-    // Audio
     float volume = 1.0F;
     float music_volume = 1.0F;
     float sfx_volume = 1.0F;
-    int audio_latency_mode = 1; // 0 = Low (25ms), 1 = Balanced (35ms), 2 = Safe (50ms)
+    int audio_latency_mode = 1;
     bool muted = false;
     bool mute_output = false;
     bool mute_on_focus_loss = true;
     bool pause_on_focus_loss = false;
 
-    // Gameplay & QoL
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
     bool mute_fast_forward = true;
     bool rewind_enabled = true;
     unsigned rewind_buffer_mb = kDefaultRewindBufferMb;
-    int glyph_style = 0; // 0 = Auto, 1 = PlayStation, 2 = Xbox, 3 = Switch
+    int glyph_style = 0;
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
     bool fast_cd_load = false;
+    bool intro_fade = true;
+    CheatSettings cheats{};
 };
 
 Settings ReadSettings(const std::filesystem::path& file);

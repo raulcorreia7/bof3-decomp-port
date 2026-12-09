@@ -176,7 +176,6 @@ and divergence workflows.
 - [docs/porting.md](docs/porting.md): adding a platform preset and bisecting parity differences.
 - [docs/observe.md](docs/observe.md): headless runs, input scripts, digest logs, and reports.
 - [docs/qol.md](docs/qol.md): quality-of-life design principles and feature catalogue.
-- [docs/compat-headers.md](docs/compat-headers.md): clean-room PsyQ compatibility headers.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md): contribution rules and
   release history.
 

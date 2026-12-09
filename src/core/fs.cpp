@@ -1,5 +1,7 @@
 #include "core/fs.h"
 
+#include "core/platform.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -14,50 +16,17 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <stdio.h> // NOLINT(modernize-deprecated-headers) -- POSIX fseeko
-#endif
-
 namespace core
 {
 
 std::FILE* OpenFile(const std::filesystem::path& file_path, const char* mode)
 {
-    if (mode == nullptr)
-    {
-        return nullptr;
-    }
-#ifdef _WIN32
-    std::wstring wmode;
-    for (const char* p = mode; *p != '\0'; ++p)
-    {
-        wmode.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
-    }
-    return _wfopen(file_path.c_str(), wmode.c_str());
-#else
-    return std::fopen(file_path.c_str(), mode);
-#endif
+    return OpenFilePlatform(file_path, mode);
 }
 
 bool SeekFile(std::FILE* file, std::int64_t offset)
 {
-    if (file == nullptr || offset < 0)
-    {
-        return false;
-    }
-#ifdef _WIN32
-    return _fseeki64(file, offset, SEEK_SET) == 0;
-#else
-    return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0;
-#endif
+    return SeekFilePlatform(file, offset);
 }
 
 namespace
@@ -74,25 +43,7 @@ void SetError(std::string* error_out, std::string message)
 bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                        std::string* error_out)
 {
-#ifdef _WIN32
-    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
-        0)
-    {
-        SetError(error_out, "cannot rename \"" + from.string() + "\" to \"" + to.string() + "\"");
-        return false;
-    }
-    return true;
-#else
-    std::error_code ec;
-    std::filesystem::rename(from, to, ec);
-    if (ec)
-    {
-        SetError(error_out, "cannot rename \"" + from.string() + "\" to \"" + to.string() +
-                                "\": " + ec.message());
-        return false;
-    }
-    return true;
-#endif
+    return ReplaceFileAtomicPlatform(from, to, error_out);
 }
 
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,
@@ -124,7 +75,7 @@ bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint
     return true;
 }
 
-} // namespace
+}
 
 bool EnsureParentDir(const std::filesystem::path& file_path, std::string* error_out)
 {

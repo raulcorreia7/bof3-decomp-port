@@ -1,7 +1,6 @@
 #include "audio_out.h"
 
 #include "psx/audio.h"
-#include "psx/backend.h"
 
 #include "core/endian.h"
 #include "core/fs.h"

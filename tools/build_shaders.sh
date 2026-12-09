@@ -18,7 +18,9 @@ trap 'rm -rf "$tmp"' EXIT
         "psx.vert:kPsxVertSpv" \
         "psx.frag:kPsxFragSpv" \
         "clear.vert:kClearVertSpv" \
-        "clear.frag:kClearFragSpv"; do
+        "clear.frag:kClearFragSpv" \
+        "present.vert:kPresentVertSpv" \
+        "present.frag:kPresentFragSpv"; do
         shader=${entry%%:*}
         sym=${entry##*:}
         stage=${shader##*.}

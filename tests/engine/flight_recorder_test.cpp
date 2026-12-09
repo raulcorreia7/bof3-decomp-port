@@ -1,7 +1,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/platform.h"
-#include "engine/flight_recorder.h"
+#include "engine/crash_reporter.h"
 #include "engine/keybindings.h"
 
 #include <array>
@@ -70,8 +70,8 @@ std::string ReadText(const std::filesystem::path& path)
 void TestInputRoundTrip()
 {
     const std::filesystem::path dir = MakeTempDir("roundtrip");
-    FlightRecorder recorder;
-    recorder.Start(FlightRecorderConfig{
+    CCrashReporter recorder;
+    recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
         .disc = "game.cue",
@@ -136,8 +136,8 @@ void TestDumpBundleAndIdempotency()
 {
     const std::filesystem::path dir = MakeTempDir("bundle");
     const std::filesystem::path record_out = dir / "clean_input.txt";
-    FlightRecorder recorder;
-    recorder.Start(FlightRecorderConfig{
+    CCrashReporter recorder;
+    recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "/opt/bof3/bof3",
         .disc = "/discs/Breath of Fire III (USA).cue",
@@ -179,8 +179,8 @@ void TestHangWatchdog()
 {
     const std::filesystem::path dir = MakeTempDir("hang");
     s_hang_called.store(false, std::memory_order_relaxed);
-    FlightRecorder recorder;
-    recorder.Start(FlightRecorderConfig{
+    CCrashReporter recorder;
+    recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
         .disc = "game.cue",
@@ -217,8 +217,8 @@ void TestSignalCrashDump()
     const pid_t pid = fork();
     if (pid == 0)
     {
-        FlightRecorder recorder;
-        recorder.Start(FlightRecorderConfig{
+        CCrashReporter recorder;
+        recorder.Start(CrashReporterConfig{
             .crash_root = dir,
             .executable = "bof3",
             .disc = "game.cue",

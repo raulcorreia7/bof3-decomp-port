@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/raii.h"
 #include "engine/input_state.h"
 #include "engine/keybindings.h"
 
@@ -15,14 +16,14 @@ union SDL_Event;
 namespace engine
 {
 
-class CSdlInput final : public IInput
+class CSDLInput final : public IInput
 {
 public:
-    CSdlInput() = default;
-    ~CSdlInput() override;
+    CSDLInput() = default;
+    ~CSDLInput() override;
 
-    CSdlInput(const CSdlInput&) = delete;
-    CSdlInput& operator=(const CSdlInput&) = delete;
+    CSDLInput(const CSDLInput&) = delete;
+    CSDLInput& operator=(const CSDLInput&) = delete;
 
     void Install(std::filesystem::path file) override;
     void Close() override;
@@ -41,10 +42,17 @@ public:
     void HandleSdlEvent(const SDL_Event* event);
 
 private:
+    struct GamepadDeleter
+    {
+        void operator()(SDL_Gamepad* pad) const noexcept;
+    };
+
+    using UniqueGamepad = core::UniqueHandle<SDL_Gamepad, GamepadDeleter>;
+
     struct ConnectedPad
     {
         std::uint32_t id = 0;
-        SDL_Gamepad* pad = nullptr;
+        UniqueGamepad pad;
     };
 
     struct PendingHotplug

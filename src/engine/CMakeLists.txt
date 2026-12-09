@@ -1,6 +1,7 @@
 set(_engine_sources
     disk_worker.cpp
-    flight_recorder.cpp
+    cheats.cpp
+    crash_reporter.cpp
     frame_clock.cpp
     keybindings.cpp
     metrics.cpp
@@ -13,7 +14,9 @@ set(_engine_sources
 
 set(_engine_headers
     disk_worker.h
-    flight_recorder.h
+    cheats.h
+    crash_reporter.h
+    plugin.h
     frame_clock.h
     game.h
     images.h
@@ -32,7 +35,6 @@ if(BOF3_HAS_SDL)
         APPEND _engine_sources
         audio_out.cpp
         digest_log.cpp
-        disc_prompt.cpp
         doctor.cpp
         input_state.cpp
         machine.cpp
@@ -43,13 +45,12 @@ if(BOF3_HAS_SDL)
         run.cpp
         spu_log.cpp
         ui_fonts.cpp
+        ui_nav.cpp
         ui_theme.cpp
-        window_state.cpp
     )
     list(
         APPEND _engine_headers
         digest_log.h
-        disc_prompt.h
         doctor.h
         overlay.h
         ui_fonts.h

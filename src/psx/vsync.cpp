@@ -68,7 +68,6 @@ void RefreshPadBuffers()
 
 void RunKernelVBlank()
 {
-    ActiveConsole()->gfx_arena.ResetFallback();
     Psyz_KernelPoll();
     Psyz_KernelVBlank();
 }
@@ -88,7 +87,7 @@ bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     return ActiveConsole()->events.RestoreVSyncSnapshot(data);
 }
 
-} // namespace psx
+}
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

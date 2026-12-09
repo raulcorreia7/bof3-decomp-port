@@ -3,16 +3,16 @@
 #include "psx/address_space.h"
 #include "psx/arena.h"
 #include "psx/audio.h"
-#include "psx/backend.h"
 #include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
-#include "psx/gfx_arena.h"
+#include "psx/host_platform.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/movie.h"
 #include "psx/snapshot.h"
 #include "psx/spu.h"
+#include "psx/video.h"
 #include "psx/vsync.h"
 
 #include "core/endian.h"
@@ -163,7 +163,6 @@ struct SnapshotScratch
     std::vector<std::uint8_t> cd;
     std::vector<std::uint8_t> vsync;
     std::vector<std::uint8_t> memcard;
-    std::vector<std::uint8_t> gfx_arena;
     psx::SnapshotWriter writer;
 };
 
@@ -309,13 +308,6 @@ template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
     {
         return err_mc;
     }
-    const auto err_gfx =
-        AddIfCaptured(sink, psx::ActiveConsole()->CaptureGfxArenaSnapshot(s_snap_scratch.gfx_arena),
-                      psx::kChunkGfxArena, s_snap_scratch.gfx_arena);
-    if (err_gfx != psx::SnapshotError::Ok)
-    {
-        return err_gfx;
-    }
     if (!psx::CaptureVSyncSnapshot(s_snap_scratch.vsync))
     {
         return psx::SnapshotError::InvalidPayload;
@@ -351,11 +343,6 @@ bool ValidateHardwareChunks(const psx::SnapshotArchive& archive) noexcept
     {
         return false;
     }
-    if (const psx::SnapshotChunk* gfxa = archive.FindChunk(psx::kChunkGfxArena);
-        gfxa != nullptr && !psx::GfxPacketArena::ValidateSnapshot(gfxa->data))
-    {
-        return false;
-    }
     return true;
 }
 
@@ -379,10 +366,6 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
     if (const psx::SnapshotChunk* mcrd = archive.FindChunk(psx::kChunkMemCard); mcrd != nullptr)
     {
         (void)psx::ActiveConsole()->RestoreMemCardSnapshot(mcrd->data);
-    }
-    if (const psx::SnapshotChunk* gfxa = archive.FindChunk(psx::kChunkGfxArena); gfxa != nullptr)
-    {
-        (void)psx::ActiveConsole()->RestoreGfxArenaSnapshot(gfxa->data);
     }
     if (const psx::SnapshotChunk* krnl = archive.FindChunk(psx::kChunkKernel); krnl != nullptr)
     {
@@ -456,16 +439,6 @@ std::unique_ptr<Machine> Machine::Boot(psx::IDiscSource& disc, const Game& game,
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
         return nullptr;
-    }
-    if (psx::GfxPacketArena* gfx = psx::ActiveGfxArena(); gfx != nullptr)
-    {
-        gfx->ClearRegions();
-        gfx->RegisterRegion(psx::ActiveArenas()->Resolve(psx::kArenaRangeBase),
-                            psx::kArenaTotalBytes);
-        for (const StateRegion& region : game.resident_state)
-        {
-            gfx->RegisterRegion(region.ptr, region.size);
-        }
     }
     psx::SetProgramRunner(&RunProgram);
     if (!psx::AttachDisc(disc))

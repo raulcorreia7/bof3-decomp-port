@@ -2,6 +2,8 @@
 #ifndef PSYQ_SYS_TYPES_H
 #define PSYQ_SYS_TYPES_H
 
+#include "../_abi.h"
+
 #include <stddef.h>
 #include <stdint.h>
 

@@ -1,7 +1,8 @@
 #pragma once
 
+#include "core/raii.h"
+
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 
 namespace engine
@@ -25,8 +26,8 @@ public:
 private:
     static void OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value);
 
-    std::FILE* m_log = nullptr;
+    core::UniqueFile m_log;
     std::uint64_t m_frame = 0;
 };
 
-} // namespace engine
+}

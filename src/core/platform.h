@@ -2,7 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
 #include <span>
+#include <string>
 #include <string_view>
 
 #if defined(_WIN32)
@@ -125,5 +128,22 @@ void WriteStderrRaw(std::string_view text) noexcept;
 void CloseFileRaw(int fd) noexcept;
 
 void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
+
+void SetHighResolutionTimerSlack() noexcept;
+
+std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
+
+bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept;
+
+bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::filesystem::path& to,
+                               std::string* error_out);
+
+struct RawProcessCounters
+{
+    std::uint64_t rss_bytes = 0U;
+    double cpu_time_sec = 0.0;
+};
+
+RawProcessCounters ReadProcessCountersPlatform() noexcept;
 
 }

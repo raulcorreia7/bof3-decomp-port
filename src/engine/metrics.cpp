@@ -67,7 +67,7 @@ float ComputeJitterMs(const std::array<float, MetricsTracker::kHistorySize>& tot
     return static_cast<float>(std::sqrt(var_sum / static_cast<double>(count)));
 }
 
-} // namespace
+}
 
 void MetricsTracker::Reset() noexcept
 {
@@ -125,6 +125,7 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
     double pace_sum = 0.0;
     double spu_sum = 0.0;
     std::uint64_t vblank_sum = 0U;
+    std::size_t sim_frames = 0U;
     out.min_ms = SampleAt(0U).total_ms;
     out.max_ms = out.min_ms;
     for (std::size_t i = 0U; i < m_count; ++i)
@@ -132,7 +133,8 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
         const FrameSample& s = SampleAt(i);
         totals[i] = s.total_ms;
         total_sum += static_cast<double>(s.total_ms);
-        sim_sum += static_cast<double>(s.sim_ms);
+        sim_sum += s.vblanks > 0U ? static_cast<double>(s.sim_ms) : 0.0;
+        sim_frames += s.vblanks > 0U ? 1U : 0U;
         gpu_sum += static_cast<double>(s.gpu_ms);
         present_sum += static_cast<double>(s.present_ms);
         pace_sum += static_cast<double>(s.pace_ms);
@@ -150,7 +152,8 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
         total_sum > 0.0
             ? static_cast<float>((static_cast<double>(vblank_sum) * kMsPerSecond) / total_sum)
             : 0.0F;
-    out.sim_avg_ms = static_cast<float>(sim_sum / count_d);
+    out.sim_avg_ms =
+        sim_frames > 0U ? static_cast<float>(sim_sum / static_cast<double>(sim_frames)) : 0.0F;
     out.gpu_avg_ms = static_cast<float>(gpu_sum / count_d);
     out.present_avg_ms = static_cast<float>(present_sum / count_d);
     out.pace_avg_ms = static_cast<float>(pace_sum / count_d);
@@ -176,4 +179,4 @@ std::string_view MetricsTracker::ActiveOverlay() const noexcept
     return {m_active_overlay.data(), m_active_overlay_len};
 }
 
-} // namespace engine
+}

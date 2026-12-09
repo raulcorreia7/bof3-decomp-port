@@ -12,6 +12,7 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "src/psyz/kernel.c"
         "src/psyz/libcd.c"
         "src/psyz/libcard.c"
+        "src/psyz/libgpu.c"
         "src/psyz/libsnd.c"
         "src/psyz/libgs.c"
         "src/psyz/libsn.c"
@@ -19,8 +20,11 @@ set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
         "../decomp/src/libcd/iso9660.c"
         "../decomp/src/libcd/toc.c"
         "../decomp/src/libcd/type.c"
+        "../decomp/src/libgpu/ext.c"
         "../decomp/src/libgpu/font.c"
         "../decomp/src/libgpu/otag.c"
+        "../decomp/src/libgpu/prim.c"
+        "../decomp/src/libgpu/sys.c"
         "../decomp/src/libgpu/tmd.c"
         "../decomp/src/libgs/gs_002.c"
         "../decomp/src/libgs/gs_003.c"
@@ -116,4 +120,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/imgui/imgui.cpp")
         PUBLIC "${IMGUI_ROOT}" "${IMGUI_ROOT}/backends"
     )
     target_link_libraries(bof3_imgui PUBLIC SDL3::SDL3-static)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
+    add_library(bof3_lz4 STATIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
+    set_target_properties(
+        bof3_lz4
+        PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        target_compile_options(bof3_lz4 PRIVATE /W0)
+    else()
+        target_compile_options(bof3_lz4 PRIVATE -w)
+    endif()
+    target_include_directories(bof3_lz4 SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4")
 endif()

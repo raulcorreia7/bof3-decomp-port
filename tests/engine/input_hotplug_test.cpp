@@ -86,7 +86,7 @@ void TestFakeInputSeam()
 
 void TestHotplugKeepsFramesWithinBudget()
 {
-    CSdlInput input;
+    CSDLInput input;
     input.Install({});
     const int base = input.ConnectedGamepadCount();
 
@@ -137,7 +137,7 @@ void TestHotplugKeepsFramesWithinBudget()
 
 void TestCoalescedAndPacedHotplug()
 {
-    CSdlInput input;
+    CSDLInput input;
     input.Install({});
     const int base = input.ConnectedGamepadCount();
 

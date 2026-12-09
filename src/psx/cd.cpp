@@ -598,7 +598,7 @@ int CdDrive::SetVolume(const CdAtvVolume& volume) const
 
 void CdDrive::DeliverFastSectors(std::size_t fast_cap)
 {
-    for (std::size_t i = 0; i < fast_cap && m_reading; ++i)
+    for (std::size_t i = 0; i < fast_cap && m_reading && (m_mode & kModeRt) == 0U; ++i)
     {
         m_budget_num = kVSyncRateNum;
         if (!StepSector())

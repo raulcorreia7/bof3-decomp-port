@@ -18,7 +18,7 @@ namespace engine
 
 struct GameCheats;
 struct Settings;
-class IFileWorker;
+class DiskWorker;
 class Machine;
 class OverlayRegistry;
 
@@ -360,9 +360,9 @@ public:
     [[nodiscard]] std::size_t HeapBytes() const noexcept;
     [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
     void DiscardScratch() noexcept;
-    bool Commit(const std::filesystem::path& path, IFileWorker* worker,
+    bool Commit(const std::filesystem::path& path, DiskWorker* worker,
                 std::span<const std::uint8_t> bytes);
-    bool CommitScratch(const std::filesystem::path& path, IFileWorker* worker);
+    bool CommitScratch(const std::filesystem::path& path, DiskWorker* worker);
 
 private:
     std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
@@ -406,7 +406,7 @@ public:
 
     [[nodiscard]] SnapshotFileWriter& Writer() noexcept { return m_writer; }
 
-    bool CommitCapture(IFileWorker* worker, std::uint64_t vsync, std::size_t image_count);
+    bool CommitCapture(DiskWorker* worker, std::uint64_t vsync, std::size_t image_count);
     void RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
 
 private:

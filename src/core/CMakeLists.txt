@@ -19,7 +19,6 @@ target_sources(
             arena.h
             bits.h
             clock.h
-            codec.h
             endian.h
             fs.h
             hash.h
@@ -27,10 +26,8 @@ target_sources(
             profile.h
             raii.h
             rewind.h
-            spsc_ring.h
             strings.h
             sys_stats.h
-            triple_buffer.h
 )
 target_link_libraries(
     bof3_core

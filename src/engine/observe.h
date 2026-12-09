@@ -25,7 +25,6 @@ class DigestLogger;
 namespace engine
 {
 class AudioRecorder;
-using psx::DigestLogger;
 
 inline constexpr int kObserveReached = 0;
 inline constexpr int kObserveTimeout = 2;
@@ -40,7 +39,7 @@ public:
     SessionObserver& operator=(const SessionObserver&) = delete;
 
     void Start(const Options& options, std::span<const ProgramImage> images,
-               AudioRecorder* audio_out = nullptr, DigestLogger* digest_log = nullptr);
+               AudioRecorder* audio_out = nullptr, psx::DigestLogger* digest_log = nullptr);
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
@@ -73,7 +72,7 @@ private:
     std::span<const ProgramImage> m_images;
     const OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
-    DigestLogger* m_digest_log = nullptr;
+    psx::DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};

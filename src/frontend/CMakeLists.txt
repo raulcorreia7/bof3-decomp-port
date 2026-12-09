@@ -27,7 +27,6 @@ target_sources(
             digest_log.h
             host.h
             pad_input.h
-            tex_upscale.h
             ui2d_sdl3.h
             video_sdl3.h
 )

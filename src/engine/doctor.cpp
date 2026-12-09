@@ -52,15 +52,6 @@ const char* ArchName()
 #endif
 }
 
-const char* BuildTypeName()
-{
-#if defined(NDEBUG)
-    return "Release";
-#else
-    return "Debug";
-#endif
-}
-
 std::string ProbeGpuDrivers()
 {
     const int count = SDL_GetNumGPUDrivers();
@@ -154,7 +145,7 @@ int RunDoctor(const Options& options, const Game& game)
     {
         std::printf("Build ID:      %s\n", bin_info.build_id.c_str());
     }
-    std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), BuildTypeName());
+    std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), build.build_type);
     std::printf("SDL3 GPU:      %s\n", ProbeGpuDrivers().c_str());
     std::printf("Audio:         %s\n", ProbeAudioDevice().c_str());
     std::printf("Portable mode: %s\n", portable ? "enabled (portable.txt)" : "disabled");

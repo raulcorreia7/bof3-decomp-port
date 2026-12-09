@@ -92,7 +92,7 @@ if(BOF3_SIM)
     add_subdirectory(src/sim)
 endif()
 add_subdirectory(src/game)
-include(src/frontend/app.cmake)
+add_subdirectory(src/app)
 add_subdirectory(src/chocolate)
 
 foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)

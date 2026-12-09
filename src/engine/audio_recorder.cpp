@@ -1,4 +1,4 @@
-#include "psx/spu.h"
+#include "psx/audio.h"
 
 #include "audio_out.h"
 #include "core/endian.h"
@@ -19,7 +19,7 @@ namespace engine
 {
 namespace
 {
-constexpr std::uint32_t kSampleRate = psx::kSpuSampleRate;
+constexpr std::uint32_t kSampleRate = psx::kAudioSampleRate;
 constexpr std::uint16_t kChannels = 2;
 constexpr std::uint16_t kBitsPerSample = 16;
 constexpr std::uint16_t kBitsPerByte = 8;

@@ -68,7 +68,7 @@ public:
 
     [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 
-    void SetOnImagesChanged(OverlayRegistry::OnChangeFn fn);
+    void SetOnImagesChanged(OverlayRegistry::OnChangeFn fn, void* user = nullptr);
 
     void SetSkipLogo(bool skip) noexcept { m_skip_logo = skip; }
 
@@ -89,7 +89,6 @@ private:
     psx::IVideo& m_video;
     psx::IVideo* m_prev_video = nullptr;
     OverlayRegistry m_overlays;
-    OverlayRegistry::OnChangeFn m_on_images_changed = nullptr;
     std::vector<std::int16_t> m_audio;
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;

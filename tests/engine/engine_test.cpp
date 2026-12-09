@@ -3,14 +3,13 @@
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
+#include "core/clock.h"
 #include "core/hash.h"
 #include "core/log.h"
 #include "core/rewind.h"
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
-#include "engine/clock.h"
 #include "engine/crash.h"
-#include "engine/digest_log.h"
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -18,6 +17,7 @@
 #include "engine/overlay.h"
 #include "engine/saves.h"
 #include "engine/settings_table.h"
+#include "frontend/digest_log.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
 #include "machine/images.h"
@@ -1247,7 +1247,7 @@ void CheckSimSetupToml()
 
 void CheckDecoupledHostLoopMetrics()
 {
-    FrameClock clock(VideoStandard::Ntsc);
+    core::FrameClock clock(core::VideoStandard::Ntsc);
     MetricsTracker tracker;
     constexpr std::int64_t kHostStepNs = 6'944'444;
     constexpr float kHostStepMs = 6.944444F;
@@ -1257,7 +1257,7 @@ void CheckDecoupledHostLoopMetrics()
 
     for (std::size_t i = 0U; i < MetricsTracker::kHistorySize; ++i)
     {
-        const StepPlan plan = clock.Advance(kHostStepNs);
+        const core::StepPlan plan = clock.Advance(kHostStepNs);
         if (plan.vblanks == 0U)
         {
             ++host_only_frames;
@@ -1618,17 +1618,18 @@ void CheckFeatureBehaviors()
     CHECK(s_ws_extra == 0 && s_tex_scale == 0);
 }
 
-void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
+void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
+                     std::uint64_t want)
 {
     constexpr std::int64_t kSec = 1'000'000'000;
-    FrameClock clock(std);
+    core::FrameClock clock(std);
     std::int64_t prev_ns = 0;
     std::uint64_t sum = 0;
     bool ok = true;
     for (std::int64_t i = 0; i < frames; ++i)
     {
         const std::int64_t next_ns = ((i + 1) * kSec) / hz;
-        const StepPlan p = clock.Advance(next_ns - prev_ns);
+        const core::StepPlan p = clock.Advance(next_ns - prev_ns);
         prev_ns = next_ns;
         sum += p.vblanks;
         ok = ok && p.vblanks <= 1U && !p.clamped && p.alpha >= 0.0 && p.alpha < 1.0 &&
@@ -1641,17 +1642,17 @@ void CheckFrameClockCadenceAndPause()
 {
     constexpr std::int64_t kMs = 1'000'000;
     constexpr std::int64_t kSec = 1'000'000'000;
-    CheckClockDrift(VideoStandard::Ntsc, 60, 30000, 29913U);
-    CheckClockDrift(VideoStandard::Ntsc, 120, 60000, 29913U);
-    CheckClockDrift(VideoStandard::Pal, 60, 6000, 5000U);
+    CheckClockDrift(core::VideoStandard::Ntsc, 60, 30000, 29913U);
+    CheckClockDrift(core::VideoStandard::Ntsc, 120, 60000, 29913U);
+    CheckClockDrift(core::VideoStandard::Pal, 60, 6000, 5000U);
 
-    FrameClock clock(VideoStandard::Pal);
-    const StepPlan half = clock.Advance(10 * kMs);
+    core::FrameClock clock(core::VideoStandard::Pal);
+    const core::StepPlan half = clock.Advance(10 * kMs);
     CHECK(half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
           half.time_to_next_tick_ns == 10 * kMs);
     clock.RequestSingleStep();
     clock.SetPaused(true);
-    const StepPlan frozen = clock.Advance(10 * kSec);
+    const core::StepPlan frozen = clock.Advance(10 * kSec);
     CHECK(frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9);
     clock.RequestSingleStep();
     CHECK(clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U);
@@ -1661,14 +1662,14 @@ void CheckFrameClockCadenceAndPause()
     clock.SetSpeedScale(2.0);
     CHECK(clock.Advance(20 * kMs).vblanks == 2U);
     clock.SetSpeedScale(1.0);
-    const StepPlan stall = clock.Advance(10 * kSec);
-    CHECK(stall.clamped && stall.vblanks == FrameClock::kDefaultMaxCatchupTicks &&
+    const core::StepPlan stall = clock.Advance(10 * kSec);
+    CHECK(stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
           stall.alpha == 0.0);
     clock.SetTickRate({100'000'000, 1});
-    CHECK(clock.Rate() == TickRateFor(VideoStandard::Ntsc));
+    CHECK(clock.Rate() == core::TickRateFor(core::VideoStandard::Ntsc));
     clock.SetMaxFrameDtNs(0);
-    const StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
-    CHECK(overflow.clamped && overflow.vblanks == FrameClock::kDefaultMaxCatchupTicks);
+    const core::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
+    CHECK(overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks);
 }
 
 void CheckMetricsRingAndFormatStack()
@@ -1714,18 +1715,18 @@ void CheckDigestLogAndFnv()
     std::array<std::uint8_t, 16> vram{};
     std::array<std::uint8_t, 16> spu{};
     std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
-    const VBlankDigests base = ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
-    const VBlankDigests empty = ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    const psx::VBlankDigests base = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const psx::VBlankDigests empty = psx::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
     CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
 
     ram[7] ^= 0x01U;
-    const VBlankDigests mut = ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const psx::VBlankDigests mut = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
     pcm[2] = 301;
-    CHECK(ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
+    CHECK(psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
 
-    const std::string line = FormatDigestLine(VBlankDigests{
-        .frame = 7U,
+    const std::string line = psx::FormatDigestLine(psx::VBlankDigests{
+        .vblank = 7U,
         .ram = 0x0123456789abcdefULL,
         .scratchpad = 0x0000000000000001ULL,
         .vram = 0xfedcba9876543210ULL,

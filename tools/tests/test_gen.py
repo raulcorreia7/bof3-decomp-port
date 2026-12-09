@@ -14,10 +14,14 @@ SPEC.loader.exec_module(gen)
 class TestDataOnlyGen(unittest.TestCase):
     def test_overlay_prefix_and_alias_asm(self) -> None:
         self.assertEqual(gen.overlay_prefix("emi/world00/area024/14"), "ov_world00_area024_14__")
-        asm = "\n".join(gen.format_alias_asm("D_80142CC4", "g_AreaCellPacketLists + 0x8", "_"))
+        asm = "\n".join(gen.format_alias_asm("D_80142CC4", "g_AreaCellPacketLists + 0x8", 8, "_"))
         self.assertIn(".globl _D_80142CC4", asm)
         self.assertIn(".alt_entry _D_80142CC4", asm)
         self.assertIn(".set _D_80142CC4, g_AreaCellPacketLists + 0x8", asm)
+        zero_asm = "\n".join(gen.format_alias_asm("D_80142CC0", "g_AreaCellPacketLists", 0, "_"))
+        self.assertIn(".globl _D_80142CC0", zero_asm)
+        self.assertNotIn(".alt_entry", zero_asm)
+        self.assertIn(".set _D_80142CC0, g_AreaCellPacketLists", zero_asm)
 
     def test_load_manifest_schema_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:

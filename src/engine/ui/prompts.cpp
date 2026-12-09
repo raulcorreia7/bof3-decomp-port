@@ -5,6 +5,7 @@
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
+#include "engine/ui/widgets.h"
 #include "machine/ui_skin.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
@@ -482,11 +483,16 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
         {
             const SkinUvRect& uv =
                 ui_theme->ps_buttons[static_cast<std::size_t>(chip.ps_skin_index)];
-            const float gh = size;
-            const float gw = gh * static_cast<float>(uv.width) / static_cast<float>(uv.height);
+            const float gh = ui_theme->HasGameStyle()
+                                 ? static_cast<float>(uv.height * GameFontScale(c, size))
+                                 : size;
+            const float gw =
+                ui_theme->HasGameStyle()
+                    ? static_cast<float>(uv.width * GameFontScale(c, size))
+                    : (gh * static_cast<float>(uv.width) / static_cast<float>(uv.height));
             const float w = std::max(gw, t.x);
-            const float gx = x + ((w - gw) * kCenterFrac);
-            const float gy = pos.y + ((chip_h - gh) * kCenterFrac);
+            const float gx = std::floor(x + ((w - gw) * kCenterFrac));
+            const float gy = std::floor(pos.y + ((chip_h - gh) * kCenterFrac));
             c.Image(ui_theme->skin_tex, Rect{gx, gy, gx + gw, gy + gh}, {uv.u0, uv.v0},
                     {uv.u1, uv.v1});
             x += w;
@@ -500,6 +506,18 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
         x += spacing;
     }
     return x - pos.x;
+}
+
+void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, Color4 label_col,
+                   std::string_view label, const theme::UiTheme* ui_theme)
+{
+    if (ui_theme != nullptr)
+    {
+        DrawUiText(c, Vec2(pos.x, pos.y + ((row_h - lt.y) * kCenterFrac)), size, label_col, 1.0F,
+                   label, *ui_theme);
+        return;
+    }
+    c.Text(Vec2(pos.x, pos.y + ((row_h - size) * kCenterFrac)), size, Color(label_col), label);
 }
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
@@ -520,9 +538,10 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
             continue;
         }
         const float cw = ChipsWidth(c, chips, size);
-        const float lw = c.Measure(h.label, size).x;
+        const Vec2 lt = ui_theme != nullptr ? MeasureUiText(c, h.label, size, *ui_theme)
+                                            : c.Measure(h.label, size);
         const float label_x = x + cw + label_gap;
-        if (label_x + lw > area.x1)
+        if (label_x + lt.x > area.x1)
         {
             break;
         }
@@ -530,11 +549,10 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         {
             DrawChips(c, Vec2(x, y), size, chips, ui_theme);
             c.Note(ProbeKind::Value, "hint-key", Rect{x, y, x + cw, y + row_h});
-            c.Text(Vec2(label_x, y + ((row_h - size) * kCenterFrac)), size, Color(label_col),
-                   h.label);
-            c.Note(ProbeKind::Label, "hint-label", Rect{label_x, y, label_x + lw, y + row_h});
+            DrawHintLabel(c, Vec2(label_x, y), row_h, size, lt, label_col, h.label, ui_theme);
+            c.Note(ProbeKind::Label, "hint-label", Rect{label_x, y, label_x + lt.x, y + row_h});
         }
-        x = label_x + lw + gap;
+        x = label_x + lt.x + gap;
     }
     return Rect{area.x0, y, std::max(area.x0, x - gap), y + row_h};
 }

@@ -762,9 +762,9 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
-    if (app.options.ui_theme >= 0)
+    if (app.options.ui_style >= 0)
     {
-        app.settings.ui_theme = std::clamp(app.options.ui_theme, 0, 1);
+        app.settings.ui_style = std::clamp(app.options.ui_style, 0, 1);
     }
     if (app.options.dev_mode)
     {

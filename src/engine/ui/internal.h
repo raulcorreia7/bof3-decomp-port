@@ -91,6 +91,8 @@ struct OverlayState
     ui::Device pad_device = ui::Device::Xbox;
     bool bindings_dirty = false;
     float menu_alpha = 0.0F;
+    float ui_anim_sec = 0.0F;
+    float skin_idle_sec = 0.0F;
     float intro_fade_elapsed_sec = 0.0F;
     bool intro_fade_active = false;
     bool window_focused = true;
@@ -218,6 +220,8 @@ void OpenSoftResetDialog();
 void OpenConsole();
 void DrawConsoleMode();
 void EnsureSkinAtlasLoaded();
+void TickSkinIdleEviction(float dt_sec);
+void PlayUiSfx(SkinSfxId id);
 [[nodiscard]] theme::UiTheme ActiveTheme();
 [[nodiscard]] ui::Device ActiveDevice();
 [[nodiscard]] ui::UiFrame CurrentFrame();

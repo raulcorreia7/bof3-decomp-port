@@ -943,10 +943,15 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void EnsureSkinAtlasLoaded()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_theme != 0)
+    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
     {
+        if (ov.skin_atlas.Loaded())
+        {
+            ov.skin_atlas.Release(ov.active_backend);
+        }
         return;
     }
+    ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
         return;
@@ -965,14 +970,62 @@ void EnsureSkinAtlasLoaded()
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider, cache_dir);
 }
 
+void TickSkinIdleEviction(float dt_sec)
+{
+    constexpr float kSkinIdleReleaseSec = 30.0F;
+    OverlayState& ov = Ov();
+    if (!ov.skin_atlas.Loaded())
+    {
+        ov.skin_idle_sec = 0.0F;
+        return;
+    }
+    const Settings* st = ov.cfg.settings;
+    if (st != nullptr && st->ui_style != 0)
+    {
+        ov.skin_atlas.Release(ov.active_backend);
+        ov.skin_idle_sec = 0.0F;
+        return;
+    }
+    const bool hud_needs_skin = st != nullptr && (st->metrics_hud_mode > 0 || st->input_display);
+    const bool overlay_busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
+                              !ov.cfg.initial_surface.empty() || hud_needs_skin;
+    if (overlay_busy)
+    {
+        ov.skin_idle_sec = 0.0F;
+        return;
+    }
+    ov.skin_idle_sec += dt_sec;
+    if (ov.skin_idle_sec >= kSkinIdleReleaseSec)
+    {
+        ov.skin_atlas.Release(ov.active_backend);
+        ov.skin_idle_sec = 0.0F;
+    }
+}
+
+void PlayUiSfx(SkinSfxId id)
+{
+    OverlayState& ov = Ov();
+    if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen)
+    {
+        return;
+    }
+    const Settings* st = ov.cfg.settings;
+    if (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output))
+    {
+        return;
+    }
+    const float gain = st != nullptr ? std::clamp(st->volume * st->sfx_volume, 0.0F, 1.0F) : 1.0F;
+    ov.skin_atlas.PlaySfx(id, gain);
+}
+
 theme::UiTheme ActiveTheme()
 {
     const OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_theme != 0)
+    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
     {
         return theme::MakeNeutralTheme();
     }
-    return theme::MakeGameTheme(&ov.skin_atlas);
+    return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 
 void BuildMenuModel(OverlayState& ov, ui::Model& model)
@@ -1108,12 +1161,19 @@ void DrawMainMenuShell()
     const ui::Canvas canvas(ov.active_backend, CurrentFrame());
     ui::Model model;
     BuildMenuModel(ov, model);
+    const theme::UiTheme ui_theme = ActiveTheme();
     if (ov.mode == OverlayMode::MainMenu)
     {
         const ui::InputState in = canvas.Input();
         const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                               in.mouse_wheel};
-        const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse);
+        SkinSfxId sfx = SkinSfxId::Count;
+        const ui::Result res =
+            ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
+        if (sfx != SkinSfxId::Count)
+        {
+            PlayUiSfx(sfx);
+        }
         if (res == ui::Result::Close)
         {
             CloseAllMenus();

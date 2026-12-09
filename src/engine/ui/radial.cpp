@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <format>
 #include <numbers>
+#include <span>
 #include <string>
 
 namespace engine::overlay_detail

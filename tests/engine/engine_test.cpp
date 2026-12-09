@@ -1725,6 +1725,38 @@ void CheckPresentationAndAudioFilterFeatures()
 
 }
 
+void CheckDynamicChoicesAndPersistence()
+{
+    const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
+    CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
+    if (dev_spec != nullptr)
+    {
+        RegisterDynamicChoices("audio.device", []() -> std::vector<DynamicChoice>
+                               { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
+        const auto resolved = ResolveDynamicChoices(*dev_spec);
+        CHECK(resolved.size() == 2U);
+        CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
+        RegisterDynamicChoices("audio.device", nullptr);
+        CHECK(ResolveDynamicChoices(*dev_spec).empty());
+    }
+
+    const fs::path dir = fs::temp_directory_path() / "bof3-dyn-persist-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path cfg_path = dir / "bof3.toml";
+    Settings out;
+    out.memcard_slot1 = "custom1.mcr";
+    out.memcard_slot2 = "custom2.mcr";
+    out.radial_slots = {"no_encounters", "heal_party", "max_zenny", "save", "load", "menu"};
+    CHECK(SaveSettings(cfg_path, out));
+
+    const Settings loaded = ReadSettings(cfg_path);
+    CHECK(loaded.memcard_slot1 == "custom1.mcr");
+    CHECK(loaded.memcard_slot2 == "custom2.mcr");
+    CHECK(loaded.radial_slots == out.radial_slots);
+    fs::remove_all(dir);
+}
+
 void TestOptions()
 {
     CheckCommandLine();
@@ -1753,6 +1785,7 @@ void TestOptions()
     CheckPresentationAndAudioFilterFeatures();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
+    CheckDynamicChoicesAndPersistence();
 }
 
 int RunEngineTest()

@@ -428,6 +428,25 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
     }
 }
 
+bool HandleCatalogCmd(ConsoleState& st, std::string_view cmd, const OverlayState& ov)
+{
+    const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
+    if (info == nullptr)
+    {
+        return false;
+    }
+    if (ov.cfg.vanilla && info->vanilla_disabled)
+    {
+        PushOutput(st, "disabled in vanilla mode: " + std::string(cmd));
+    }
+    else
+    {
+        overlay_detail::DispatchCommand(info->id);
+        PushOutput(st, "ran: " + std::string(info->label));
+    }
+    return true;
+}
+
 } // namespace
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)
@@ -459,18 +478,9 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
     {
         HandleToggleShortCmds(st, args, ov);
     }
-    else if (const overlay_detail::OverlayCommandInfo* info =
-                 overlay_detail::FindOverlayCommand(cmd))
+    else if (HandleCatalogCmd(st, cmd, ov))
     {
-        if (ov.cfg.vanilla && info->vanilla_disabled)
-        {
-            PushOutput(st, "disabled in vanilla mode: " + cmd);
-        }
-        else
-        {
-            overlay_detail::DispatchCommand(info->id);
-            PushOutput(st, "ran: " + std::string(info->label));
-        }
+        return;
     }
     else
     {

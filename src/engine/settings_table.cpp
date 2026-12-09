@@ -1192,7 +1192,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
 
 struct DynamicProviderSlot
 {
-    std::string_view id{};
+    std::string_view id;
     DynamicChoicesProvider provider = nullptr;
 };
 

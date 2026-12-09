@@ -54,7 +54,6 @@ constexpr unsigned kScale1x = 1U;
 constexpr unsigned kScale2x = 2U;
 constexpr unsigned kScale4x = 4U;
 constexpr int kPresentSharp = 0;
-constexpr int kPresentNearest = 1;
 constexpr int kPresentBilinear = 2;
 constexpr int kPostNone = 0;
 constexpr int kPostFxaa = 1;
@@ -126,15 +125,7 @@ unsigned PresetInternalRes(int preset)
 
 int PresetPresentShader(int preset)
 {
-    if (preset == kPresetFaithful)
-    {
-        return kPresentNearest;
-    }
-    if (preset == kPresetSmooth)
-    {
-        return kPresentBilinear;
-    }
-    return kPresentSharp;
+    return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
 }
 
 int PresetPostFilter(int preset)
@@ -267,20 +258,38 @@ ui::Row IntRowForSetting(const SettingSpec* p, Settings& st)
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
 }
 
-ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
+std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st)
 {
-    std::vector<DynamicChoice> choices = ResolveDynamicChoices(*p);
+    std::vector<DynamicChoice> choices = ResolveDynamicChoices(spec);
     if (choices.empty())
     {
         choices.push_back({"", "Default"});
     }
-    const std::string cur = p->get_string != nullptr ? p->get_string(st) : std::string{};
+    const std::string cur = spec.get_string != nullptr ? spec.get_string(st) : std::string{};
     const bool known =
         std::ranges::any_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; });
     if (!cur.empty() && !known)
     {
         choices.push_back({cur, cur + " (unavailable)"});
     }
+    return choices;
+}
+
+int DynamicChoiceIndex(const std::vector<DynamicChoice>& choices, std::string_view val)
+{
+    for (std::size_t i = 0U; i < choices.size(); ++i)
+    {
+        if (choices[i].config_name == val)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
+
+ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
+{
+    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st);
     std::vector<std::string> labels;
     labels.reserve(choices.size());
     for (const DynamicChoice& c : choices)
@@ -292,14 +301,7 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
         [&st, p, choices]()
         {
             const std::string val = p->get_string != nullptr ? p->get_string(st) : std::string{};
-            for (std::size_t i = 0U; i < choices.size(); ++i)
-            {
-                if (choices[i].config_name == val)
-                {
-                    return static_cast<int>(i);
-                }
-            }
-            return 0;
+            return DynamicChoiceIndex(choices, val);
         },
         [&st, p, choices](int idx)
         {
@@ -667,7 +669,7 @@ int CountUsedCardBlocks(const std::filesystem::path& path)
         return 0;
     }
     int used = 0;
-    for (int slot = 1; slot <= static_cast<int>(psx::kMemCardSlotCount); ++slot)
+    for (int slot = 1; std::cmp_less_equal(slot, psx::kMemCardSlotCount); ++slot)
     {
         if (psx::IsMemCardSlotOccupied(*bytes, slot))
         {
@@ -677,30 +679,38 @@ int CountUsedCardBlocks(const std::filesystem::path& path)
     return used;
 }
 
+void AppendUniqueName(std::vector<std::string>& names, std::string name)
+{
+    if (!name.empty() && std::ranges::find(names, name) == names.end())
+    {
+        names.push_back(std::move(name));
+    }
+}
+
+void CollectDiskCardNames(const std::filesystem::path& dir, std::vector<std::string>& names)
+{
+    std::error_code ec;
+    if (dir.empty() || !std::filesystem::is_directory(dir, ec))
+    {
+        return;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+    {
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
+        {
+            AppendUniqueName(names, entry.path().filename().generic_string());
+        }
+    }
+}
+
 std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir, const Settings& st)
 {
     std::vector<std::string> names;
-    auto add_unique = [&](std::string n)
-    {
-        if (!n.empty() && std::ranges::find(names, n) == names.end())
-        {
-            names.push_back(std::move(n));
-        }
-    };
-    add_unique(st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
-    add_unique(st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
-    std::error_code ec;
-    if (!dir.empty() && std::filesystem::is_directory(dir, ec))
-    {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
-        {
-            if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
-            {
-                add_unique(entry.path().filename().generic_string());
-            }
-        }
-    }
+    AppendUniqueName(names, st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
+    AppendUniqueName(names, st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
+    CollectDiskCardNames(dir, names);
     std::ranges::sort(names);
+    std::error_code ec;
     std::vector<MemCardEntry> out;
     out.reserve(names.size());
     for (std::string& name : names)
@@ -712,13 +722,18 @@ std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir,
     return out;
 }
 
-std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem)
+std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem,
+                             std::string_view slot1 = {}, std::string_view slot2 = {})
 {
     std::error_code ec;
     constexpr int kMaxCards = 99;
     for (int i = 1; i <= kMaxCards; ++i)
     {
         const std::string candidate = std::format("{}{}.mcr", stem, i);
+        if (candidate == slot1 || candidate == slot2)
+        {
+            continue;
+        }
         if (dir.empty() || !std::filesystem::exists(dir / candidate, ec))
         {
             return candidate;
@@ -727,14 +742,14 @@ std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view 
     return std::format("{}_new.mcr", stem);
 }
 
-void CreateBlankCardImage(const std::filesystem::path& dir)
+void CreateBlankCardImage(const std::filesystem::path& dir, const Settings& st)
 {
     if (dir.empty())
     {
         PushToast("Memory card directory unavailable", theme::kDanger);
         return;
     }
-    const std::string name = NextFreeCardName(dir, "card");
+    const std::string name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
     std::vector<std::uint8_t> blank;
     psx::FormatBlankMemCard(blank);
     if (core::WriteFileAtomic(dir / name, blank))
@@ -844,17 +859,17 @@ void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
     m.sub_rows.push_back(CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
                                            "Active PS1 memory card image in Slot 2."));
     m.sub_rows.push_back(ui::Action(
-        "Create New Card", [dir] { CreateBlankCardImage(dir); }, {}, {},
+        "Create New Card", [dir, &st] { CreateBlankCardImage(dir, st); }, {}, {},
         "Create a new formatted 128 KB PS1 memory card image."));
-    const std::string slot1 = st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1;
-    const std::string slot2 = st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2;
+    std::string slot1 = st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1;
+    std::string slot2 = st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2;
     m.sub_rows.push_back(ui::Action(
-        "Copy Slot 1 Card", [dir, slot1] { CopyCardImage(dir, slot1); }, [slot1] { return slot1; },
-        std::format("Create a backup copy of {}?", slot1),
+        "Copy Slot 1 Card", [dir, slot1] { CopyCardImage(dir, slot1); },
+        [slot1]() { return std::string(slot1); }, std::format("Create a backup copy of {}?", slot1),
         "Duplicate the Slot 1 memory card image."));
     m.sub_rows.push_back(ui::Action(
-        "Copy Slot 2 Card", [dir, slot2] { CopyCardImage(dir, slot2); }, [slot2] { return slot2; },
-        std::format("Create a backup copy of {}?", slot2),
+        "Copy Slot 2 Card", [dir, slot2] { CopyCardImage(dir, slot2); },
+        [slot2]() { return std::string(slot2); }, std::format("Create a backup copy of {}?", slot2),
         "Duplicate the Slot 2 memory card image."));
     m.sub_rows.push_back(ui::Header("Card Images"));
     for (const MemCardEntry& card : cards)
@@ -864,10 +879,10 @@ void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
             continue;
         }
         const std::string name = card.name;
-        const std::string detail = std::format("{}/15 blocks", card.used_blocks);
+        std::string detail = std::format("{}/15 blocks", card.used_blocks);
         m.sub_rows.push_back(ui::Action(
             std::format("Delete {}", name), [dir, &st, name] { DeleteCardImage(dir, st, name); },
-            [detail] { return detail; },
+            [detail]() { return std::string(detail); },
             std::format("Delete memory card '{}'? All saves on it will be lost.", name),
             "Remove this memory card file from disk."));
     }

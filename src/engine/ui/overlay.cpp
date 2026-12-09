@@ -582,8 +582,15 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
         ov.menu.sub_view = ui::SubViewKind::RadialSlots;
     }
     const bool adv = s == "display_adv" || s == "sound_adv";
-    const std::string_view tab_name =
-        s == "display_adv" ? "display" : (s == "sound_adv" ? "sound" : s);
+    std::string_view tab_name = s;
+    if (s == "display_adv")
+    {
+        tab_name = "display";
+    }
+    else if (s == "sound_adv")
+    {
+        tab_name = "sound";
+    }
     ov.menu.tab = ForcedCaptureMenuTab(tab_name);
     ov.menu.advanced_open.fill(false);
     if (adv)

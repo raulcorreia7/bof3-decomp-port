@@ -295,6 +295,49 @@ void TestCorruptCardFallback()
     SetMemCardStore(nullptr);
 }
 
+void TestPerFrameIoLatency()
+{
+    ConfigureMemCards({});
+    ResetMemCardPacedVBlanks();
+
+    CHECK(_card_info(0x00) == 1);
+    CHECK(MemCardPacedVBlanks() == static_cast<std::uint64_t>(kMemCardInfoVBlanks));
+
+    ResetMemCardPacedVBlanks();
+    CHECK(_card_load(0x00) == 1);
+    CHECK(MemCardPacedVBlanks() ==
+          static_cast<std::uint64_t>(kMemCardLoadFrames * kMemCardReadFrameVBlanks));
+
+    ResetMemCardPacedVBlanks();
+    std::array<unsigned char, kMemCardFrameSize> frame{};
+    CHECK(_card_read(0x00, 0, frame.data()) == 1);
+    CHECK(MemCardPacedVBlanks() == static_cast<std::uint64_t>(kMemCardReadFrameVBlanks));
+
+    ResetMemCardPacedVBlanks();
+    CHECK(_card_write(0x00, 64, frame.data()) == 1);
+    CHECK(MemCardPacedVBlanks() == static_cast<std::uint64_t>(kMemCardWriteFrameVBlanks));
+
+    // One full 8 KiB save block (64 frames): 64 VBlanks to read, 128 VBlanks to write.
+    const int fd = PsxBackend_Open("bu00:BASLUS-00422LAT", (1 << 16) | FCREAT);
+    CHECK(fd >= 0);
+    std::vector<char> block(kMemCardBlockSize, 0x5A);
+    const auto block_bytes = static_cast<int>(block.size());
+    ResetMemCardPacedVBlanks();
+    CHECK(PsxBackend_Write(fd, block.data(), block_bytes) == block_bytes);
+    CHECK(MemCardPacedVBlanks() == static_cast<std::uint64_t>(64 * kMemCardWriteFrameVBlanks));
+
+    CHECK(PsxBackend_Lseek(fd, 0, SEEK_SET) == 0U);
+    ResetMemCardPacedVBlanks();
+    CHECK(PsxBackend_Read(fd, block.data(), block_bytes) == block_bytes);
+    CHECK(MemCardPacedVBlanks() == static_cast<std::uint64_t>(64 * kMemCardReadFrameVBlanks));
+    CHECK(PsxBackend_Close(fd) == 0);
+
+    ResetMemCardPacedVBlanks();
+    CHECK(my_format("bu00:") == 1);
+    CHECK(MemCardPacedVBlanks() ==
+          static_cast<std::uint64_t>(kMemCardFormatFrames * kMemCardWriteFrameVBlanks));
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -315,5 +358,6 @@ int main()
     psx::test::TestCardEventsAndRawSectors();
     psx::test::TestMissingCardCreatesBlank();
     psx::test::TestCorruptCardFallback();
+    psx::test::TestPerFrameIoLatency();
     return psx::test::g_failures == 0 ? 0 : 1;
 }

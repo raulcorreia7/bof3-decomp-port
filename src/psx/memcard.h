@@ -21,6 +21,11 @@ inline constexpr std::size_t kMemCardBlockCount = 16U;
 inline constexpr std::size_t kMemCardSlotCount = 15U;
 inline constexpr std::size_t kMemCardFrameCount = kMemCardSize / kMemCardFrameSize;
 inline constexpr int kMemCardPortCount = 2;
+inline constexpr int kMemCardReadFrameVBlanks = 1;
+inline constexpr int kMemCardWriteFrameVBlanks = 2;
+inline constexpr int kMemCardInfoVBlanks = 2;
+inline constexpr int kMemCardLoadFrames = 16;
+inline constexpr int kMemCardFormatFrames = 37;
 
 enum class CardReadStatus : std::uint8_t
 {
@@ -94,6 +99,10 @@ public:
 
     void SetEventSink(IEventSink* sink) noexcept { m_event_sink = sink; }
 
+    [[nodiscard]] std::uint64_t PacedVBlanks() const noexcept { return m_paced_vblanks; }
+
+    void ResetPacedVBlanks() noexcept { m_paced_vblanks = 0; }
+
     void Reset();
     void BuInit();
 
@@ -162,7 +171,8 @@ private:
     OpenFile* LookupFd(int fd);
     int AllocFdSlot(int port, int first_slot, std::uint32_t size, int flags);
     void RaiseEvent(std::uint32_t desc, std::uint32_t spec) const;
-    std::int32_t RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan);
+    void PaceVBlanks(int vblanks);
+    std::int32_t RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan, int vblanks);
     std::int32_t TransferCardSector(std::int32_t chan, std::int32_t block, std::uint8_t* buf,
                                     bool is_write);
     bool AdvanceSearch(MemCardDirEntry& out_entry);
@@ -176,6 +186,7 @@ private:
     std::array<OpenFile, kMaxOpenFiles> m_files{};
     SearchState m_search{};
     std::int32_t m_last_chan = 0;
+    std::uint64_t m_paced_vblanks = 0;
     IEventSink* m_event_sink = nullptr;
 };
 
@@ -190,6 +201,9 @@ void SetMemCardEventSink(IEventSink* sink);
 void ResetMemCards();
 
 std::span<const std::uint8_t> MemCardData(int port);
+
+[[nodiscard]] std::uint64_t MemCardPacedVBlanks() noexcept;
+void ResetMemCardPacedVBlanks() noexcept;
 
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 

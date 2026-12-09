@@ -728,7 +728,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckFaithfulDefaultsAndPreservation(folder);
 }
 
-void CheckGeneratedDocBlock(const fs::path& path, std::string_view begin_tag,
+[[maybe_unused]] void CheckGeneratedDocBlock(const fs::path& path, std::string_view begin_tag,
                             std::string_view end_tag, const std::string& expected)
 {
     std::ifstream in(path);

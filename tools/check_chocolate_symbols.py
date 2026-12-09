@@ -35,7 +35,10 @@ CHOCOLATE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("rewind_codec", re.compile(r"core::(RewindBuffer|DeltaCodec)\b|\bLZ4_")),
     (
         "post_filters",
-        re.compile(r"frontend::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b"),
+        re.compile(
+            r"frontend::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
+        ),
     ),
     ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
@@ -53,7 +56,10 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "post_filters",
-        re.compile(r"frontend::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b"),
+        re.compile(
+            r"frontend::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
+        ),
     ),
     ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     (

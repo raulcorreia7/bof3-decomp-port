@@ -355,6 +355,8 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
 #if BOF3_FEATURE_REWIND
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
+#else
+        .rewind_buffer = {},
 #endif
         .on_settings_changed =
             [&app]()

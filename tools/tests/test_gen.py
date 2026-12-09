@@ -91,7 +91,7 @@ class TestDataOnlyGen(unittest.TestCase):
                 "D_80148A50",
                 gen.GrownLayout(addr=0x80148A50, size=1376, type="u8[2 * 4 * SS_SEQ_TABSIZ]"),
             ),
-            "u8 D_80148A50[SND_SEQ_STATE_SIZE];",
+            "u8 D_80148A50[2 * 4 * SS_SEQ_TABSIZ];",
         )
         self.assertEqual(
             gen._decl_from_layout(
@@ -112,15 +112,15 @@ class TestDataOnlyGen(unittest.TestCase):
             )
         }
         self.assertEqual(
-            gen._resolve_bss_target(0x80142CC4, layouts, {}),
+            gen._resolve_bss_target(0x80142CC4, layouts),
             ("g_AreaCellPacketLists", "offsetof(AreaCellPacketList, tail)"),
         )
         self.assertEqual(
-            gen._resolve_bss_target(0x80010004, layouts, {}),
+            gen._resolve_bss_target(0x80010004, layouts),
             ("bof3_psx_arenas", 4),
         )
         self.assertEqual(
-            gen._resolve_bss_target(0x80195810, layouts, {}),
+            gen._resolve_bss_target(0x80195810, layouts),
             ("bof3_game_bss", 0x10),
         )
 

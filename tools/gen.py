@@ -33,12 +33,7 @@ BSS_SLABS: tuple[tuple[int, int, str, int], ...] = (
     (0x80195800, 0x801CE400, "bof3_game_bss", 0x38C00),
     (0x801CE400, 0x801FF000, "bof3_overlay_bss", 0x30C00),
 )
-EXTRA_GROWN_BSS: tuple[tuple[int, int, str, str], ...] = (
-    (0x80145990, 64, "g_GfxLayerLinks", "OT_TYPE g_GfxLayerLinks[2][GFX_LAYER_COUNT];"),
-)
 KNOWN_WINDOW_BINDINGS: dict[str, tuple[tuple[str, str], ...]] = {
-    "emi/world00/area024/14": (("D_801F5ABC", "g_AreaLoad"),),
-    "emi/world00/area028/13": (("D_801F3DBC", "g_AreaLoad"),),
     "emi/scenario/scena16/00": (
         ("D_801F8570", "g_Scenario16RunHandlers"),
         ("D_801F8574", "g_Scenario16DispatchHandlers"),
@@ -1329,8 +1324,6 @@ def cmd_units(args: argparse.Namespace) -> None:
 
 
 def _decl_from_layout(name: str, info: GrownLayout) -> str:
-    if name in ("D_80148A50", "D_8018E268"):
-        return f"u8 {name}[SND_SEQ_STATE_SIZE];"
     t = info.type
     if "[" in t:
         base, dims = t.split("[", 1)
@@ -1370,7 +1363,6 @@ def _resolve_grown_subfield(
 def _resolve_bss_target(
     addr: int,
     layouts: dict[str, GrownLayout],
-    extra_grown: dict[str, tuple[int, int]],
     scratchpad_layout: GrownLayout | None = None,
 ) -> tuple[str, int | str] | None:
     if 0x1F800000 <= addr < 0x1F800400:
@@ -1381,9 +1373,6 @@ def _resolve_bss_target(
         return "bof3_psx_scratchpad", addr - 0x1F800000
     if 0x80010000 <= addr < 0x80140000:
         return "bof3_psx_arenas", addr - 0x80010000
-    for cname, (base_addr, ps1_size) in extra_grown.items():
-        if base_addr <= addr < base_addr + ps1_size:
-            return cname, addr - base_addr
     hit = _resolve_grown_subfield(addr, layouts)
     if hit is not None:
         return hit
@@ -1397,7 +1386,6 @@ def _collect_bss_aliases(
     decomp: Path,
     manifest: Manifest,
     bss_layouts: dict[str, GrownLayout],
-    extra_map: dict[str, tuple[int, int]],
     sp_layout: GrownLayout | None,
     seen_syms: set[str],
 ) -> list[AliasSpec]:
@@ -1407,7 +1395,7 @@ def _collect_bss_aliases(
     def try_add(sym: str, addr: int) -> None:
         if sym in seen_syms:
             return
-        target = _resolve_bss_target(addr, bss_layouts, extra_map, sp_layout)
+        target = _resolve_bss_target(addr, bss_layouts, sp_layout)
         if target is not None:
             entries.append(AliasSpec(sym, target[0], target[1]))
             seen_syms.add(sym)
@@ -1455,11 +1443,9 @@ def _emit_resident_bss_c(
         and k != "g_ScratchPad"
         and v.addr != 0x1F800000
     }
-    extra_map = {cname: (addr, sz) for addr, sz, cname, _ in EXTRA_GROWN_BSS}
     seen_syms = (
         set(res_defined)
         | set(bss_layouts)
-        | set(extra_map)
         | set(window_syms)
         | set(tramp_names)
         | ov_defined
@@ -1467,7 +1453,7 @@ def _emit_resident_bss_c(
         | {"g_AreaCellPrims", "D_80150000", "D_8016432C"}
     )
     alias_specs = _collect_bss_aliases(
-        decomp, manifest, bss_layouts, extra_map, layouts.get("g_ScratchPad"), seen_syms
+        decomp, manifest, bss_layouts, layouts.get("g_ScratchPad"), seen_syms
     )
 
     lines = [
@@ -1515,9 +1501,6 @@ def _emit_resident_bss_c(
     ]
 
     grown_region_names: list[str] = []
-    for _, _, cname, decl in EXTRA_GROWN_BSS:
-        lines.append(f"{decl.rstrip(';')} BOF3_BSS_SLAB_ATTR = {{0}};")
-        grown_region_names.append(cname)
     for cname, info in sorted(bss_layouts.items(), key=lambda kv: kv[1].addr):
         init = "0" if info.kind == "ptr" else "{0}"
         lines.append(f"{_decl_from_layout(cname, info).rstrip(';')} BOF3_BSS_SLAB_ATTR = {init};")

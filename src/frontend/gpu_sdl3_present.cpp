@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/video.h"
 
 #include "core/log.h"
 #include "core/profile.h"

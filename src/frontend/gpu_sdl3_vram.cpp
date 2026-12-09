@@ -1,5 +1,6 @@
 #include "psx/address_space.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/video.h"
 
 #include "core/hash.h"
 #include "core/log.h"

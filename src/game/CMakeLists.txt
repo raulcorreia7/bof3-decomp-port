@@ -209,6 +209,7 @@ add_library(
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
     bof3_cheats.c
+    bof3_sim_save.c
 )
 add_dependencies(bof3_native_glue bof3_game_gen)
 set_target_properties(

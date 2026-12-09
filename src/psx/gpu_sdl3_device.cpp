@@ -175,7 +175,7 @@ bool CreatePipelines()
 bool SetDriverVsync(bool enable, bool allow_immediate)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    if (dev == nullptr || !ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr)
+    if (dev == nullptr || !ActiveGpu().window_claim || ActiveGpu().window == nullptr)
     {
         return false;
     }
@@ -261,15 +261,17 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 
     ActiveGpu().headless_mode = headless;
     ActiveGpu().window = headless ? nullptr : window;
+    ActiveGpu().window_claim.Reset();
     if (ActiveGpu().window == nullptr)
     {
-        ActiveGpu().swapchain_ok = false;
         return true;
     }
 
-    ActiveGpu().swapchain_ok =
-        SDL_ClaimWindowForGPUDevice(ActiveGpu().device.get(), ActiveGpu().window);
-    if (!ActiveGpu().swapchain_ok)
+    if (SDL_ClaimWindowForGPUDevice(ActiveGpu().device.get(), ActiveGpu().window))
+    {
+        ActiveGpu().window_claim.Reset(ActiveGpu().device.get(), ActiveGpu().window);
+    }
+    else
     {
         core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
     }
@@ -331,7 +333,7 @@ void SubmitFrame()
     {
         return;
     }
-    if (ActiveGpu().swapchain_ok)
+    if (ActiveGpu().window_claim)
     {
         SubmitCmd();
         return;
@@ -444,11 +446,7 @@ void ShutdownGpuDevice()
     if (ActiveGpu().device)
     {
         ReleaseGpuResources();
-        if (ActiveGpu().swapchain_ok && ActiveGpu().window != nullptr)
-        {
-            SDL_ReleaseWindowFromGPUDevice(ActiveGpu().device.get(), ActiveGpu().window);
-            ActiveGpu().swapchain_ok = false;
-        }
+        ActiveGpu().window_claim.Reset();
         ActiveGpu().device.reset();
     }
     ActiveGpu().window = nullptr;

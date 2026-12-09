@@ -1,8 +1,8 @@
 #include "core/fs.h"
 #include "core/log.h"
-#include "core/platform.h"
 #include "engine/crash_reporter.h"
 #include "engine/keybindings.h"
+#include "platform/platform.h"
 
 #include <array>
 #include <atomic>

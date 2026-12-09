@@ -32,6 +32,16 @@ struct MallocDeleter
 
 template <typename T = void> using UniqueMalloc = UniqueHandle<T, MallocDeleter>;
 
+template <typename T> [[nodiscard]] UniqueMalloc<T> MakeUniqueMalloc(std::size_t count) noexcept
+{
+    return UniqueMalloc<T>(static_cast<T*>(std::malloc(count * sizeof(T))));
+}
+
+template <typename T> [[nodiscard]] UniqueMalloc<T> MakeUniqueCalloc(std::size_t count) noexcept
+{
+    return UniqueMalloc<T>(static_cast<T*>(std::calloc(count, sizeof(T))));
+}
+
 template <typename Fn> class ScopeExit
 {
 public:

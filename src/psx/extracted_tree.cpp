@@ -2,6 +2,7 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/raii.h"
 #include "disc_path.h"
 
 #include <algorithm>
@@ -49,12 +50,7 @@ std::uint8_t Bcd(std::uint32_t value)
                                      (value % kDecimalBase));
 }
 
-struct FileCloser
-{
-    void operator()(std::FILE* file) const { std::fclose(file); }
-};
-
-using FileHandle = std::unique_ptr<std::FILE, FileCloser>;
+using FileHandle = core::UniqueFile;
 
 struct TreeFile
 {

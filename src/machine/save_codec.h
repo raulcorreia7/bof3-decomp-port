@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace machine
 {
 
 enum class SaveFormat : std::uint8_t
@@ -30,4 +30,4 @@ public:
                                            std::string& error_out) const = 0;
 };
 
-} // namespace engine
+} // namespace machine

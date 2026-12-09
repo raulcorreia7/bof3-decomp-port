@@ -193,7 +193,8 @@ void TestDumpBundleAndIdempotency()
 
 std::atomic<bool> s_hang_called{false};
 
-void OnTestHangExit([[maybe_unused]] int status, [[maybe_unused]] const char* reason)
+void OnTestHangExit([[maybe_unused]] int status, [[maybe_unused]] const char* reason,
+                    [[maybe_unused]] void* user)
 {
     s_hang_called.store(true, std::memory_order_release);
 }

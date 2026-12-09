@@ -82,7 +82,9 @@ struct Options
     std::string parse_error;
 };
 
-std::string HelpText(bool all, const Game& game);
+[[nodiscard]] std::optional<bool> ParseBoolText(std::string_view text);
+
+std::string HelpText(bool all, const machine::Game& game);
 
 Options ParseOptions(int argc, char** argv);
 

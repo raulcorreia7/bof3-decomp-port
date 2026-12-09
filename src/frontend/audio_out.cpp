@@ -23,11 +23,11 @@
 #include <string_view>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace
 {
-constexpr std::uint32_t kSampleRate = kAudioSampleRate;
+constexpr std::uint32_t kSampleRate = psx::kAudioSampleRate;
 constexpr std::uint16_t kChannels = 2;
 constexpr int kChannelsInt = 2;
 constexpr int kBytesPerS16Frame = kChannelsInt * static_cast<int>(sizeof(std::int16_t));
@@ -422,10 +422,10 @@ void AudioOut::SetStepStats(float step_us, std::uint32_t active_voices)
     m_active_voices.store(active_voices, std::memory_order_release);
 }
 
-AudioStats AudioOut::Stats() const
+psx::AudioStats AudioOut::Stats() const
 {
-    const ResamplerStats rs = m_resampler.Stats();
-    return AudioStats{
+    const psx::ResamplerStats rs = m_resampler.Stats();
+    return psx::AudioStats{
         .ring_fill_ms = rs.ring_fill_ms,
         .ring_fill_pct = rs.ring_fill_pct,
         .hardware_period_ms = rs.hardware_period_ms,
@@ -439,4 +439,4 @@ AudioStats AudioOut::Stats() const
     };
 }
 
-} // namespace psx
+} // namespace frontend

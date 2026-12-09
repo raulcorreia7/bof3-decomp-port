@@ -43,14 +43,15 @@ bool HasEnv(const char* val) noexcept
     return val != nullptr && val[0] != '\0';
 }
 
-bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::DigestLogger& digest,
-                   std::int64_t max_frames, std::int64_t shot_frame, const char* shot_path)
+bool RunParityLoop(machine::Machine& machine, frontend::CSDL3Video& video,
+                   frontend::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
+                   const char* shot_path)
 {
     bool shot_ok = !HasEnv(shot_path);
     bool saw_display = false;
     for (std::int64_t i = 0; i < max_frames; ++i)
     {
-        const engine::VBlankStep step = machine.RunVBlank({});
+        const machine::VBlankStep step = machine.RunVBlank({});
         if (!step.running)
         {
             break;
@@ -60,7 +61,7 @@ bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::Digest
         saw_display = saw_display || machine.Frame().display_on;
         if (!shot_ok && std::cmp_greater_equal(step.vsync, shot_frame))
         {
-            shot_ok = psx::SaveCapturedFramePng(shot_path);
+            shot_ok = frontend::SaveCapturedFramePng(shot_path);
         }
     }
     return saw_display && shot_ok;
@@ -77,7 +78,7 @@ int main()
         return kSkipExitCode;
     }
     const std::array<std::filesystem::path, 1> candidates = {std::filesystem::path(disc_env)};
-    const engine::Game& game = bof3::GameDescriptor();
+    const machine::Game& game = bof3::GameDescriptor();
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {
@@ -86,24 +87,24 @@ int main()
     }
 
     chocolate::ApplyFaithfulDefaults(false, "Breath of Fire III (Chocolate)");
-    psx::SetHeadlessMode(true);
-    psx::SetVsyncMode(psx::kVsyncLimitless);
+    frontend::SetHeadlessMode(true);
+    frontend::SetVsyncMode(frontend::kVsyncLimitless);
 
-    psx::CSDL3Video& video = psx::DefaultVideo();
-    auto machine = engine::Machine::Create(*disc, game, video);
+    frontend::CSDL3Video& video = frontend::DefaultVideo();
+    auto machine = machine::Machine::Create(*disc, game, video);
     if (!machine)
     {
-        psx::ShutdownPlatform();
+        frontend::ShutdownPlatform();
         return 1;
     }
     psx::ConfigureMemCards({});
 
-    psx::DigestLogger digest;
+    frontend::DigestLogger digest;
     const char* digest_path = core::GetEnv("BOF3_CHOCOLATE_DIGEST");
     if (HasEnv(digest_path) && !digest.Open(digest_path))
     {
         machine.reset();
-        psx::ShutdownPlatform();
+        frontend::ShutdownPlatform();
         return 1;
     }
 
@@ -113,6 +114,6 @@ int main()
                                   core::GetEnv("BOF3_CHOCOLATE_SHOT"));
     digest.Close();
     machine.reset();
-    psx::ShutdownPlatform();
+    frontend::ShutdownPlatform();
     return ok ? 0 : 1;
 }

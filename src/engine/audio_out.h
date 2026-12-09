@@ -10,12 +10,12 @@
 namespace engine
 {
 
-using psx::ApplyAudioLowPassFloat;
-using psx::ApplyAudioLowPassS16;
-using psx::AudioOut;
-using psx::AudioStreamDeleter;
-using psx::LowPassAlphaForRate;
-using psx::UniqueAudioStream;
+using frontend::ApplyAudioLowPassFloat;
+using frontend::ApplyAudioLowPassS16;
+using frontend::AudioOut;
+using frontend::AudioStreamDeleter;
+using frontend::LowPassAlphaForRate;
+using frontend::UniqueAudioStream;
 
 class AudioRecorder
 {

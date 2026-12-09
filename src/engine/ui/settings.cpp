@@ -961,7 +961,8 @@ void EnsureSkinAtlasLoaded()
     {
         cache_dir = ov.cfg.data_dir / "cache";
     }
-    const IUiSkinProvider* provider = ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
+    const machine::IUiSkinProvider* provider =
+        ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider, cache_dir);
 }
 
@@ -1038,7 +1039,7 @@ void ExecuteSoftReset()
     {
         return;
     }
-    if (Machine* next = ov.cfg.reset_machine(); next != nullptr)
+    if (machine::Machine* next = ov.cfg.reset_machine(); next != nullptr)
     {
         ov.cfg.machine = next;
         if (ov.cfg.audio != nullptr)

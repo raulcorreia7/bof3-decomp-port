@@ -69,7 +69,7 @@ void TestHotplugKeepsFramesWithinBudget()
             CHECK(SDL_DetachVirtualJoystick(id));
         }
         const std::uint64_t t0 = SDL_GetTicksNS();
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         (void)input.PollRouter();
         const std::uint64_t dt = SDL_GetTicksNS() - t0;
         if (dt > worst_ns)
@@ -105,7 +105,7 @@ void TestCoalescedAndPacedHotplug()
     const SDL_JoystickID transient = AttachVirtualPad();
     CHECK(transient != 0);
     CHECK(SDL_DetachVirtualJoystick(transient));
-    psx::PollHostEvents();
+    frontend::PollHostEvents();
     (void)input.PollRouter();
     CHECK(input.ConnectedGamepadCount() == base);
 
@@ -117,7 +117,7 @@ void TestCoalescedAndPacedHotplug()
             id = AttachVirtualPad();
             CHECK(id != 0);
         }
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         (void)input.PollRouter();
         CHECK(input.ConnectedGamepadCount() == base + 1);
         (void)input.PollRouter();
@@ -126,7 +126,7 @@ void TestCoalescedAndPacedHotplug()
         {
             CHECK(SDL_DetachVirtualJoystick(id));
         }
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         (void)input.PollRouter();
         CHECK(input.ConnectedGamepadCount() == base);
     }

@@ -32,7 +32,7 @@
 #include <span>
 #include <vector>
 
-namespace engine
+namespace machine
 {
 namespace
 {
@@ -798,19 +798,19 @@ bool Machine::PlayLogoMovie()
 
 void Machine::OnFrameBoundary() {}
 
-} // namespace engine
+} // namespace machine
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     int Port_PlayLogoMovie(void)
     {
-        return engine::Machine::PlayLogoMovie() ? 1 : 0;
+        return machine::Machine::PlayLogoMovie() ? 1 : 0;
     }
 
     void Port_OnFrameBoundary(void)
     {
-        engine::Machine::OnFrameBoundary();
+        machine::Machine::OnFrameBoundary();
     }
 }
 // NOLINTEND(readability-identifier-naming)

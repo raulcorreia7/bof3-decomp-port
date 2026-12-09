@@ -1,6 +1,6 @@
 #pragma once
 
-namespace engine
+namespace machine
 {
 class ISimSetup;
 }
@@ -8,6 +8,6 @@ class ISimSetup;
 namespace sim
 {
 
-[[nodiscard]] engine::ISimSetup* Bof3SimSetup();
+[[nodiscard]] machine::ISimSetup* Bof3SimSetup();
 
 }

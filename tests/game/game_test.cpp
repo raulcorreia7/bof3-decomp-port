@@ -2,6 +2,7 @@
 #include "game/game.h"
 #include "psx/address_space.h"
 #include "psx/disc.h"
+#include "psx/video.h"
 
 #include "core/endian.h"
 #include "machine/game.h"
@@ -43,6 +44,8 @@ extern "C"
     void bof3_fixup_overlay_entries(void) {}
 
     void SYS_Main(void) {}
+
+    int Port_WidescreenExtraCols(void);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -152,6 +155,27 @@ void TestEmiSkinBaker()
     }
 }
 
+void TestWidescreenHostHooks()
+{
+    psx::SetWidescreenHostExtraCols(0);
+    CHECK(Port_WidescreenExtraCols() == 0);
+
+    psx::SetWidescreenHostExtraCols(32);
+    CHECK(Port_WidescreenExtraCols() == 32);
+
+    psx::SetWidescreenHostExtraCols(54);
+    CHECK(Port_WidescreenExtraCols() == 54);
+
+    psx::SetWidescreenHostExtraCols(120);
+    CHECK(Port_WidescreenExtraCols() == 120);
+
+    psx::SetWidescreenHostExtraCols(999);
+    CHECK(Port_WidescreenExtraCols() == psx::kMaxWidescreenExtraCols);
+
+    psx::SetWidescreenHostExtraCols(-10);
+    CHECK(Port_WidescreenExtraCols() == 0);
+}
+
 void TestBssSlabHostPointerMapping()
 {
     psx::ClearBssSlabs();
@@ -167,6 +191,7 @@ int main()
 {
     bof3::test::TestGameDescriptor();
     bof3::test::TestBssSlabHostPointerMapping();
+    bof3::test::TestWidescreenHostHooks();
     bof3::test::TestEmiSkinBaker();
     if (bof3::test::g_failures != 0)
     {

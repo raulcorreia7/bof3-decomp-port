@@ -155,7 +155,6 @@ inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
 inline constexpr int kWideBaseWidth = 320;
 inline constexpr int kWideBaseHeight = 480;
-inline constexpr int kMaxWidescreenExtraCols = 120;
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Bicubic);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::SharpBilinear);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::FxaaCrt);
@@ -284,7 +283,6 @@ struct GpuContext
     int present_shader = 0;
     PostFilter post_filter = PostFilter::None;
     AspectMode present_aspect_mode = AspectMode::FourThree;
-    int widescreen_extra_cols = 0;
     bool dither_force_on = false;
     bool color_24bit = false;
     int tex_3d_filter = 0;

@@ -877,7 +877,7 @@ def _run_standard_case(
     if mcr_path is not None and mcr_path.suffix == ".toml":
         gen_mcr = case_dir / "card1.mcr"
         subprocess.run(
-            [str(binary), "save", "import", str(gen_mcr), str(mcr_path), "--slot", "1"],
+            [str(binary), "--save-import", str(gen_mcr), str(mcr_path), "--slot", "1"],
             check=True,
             capture_output=True,
         )
@@ -969,6 +969,9 @@ def _run_standard_case(
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     if audio_metrics is not None and not audio_metrics.passed:
         errors.append(f"digest audio: {audio_metrics.error}")
+    max_wall_sec = case.expect.get("max_wall_sec")
+    if max_wall_sec is not None and elapsed > float(max_wall_sec):
+        errors.append(f"elapsed {elapsed:.3f}s exceeds budget {float(max_wall_sec):.3f}s")
     if errors:
         errors.append(f"screenshots {case_dir / 'obs'}; log {case_dir / 'run.log'}")
 
@@ -1323,41 +1326,48 @@ def main(argv: list[str] | None = None) -> int:
     snapshot_override = args.snapshot.resolve() if args.snapshot is not None else None
 
     out_root.mkdir(parents=True, exist_ok=True)
+
+    def _run_serial(c: SimCase) -> CaseResult:
+        res = run_case(
+            c,
+            binary,
+            disc,
+            out_root,
+            watch=args.watch,
+            snapshot_override=snapshot_override,
+            timeout_sec=args.timeout,
+            collect=args.collect,
+        )
+        print(result_line(res))
+        return res
+
     results: list[CaseResult] = []
     if args.watch or args.jobs <= 1 or len(selected) == 1:
-        for c in selected:
-            res = run_case(
-                c,
-                binary,
-                disc,
-                out_root,
-                watch=args.watch,
-                snapshot_override=snapshot_override,
-                timeout_sec=args.timeout,
-                collect=args.collect,
-            )
-            results.append(res)
-            print(result_line(res))
+        results.extend(_run_serial(c) for c in selected)
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futs = {
-                pool.submit(
-                    run_case,
-                    c,
-                    binary,
-                    disc,
-                    out_root,
-                    watch=False,
-                    snapshot_override=snapshot_override,
-                    timeout_sec=args.timeout,
-                    collect=args.collect,
-                ): c
-                for c in selected
-            }
-            for fut in concurrent.futures.as_completed(futs):
-                res = fut.result()
-                results.append(res)
-                print(result_line(res))
+        serial_cases = [c for c in selected if "max_wall_sec" in c.expect]
+        parallel_cases = [c for c in selected if "max_wall_sec" not in c.expect]
+        if parallel_cases:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                futs = {
+                    pool.submit(
+                        run_case,
+                        c,
+                        binary,
+                        disc,
+                        out_root,
+                        watch=False,
+                        snapshot_override=snapshot_override,
+                        timeout_sec=args.timeout,
+                        collect=args.collect,
+                    ): c
+                    for c in parallel_cases
+                }
+                for fut in concurrent.futures.as_completed(futs):
+                    res = fut.result()
+                    results.append(res)
+                    print(result_line(res))
+        results.extend(_run_serial(c) for c in serial_cases)
         order = {c.case_id: i for i, c in enumerate(selected)}
         results.sort(key=lambda r: order[r.case_id])
 

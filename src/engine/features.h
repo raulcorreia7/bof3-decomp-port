@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -17,6 +19,8 @@ namespace engine
 struct GameCheats;
 struct Settings;
 class IFileWorker;
+class Machine;
+class OverlayRegistry;
 
 struct FeatureInputContext
 {
@@ -237,7 +241,11 @@ public:
     static constexpr int kExtraCols16x9 = 54;
     static constexpr int kExtraCols21x9 = 120;
 
+    using ApplyFn = void (*)(int aspect_mode, int extra_cols);
+
     [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
+
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
@@ -246,11 +254,7 @@ public:
         return m_aspect_mode != 0 || m_widescreen_mode != 0;
     }
 
-    void Disable() override
-    {
-        m_aspect_mode = 0;
-        m_widescreen_mode = 0;
-    }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
@@ -261,6 +265,7 @@ public:
     [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
 
 private:
+    ApplyFn m_apply = nullptr;
     int m_aspect_mode = 0;
     int m_widescreen_mode = 0;
 };
@@ -268,6 +273,10 @@ private:
 class CVideoFiltersFeature final : public IFeature
 {
 public:
+    using ApplyFn = void (*)(int texture_filter, int output_filter, int post_filter, bool linear);
+
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
 
     [[nodiscard]] bool IsEnabled() const noexcept override
@@ -275,12 +284,7 @@ public:
         return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
     }
 
-    void Disable() override
-    {
-        m_texture_filter = 0;
-        m_output_filter = 0;
-        m_post_filter = 0;
-    }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
@@ -291,26 +295,53 @@ public:
     [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
 
 private:
+    ApplyFn m_apply = nullptr;
     int m_texture_filter = 0;
     int m_output_filter = 0;
     int m_post_filter = 0;
+    bool m_linear_filter = false;
 };
 
 class CAudioFiltersFeature final : public IFeature
 {
 public:
+    using ApplyFn = void (*)(void* user, bool low_pass, const std::string& device);
+
+    void BindApply(ApplyFn fn, void* user) noexcept
+    {
+        m_apply = fn;
+        m_apply_user = user;
+    }
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
 
     [[nodiscard]] bool IsEnabled() const noexcept override { return m_low_pass; }
 
-    void Disable() override { m_low_pass = false; }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
     [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
 
 private:
+    ApplyFn m_apply = nullptr;
+    void* m_apply_user = nullptr;
     bool m_low_pass = false;
+    std::string m_device;
+};
+
+class SnapshotFileWriter
+{
+public:
+    [[nodiscard]] std::size_t HeapBytes() const noexcept;
+    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
+    void DiscardScratch() noexcept;
+    bool Commit(const std::filesystem::path& path, IFileWorker* worker,
+                std::span<const std::uint8_t> bytes);
+    bool CommitScratch(const std::filesystem::path& path, IFileWorker* worker);
+
+private:
+    std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
 };
 
 class CCrashBackupFeature final : public CFlagFeature
@@ -345,17 +376,20 @@ public:
 
     [[nodiscard]] bool ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
 
-    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
+    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer() { return m_writer.ScratchBuffer(); }
 
-    void DiscardScratch() noexcept;
+    void DiscardScratch() noexcept { m_writer.DiscardScratch(); }
+
+    [[nodiscard]] SnapshotFileWriter& Writer() noexcept { return m_writer; }
 
     bool CommitCapture(IFileWorker* worker, std::uint64_t vsync, std::size_t image_count);
+    void RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
 
 private:
     std::filesystem::path m_dir;
     std::filesystem::path m_backup_path;
     std::filesystem::path m_marker_path;
-    std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
+    SnapshotFileWriter m_writer;
     int m_interval_minutes = 5;
     std::uint64_t m_last_capture_vsync = 0U;
     std::uint64_t m_pending_image_vsync = 0U;
@@ -383,6 +417,83 @@ public:
 
 private:
     const GameCheats* m_hooks = nullptr;
+};
+
+class CBattleFastForwardFeature final : public CFlagFeature
+{
+public:
+    void ConfigurePrefixes(std::string_view battle_prefix, std::string_view boss_prefix) noexcept;
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "battle_fast_forward"; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    void OnImagesChanged(const OverlayRegistry& registry);
+
+    [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
+
+    [[nodiscard]] unsigned ActiveSteps() const noexcept;
+
+    [[nodiscard]] bool IsUncapped() const noexcept;
+
+private:
+    std::string_view m_battle_prefix;
+    std::string_view m_boss_prefix;
+    unsigned m_speed = 4U;
+    bool m_in_battle = false;
+};
+
+class CLogoSkipFeature final : public CFlagFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
+
+    void BindMachine(Machine* machine) noexcept;
+
+    void Enable() override;
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+private:
+    Machine* m_machine = nullptr;
+};
+
+class CAutoSaveAreaFeature final : public CFlagFeature
+{
+public:
+    static constexpr std::uint64_t kAreaSettleVBlanks = 210U;
+
+    void Configure(const std::filesystem::path& data_dir, std::string_view area_prefix);
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "auto_save_area"; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    void OnImagesChanged(const OverlayRegistry& registry);
+
+    [[nodiscard]] const std::filesystem::path& SavePath() const noexcept { return m_save_path; }
+
+    [[nodiscard]] bool ShouldCapture(std::uint64_t vsync) noexcept;
+
+    [[nodiscard]] SnapshotFileWriter& Writer() noexcept { return m_writer; }
+
+    void MarkCaptured() noexcept { m_pending_capture = false; }
+
+private:
+    std::filesystem::path m_save_path;
+    std::string_view m_area_prefix;
+    std::string m_active_area;
+    SnapshotFileWriter m_writer;
+    std::uint64_t m_settle_target_vsync = 0U;
+    bool m_pending_capture = false;
 };
 
 }

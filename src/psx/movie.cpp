@@ -4,6 +4,7 @@
 #include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc.h"
+#include "psx/psyq/_abi.h"
 #include "psx/psyq/libcd.h"
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
@@ -256,10 +257,10 @@ struct MovieDecoder
     void DecodeCurrentSlot(int y)
     {
         DecDCTReset(1);
-        DecDCTin(runlevel[slot].data(), kMdecRgb24);
+        DecDCTin(reinterpret_cast<psyq_ulong_t*>(runlevel[slot].data()), kMdecRgb24);
         for (int x = 0; x < kRgb24Width; x += kSliceWidth)
         {
-            DecDCTout(slice.data(), static_cast<int>(kSliceWords));
+            DecDCTout(reinterpret_cast<psyq_ulong_t*>(slice.data()), static_cast<int>(kSliceWords));
             DecDCToutSync(0);
             RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kSliceWidth,
                       kScreenHeight};
@@ -271,7 +272,8 @@ struct MovieDecoder
     bool DecodeAndPresent(FrameBuffer& frame, std::uint32_t last_frame)
     {
         std::memset(frame.bytes.data() + frame.size, 0, kFramePadBytes);
-        DecDCTvlc(reinterpret_cast<std::uint32_t*>(frame.bytes.data()), runlevel[slot].data());
+        DecDCTvlc(reinterpret_cast<psyq_ulong_t*>(frame.bytes.data()),
+                  reinterpret_cast<psyq_ulong_t*>(runlevel[slot].data()));
         DecodeCurrentSlot(page == 0U ? 0 : kScreenHeight);
         VSync(kVSyncsPerFrame);
         PutDispEnv(&env[page]);

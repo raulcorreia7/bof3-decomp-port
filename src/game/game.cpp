@@ -3,6 +3,7 @@
 #include "game/emi.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
+#include "psx/video.h"
 
 #include "machine/game.h"
 #include "machine/images.h"
@@ -38,6 +39,11 @@ extern "C"
     void bof3_zero_resident_bss(void);
     void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
+
+    int Port_WidescreenExtraCols(void)
+    {
+        return psx::WidescreenHostExtraCols();
+    }
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -102,6 +108,9 @@ const engine::Game& GameDescriptor()
         .logo_exe_path = "LOGO/LOGO.EXE",
         .logo_movie_path = "LOGO/CAPCOM30.STR",
         .logo_movie_sectors = kLogoMovieSectors,
+        .battle_image_prefix = "emi/battle/",
+        .boss_image_prefix = "emi/boss/",
+        .area_image_prefix = "emi/world",
         .overlays = generated::kProgramImages,
         .resident_state = {bof3_resident_bss_regions, bof3_resident_bss_region_count},
         .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},

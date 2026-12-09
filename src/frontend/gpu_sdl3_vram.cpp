@@ -1,5 +1,6 @@
 #include "psx/address_space.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/video.h"
 
 #include "core/hash.h"
 #include "core/log.h"
@@ -445,7 +446,7 @@ void ReleaseScaledTargets()
 
 int WideLogicalWidth() noexcept
 {
-    return kWideBaseWidth + (2 * ActiveGpu().widescreen_extra_cols);
+    return kWideBaseWidth + (2 * WidescreenHostExtraCols());
 }
 
 bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept
@@ -484,7 +485,7 @@ SDL_Rect ClampToWide(const SDL_Rect& r) noexcept
 
 void SyncVramDisplayBuffersToWide()
 {
-    if (!ActiveGpu().wide_target || !ActiveGpu().vram_1x || ActiveGpu().widescreen_extra_cols <= 0)
+    if (!ActiveGpu().wide_target || !ActiveGpu().vram_1x || WidescreenHostExtraCols() <= 0)
     {
         return;
     }
@@ -494,15 +495,14 @@ void SyncVramDisplayBuffersToWide()
                     static_cast<int>(ActiveGpu().wide_target_h)},
                    0, 0, 0);
     const SDL_Rect src{0, 0, kWideBaseWidth, kWideBaseHeight};
-    const SDL_Rect dst =
-        ScaleRect({ActiveGpu().widescreen_extra_cols, 0, kWideBaseWidth, kWideBaseHeight},
-                  ActiveGpu().internal_res);
+    const SDL_Rect dst = ScaleRect({WidescreenHostExtraCols(), 0, kWideBaseWidth, kWideBaseHeight},
+                                   ActiveGpu().internal_res);
     BlitTexture(ActiveGpu().vram_1x.Get(), src, ActiveGpu().wide_target.Get(), dst, false);
 }
 
 bool EnsureWideTarget()
 {
-    if (ActiveGpu().widescreen_extra_cols <= 0 || !ActiveGpu().device || !ActiveGpu().init_ok)
+    if (WidescreenHostExtraCols() <= 0 || !ActiveGpu().device || !ActiveGpu().init_ok)
     {
         return false;
     }
@@ -1078,10 +1078,10 @@ extern "C"
                            kVramHeight * ActiveGpu().internal_res,
                            ScaleRect(area, ActiveGpu().internal_res), r5, g5, b5);
         }
-        if (ActiveGpu().widescreen_extra_cols > 0 && !ActiveGpu().display_rgb24 &&
+        if (psx::WidescreenHostExtraCols() > 0 && !ActiveGpu().display_rgb24 &&
             IsMainDisplayScissor(area) && EnsureWideTarget())
         {
-            const SDL_Rect wide_area = WideScissorRect(area, ActiveGpu().widescreen_extra_cols);
+            const SDL_Rect wide_area = WideScissorRect(area, psx::WidescreenHostExtraCols());
             FillTargetRect(ActiveGpu().wide_target.Get(), ActiveGpu().wide_target_w,
                            ActiveGpu().wide_target_h,
                            ScaleRect(wide_area, ActiveGpu().internal_res), r5, g5, b5);
@@ -1133,10 +1133,10 @@ extern "C"
             BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
                         ScaleRect(area, ActiveGpu().internal_res), false);
         }
-        if (ActiveGpu().widescreen_extra_cols > 0 && !ActiveGpu().display_rgb24 &&
+        if (psx::WidescreenHostExtraCols() > 0 && !ActiveGpu().display_rgb24 &&
             IsMainDisplayScissor(area) && EnsureWideTarget())
         {
-            const SDL_Rect wide_dst{area.x + ActiveGpu().widescreen_extra_cols, area.y, area.w,
+            const SDL_Rect wide_dst{area.x + psx::WidescreenHostExtraCols(), area.y, area.w,
                                     area.h};
             BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().wide_target.Get(),
                         ScaleRect(wide_dst, ActiveGpu().internal_res), false);
@@ -1267,13 +1267,13 @@ extern "C"
                                  bool overlaps)
     {
         const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
-        if (ActiveGpu().widescreen_extra_cols <= 0 || ActiveGpu().display_rgb24 ||
+        if (psx::WidescreenHostExtraCols() <= 0 || ActiveGpu().display_rgb24 ||
             !ActiveGpu().wide_target || !IsMainDisplayScissor(src_r) ||
             !IsMainDisplayScissor(dst_r) || !EnsureWideDst())
         {
             return;
         }
-        const int extra = ActiveGpu().widescreen_extra_cols;
+        const int extra = psx::WidescreenHostExtraCols();
         const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
         const SDL_Rect wide_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
                                            : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
@@ -1285,12 +1285,12 @@ extern "C"
 
     void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
     {
-        if (ActiveGpu().widescreen_extra_cols <= 0 || ActiveGpu().display_rgb24 ||
+        if (psx::WidescreenHostExtraCols() <= 0 || ActiveGpu().display_rgb24 ||
             !ActiveGpu().wide_target || IsMainDisplayScissor(src_r) || !IsMainDisplayScissor(dst_r))
         {
             return;
         }
-        const SDL_Rect wide_dst_r{dst_r.x + ActiveGpu().widescreen_extra_cols, dst_r.y, dst_r.w,
+        const SDL_Rect wide_dst_r{dst_r.x + psx::WidescreenHostExtraCols(), dst_r.y, dst_r.w,
                                   dst_r.h};
         BlitTexture(ActiveGpu().vram_1x.Get(), dst_r, ActiveGpu().wide_target.Get(),
                     ScaleRect(wide_dst_r, ActiveGpu().internal_res), false);

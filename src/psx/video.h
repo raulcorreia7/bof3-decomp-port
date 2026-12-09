@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -12,6 +13,26 @@ inline constexpr std::size_t kCanonicalVramWidth = 1024U;
 inline constexpr std::size_t kCanonicalVramHeight = 512U;
 inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
+inline constexpr int kMaxWidescreenExtraCols = 120;
+
+namespace detail
+{
+inline int& WidescreenHostExtraColsSlot() noexcept
+{
+    static int s_extra_cols = 0;
+    return s_extra_cols;
+}
+} // namespace detail
+
+inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
+{
+    detail::WidescreenHostExtraColsSlot() = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+}
+
+[[nodiscard]] inline int WidescreenHostExtraCols() noexcept
+{
+    return detail::WidescreenHostExtraColsSlot();
+}
 
 struct FrameInfo
 {

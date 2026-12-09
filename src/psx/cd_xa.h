@@ -56,9 +56,9 @@ private:
     std::size_t m_ring_read = 0U;
     std::size_t m_ring_count = 0U;
     std::array<History, 2> m_history{};
-    std::array<Frame, kHalfBandTaps> m_half_window{};
+    std::array<Frame, kHalfBandTaps * 2U> m_half_window{};
     std::size_t m_half_pos = 0U;
-    std::array<Frame, kPolyTaps> m_poly_window{};
+    std::array<Frame, kPolyTaps * 2U> m_poly_window{};
     std::size_t m_poly_pos = 0U;
     std::size_t m_poly_phase = 0U;
     bool m_poly_primed = false;

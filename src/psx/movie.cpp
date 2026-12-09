@@ -103,7 +103,11 @@ public:
         while (m_count < kQueueFrames)
         {
             const std::size_t slot = (m_head + m_count) % kQueueFrames;
-            if (!ReadOneFrame(m_queue[slot]))
+            if (!m_queue[slot])
+            {
+                m_queue[slot] = std::make_unique<FrameBuffer>();
+            }
+            if (!ReadOneFrame(*m_queue[slot]))
             {
                 break;
             }
@@ -111,14 +115,14 @@ public:
         }
     }
 
-    bool Next(FrameBuffer& frame)
+    bool Next(std::unique_ptr<FrameBuffer>& frame)
     {
         Prebuffer();
         if (m_count == 0U)
         {
             return false;
         }
-        frame = m_queue[m_head];
+        std::swap(frame, m_queue[m_head]);
         m_head = (m_head + 1U) % kQueueFrames;
         --m_count;
         Prebuffer();
@@ -134,11 +138,10 @@ public:
 private:
     bool ReadOneFrame(FrameBuffer& frame)
     {
-        std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
         while (m_next < m_end)
         {
             const std::uint32_t lba = m_next++;
-            const std::span<const std::uint8_t> raw = m_disc.SectorView(lba, scratch);
+            const std::span<const std::uint8_t> raw = m_disc.SectorView(lba, m_raw_scratch);
             if (raw.empty())
             {
                 return false;
@@ -166,7 +169,8 @@ private:
     std::uint32_t m_end;
     std::uint8_t m_audio_file;
     std::uint8_t m_audio_channel;
-    std::array<FrameBuffer, kQueueFrames> m_queue{};
+    std::array<std::unique_ptr<FrameBuffer>, kQueueFrames> m_queue{};
+    std::array<std::uint8_t, psx::kRawSectorSize> m_raw_scratch{};
     std::size_t m_head = 0U;
     std::size_t m_count = 0U;
 };
@@ -334,7 +338,7 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     {
         const bool keep_going = decoder->DecodeAndPresent(*frame, spec.last_frame);
         ActiveConsole()->cd.SetHeadLba(stream->CurrentLba());
-        have_frame = keep_going && stream->Next(*frame);
+        have_frame = keep_going && stream->Next(frame);
     }
     XaSetVolume({0, 0, 0, 0});
     XaReset();

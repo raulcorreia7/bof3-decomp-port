@@ -72,46 +72,79 @@ constexpr std::array<std::array<std::int16_t, XaDecoder::kPolyTaps>, kPolyPhases
         {72, -240, 428, -285, -1304, 29236, 7017, -3241, 1542, -597, 157, -17},
     }};
 
-std::int16_t PredictSample(int scaled, std::size_t filter, int& newer, int& older)
+struct BlockParams
 {
-    const int predicted =
-        ((newer * kFilterNewer[filter]) + (older * kFilterOlder[filter]) + kPredictorRound) >>
-        kPredictorShift;
-    const int value = core::Clamp16(scaled + predicted);
-    older = newer;
-    newer = value;
-    return static_cast<std::int16_t>(value);
-}
+    int range = 0;
+    int f0 = 0;
+    int f1 = 0;
+};
 
-std::int16_t DecodeSample(const std::uint8_t* group, std::size_t block, std::size_t index,
-                          bool eight_bit, int& newer, int& older)
+BlockParams DecodeBlockParams(const std::uint8_t* group, std::size_t block, bool eight_bit) noexcept
 {
     const std::uint8_t header = group[kHeaderBlockOffset + block];
     const int raw_range = header & kNibbleMask;
     const int range =
         raw_range > (eight_bit ? kMaxRange8Bit : kMaxRange4Bit) ? kClampedRange : raw_range;
     const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
+    return {.range = range, .f0 = kFilterNewer[filter], .f1 = kFilterOlder[filter]};
+}
+
+std::int16_t PredictSample(int scaled, int f0, int f1, int& newer, int& older) noexcept
+{
+    const int predicted = ((newer * f0) + (older * f1) + kPredictorRound) >> kPredictorShift;
+    const int value = core::Clamp16(scaled + predicted);
+    older = newer;
+    newer = value;
+    return static_cast<std::int16_t>(value);
+}
+
+std::int16_t DecodeSampleWithParams(const std::uint8_t* group, std::size_t block, std::size_t index,
+                                    bool eight_bit, const BlockParams& params, int& newer,
+                                    int& older) noexcept
+{
     const std::uint8_t byte =
         group[kHeaderBytes + (index * kSampleStride) + (eight_bit ? block : (block >> 1U))];
     const int raw = eight_bit
                         ? static_cast<int>(static_cast<std::uint16_t>(byte) << kAdpcmScaleShift8Bit)
                         : (((block & 1U) != 0U ? byte >> kNibbleShift : byte & kNibbleMask)
                            << kAdpcmScaleShift4Bit);
-    return PredictSample(static_cast<std::int16_t>(raw) >> range, filter, newer, older);
+    return PredictSample(static_cast<std::int16_t>(raw) >> params.range, params.f0, params.f1,
+                         newer, older);
 }
 
 template <std::size_t N>
-std::array<std::int16_t, 2> ApplyFir(const std::array<std::array<std::int16_t, 2>, N>& window,
-                                     std::size_t pos, const std::array<std::int16_t, N>& taps)
+std::array<std::int16_t, 2>
+ApplyFirLinear(const std::array<std::array<std::int16_t, 2>, N * 2U>& window, std::size_t pos,
+               const std::array<std::int16_t, N>& taps) noexcept
 {
-    std::array<int, 2> acc = {kFirRound, kFirRound};
+    const auto* const src = &window[pos];
+    int acc0 = kFirRound;
+    int acc1 = kFirRound;
     for (std::size_t i = 0U; i < N; ++i)
     {
-        const auto& f = window[(pos + i) % N];
-        acc[0] += f[0] * taps[i];
-        acc[1] += f[1] * taps[i];
+        const int t = taps[i];
+        acc0 += src[i][0] * t;
+        acc1 += src[i][1] * t;
     }
-    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
+    return {core::Clamp16(acc0 >> kFirShift), core::Clamp16(acc1 >> kFirShift)};
+}
+
+std::array<std::int16_t, 2> ApplyFirSymmetric(
+    const std::array<std::array<std::int16_t, 2>, XaDecoder::kHalfBandTaps * 2U>& window,
+    std::size_t pos, const std::array<std::int16_t, XaDecoder::kHalfBandTaps>& taps) noexcept
+{
+    constexpr std::size_t kHalf = XaDecoder::kHalfBandTaps / 2U;
+    const auto* const src = &window[pos];
+    int acc0 = kFirRound;
+    int acc1 = kFirRound;
+    for (std::size_t i = 0U; i < kHalf; ++i)
+    {
+        const std::size_t j = XaDecoder::kHalfBandTaps - 1U - i;
+        const int t = taps[i];
+        acc0 += (src[i][0] + src[j][0]) * t;
+        acc1 += (src[i][1] + src[j][1]) * t;
+    }
+    return {core::Clamp16(acc0 >> kFirShift), core::Clamp16(acc1 >> kFirShift)};
 }
 
 }
@@ -156,7 +189,7 @@ XaDecoder::Frame XaDecoder::PopFrame37k()
 
 XaDecoder::Frame XaDecoder::FilterHalfBandOdd() const
 {
-    return ApplyFir(m_half_window, m_half_pos, kHalfBandOdd);
+    return ApplyFirSymmetric(m_half_window, m_half_pos, kHalfBandOdd);
 }
 
 void XaDecoder::PushFrame(Frame frame, bool half_rate)
@@ -167,8 +200,12 @@ void XaDecoder::PushFrame(Frame frame, bool half_rate)
         return;
     }
     m_half_window[m_half_pos] = frame;
-    m_half_pos = (m_half_pos + 1U) % kHalfBandTaps;
-    PushFrame37k(m_half_window[(m_half_pos + kHalfBandCenter) % kHalfBandTaps]);
+    m_half_window[m_half_pos + kHalfBandTaps] = frame;
+    if (++m_half_pos == kHalfBandTaps)
+    {
+        m_half_pos = 0U;
+    }
+    PushFrame37k(m_half_window[m_half_pos + kHalfBandCenter]);
     PushFrame37k(FilterHalfBandOdd());
 }
 
@@ -186,10 +223,16 @@ void XaDecoder::DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half
             auto& target = (block & 1U) != 0U ? right : left;
             const std::size_t base = (block >> 1U) * kSamplesPerBlock;
             History& hist = m_history[block & 1U];
+            const BlockParams bp = DecodeBlockParams(group, block, eight_bit);
+            int newer = hist.newer;
+            int older = hist.older;
             for (std::size_t n = 0U; n < kSamplesPerBlock; ++n)
             {
-                target[base + n] = DecodeSample(group, block, n, eight_bit, hist.newer, hist.older);
+                target[base + n] =
+                    DecodeSampleWithParams(group, block, n, eight_bit, bp, newer, older);
             }
+            hist.newer = newer;
+            hist.older = older;
         }
         const std::size_t count = pairs * kSamplesPerBlock;
         for (std::size_t i = 0U; i < count; ++i)
@@ -207,12 +250,17 @@ void XaDecoder::DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_r
         const std::uint8_t* group = user + (g * kGroupBytes);
         for (std::size_t block = 0U; block < blocks; ++block)
         {
+            const BlockParams bp = DecodeBlockParams(group, block, eight_bit);
+            int newer = m_history[0].newer;
+            int older = m_history[0].older;
             for (std::size_t n = 0U; n < kSamplesPerBlock; ++n)
             {
-                const std::int16_t s = DecodeSample(group, block, n, eight_bit, m_history[0].newer,
-                                                    m_history[0].older);
+                const std::int16_t s =
+                    DecodeSampleWithParams(group, block, n, eight_bit, bp, newer, older);
                 PushFrame({s, s}, half_rate);
             }
+            m_history[0].newer = newer;
+            m_history[0].older = older;
         }
     }
 }
@@ -264,7 +312,9 @@ bool XaDecoder::AdvancePolyWindow()
         }
         for (std::size_t i = 0U; i < kPolyTaps; ++i)
         {
-            m_poly_window[i] = PopFrame37k();
+            const Frame f = PopFrame37k();
+            m_poly_window[i] = f;
+            m_poly_window[i + kPolyTaps] = f;
         }
         m_poly_pos = 0U;
         m_poly_primed = true;
@@ -279,14 +329,19 @@ bool XaDecoder::AdvancePolyWindow()
     {
         return false;
     }
-    m_poly_window[m_poly_pos] = PopFrame37k();
-    m_poly_pos = (m_poly_pos + 1U) % kPolyTaps;
+    const Frame f = PopFrame37k();
+    m_poly_window[m_poly_pos] = f;
+    m_poly_window[m_poly_pos + kPolyTaps] = f;
+    if (++m_poly_pos == kPolyTaps)
+    {
+        m_poly_pos = 0U;
+    }
     return true;
 }
 
 XaDecoder::Frame XaDecoder::ApplyPolyphase() const
 {
-    return ApplyFir(m_poly_window, m_poly_pos, kPolyTapsTable[m_poly_phase]);
+    return ApplyFirLinear(m_poly_window, m_poly_pos, kPolyTapsTable[m_poly_phase]);
 }
 
 void XaDecoder::StepVolumeRamp()
@@ -342,7 +397,10 @@ std::size_t XaDecoder::PullSamples(std::int16_t* out, std::size_t num_frames)
     while (written < num_frames && AdvancePolyWindow())
     {
         const Frame sample = ApplyPolyphase();
-        m_poly_phase = (m_poly_phase + 1U) % kPolyPhases;
+        if (++m_poly_phase == kPolyPhases)
+        {
+            m_poly_phase = 0U;
+        }
         const Frame mixed = MixSample(sample);
         out[written * 2U] = mixed[0];
         out[(written * 2U) + 1U] = mixed[1];

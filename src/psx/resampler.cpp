@@ -1,5 +1,7 @@
 #include "psx/resampler.h"
 
+#include "core/bits.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -38,7 +40,8 @@ constexpr float kPercentScale = 100.0F;
 
 std::int16_t ClampSample(float v)
 {
-    return static_cast<std::int16_t>(std::lround(std::clamp(v, kMinSample16, kMaxSample16)));
+    const float clamped = std::clamp(v, kMinSample16, kMaxSample16);
+    return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
 }
 
 void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame)

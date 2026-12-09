@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <bit>
 #include <concepts>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace core
@@ -63,6 +65,19 @@ template <unsigned Bits>
         acc = static_cast<std::uint8_t>(acc ^ byte);
     }
     return acc;
+}
+
+[[nodiscard]] constexpr std::int16_t Clamp16(std::int32_t value) noexcept
+{
+    return static_cast<std::int16_t>(std::clamp<std::int32_t>(
+        value, std::numeric_limits<std::int16_t>::min(), std::numeric_limits<std::int16_t>::max()));
+}
+
+[[nodiscard]] inline std::int32_t RoundAwayFromZero(float value) noexcept
+{
+    constexpr double kHalf = 0.5;
+    const auto d = static_cast<double>(value);
+    return static_cast<std::int32_t>(d + ((d >= 0.0) ? kHalf : -kHalf));
 }
 
 }

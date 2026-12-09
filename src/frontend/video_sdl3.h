@@ -35,6 +35,13 @@ enum class TextureFilter : int
     SharpBilinear = 2,
 };
 
+enum class TextureScale : int
+{
+    Off = 0,
+    Scale2x = 2,
+    Scale4x = 4,
+};
+
 enum class OutputFilter : int
 {
     SharpBilinear = 0,
@@ -112,6 +119,11 @@ struct VideoStats
     std::uint64_t vram_used_bytes = 0;
     std::uint64_t vram_upload_total = 0;
     std::uint64_t vram_upload_skips = 0;
+    std::uint64_t tex_scale_cache_hits = 0;
+    std::uint64_t tex_scale_cache_misses = 0;
+    std::uint64_t tex_scale_evictions = 0;
+    std::uint64_t tex_scale_cache_bytes = 0;
+    double tex_scale_upload_us = 0.0;
     bool driver_vsync = false;
     bool display_on = false;
 };
@@ -131,6 +143,10 @@ void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
+void SetTextureScale(int scale);
+[[nodiscard]] int GetTextureScale();
+void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
+[[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);
 [[nodiscard]] float GetFlashDampAlpha();
 [[nodiscard]] DisplayViewport GetDisplayViewport();

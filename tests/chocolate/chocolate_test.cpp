@@ -90,6 +90,7 @@ void TestFaithfulHardwareDefaults()
     CHECK(v.output_filter == static_cast<int>(psx::OutputFilter::Nearest));
     CHECK(v.post_filter == static_cast<int>(psx::PostFilter::None));
     CHECK(v.tex_3d_filter == static_cast<int>(psx::TextureFilter::Nearest));
+    CHECK(psx::GetTextureScale() == 1);
     CHECK(v.dither_mode == 0);
     CHECK(!v.color_24bit);
     CHECK(!v.present_linear);

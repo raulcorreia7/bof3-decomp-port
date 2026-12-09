@@ -12,7 +12,9 @@ add_library(
     gpu_sdl3_device.cpp
     gpu_sdl3_draw.cpp
     gpu_sdl3_present.cpp
+    gpu_sdl3_texcache.cpp
     gpu_sdl3_vram.cpp
+    tex_upscale.cpp
     ui2d_sdl3.cpp
 )
 target_sources(
@@ -25,6 +27,7 @@ target_sources(
             digest_log.h
             host.h
             pad_input.h
+            tex_upscale.h
             ui2d_sdl3.h
             video_sdl3.h
 )

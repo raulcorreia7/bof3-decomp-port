@@ -24,9 +24,33 @@ struct BatchTargetSpec
     int target_w = kVramWidth;
     int target_h = kVramHeight;
     SDL_Rect scissor_1x{0, 0, 0, 0};
+    bool use_upscaled = false;
 };
 
-void PushBatchUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
+                      const SDL_Rect& texel_rect)
+{
+    constexpr std::uint32_t kTex3dFilterMask = 3U;
+    constexpr std::uint32_t kTexScaleMask = 7U;
+    constexpr unsigned kTexScaleShift = 3U;
+    const std::uint32_t shader_flags =
+        (ActiveGpu().color_24bit ? 1U : 0U) |
+        ((static_cast<std::uint32_t>(ActiveGpu().tex_3d_filter) & kTex3dFilterMask) << 1U) |
+        ((static_cast<std::uint32_t>(tex_scale) & kTexScaleMask) << kTexScaleShift);
+    const FragUbo fubo{
+        .set_mask = ActiveGpu().set_mask ? 1U : 0U,
+        .check_mask = ActiveGpu().check_mask ? 1U : 0U,
+        .flags = shader_flags,
+        .dither_scale = dither_scale,
+        .tex_origin_u = texel_rect.x,
+        .tex_origin_v = texel_rect.y,
+        .tex_width = texel_rect.w,
+        .tex_height = texel_rect.h,
+    };
+    SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
+}
+
+void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
 {
     constexpr float kHalfPixel = 0.5F;
     const float grid_x =
@@ -41,18 +65,36 @@ void PushBatchUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
         .target_height = static_cast<float>(spec.target_h),
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
+}
 
-    constexpr std::uint32_t kTex3dFilterMask = 3U;
-    const std::uint32_t shader_flags =
-        (ActiveGpu().color_24bit ? 1U : 0U) |
-        ((static_cast<std::uint32_t>(ActiveGpu().tex_3d_filter) & kTex3dFilterMask) << 1U);
-    const FragUbo fubo{
-        .set_mask = ActiveGpu().set_mask ? 1U : 0U,
-        .check_mask = ActiveGpu().check_mask ? 1U : 0U,
-        .flags = shader_flags,
-        .dither_scale = spec.scale,
-    };
-    SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
+void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
+                          SDL_GPUTexture* upscaled_tex)
+{
+    SDL_GPUTexture* slot2 = upscaled_tex != nullptr ? upscaled_tex : ActiveGpu().vram_sample.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 3> samplers = {{
+        {ActiveGpu().vram_sample.Get(), ActiveGpu().sampler.Get()},
+        {dst_tex, ActiveGpu().sampler.Get()},
+        {slot2, ActiveGpu().sampler.Get()},
+    }};
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
+}
+
+void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                           const BatchTargetSpec& spec)
+{
+    SDL_GPUTexture* bound_tex = nullptr;
+    bool bound_any = false;
+    for (const BatchTexRun& run : ActiveGpu().batch_tex_runs)
+    {
+        if (!bound_any || run.tex != bound_tex)
+        {
+            BindFragmentTextures(pass, spec.dst_tex, run.tex);
+            bound_tex = run.tex;
+            bound_any = true;
+        }
+        PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect);
+        SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
+    }
 }
 
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
@@ -84,14 +126,19 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     const SDL_GPUBufferBinding ib{ActiveGpu().ibuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+    PushVertexUniforms(cmd, spec);
 
-    const std::array<SDL_GPUTextureSamplerBinding, 2> samplers = {{
-        {ActiveGpu().vram_sample.Get(), ActiveGpu().sampler.Get()},
-        {spec.dst_tex, ActiveGpu().sampler.Get()},
-    }};
-    SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
-    PushBatchUniforms(cmd, spec);
-    SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(ActiveGpu().index_count), 1, 0, 0, 0);
+    if (spec.use_upscaled && !ActiveGpu().batch_tex_runs.empty())
+    {
+        EmitUpscaledBatchRuns(pass, cmd, spec);
+    }
+    else
+    {
+        BindFragmentTextures(pass, spec.dst_tex, nullptr);
+        PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0});
+        SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(ActiveGpu().index_count), 1, 0, 0,
+                                     0);
+    }
     SDL_EndGPURenderPass(pass);
 }
 
@@ -1217,7 +1264,8 @@ extern "C"
         return 1;
     }
 
-    void DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide)
+    void DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
+                              bool draw_upscaled)
     {
         const BatchTargetSpec vram_spec{
             .target = ActiveGpu().vram_1x.Get(),
@@ -1227,6 +1275,7 @@ extern "C"
             .target_w = kVramWidth,
             .target_h = kVramHeight,
             .scissor_1x = ActiveGpu().scissor,
+            .use_upscaled = false,
         };
         DrawBatchToTarget(cmd, vram_spec);
         if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx &&
@@ -1240,6 +1289,7 @@ extern "C"
                 .target_w = kVramWidth,
                 .target_h = kVramHeight,
                 .scissor_1x = ActiveGpu().scissor,
+                .use_upscaled = draw_upscaled,
             };
             DrawBatchToTarget(cmd, nx_spec);
         }
@@ -1254,9 +1304,17 @@ extern "C"
                 .target_w = WideLogicalWidth(),
                 .target_h = kWideBaseHeight,
                 .scissor_1x = WideScissorRect(ActiveGpu().scissor, extra),
+                .use_upscaled = draw_upscaled,
             };
             DrawBatchToTarget(cmd, wide_spec);
         }
+    }
+
+    bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
+    {
+        const bool has_hi_target =
+            (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx) || draw_wide;
+        return ActiveGpu().texture_scale > 1 && ActiveGpu().batch_has_texture && has_hi_target;
     }
 
     void Draw_FlushBuffer(void)
@@ -1278,18 +1336,25 @@ extern "C"
         }
         const bool draw_wide = psx::WidescreenHostExtraCols() > 0 && !ActiveGpu().display_rgb24 &&
                                IsMainDisplayScissor(ActiveGpu().scissor) && EnsureWideTarget();
+        const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
         const bool needs_dst = ActiveGpu().batch_has_semitrans || ActiveGpu().check_mask;
         if (cmd == nullptr || !UploadBatchGeometry(cmd, needs_dst, draw_wide))
         {
             return;
         }
+        if (draw_upscaled)
+        {
+            PrepareBatchTexScaleRuns(cmd);
+        }
 
-        DispatchFlushTargets(cmd, needs_dst, draw_wide);
+        DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
         ++ActiveGpu().frame_batches;
         ActiveGpu().frame_triangles +=
             static_cast<std::uint32_t>(ActiveGpu().index_count / kTriIndices);
-        MarkVramDirty(ClampToVram(ActiveGpu().pending_box));
+        const SDL_Rect dirty_box = ClampToVram(ActiveGpu().pending_box);
+        MarkShadowTilesInvalid(dirty_box);
+        MarkVramDirty(dirty_box);
         Draw_ResetBuffer();
     }
 }

@@ -142,7 +142,7 @@ bool CreatePipelines()
     const GpuShaderHandle psx_vs =
         CreateSpvShader({psx::kPsxVertSpv, psx::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const GpuShaderHandle psx_fs = CreateSpvShader(
-        {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
+        {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
     const GpuShaderHandle clr_vs = CreateSpvShader(
         {psx::kClearVertSpv, psx::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const GpuShaderHandle clr_fs = CreateSpvShader(
@@ -217,6 +217,7 @@ void ReleaseGpuResources()
     ActiveGpu().vram_1x.Reset();
     ActiveGpu().vram_sample.Reset();
     ReleaseScaledTargets();
+    ReleaseTexScaleCache();
     ActiveGpu().sampler.Reset();
     ActiveGpu().linear_sampler.Reset();
     ActiveGpu().vbuf.Reset();
@@ -290,6 +291,7 @@ void ResetSubmittedCmd()
     ActiveGpu().cmd = nullptr;
     ActiveGpu().upload_used = 0;
     ActiveGpu().upload_needs_cycle = true;
+    ResetTexScaleTransferCursor();
 }
 
 void WaitFence(SDL_GPUDevice* dev, const GpuFenceHandle& fence)
@@ -710,6 +712,42 @@ void SetTexture3DFilter(int mode)
     SetTextureFilter(mode);
 }
 
+void SetTextureScale(int scale)
+{
+    const int normalized = NormalizeTextureScale(scale);
+    if (ActiveGpu().texture_scale == normalized)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ReleaseTexScaleCache();
+    ActiveGpu().texture_scale = normalized;
+    ActiveGpu().tex_scale_hits = 0U;
+    ActiveGpu().tex_scale_misses = 0U;
+    ActiveGpu().tex_scale_evictions = 0U;
+    ActiveGpu().tex_scale_upload_us = 0.0;
+}
+
+int GetTextureScale()
+{
+    return ActiveGpu().texture_scale;
+}
+
+void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes)
+{
+    constexpr std::uint64_t kMinBudgetBytes = 64ULL * 1024ULL;
+    ActiveGpu().tex_scale_budget_bytes = std::max(budget_bytes, kMinBudgetBytes);
+    if (ActiveGpu().tex_scale_cache_bytes > ActiveGpu().tex_scale_budget_bytes)
+    {
+        ReleaseTexScaleCache();
+    }
+}
+
+std::uint64_t GetTextureScaleCacheBudgetBytes()
+{
+    return ActiveGpu().tex_scale_budget_bytes;
+}
+
 void SetFlashReduction(bool enabled)
 {
     ActiveGpu().flash_reduction = enabled;
@@ -848,6 +886,9 @@ std::uint64_t ComputeGpuMemoryBytes() noexcept
     }
     bytes += gpu.upload_transfer ? kVramBytes : 0ULL;
     bytes += gpu.download_transfer ? kVramBytes : 0ULL;
+    bytes += gpu.tex_scale_cache_bytes;
+    bytes +=
+        gpu.tex_scale_transfer ? static_cast<std::uint64_t>(gpu.tex_scale_transfer_bytes) : 0ULL;
     return bytes;
 }
 
@@ -867,6 +908,11 @@ VideoStats GetVideoStats()
     out.vram_used_bytes = ComputeGpuMemoryBytes();
     out.vram_upload_total = gpu.upload_total;
     out.vram_upload_skips = gpu.upload_skips;
+    out.tex_scale_cache_hits = gpu.tex_scale_hits;
+    out.tex_scale_cache_misses = gpu.tex_scale_misses;
+    out.tex_scale_evictions = gpu.tex_scale_evictions;
+    out.tex_scale_cache_bytes = gpu.tex_scale_cache_bytes;
+    out.tex_scale_upload_us = gpu.tex_scale_upload_us;
     out.driver_vsync = gpu.stats.using_driver_vsync;
     out.display_on = gpu.disp_on;
     return out;
@@ -876,10 +922,21 @@ void ResetGpuForSoftReset()
 {
     Draw_Reset();
     ClearUploadCache();
+    ReleaseTexScaleCache();
     ActiveGpu().disp_on = false;
     ActiveGpu().display_rgb24 = false;
     ActiveGpu().rgb24_dirty = true;
-    ActiveGpu().rgb24_shadow_valid = false;
+    if (ActiveGpu().rgb24_shadow.size() == kVramPixels)
+    {
+        std::fill(ActiveGpu().rgb24_shadow.begin(), ActiveGpu().rgb24_shadow.end(),
+                  static_cast<std::uint16_t>(0U));
+        ActiveGpu().rgb24_shadow_valid = true;
+    }
+    else
+    {
+        ActiveGpu().rgb24_shadow_valid = false;
+    }
+    MarkShadowTilesValid({0, 0, kVramWidth, kVramHeight});
     ActiveGpu().draw_offset_x = 0;
     ActiveGpu().draw_offset_y = 0;
     ActiveGpu().area_start_x = 0;

@@ -279,6 +279,35 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
     }
 }
 
+int CTextureScaleFeature::NormalizeScale(int scale) noexcept
+{
+    constexpr int kScale2x = 2;
+    constexpr int kScale4x = 4;
+    if (scale <= 1)
+    {
+        return 0;
+    }
+    return scale >= kScale4x ? kScale4x : kScale2x;
+}
+
+void CTextureScaleFeature::Disable()
+{
+    m_scale = 0;
+    if (m_apply != nullptr)
+    {
+        m_apply(0);
+    }
+}
+
+void CTextureScaleFeature::OnSettings(const Settings& settings)
+{
+    m_scale = NormalizeScale(settings.texture_scale);
+    if (m_apply != nullptr)
+    {
+        m_apply(m_scale);
+    }
+}
+
 void CAudioFiltersFeature::Disable()
 {
     m_low_pass = false;

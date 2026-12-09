@@ -1812,6 +1812,32 @@ void CheckWidescreenFeature()
     CHECK(s.widescreen_mode == 0);
 }
 
+void CheckTextureScaleFeature()
+{
+    CTextureScaleFeature tex_scale;
+    static int s_applied_scale = -1;
+    tex_scale.BindApply([](int scale) { s_applied_scale = scale; });
+    CFeatureRegistry reg;
+    reg.Register(tex_scale);
+    CHECK(tex_scale.VanillaDisabled() && !tex_scale.IsEnabled() && tex_scale.Scale() == 0 &&
+          tex_scale.HeapBytes() == 0U);
+    CHECK(CTextureScaleFeature::NormalizeScale(0) == 0);
+    CHECK(CTextureScaleFeature::NormalizeScale(2) == 2);
+    CHECK(CTextureScaleFeature::NormalizeScale(4) == 4);
+
+    Settings s{};
+    s.texture_scale = 2;
+    reg.OnSettingsAll(s, false);
+    CHECK(tex_scale.IsEnabled() && tex_scale.Scale() == 2 && s_applied_scale == 2);
+    s.texture_scale = 4;
+    reg.OnSettingsAll(s, false);
+    CHECK(tex_scale.IsEnabled() && tex_scale.Scale() == 4 && s_applied_scale == 4);
+    reg.OnSettingsAll(s, true);
+    CHECK(!tex_scale.IsEnabled() && tex_scale.Scale() == 0 && s_applied_scale == 0);
+    ApplyVanillaSettings(s);
+    CHECK(s.texture_scale == 0);
+}
+
 void CheckPresentationAndAudioFilterFeatures()
 {
     CVideoFiltersFeature video_filters;
@@ -1839,6 +1865,7 @@ void CheckPresentationAndAudioFilterFeatures()
     CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
 
     CheckWidescreenFeature();
+    CheckTextureScaleFeature();
     CheckAudioLowPassAndDevice();
 }
 

@@ -276,6 +276,7 @@ struct Session
     CScreenshotFeature screenshot;
     CWidescreenFeature widescreen;
     CVideoFiltersFeature video_filters;
+    CTextureScaleFeature texture_scale;
     CAudioFiltersFeature audio_filters;
     AudioRecorder audio_out;
     CFeatureRegistry features;
@@ -918,6 +919,11 @@ void ApplyVideoFiltersFeature(int texture_filter, int output_filter, int post_fi
     psx::SetPresentLinearFilter(linear);
 }
 
+void ApplyTextureScaleFeature(int scale)
+{
+    psx::SetTextureScale(scale);
+}
+
 void ApplyAudioFiltersFeature(void* user, bool low_pass, const std::string& device)
 {
     if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
@@ -935,11 +941,12 @@ void RegisterAndEnableFeatures(Session& app)
     app.fast_story.BindHooks(hooks);
     app.widescreen.BindApply(&ApplyWidescreenFeature);
     app.video_filters.BindApply(&ApplyVideoFiltersFeature);
+    app.texture_scale.BindApply(&ApplyTextureScaleFeature);
     app.audio_filters.BindApply(&ApplyAudioFiltersFeature, &app.live_audio);
-    for (IFeature* f : std::array<IFeature*, 13>{
+    for (IFeature* f : std::array<IFeature*, 14>{
              &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
              &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
-             &app.video_filters, &app.audio_filters, &app.crash_backup})
+             &app.video_filters, &app.texture_scale, &app.audio_filters, &app.crash_backup})
     {
         app.features.Register(*f);
     }

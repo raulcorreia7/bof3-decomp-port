@@ -93,6 +93,7 @@ struct Settings
     bool linear_filter = false;
     int present_shader = 0;
     int tex_3d_filter = 0;
+    int texture_scale = 0;
     int dither_mode = 0;
     bool color_24bit = false;
     int post_filter = 0;

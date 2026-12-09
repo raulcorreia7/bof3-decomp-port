@@ -299,6 +299,30 @@ private:
     bool m_linear_filter = false;
 };
 
+class CTextureScaleFeature final : public IFeature
+{
+public:
+    using ApplyFn = void (*)(int scale);
+
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "texture_scale"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_scale > 1; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] int Scale() const noexcept { return m_scale; }
+
+    [[nodiscard]] static int NormalizeScale(int scale) noexcept;
+
+private:
+    ApplyFn m_apply = nullptr;
+    int m_scale = 0;
+};
+
 class CAudioFiltersFeature final : public IFeature
 {
 public:

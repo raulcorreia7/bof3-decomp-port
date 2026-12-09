@@ -228,6 +228,12 @@ constexpr std::array<ChoiceOption, 3> kTexFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 2},
 }};
 
+constexpr std::array<ChoiceOption, 3> kTexScaleChoices = {{
+    {"off", "Off", 0},
+    {"2x", "2x (xBRZ)", 2},
+    {"4x", "4x (xBRZ)", 4},
+}};
+
 constexpr std::array<ChoiceOption, 4> kPostFilterChoices = {{
     {"none", "None", 0},
     {"fxaa", "FXAA", 1},
@@ -486,6 +492,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
+    },
+    {
+        .id = "video.texture_scale",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "texture_scale",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Texture Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Upscale sprites and textures with xBRZ-style filter (off, 2x, or 4x)",
+        .default_int = 0,
+        .choices = kTexScaleChoices,
+        .get_int = &GetIntField<&Settings::texture_scale>,
+        .set_int = &SetIntField<&Settings::texture_scale>,
     },
     {
         .id = "video.post_filter",

@@ -417,6 +417,18 @@ void SessionObserver::WriteReport(int status, const char* reason)
 void SessionObserver::Finish(int status, const char* reason)
 {
     core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
+    {
+        constexpr double kBytesPerMib = 1024.0 * 1024.0;
+        const psx::VideoStats vs = psx::GetVideoStats();
+        core::Log::Debug(
+            "video",
+            "observe video: gpu_mem={:.2f} MiB tex_scale={}x hits={} misses={} evictions={} "
+            "cache={:.2f} MiB upload_us={:.1f} vblanks={}",
+            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, psx::GetTextureScale(),
+            vs.tex_scale_cache_hits, vs.tex_scale_cache_misses, vs.tex_scale_evictions,
+            static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
+            m_vblank.load());
+    }
     if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->Stop();

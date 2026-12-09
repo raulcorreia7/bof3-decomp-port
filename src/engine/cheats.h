@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/features.h"
+#include "machine/game.h"
 
 #include <cstdint>
 
@@ -40,16 +41,6 @@ struct CheatSettings
         return !no_random_encounters && exp_multiplier == 1 && zenny_multiplier == 1 &&
                drop_rate_multiplier == 1;
     }
-};
-
-struct GameCheats
-{
-    void (*set_no_encounters)(bool enabled) = nullptr;
-    void (*restore_party_hp_ap)() = nullptr;
-    void (*grant_max_zenny)() = nullptr;
-    void (*apply_multipliers)(int exp_mult, int zenny_mult, int drop_mult) = nullptr;
-    void (*apply_fast_story)(bool enabled) = nullptr;
-    bool (*read_party_pos)(std::int32_t& x, std::int32_t& y) = nullptr;
 };
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;

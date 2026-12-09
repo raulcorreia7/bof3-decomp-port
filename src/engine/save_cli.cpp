@@ -24,8 +24,6 @@ namespace engine
 namespace
 {
 
-const ISaveSlotCodec* s_codec = nullptr;
-
 int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
                       const ISaveSlotCodec& codec)
 {
@@ -91,19 +89,10 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
 
 }
 
-void SetSaveSlotCodec(const ISaveSlotCodec* codec) noexcept
+bool ExportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& out_path, int slot, SaveFormat format,
+                   std::string& error_out)
 {
-    s_codec = codec;
-}
-
-bool ExportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem::path& out_path,
-                   int slot, SaveFormat format, std::string& error_out)
-{
-    if (s_codec == nullptr)
-    {
-        error_out = "no save slot codec registered";
-        return false;
-    }
     const auto card = core::ReadFileBytes(mcr_path, &error_out);
     if (!card || !psx::IsMemCardImage(*card))
     {
@@ -113,7 +102,7 @@ bool ExportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem:
         }
         return false;
     }
-    const int target_slot = ResolveExportSlot(*card, slot, *s_codec);
+    const int target_slot = ResolveExportSlot(*card, slot, codec);
     if (target_slot == 0)
     {
         error_out = "no matching occupied save slot found in memory card";
@@ -122,20 +111,16 @@ bool ExportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem:
     const std::size_t block_off = static_cast<std::size_t>(target_slot) * psx::kMemCardBlockSize;
     const auto block = std::span(*card).subspan(block_off, psx::kMemCardBlockSize);
     const std::string filename = psx::ReadMemCardSlotFilename(*card, target_slot);
-    const std::string text = s_codec->ExportBlock(block, target_slot, filename, format);
+    const std::string text = codec.ExportBlock(block, target_slot, filename, format);
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size());
     return core::WriteFileAtomic(out_path, bytes, &error_out);
 }
 
-bool ImportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem::path& in_path,
-                   int slot, SaveFormat format, std::string& error_out)
+bool ImportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& in_path, int slot, SaveFormat format,
+                   std::string& error_out)
 {
-    if (s_codec == nullptr)
-    {
-        error_out = "no save slot codec registered";
-        return false;
-    }
     const auto in_bytes = core::ReadFileBytes(in_path, &error_out);
     if (!in_bytes)
     {
@@ -150,7 +135,7 @@ bool ImportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem:
     std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
     int target_slot = slot;
     std::string filename;
-    if (!s_codec->ImportBlock(text, format, block, target_slot, filename, error_out))
+    if (!codec.ImportBlock(text, format, block, target_slot, filename, error_out))
     {
         return false;
     }
@@ -162,12 +147,12 @@ bool ImportMcrSlot(const std::filesystem::path& mcr_path, const std::filesystem:
     const std::size_t block_off = static_cast<std::size_t>(target_slot) * psx::kMemCardBlockSize;
     std::ranges::copy(block, card.begin() + static_cast<std::ptrdiff_t>(block_off));
     const std::string_view effective =
-        filename.empty() ? s_codec->DefaultSlotFilename() : std::string_view(filename);
+        filename.empty() ? codec.DefaultSlotFilename() : std::string_view(filename);
     psx::WriteMemCardSlotEntry(card, target_slot, effective);
     return core::WriteFileAtomic(mcr_path, card, &error_out);
 }
 
-int RunSaveCli(const Options& options)
+int RunSaveCli(const Options& options, const ISaveSlotCodec* codec)
 {
     const std::string cmd = core::LowerAscii(options.save_cmd);
     if ((cmd != "export" && cmd != "import") || options.save_mcr.empty() || options.save_io.empty())
@@ -176,12 +161,18 @@ int RunSaveCli(const Options& options)
                              "[--slot N] [--format toml|json]\n");
         return 2;
     }
+    if (codec == nullptr)
+    {
+        std::fprintf(stderr, "save %s failed: no save slot codec registered\n", cmd.c_str());
+        return 1;
+    }
     const SaveFormat format = ResolveFormat(options);
     std::string error;
-    const bool ok =
-        (cmd == "export")
-            ? ExportMcrSlot(options.save_mcr, options.save_io, options.save_slot, format, error)
-            : ImportMcrSlot(options.save_mcr, options.save_io, options.save_slot, format, error);
+    const bool ok = (cmd == "export")
+                        ? ExportMcrSlot(*codec, options.save_mcr, options.save_io,
+                                        options.save_slot, format, error)
+                        : ImportMcrSlot(*codec, options.save_mcr, options.save_io,
+                                        options.save_slot, format, error);
     if (!ok)
     {
         std::fprintf(stderr, "save %s failed: %s\n", cmd.c_str(), error.c_str());

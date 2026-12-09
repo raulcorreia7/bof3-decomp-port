@@ -1834,7 +1834,7 @@ int Run(int argc, char** argv, const Game& game)
     }
     if (!app->options.save_cmd.empty())
     {
-        return RunSaveCli(app->options);
+        return RunSaveCli(app->options, game.save_codec);
     }
     if (!app->options.decode_crash.empty())
     {

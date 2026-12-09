@@ -93,7 +93,8 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
 
     std::string err;
     CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
-    CHECK(ExportMcrSlot(mcr, exported, spec.export_slot, spec.format, err));
+    CHECK(ExportMcrSlot(bof3::Bof3SaveSlotCodec(), mcr, exported, spec.export_slot, spec.format,
+                        err));
 
     auto raw = core::ReadFileBytes(exported, &err);
     CHECK(raw.has_value());
@@ -116,7 +117,8 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
                                   reinterpret_cast<const std::uint8_t*>(text.data()), text.size()),
                               &err));
 
-    CHECK(ImportMcrSlot(out_mcr, exported, spec.import_slot, spec.format, err));
+    CHECK(ImportMcrSlot(bof3::Bof3SaveSlotCodec(), out_mcr, exported, spec.import_slot, spec.format,
+                        err));
     const auto updated = core::ReadFileBytes(out_mcr, &err);
     CHECK(updated.has_value());
     if (updated)
@@ -176,7 +178,6 @@ void TestSaveCliRoundTrips()
 
 int RunSaveCliTest()
 {
-    SetSaveSlotCodec(&bof3::Bof3SaveSlotCodec());
     TestSaveCliRoundTrips();
     return g_failures == 0 ? 0 : 1;
 }

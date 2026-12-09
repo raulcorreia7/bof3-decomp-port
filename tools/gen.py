@@ -526,6 +526,27 @@ def _partition_overlay_symbols(
     return unpref_funcs, pref_funcs, unpref_vars, pref_vars
 
 
+def _append_overlay_sub_aliases(
+    sub_list: list[tuple[str, str, int]],
+    pref: str,
+    pref_set: set[str],
+    sym_prefix: str,
+    split_var_map: dict[str, str],
+    split_win_lines: dict[str, list[str]],
+    tu_lines: list[str],
+) -> None:
+    for sub_sym, parent, off in sorted(sub_list):
+        p_sym = f"{pref}{parent}" if parent in pref_set else parent
+        rhs = f"{sym_prefix}{p_sym}" if off == 0 else f"{sym_prefix}{p_sym} + 0x{off:X}"
+        asm_lines = format_alias_asm(f"{pref}{sub_sym}", rhs, sym_prefix, is_global=True)
+        target = (
+            split_win_lines.setdefault(split_var_map[parent], [])
+            if parent in split_var_map
+            else tu_lines
+        )
+        target.extend(asm_lines)
+
+
 def _emit_overlay_unity_tu(
     decomp: Path,
     img: dict,
@@ -637,11 +658,9 @@ def _emit_overlay_unity_tu(
             tu_lines.extend(pair)
         win_meta.append([win_sym, dptr, dsz])
 
-    pref_set = set(pref_vars)
-    for sub_sym, parent, off in sorted(sub_list):
-        p_sym = f"{pref}{parent}" if parent in pref_set else parent
-        rhs = f"{sym_prefix}{p_sym}" if off == 0 else f"{sym_prefix}{p_sym} + 0x{off:X}"
-        tu_lines.extend(format_alias_asm(f"{pref}{sub_sym}", rhs, sym_prefix, is_global=True))
+    _append_overlay_sub_aliases(
+        sub_list, pref, set(pref_vars), sym_prefix, split_var_map, split_win_lines, tu_lines
+    )
 
     slug = img_id.removeprefix("emi/").replace("/", "_")
     tu_path = ov_dir / f"ov_{slug}.c"

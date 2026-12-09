@@ -45,12 +45,14 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+// clang-format off
+#include <windows.h>
+#include <psapi.h>
+// clang-format on
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
-#include <psapi.h>
 #include <sys/stat.h>
-#include <windows.h>
 #else
 #include <fcntl.h>
 #include <stdio.h> // NOLINT(modernize-deprecated-headers)

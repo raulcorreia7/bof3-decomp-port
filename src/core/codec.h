@@ -45,8 +45,6 @@ public:
 
 private:
     std::vector<std::uint64_t> m_lz4_state;
-    mutable std::vector<std::uint8_t> m_xor_scratch;
-    std::vector<std::uint8_t> m_compress_scratch;
 };
 
 } // namespace core

@@ -14,6 +14,7 @@
 #include "psx/video.h"
 #include "psx/vsync.h"
 
+#include "core/arena.h"
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
@@ -109,21 +110,7 @@ bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expe
     return true;
 }
 
-struct SnapshotScratch
-{
-    std::vector<std::uint8_t> arenas;
-    std::vector<std::uint8_t> resident;
-    std::vector<std::uint8_t> vram;
-    std::vector<std::uint8_t> gpu;
-    std::vector<std::uint8_t> spu;
-    std::vector<std::uint8_t> snd;
-    std::vector<std::uint8_t> cd;
-    std::vector<std::uint8_t> vsync;
-    std::vector<std::uint8_t> memcard;
-    psx::SnapshotWriter writer;
-};
-
-SnapshotScratch s_snap_scratch;
+constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{6U} * 1024U * 1024U;
 
 struct ResidentStateGuard
 {
@@ -394,50 +381,49 @@ psx::SnapshotError AddIfCaptured(psx::SnapshotWriter& sink, bool captured, const
 }
 
 psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
-                                          psx::IVideo& video)
+                                          psx::IVideo& video, std::vector<std::uint8_t>& scratch)
 {
-    if (video.CaptureSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
+    std::vector<std::uint8_t> gpu_tmp;
+    if (video.CaptureSnapshot(scratch, gpu_tmp))
     {
-        if (const auto err = sink.AddChunk(psx::kChunkVram, s_snap_scratch.vram);
-            err != psx::SnapshotError::Ok)
+        if (const auto err = sink.AddChunk(psx::kChunkVram, scratch); err != psx::SnapshotError::Ok)
         {
             return err;
         }
-        if (const auto err = sink.AddChunk(psx::kChunkGpu, s_snap_scratch.gpu);
-            err != psx::SnapshotError::Ok)
+        if (const auto err = sink.AddChunk(psx::kChunkGpu, gpu_tmp); err != psx::SnapshotError::Ok)
         {
             return err;
         }
     }
-    const auto err_spu = AddIfCaptured(sink, psx::CaptureSpuSnapshot(s_snap_scratch.spu),
-                                       psx::kChunkSpu, s_snap_scratch.spu);
+    const auto err_spu =
+        AddIfCaptured(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
     if (err_spu != psx::SnapshotError::Ok)
     {
         return err_spu;
     }
-    const auto err_snd = AddIfCaptured(sink, psx::CaptureSndSnapshot(s_snap_scratch.snd),
-                                       psx::kChunkSnd, s_snap_scratch.snd);
+    const auto err_snd =
+        AddIfCaptured(sink, psx::CaptureSndSnapshot(scratch), psx::kChunkSnd, scratch);
     if (err_snd != psx::SnapshotError::Ok)
     {
         return err_snd;
     }
-    const auto err_cd = AddIfCaptured(sink, psx::CaptureCdSnapshot(s_snap_scratch.cd),
-                                      psx::kChunkCd, s_snap_scratch.cd);
+    const auto err_cd =
+        AddIfCaptured(sink, psx::CaptureCdSnapshot(scratch), psx::kChunkCd, scratch);
     if (err_cd != psx::SnapshotError::Ok)
     {
         return err_cd;
     }
-    const auto err_mc = AddIfCaptured(sink, console.CaptureMemCardSnapshot(s_snap_scratch.memcard),
-                                      psx::kChunkMemCard, s_snap_scratch.memcard);
+    const auto err_mc =
+        AddIfCaptured(sink, console.CaptureMemCardSnapshot(scratch), psx::kChunkMemCard, scratch);
     if (err_mc != psx::SnapshotError::Ok)
     {
         return err_mc;
     }
-    if (!psx::CaptureVSyncSnapshot(s_snap_scratch.vsync))
+    if (!psx::CaptureVSyncSnapshot(scratch))
     {
         return psx::SnapshotError::InvalidPayload;
     }
-    return sink.AddChunk(psx::kChunkKernel, s_snap_scratch.vsync);
+    return sink.AddChunk(psx::kChunkKernel, scratch);
 }
 
 bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
@@ -642,8 +628,10 @@ bool Machine::CanSnapshot() const
            psx::LastYieldMode() == kMainLoopYieldMode;
 }
 
-psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
+psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
+                                            std::span<const std::uint8_t>& out_view) const
 {
+    out_view = {};
     if (!CanSnapshot())
     {
         return psx::SnapshotError::NotAtBoundary;
@@ -654,44 +642,87 @@ psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
                         "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
         return psx::SnapshotError::InvalidPayload;
     }
-    psx::SnapshotWriter& sink = s_snap_scratch.writer;
+    const std::size_t mark = arena.Mark();
+    const std::span<std::uint8_t> storage =
+        arena.AllocSpan<std::uint8_t>(std::min(kMaxSnapshotWriteBytes, arena.Remaining()));
+    psx::SnapshotWriter sink;
+    if (!storage.empty())
+    {
+        sink.AttachBuffer(storage);
+    }
     sink.Reset(m_vsync);
     const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(m_overlays.All().size()),
                                          static_cast<std::uint32_t>(m_frame));
     if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkMeta, meta);
         err != psx::SnapshotError::Ok)
     {
+        arena.Rewind(mark);
         return err;
     }
     if (const psx::SnapshotError err =
             sink.AddChunk(psx::kChunkImages, m_overlays.SerializeImagesChunk());
         err != psx::SnapshotError::Ok)
     {
+        arena.Rewind(mark);
         return err;
     }
-    (void)m_console.arenas.CaptureSnapshot(s_snap_scratch.arenas);
-    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, s_snap_scratch.arenas);
+    std::vector<std::uint8_t> scratch;
+    (void)m_console.arenas.CaptureSnapshot(scratch);
+    if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, scratch);
         err != psx::SnapshotError::Ok)
     {
+        arena.Rewind(mark);
         return err;
     }
     if (!m_game.resident_state.empty())
     {
         CaptureResidentStateInto(m_game.resident_state, m_game.resident_pointers, m_overlays,
-                                 s_snap_scratch.resident);
-        if (const psx::SnapshotError err =
-                sink.AddChunk(psx::kChunkResident, s_snap_scratch.resident);
+                                 scratch);
+        if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkResident, scratch);
             err != psx::SnapshotError::Ok)
         {
+            arena.Rewind(mark);
             return err;
         }
     }
-    if (const psx::SnapshotError err = AppendHardwareChunksTo(sink, m_console, m_video);
+    if (const psx::SnapshotError err = AppendHardwareChunksTo(sink, m_console, m_video, scratch);
+        err != psx::SnapshotError::Ok)
+    {
+        arena.Rewind(mark);
+        return err;
+    }
+    if (!storage.empty())
+    {
+        out_view = sink.FinishInPlace();
+        const auto* const end_ptr = out_view.data() + out_view.size();
+        const auto* const base_ptr = storage.data();
+        const auto used = static_cast<std::size_t>(end_ptr - base_ptr);
+        arena.Rewind(mark + used);
+        return psx::SnapshotError::Ok;
+    }
+    sink.FinishInto(scratch);
+    const std::span<std::uint8_t> copied = arena.AllocSpan<std::uint8_t>(scratch.size());
+    if (copied.empty())
+    {
+        return psx::SnapshotError::OversizedChunk;
+    }
+    std::memcpy(copied.data(), scratch.data(), scratch.size());
+    out_view = copied;
+    return psx::SnapshotError::Ok;
+}
+
+psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
+{
+    core::ScratchLease lease;
+    lease.Acquire();
+    core::ArenaScope scope(core::SharedScratchArena());
+    std::span<const std::uint8_t> view;
+    if (const psx::SnapshotError err = SnapshotToArena(core::SharedScratchArena(), view);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    sink.FinishInto(out_bytes);
+    out_bytes.assign(view.begin(), view.end());
     return psx::SnapshotError::Ok;
 }
 

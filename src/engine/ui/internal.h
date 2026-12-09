@@ -115,7 +115,6 @@ struct OverlayState
     std::vector<OsdToast> toasts;
 
     core::RewindBuffer rewind{core::RewindConfig{}};
-    std::vector<std::uint8_t> rewind_scratch;
     std::uint64_t last_rewind_vsync = 0;
     std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;

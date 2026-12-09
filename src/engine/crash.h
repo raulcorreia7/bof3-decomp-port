@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/arena.h"
 #include "engine/keybindings.h"
 
 #include <array>
@@ -149,6 +150,7 @@ private:
     std::array<std::uint64_t, 2> m_snap_vsyncs{};
     std::array<std::int64_t, 2> m_snap_frames{};
     std::atomic<int> m_snap_active{-1};
+    core::ScratchLease m_scratch_lease;
 
     std::array<std::array<char, kImagesBufSize>, 2> m_images_bufs{};
     std::atomic<int> m_images_active{0};

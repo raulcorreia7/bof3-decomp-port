@@ -24,6 +24,7 @@ void RewindBuffer::Clear()
 {
     m_gops.clear();
     m_active_keyframe.clear();
+    m_scratch_lease.Release();
     m_frame_count = 0;
     m_stored_bytes = 0;
 }
@@ -43,11 +44,9 @@ void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_
     Gop gop;
     gop.keyframe_vsync = vsync;
     gop.keyframe_raw_size = raw_bytes.size();
-    m_scratch.clear();
-    if (m_codec.Compress(raw_bytes, m_scratch) && m_scratch.size() < raw_bytes.size())
+    if (m_codec.Compress(raw_bytes, gop.keyframe) && gop.keyframe.size() < raw_bytes.size())
     {
         gop.keyframe_compressed = true;
-        gop.keyframe.assign(m_scratch.begin(), m_scratch.end());
     }
     else
     {
@@ -84,20 +83,18 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     {
         return false;
     }
-    m_codec.Reserve(raw_bytes.size());
+    m_scratch_lease.Acquire();
     const bool can_delta = !m_gops.empty() &&
                            (1U + m_gops.back().deltas.size() < m_config.keyframe_interval) &&
                            (raw_bytes.size() == m_gops.back().keyframe_raw_size) &&
                            (m_active_keyframe.size() == raw_bytes.size());
     if (can_delta)
     {
-        m_scratch.clear();
-        if (m_codec.Encode(m_active_keyframe, raw_bytes, m_scratch) &&
-            m_scratch.size() <= raw_bytes.size())
+        std::vector<std::uint8_t> delta;
+        if (m_codec.Encode(m_active_keyframe, raw_bytes, delta) && delta.size() <= raw_bytes.size())
         {
-            const std::size_t delta_bytes = m_scratch.size();
-            std::vector<std::uint8_t> stored(m_scratch.begin(), m_scratch.end());
-            m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(stored)});
+            const std::size_t delta_bytes = delta.size();
+            m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
             m_gops.back().total_bytes += delta_bytes;
             m_stored_bytes += delta_bytes;
             ++m_frame_count;

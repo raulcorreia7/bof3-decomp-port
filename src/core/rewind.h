@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/arena.h"
 #include "core/codec.h"
 
 #include <cstddef>
@@ -72,7 +73,7 @@ private:
     CLZ4DeltaCodec m_codec;
     std::deque<Gop> m_gops;
     std::vector<std::uint8_t> m_active_keyframe;
-    std::vector<std::uint8_t> m_scratch;
+    ScratchLease m_scratch_lease;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
 };

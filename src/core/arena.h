@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace core
 {
@@ -147,7 +148,8 @@ class HeapArena
 {
 public:
     explicit HeapArena(std::size_t capacity)
-        : m_storage(capacity > 0U ? std::make_unique<std::byte[]>(capacity) : nullptr),
+        : m_storage(capacity > 0U ? std::make_unique_for_overwrite<std::byte[]>(capacity)
+                                  : nullptr),
           m_arena(m_storage.get(), capacity)
     {
     }
@@ -167,5 +169,42 @@ private:
     std::unique_ptr<std::byte[]> m_storage;
     Arena m_arena;
 };
+
+inline constexpr std::size_t kSharedScratchArenaBytes = std::size_t{12U} * 1024U * 1024U;
+
+class ScratchLease
+{
+public:
+    ScratchLease() noexcept = default;
+
+    ~ScratchLease() noexcept { Release(); }
+
+    ScratchLease(const ScratchLease&) = delete;
+    ScratchLease& operator=(const ScratchLease&) = delete;
+
+    ScratchLease(ScratchLease&& other) noexcept : m_held(std::exchange(other.m_held, false)) {}
+
+    ScratchLease& operator=(ScratchLease&& other) noexcept
+    {
+        if (this != &other)
+        {
+            Release();
+            m_held = std::exchange(other.m_held, false);
+        }
+        return *this;
+    }
+
+    void Acquire() noexcept;
+    void Release() noexcept;
+
+    [[nodiscard]] bool Held() const noexcept { return m_held; }
+
+private:
+    bool m_held = false;
+};
+
+[[nodiscard]] Arena& SharedScratchArena() noexcept;
+[[nodiscard]] std::size_t SharedScratchUserCount() noexcept;
+[[nodiscard]] std::size_t SharedScratchCapacity() noexcept;
 
 }

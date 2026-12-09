@@ -13,6 +13,11 @@
 #include <span>
 #include <vector>
 
+namespace core
+{
+class Arena;
+}
+
 namespace psx
 {
 class IDiscSource;
@@ -53,6 +58,8 @@ public:
     [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept { return m_audio; }
 
     [[nodiscard]] bool CanSnapshot() const;
+    [[nodiscard]] psx::SnapshotError SnapshotToArena(core::Arena& arena,
+                                                     std::span<const std::uint8_t>& out_view) const;
     [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
     [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
 

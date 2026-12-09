@@ -253,6 +253,25 @@ void TestArenaAndMappedFile()
     auto span = heap_arena.Get().AllocSpan<std::uint64_t>(8U);
     CHECK(span.size() == 8U);
 
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
+    {
+        u::ScratchLease lease_a;
+        lease_a.Acquire();
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+        {
+            u::ScratchLease lease_b;
+            lease_b.Acquire();
+            CHECK(u::SharedScratchUserCount() == 2U);
+            CHECK(!u::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
+        }
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+    }
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
+
     const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
     const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
     CHECK(u::WriteFileAtomic(map_file, payload));

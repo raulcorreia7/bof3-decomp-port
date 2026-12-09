@@ -557,6 +557,7 @@ void CCrashReporter::Stop()
         (void)WriteInputScript(m_record_input_out);
         m_record_input_out.clear();
     }
+    m_scratch_lease.Release();
 }
 
 void CCrashReporter::PushSpan(const RoutePress& span) noexcept
@@ -637,6 +638,7 @@ void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) no
 
 std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
 {
+    m_scratch_lease.Acquire();
     const int active = m_snap_active.load(std::memory_order_relaxed);
     const std::size_t next = (active == 0) ? 1U : 0U;
     return m_snap_bufs[next];

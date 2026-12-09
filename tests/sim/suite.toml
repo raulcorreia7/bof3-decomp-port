@@ -154,6 +154,16 @@ frames = 46000
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "regress-fast-forward-paced"
+suite = "regress"
+tier = "quick"
+description = "Paced offscreen window at 4x turbo achieves >3.5x VBlanks/s vs 1x with batched VBlanks per present"
+kind = "turbo_paced"
+start = "boot"
+frames = 480
+expect = { speed = 4, min_ratio = 3.5 }
+
+[[cases]]
 id = "video-matrix"
 suite = "video"
 description = "New game route renders at every internal resolution, HUD mode and video mode"

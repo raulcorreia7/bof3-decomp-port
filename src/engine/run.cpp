@@ -1152,6 +1152,7 @@ unsigned AudioDecimationFor(const Session& app, bool uncapped)
 unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
                           std::int64_t dt_ns, StepPlan& plan)
 {
+    constexpr unsigned kMaxFastForwardBatchVBlanks = 16U;
     clock.SetVideoStandard(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     if (uncapped_ff)
     {
@@ -1159,9 +1160,9 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
         return FastForwardSpeed(app);
     }
     const unsigned ff_speed = FastForwardSpeed(app);
-    clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
+    clock.SetSpeedRatio(1, 1);
     plan = clock.Advance(dt_ns);
-    return plan.vblanks;
+    return std::min(plan.vblanks * ff_speed, kMaxFastForwardBatchVBlanks);
 }
 
 FrameSample CaptureFrameSample(const Session& app, float total_ms, float sim_ms,
@@ -1355,8 +1356,12 @@ public:
 
     Pads PollInput(Session& app) override
     {
-        const Pads live_pads = ResolveScriptOrSoakPads(app, Pads{.port1 = m_router.game_pad});
-        m_state.latched_port1 = static_cast<std::uint16_t>(m_state.latched_port1 | live_pads.port1);
+        if (app.options.soak_seed != 0 || !app.options.input_script.empty())
+        {
+            return ResolveScriptOrSoakPads(app, Pads{.port1 = m_router.game_pad});
+        }
+        m_state.latched_port1 =
+            static_cast<std::uint16_t>(m_state.latched_port1 | m_router.game_pad);
         return Pads{.port1 = m_state.latched_port1};
     }
 
@@ -1456,8 +1461,11 @@ public:
 
     Pads PollInput(Session& app) override
     {
-        (void)app;
-        return m_pads;
+        if (app.vsyncs == 0)
+        {
+            return m_pads;
+        }
+        return ResolveScriptOrSoakPads(app, m_pads);
     }
 
     void AfterStep(Session& app, Machine& machine, const VBlankStep& step) override
@@ -1552,14 +1560,13 @@ public:
         {
             return true;
         }
-        Pads step_pads = m_host.PollInput(m_app);
         VBlankStep step{
             .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
             .frame = m_app.frame,
             .presented = false,
             .running = true,
         };
-        if (vblanks > 0U && !StepVBlanks(step_pads, vblanks, step))
+        if (vblanks > 0U && !StepVBlanks(vblanks, step))
         {
             return false;
         }
@@ -1569,33 +1576,44 @@ public:
     }
 
 private:
-    bool StepVBlanks(Pads& step_pads, unsigned vblanks, VBlankStep& step)
+    bool StepVBlanks(unsigned vblanks, VBlankStep& step)
     {
-        step_pads.port1 = m_turbo_confirm.Apply(
-            step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm, m_app.frame,
-            psx::PadBit::kCross);
-        m_app.features.OnInputAll(FeatureInputContext{
-            .port1 = &step_pads.port1,
-            .frame = m_app.frame,
-            .windowed = Windowed(m_app.options),
-        });
-        m_app.features.OnVBlankAll(FeatureVBlankContext{
-            .frame = m_app.frame,
-            .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
-            .presented = false,
-            .before_step = true,
-        });
-        step = StepBatch(m_app, *m_app.machine, step_pads, vblanks, m_host.AudioDecimation());
-        m_app.features.OnVBlankAll(FeatureVBlankContext{
-            .frame = step.frame,
-            .vsync = step.vsync,
-            .presented = step.presented,
-            .before_step = false,
-        });
-        if (!step.running)
+        bool any_presented = false;
+        const unsigned audio_factor = m_host.AudioDecimation();
+        for (unsigned s = 0; s < vblanks; ++s)
         {
-            return false;
+            Pads step_pads = m_host.PollInput(m_app);
+            step_pads.port1 = m_turbo_confirm.Apply(
+                step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
+                m_app.frame, psx::PadBit::kCross);
+            m_app.features.OnInputAll(FeatureInputContext{
+                .port1 = &step_pads.port1,
+                .frame = m_app.frame,
+                .windowed = Windowed(m_app.options),
+            });
+            m_app.features.OnVBlankAll(FeatureVBlankContext{
+                .frame = m_app.frame,
+                .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
+                .presented = false,
+                .before_step = true,
+            });
+            step = StepBatch(m_app, *m_app.machine, step_pads, 1U, audio_factor);
+            m_app.features.OnVBlankAll(FeatureVBlankContext{
+                .frame = step.frame,
+                .vsync = step.vsync,
+                .presented = step.presented,
+                .before_step = false,
+            });
+            any_presented = any_presented || step.presented;
+            m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
+            m_app.frame = step.frame;
+            if (!step.running)
+            {
+                step.presented = any_presented;
+                return false;
+            }
         }
+        step.presented = any_presented;
         m_host.AfterStep(m_app, *m_app.machine, step);
         return true;
     }

@@ -309,6 +309,7 @@ struct VideoFilterState
     bool chroma_smooth = false;
     bool linear_filter = false;
 };
+
 class CVideoFiltersFeature final : public IFeature
 {
 public:

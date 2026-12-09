@@ -145,9 +145,9 @@ std::uint8_t* HostPointer(std::uint32_t address)
     {
         const auto end =
             s_resident_regions.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
-        const auto it = std::upper_bound(
-            s_resident_regions.begin(), end, address,
-            [](std::uint32_t addr, const ResidentRegion& r) noexcept { return addr < r.guest_base; });
+        const auto it = std::upper_bound(s_resident_regions.begin(), end, address,
+                                         [](std::uint32_t addr, const ResidentRegion& r) noexcept
+                                         { return addr < r.guest_base; });
         if (it != s_resident_regions.begin())
         {
             const ResidentRegion& r = *(it - 1);
@@ -197,9 +197,9 @@ std::uint32_t PackableGuestAddress(const void* host)
         const auto addr = reinterpret_cast<std::uintptr_t>(host);
         const auto end =
             s_resident_host_index.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
-        const auto it = std::upper_bound(
-            s_resident_host_index.begin(), end, addr,
-            [](std::uintptr_t p, const HostRegionEntry& e) noexcept { return p < e.host_begin; });
+        const auto it = std::upper_bound(s_resident_host_index.begin(), end, addr,
+                                         [](std::uintptr_t p, const HostRegionEntry& e) noexcept
+                                         { return p < e.host_begin; });
         if (it != s_resident_host_index.begin())
         {
             const HostRegionEntry& e = *(it - 1);

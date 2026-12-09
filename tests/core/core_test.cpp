@@ -1,6 +1,7 @@
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/fs.h"
+#include "core/log.h"
 #include "core/raii.h"
 #include "core/spsc_ring.h"
 #include "core/strings.h"
@@ -16,6 +17,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -184,6 +186,44 @@ void TestConcurrency()
     CHECK(tb.AcquireLatest() && tb.ReadBuffer() == 222);
     CHECK(!tb.AcquireLatest());
 }
+
+void TestAsyncLog()
+{
+    std::error_code ec;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path log_file =
+        fs::temp_directory_path(ec) / ("bof3-log-test-" + std::to_string(stamp) + ".log");
+    u::Log::SetStderr(false);
+    u::Log::SetLevel(u::LogLevel::Debug);
+    CHECK(u::Log::Open(log_file) && u::Log::Path() == log_file);
+    constexpr int kThreads = 4;
+    constexpr int kPerThread = 64;
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (int t = 0; t < kThreads; ++t)
+    {
+        workers.emplace_back(
+            [t]()
+            {
+                for (int i = 0; i < kPerThread; ++i)
+                {
+                    u::Log::Info("mt", "worker={} item={}", t, i);
+                }
+            });
+    }
+    for (std::thread& w : workers)
+    {
+        w.join();
+    }
+    u::Log::Flush();
+    std::array<char, 256> tail{};
+    CHECK(u::Log::CopyTailUnsafe(tail) > 0U);
+    u::Log::Close();
+    const auto bytes = u::ReadFileBytes(log_file);
+    CHECK(bytes.has_value() && !bytes->empty());
+    fs::remove(log_file, ec);
+    u::Log::SetStderr(true);
+}
 }
 }
 
@@ -192,5 +232,6 @@ int main()
     core::test::TestStringsAndFs();
     core::test::TestRaii();
     core::test::TestConcurrency();
+    core::test::TestAsyncLog();
     return core::test::g_failures == 0 ? 0 : 1;
 }

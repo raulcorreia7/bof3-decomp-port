@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace core
@@ -33,6 +34,10 @@ constexpr std::array<std::string_view, 4> kColors = {"\x1b[31m", "\x1b[33m", "",
 constexpr std::string_view kReset = "\x1b[0m";
 constexpr int kMillisecondsPerSecond = 1000;
 constexpr std::size_t kTailRingBytes = std::size_t{64U} * 1024U;
+constexpr std::size_t kQueueCapacity = 256U;
+constexpr std::size_t kQueueMask = kQueueCapacity - 1U;
+constexpr std::size_t kMaxCategoryBytes = 24U;
+constexpr std::size_t kMaxMessageBytes = 512U;
 
 std::array<char, kTailRingBytes> s_tail_ring{};
 std::atomic<std::size_t> s_tail_written{0};
@@ -50,24 +55,16 @@ void AppendTailLine(std::string_view line) noexcept
     s_tail_written.store(pos, std::memory_order_release);
 }
 
-struct Sink
+struct LogSlot
 {
-    std::mutex lock;
-    std::atomic<LogLevel> level = LogLevel::Info;
-    UniqueFile file;
-    std::filesystem::path path;
-    std::atomic<bool> to_stderr{true};
-    LogLevel last_level = LogLevel::Info;
-    std::string last_category;
-    std::string last_message;
-    std::int64_t repeats = 0;
+    std::atomic<std::size_t> seq{0U};
+    std::int64_t epoch_ms = 0;
+    LogLevel level = LogLevel::Info;
+    std::uint16_t cat_len = 0U;
+    std::uint16_t msg_len = 0U;
+    std::array<char, kMaxCategoryBytes> category{};
+    std::array<char, kMaxMessageBytes> message{};
 };
-
-Sink& Instance()
-{
-    static Sink s_sink;
-    return s_sink;
-}
 
 bool ColorWanted()
 {
@@ -88,41 +85,97 @@ bool LocalTime(std::time_t seconds, std::tm& out)
 #endif
 }
 
-std::string Stamp()
+std::int64_t NowEpochMs() noexcept
 {
     const auto now = std::chrono::system_clock::now();
-    const auto since_epoch =
-        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch());
-    const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+    return std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+}
+
+std::string FormatStamp(std::int64_t epoch_ms)
+{
+    const auto seconds = static_cast<std::time_t>(epoch_ms / kMillisecondsPerSecond);
+    const int millis = static_cast<int>(epoch_ms % kMillisecondsPerSecond);
     std::tm local{};
     if (!LocalTime(seconds, local))
     {
         return "00:00:00.000";
     }
     return std::format("{:02}:{:02}:{:02}.{:03}", local.tm_hour, local.tm_min, local.tm_sec,
-                       static_cast<int>(since_epoch.count() % kMillisecondsPerSecond));
+                       millis < 0 ? 0 : millis);
 }
 
-std::string Line(LogLevel level, std::string_view category, std::string_view message)
+std::string FormatLine(std::int64_t epoch_ms, LogLevel level, std::string_view category,
+                       std::string_view message)
 {
     std::string name(kNames[static_cast<std::size_t>(level)]);
     for (char& c : name)
     {
         c = static_cast<char>(c - ('a' - 'A'));
     }
-    return std::format("{}  {:<5} {:<7} {}", Stamp(), name, category, message);
+    return std::format("{}  {:<5} {:<7} {}", FormatStamp(epoch_ms), name, category, message);
 }
+
+void FillSlot(LogSlot& slot, LogLevel level, std::string_view category,
+              std::string_view message) noexcept
+{
+    slot.epoch_ms = NowEpochMs();
+    slot.level = level;
+    const std::size_t c_len = std::min(category.size(), kMaxCategoryBytes);
+    const std::size_t m_len = std::min(message.size(), kMaxMessageBytes);
+    slot.cat_len = static_cast<std::uint16_t>(c_len);
+    slot.msg_len = static_cast<std::uint16_t>(m_len);
+    if (c_len > 0U)
+    {
+        std::memcpy(slot.category.data(), category.data(), c_len);
+    }
+    if (m_len > 0U)
+    {
+        std::memcpy(slot.message.data(), message.data(), m_len);
+    }
+}
+
+struct Sink
+{
+    std::array<LogSlot, kQueueCapacity> slots{};
+    std::atomic<std::size_t> write_head{0U};
+    std::size_t read_tail = 0U;
+    std::atomic<std::uint64_t> dropped{0U};
+    std::atomic<std::uint32_t> wake_epoch{0U};
+    std::atomic<std::uint32_t> flush_req{0U};
+    std::atomic<std::uint32_t> flush_ack{0U};
+    std::atomic<bool> stopping{false};
+    std::atomic<LogLevel> level{LogLevel::Info};
+    std::atomic<bool> to_stderr{true};
+    std::mutex file_lock;
+    UniqueFile file;
+    std::filesystem::path path;
+    LogLevel last_level = LogLevel::Info;
+    std::string last_category;
+    std::string last_message;
+    std::int64_t repeats = 0;
+    std::thread writer;
+
+    Sink();
+    ~Sink();
+    Sink(const Sink&) = delete;
+    Sink& operator=(const Sink&) = delete;
+    Sink(Sink&&) = delete;
+    Sink& operator=(Sink&&) = delete;
+};
 
 void WriteFormattedLine(Sink& sink, LogLevel level, std::string_view line)
 {
     AppendTailLine(line);
-    if (sink.file)
     {
-        (void)std::fwrite(line.data(), 1U, line.size(), sink.file.get());
-        (void)std::fputc('\n', sink.file.get());
-        if (level == LogLevel::Error)
+        const std::scoped_lock guard(sink.file_lock);
+        if (sink.file)
         {
-            (void)std::fflush(sink.file.get());
+            (void)std::fwrite(line.data(), 1U, line.size(), sink.file.get());
+            (void)std::fputc('\n', sink.file.get());
+            if (level == LogLevel::Error)
+            {
+                (void)std::fflush(sink.file.get());
+            }
         }
     }
     if (sink.to_stderr.load(std::memory_order_relaxed))
@@ -144,10 +197,134 @@ void EmitRepeats(Sink& sink)
 {
     if (sink.repeats > 0)
     {
-        const std::string line = Line(sink.last_level, sink.last_category,
-                                      std::format("last message repeated {} times", sink.repeats));
+        const std::string line =
+            FormatLine(NowEpochMs(), sink.last_level, sink.last_category,
+                       std::format("last message repeated {} times", sink.repeats));
         WriteFormattedLine(sink, sink.last_level, line);
         sink.repeats = 0;
+    }
+}
+
+void EmitDropped(Sink& sink)
+{
+    const std::uint64_t lost = sink.dropped.exchange(0U, std::memory_order_relaxed);
+    if (lost > 0U)
+    {
+        EmitRepeats(sink);
+        const std::string line = FormatLine(NowEpochMs(), LogLevel::Warn, "log",
+                                            std::format("dropped {} log messages", lost));
+        WriteFormattedLine(sink, LogLevel::Warn, line);
+    }
+}
+
+void ProcessEntry(Sink& sink, const LogSlot& slot)
+{
+    const std::string_view category(slot.category.data(), slot.cat_len);
+    const std::string_view message(slot.message.data(), slot.msg_len);
+    if (sink.last_level == slot.level && sink.last_category == category &&
+        sink.last_message == message)
+    {
+        ++sink.repeats;
+        return;
+    }
+    EmitRepeats(sink);
+    sink.last_level = slot.level;
+    sink.last_category.assign(category);
+    sink.last_message.assign(message);
+    WriteFormattedLine(sink, slot.level, FormatLine(slot.epoch_ms, slot.level, category, message));
+}
+
+bool DrainOne(Sink& sink)
+{
+    LogSlot& slot = sink.slots[sink.read_tail & kQueueMask];
+    if (slot.seq.load(std::memory_order_acquire) != sink.read_tail + 1U)
+    {
+        return false;
+    }
+    ProcessEntry(sink, slot);
+    slot.seq.store(sink.read_tail + kQueueCapacity, std::memory_order_release);
+    ++sink.read_tail;
+    return true;
+}
+
+void FlushOutputs(Sink& sink)
+{
+    EmitDropped(sink);
+    EmitRepeats(sink);
+    {
+        const std::scoped_lock guard(sink.file_lock);
+        if (sink.file)
+        {
+            (void)std::fflush(sink.file.get());
+        }
+    }
+    if (sink.to_stderr.load(std::memory_order_relaxed))
+    {
+        (void)std::fflush(stderr);
+    }
+}
+
+void WriterLoop(Sink& sink)
+{
+    for (;;)
+    {
+        const std::uint32_t seen_wake = sink.wake_epoch.load(std::memory_order_acquire);
+        while (DrainOne(sink))
+        {
+        }
+        EmitDropped(sink);
+        const std::uint32_t req = sink.flush_req.load(std::memory_order_acquire);
+        if (req != sink.flush_ack.load(std::memory_order_relaxed))
+        {
+            FlushOutputs(sink);
+            sink.flush_ack.store(req, std::memory_order_release);
+            sink.flush_ack.notify_all();
+        }
+        if (sink.stopping.load(std::memory_order_acquire) && !DrainOne(sink))
+        {
+            FlushOutputs(sink);
+            return;
+        }
+        sink.wake_epoch.wait(seen_wake, std::memory_order_acquire);
+    }
+}
+
+Sink::Sink()
+{
+    for (std::size_t i = 0U; i < kQueueCapacity; ++i)
+    {
+        slots[i].seq.store(i, std::memory_order_relaxed);
+    }
+    writer = std::thread([this]() { WriterLoop(*this); });
+}
+
+Sink::~Sink()
+{
+    stopping.store(true, std::memory_order_release);
+    wake_epoch.fetch_add(1U, std::memory_order_release);
+    wake_epoch.notify_one();
+    if (writer.joinable())
+    {
+        writer.join();
+    }
+}
+
+Sink& Instance()
+{
+    static Sink s_sink;
+    return s_sink;
+}
+
+void RequestFlush(Sink& sink)
+{
+    const std::uint32_t target = sink.flush_req.fetch_add(1U, std::memory_order_release) + 1U;
+    sink.wake_epoch.fetch_add(1U, std::memory_order_release);
+    sink.wake_epoch.notify_one();
+    std::uint32_t ack = sink.flush_ack.load(std::memory_order_acquire);
+    while (ack != target)
+    {
+        sink.flush_ack.wait(ack, std::memory_order_acquire);
+        ack = sink.flush_ack.load(std::memory_order_acquire);
     }
 }
 
@@ -155,7 +332,7 @@ void EmitRepeats(Sink& sink)
 
 std::optional<Log::Level> Log::ParseLevel(std::string_view name)
 {
-    for (std::size_t i = 0; i < kNames.size(); ++i)
+    for (std::size_t i = 0U; i < kNames.size(); ++i)
     {
         if (name == kNames[i])
         {
@@ -174,12 +351,12 @@ Log::Level Log::Shift(Level level, int steps)
 
 void Log::SetLevel(Level level)
 {
-    Instance().level = level;
+    Instance().level.store(level, std::memory_order_relaxed);
 }
 
 Log::Level Log::GetLevel()
 {
-    return Instance().level;
+    return Instance().level.load(std::memory_order_relaxed);
 }
 
 void Log::SetStderr(bool on)
@@ -209,11 +386,8 @@ bool Log::Open(const std::filesystem::path& file)
         return false;
     }
     Sink& sink = Instance();
-    const std::scoped_lock guard(sink.lock);
-    if (sink.file)
-    {
-        EmitRepeats(sink);
-    }
+    RequestFlush(sink);
+    const std::scoped_lock guard(sink.file_lock);
     sink.file = std::move(opened);
     sink.path = file;
     return true;
@@ -222,30 +396,20 @@ bool Log::Open(const std::filesystem::path& file)
 std::filesystem::path Log::Path()
 {
     Sink& sink = Instance();
-    const std::scoped_lock guard(sink.lock);
+    const std::scoped_lock guard(sink.file_lock);
     return sink.file ? sink.path : std::filesystem::path{};
 }
 
 void Log::Flush()
 {
-    Sink& sink = Instance();
-    const std::scoped_lock guard(sink.lock);
-    EmitRepeats(sink);
-    if (sink.file)
-    {
-        (void)std::fflush(sink.file.get());
-    }
-    if (sink.to_stderr.load(std::memory_order_relaxed))
-    {
-        (void)std::fflush(stderr);
-    }
+    RequestFlush(Instance());
 }
 
 void Log::Close()
 {
     Sink& sink = Instance();
-    const std::scoped_lock guard(sink.lock);
-    EmitRepeats(sink);
+    RequestFlush(sink);
+    const std::scoped_lock guard(sink.file_lock);
     if (sink.file)
     {
         (void)std::fflush(sink.file.get());
@@ -279,18 +443,33 @@ void Log::Write(Level level, std::string_view category, std::string_view message
     {
         return;
     }
-    const std::string formatted = Line(level, category, message);
-    const std::scoped_lock guard(sink.lock);
-    if (sink.last_level == level && sink.last_category == category && sink.last_message == message)
+    std::size_t pos = sink.write_head.load(std::memory_order_relaxed);
+    for (;;)
     {
-        ++sink.repeats;
-        return;
+        LogSlot& slot = sink.slots[pos & kQueueMask];
+        const std::size_t seq = slot.seq.load(std::memory_order_acquire);
+        const auto diff = static_cast<std::ptrdiff_t>(seq) - static_cast<std::ptrdiff_t>(pos);
+        if (diff == 0)
+        {
+            if (sink.write_head.compare_exchange_weak(pos, pos + 1U, std::memory_order_relaxed))
+            {
+                FillSlot(slot, level, category, message);
+                slot.seq.store(pos + 1U, std::memory_order_release);
+                sink.wake_epoch.fetch_add(1U, std::memory_order_release);
+                sink.wake_epoch.notify_one();
+                return;
+            }
+        }
+        else if (diff < 0)
+        {
+            sink.dropped.fetch_add(1U, std::memory_order_relaxed);
+            return;
+        }
+        else
+        {
+            pos = sink.write_head.load(std::memory_order_relaxed);
+        }
     }
-    EmitRepeats(sink);
-    sink.last_level = level;
-    sink.last_category = category;
-    sink.last_message = message;
-    WriteFormattedLine(sink, level, formatted);
 }
 
 }

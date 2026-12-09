@@ -42,6 +42,7 @@ struct CrashReporterConfig
     std::filesystem::path executable{};
     std::filesystem::path disc{};
     std::filesystem::path record_input_out{};
+    std::filesystem::path backup_state_path{};
     int hang_timeout_seconds = kDefaultHangTimeoutSeconds;
     bool install_handlers = true;
     void (*on_hang_exit)(int status, const char* reason) = nullptr;
@@ -111,7 +112,7 @@ private:
     void ResetState() noexcept;
     void InitBinaryIdentity() noexcept;
     std::string_view FormatReplayCommandRaw(const char* dir) noexcept;
-    static void WriteReplayFileRaw(const char* dir, std::string_view cmd) noexcept;
+    void WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept;
     void AnnounceFaultRaw(const char* reason, std::string_view dir,
                           std::string_view cmd) const noexcept;
 
@@ -120,6 +121,7 @@ private:
     std::array<char, kPathBufSize> m_binary_path{};
     std::array<char, kBuildIdBufSize> m_build_id{};
     std::array<char, kPathBufSize> m_disc{};
+    std::array<char, kPathBufSize> m_backup_state{};
     std::array<char, kPathBufSize> m_bundle_dir{};
     std::array<char, kReplayBufSize> m_replay_cmd{};
     std::array<char, kLogBufSize> m_log_scratch{};

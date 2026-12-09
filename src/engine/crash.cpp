@@ -508,6 +508,7 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     CopyTruncated(m_executable,
                   config.executable.empty() ? std::string("bof3") : config.executable.string());
     CopyTruncated(m_disc, config.disc.string());
+    CopyTruncated(m_backup_state, config.backup_state_path.string());
     m_record_input_out = config.record_input_out;
     m_hang_timeout_seconds = config.hang_timeout_seconds;
     m_on_hang_exit = config.on_hang_exit;
@@ -878,7 +879,7 @@ std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcep
     return cmd.View();
 }
 
-void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) noexcept
+void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, "replay.txt");
@@ -889,6 +890,12 @@ void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) n
     }
     core::WriteTextRaw(fd, cmd);
     core::WriteTextRaw(fd, "\n");
+    if (m_backup_state[0] != '\0')
+    {
+        core::WriteTextRaw(fd, "backup_state: ");
+        core::WriteTextRaw(fd, std::string_view(m_backup_state.data()));
+        core::WriteTextRaw(fd, "\n");
+    }
     core::CloseFileRaw(fd);
 }
 

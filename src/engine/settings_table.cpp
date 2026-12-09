@@ -873,6 +873,25 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_bool = &SetBoolField<&Settings::suspend_on_quit>,
     },
     {
+        .id = "gameplay.crash_backup_minutes",
+        .type = SettingType::IntRange,
+        .section = "gameplay",
+        .key = "crash_backup_minutes",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Crash Backup Interval",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Rolling crash-recovery backup interval in minutes (0 disables, default 5)",
+        .default_int = 5,
+        .int_min = 0,
+        .int_max = 60,
+        .int_step = 1,
+        .unit = "min",
+        .get_int = &GetIntField<&Settings::crash_backup_minutes>,
+        .set_int = &SetIntField<&Settings::crash_backup_minutes>,
+    },
+    {
         .id = "gameplay.fast_cd_load",
         .type = SettingType::Bool,
         .section = "gameplay",
@@ -996,7 +1015,9 @@ void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
     else if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
              spec.set_int != nullptr)
     {
-        spec.set_int(settings, spec.default_int);
+        const int off_val =
+            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
+        spec.set_int(settings, off_val);
     }
     else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
     {

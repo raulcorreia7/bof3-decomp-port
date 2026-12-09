@@ -40,6 +40,7 @@
 #include "spu_log.h"
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -68,6 +69,8 @@ namespace
 constexpr unsigned kUncappedAudioDecimation = 4U;
 constexpr int kUsageExitCode = 2;
 constexpr std::string_view kPsyzMarkers = "DIWE";
+constexpr std::uint64_t kPostBootSnapshotVSync = 590U;
+constexpr std::uint64_t kPostBootRestoreVSync = 620U;
 
 core::Log::Level SDLLevelOf(SDL_LogPriority priority)
 {
@@ -277,6 +280,7 @@ struct Session
     CInputDisplayFeature input_display;
     CScreenshotFeature screenshot;
     CWidescreenFeature widescreen;
+    CCrashBackupFeature crash_backup;
     InputScript script;
     CDigestLogFeature digest_log;
     Settings settings;
@@ -290,6 +294,7 @@ struct Session
     int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
     bool load_snapshot_pending = false;
+    std::uint64_t load_snapshot_min_vsync = 0U;
     bool sim_setup_pending = false;
     bool dump_failed = false;
 };
@@ -323,6 +328,10 @@ void Shutdown(int status, const char* why)
     if (s_session != nullptr)
     {
         TryWriteSaveSnapshot(*s_session, status);
+        if (status == 0)
+        {
+            s_session->crash_backup.EndSession();
+        }
         s_session->features.DisableAll();
         s_session->overlay.Close();
     }
@@ -813,6 +822,69 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
     });
 }
 
+bool PromptResumeBeforeCrash()
+{
+    constexpr SDL_MessageBoxButtonData kButtons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Resume before crash"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start fresh"},
+    };
+    const SDL_MessageBoxData data{
+        .flags = SDL_MESSAGEBOX_INFORMATION,
+        .window = nullptr,
+        .title = "Recover Session",
+        .message =
+            "The previous session ended unexpectedly. Resume from the last automatic backup?",
+        .numbuttons = 2,
+        .buttons = kButtons,
+        .colorScheme = nullptr,
+    };
+    int choice = 0;
+    return SDL_ShowMessageBox(&data, &choice) && choice == 1;
+}
+
+void MaybePromptAndRestoreCrashBackup(Session& app)
+{
+    if (!app.crash_backup.HasPendingPrompt() || !app.machine)
+    {
+        return;
+    }
+    app.crash_backup.ClearPendingPrompt();
+    if (!PromptResumeBeforeCrash())
+    {
+        return;
+    }
+    app.options.load_snapshot = app.crash_backup.BackupPath();
+    core::Log::Info("state", "scheduled crash backup restore from \"{}\"",
+                    app.crash_backup.BackupPath().string());
+}
+
+void RegisterAndEnableFeatures(Session& app)
+{
+    app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
+    for (IFeature* f : std::array<IFeature*, 10>{
+             &app.cheats, &app.rewind, &app.fast_forward, &app.hud, &app.flight, &app.input_display,
+             &app.digest_log, &app.screenshot, &app.widescreen, &app.crash_backup})
+    {
+        app.features.Register(*f);
+    }
+    if (!app.options.vanilla)
+    {
+        app.cheats.Enable();
+        app.fast_forward.Enable();
+    }
+    if (!app.options.shots.empty() || app.options.vram_dump)
+    {
+        app.screenshot.Enable();
+    }
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    if (app.crash_backup.IsEnabled())
+    {
+        SharedDiskWorker().Start();
+        app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
+        MaybePromptAndRestoreCrashBackup(app);
+    }
+}
+
 bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
     ApplyRuntimeCliHints(app);
@@ -828,26 +900,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     {
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
-    app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
-    app.features.Register(app.cheats);
-    app.features.Register(app.rewind);
-    app.features.Register(app.fast_forward);
-    app.features.Register(app.hud);
-    app.features.Register(app.flight);
-    app.features.Register(app.input_display);
-    app.features.Register(app.digest_log);
-    app.features.Register(app.screenshot);
-    app.features.Register(app.widescreen);
-    if (!app.options.vanilla)
-    {
-        app.cheats.Enable();
-        app.fast_forward.Enable();
-    }
-    if (!app.options.shots.empty() || app.options.vram_dump)
-    {
-        app.screenshot.Enable();
-    }
-    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    RegisterAndEnableFeatures(app);
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, disc, video);
@@ -880,9 +933,19 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
+bool ReadyToRestoreStartSnapshot(const Session& app, const Machine& machine)
+{
+    if (!app.load_snapshot_pending || !machine.CanSnapshot())
+    {
+        return false;
+    }
+    return app.load_snapshot_min_vsync == 0U ||
+           (machine.Images().Installed().size() >= 2U && machine.VSync() >= kPostBootRestoreVSync);
+}
+
 void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
 {
-    if (app.load_snapshot_pending && machine.CanSnapshot())
+    if (ReadyToRestoreStartSnapshot(app, machine))
     {
         app.load_snapshot_pending = false;
         const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
@@ -906,6 +969,24 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
                              app.options.sim_setup.string());
             Shutdown(1, "failed to apply simulation setup");
         }
+    }
+}
+
+void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    if (!step.presented || !machine.CanSnapshot())
+    {
+        return;
+    }
+    const std::size_t img_count = machine.Images().Installed().size();
+    if (!app.crash_backup.ShouldCapture(step.vsync, img_count))
+    {
+        return;
+    }
+    auto& buf = app.crash_backup.ScratchBuffer();
+    if (machine.Snapshot(buf) == psx::SnapshotError::Ok)
+    {
+        (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
     }
 }
 
@@ -1012,6 +1093,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     if (step.running)
     {
         MaybeCaptureFlightSnapshot(app, machine, step);
+        MaybeCaptureCrashBackup(app, machine, step);
     }
     return step;
 }
@@ -1545,14 +1627,29 @@ std::filesystem::path ResolveCrashRoot(const Session& app)
     return "crashes";
 }
 
+std::filesystem::path ResolveBackupDir(const Session& app)
+{
+    if (!app.options.out_dir.empty())
+    {
+        return app.options.out_dir;
+    }
+    if (const auto exe_dir = ExecutableDir(); !exe_dir.empty())
+    {
+        return exe_dir;
+    }
+    return app.data_dir;
+}
+
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
 {
+    app.crash_backup.Configure(ResolveBackupDir(app));
     const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
     app.flight.Configure(CrashReporterConfig{
         .crash_root = ResolveCrashRoot(app),
         .executable = app.executable,
         .disc = disc_path,
         .record_input_out = app.options.record_input,
+        .backup_state_path = app.crash_backup.BackupPath(),
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
         .on_hang_exit = &ObserveFinish,
@@ -1565,6 +1662,15 @@ bool PrepareInitialSimOptions(Session& app)
     if (!app.options.load_snapshot.empty())
     {
         app.load_snapshot_pending = true;
+        if (const auto bytes = core::ReadFileBytes(app.options.load_snapshot))
+        {
+            psx::SnapshotReader reader;
+            if (psx::SnapshotReader::Open(*bytes, reader) == psx::SnapshotError::Ok &&
+                reader.Header().vsync_count >= kPostBootSnapshotVSync)
+            {
+                app.load_snapshot_min_vsync = reader.Header().vsync_count;
+            }
+        }
     }
     if (app.options.sim_setup.empty())
     {

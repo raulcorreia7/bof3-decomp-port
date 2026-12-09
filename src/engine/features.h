@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@ namespace engine
 {
 
 struct Settings;
+class IFileWorker;
 
 struct FeatureInputContext
 {
@@ -246,6 +248,62 @@ public:
 
 private:
     int m_aspect_mode = 0;
+};
+
+class CCrashBackupFeature final : public IFeature
+{
+public:
+    static constexpr std::uint64_t kVBlanksPerMinute = 3600U;
+    static constexpr std::uint64_t kImageLoadSettleVBlanks = 210U;
+
+    void Configure(std::filesystem::path dir);
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "crash_backup"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = m_interval_minutes > 0; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    void BeginSession(bool windowed, bool vanilla);
+
+    void EndSession();
+
+    [[nodiscard]] bool HasPendingPrompt() const noexcept { return m_pending_prompt; }
+
+    void ClearPendingPrompt() noexcept { m_pending_prompt = false; }
+
+    [[nodiscard]] const std::filesystem::path& BackupPath() const noexcept { return m_backup_path; }
+
+    [[nodiscard]] const std::filesystem::path& MarkerPath() const noexcept { return m_marker_path; }
+
+    [[nodiscard]] bool ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
+
+    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
+
+    bool CommitCapture(IFileWorker* worker, std::uint64_t vsync, std::size_t image_count);
+
+private:
+    std::filesystem::path m_dir;
+    std::filesystem::path m_backup_path;
+    std::filesystem::path m_marker_path;
+    std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
+    int m_interval_minutes = 5;
+    std::uint64_t m_last_capture_vsync = 0U;
+    std::uint64_t m_pending_image_vsync = 0U;
+    std::size_t m_last_image_count = 0U;
+    std::size_t m_seen_image_count = 0U;
+    bool m_enabled = false;
+    bool m_has_captured = false;
+    bool m_pending_image_capture = false;
+    bool m_pending_prompt = false;
 };
 
 }

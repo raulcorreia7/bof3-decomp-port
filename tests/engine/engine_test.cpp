@@ -584,8 +584,10 @@ void CheckVanillaSettingsReset(const Settings& mutated)
         {
             continue;
         }
+        const int expected_int =
+            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
         CHECK(spec.type == SettingType::Bool ? !spec.get_bool(vanilla_check)
-                                             : spec.get_int(vanilla_check) == spec.default_int);
+                                             : spec.get_int(vanilla_check) == expected_int);
     }
 }
 
@@ -1320,6 +1322,36 @@ void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exerc
                 static_cast<std::ptrdiff_t>(after) - static_cast<std::ptrdiff_t>(before));
 }
 
+void CheckCrashBackupFeature()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path backup_dir =
+        fs::temp_directory_path() / ("bof3-backup-" + std::to_string(stamp));
+    fs::create_directories(backup_dir);
+    CCrashBackupFeature backup;
+    backup.Configure(backup_dir);
+    CHECK(backup.HeapBytes() == 0U && !backup.IsEnabled());
+    backup.Enable();
+    CHECK(backup.IsEnabled() && backup.HeapBytes() == 0U);
+    backup.Disable();
+    CheckPayForUseFeature(backup,
+                          [&]
+                          {
+                              backup.ScratchBuffer().assign(32768U, 0xA5U);
+                              CHECK(backup.CommitCapture(nullptr, 100U, 1U));
+                          });
+    backup.Enable();
+    backup.BeginSession(true, false);
+    CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));
+    backup.BeginSession(true, false);
+    CHECK(backup.HasPendingPrompt());
+    backup.BeginSession(false, false);
+    CHECK(!backup.HasPendingPrompt());
+    backup.EndSession();
+    CHECK(!fs::exists(backup.MarkerPath()));
+    fs::remove_all(backup_dir);
+}
+
 void CheckPayForUseHeap()
 {
     CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
@@ -1432,6 +1464,7 @@ void TestOptions()
     CheckPresentLayout();
     CheckFeatureRegistryAndCheats();
     CheckPayForUseHeap();
+    CheckCrashBackupFeature();
 }
 
 int RunEngineTest()

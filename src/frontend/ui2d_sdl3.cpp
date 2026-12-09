@@ -17,6 +17,15 @@
 #include <memory>
 #include <span>
 
+namespace psx::gpu_detail
+{
+SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
+                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
+                                  std::uint32_t uniform_buffers);
+SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
+}
+
 namespace frontend
 {
 namespace
@@ -39,27 +48,9 @@ ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::
                              SDL_GPUShaderStage stage, std::uint32_t samplers,
                              std::uint32_t uniform_buffers)
 {
-    const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(dev);
-    if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
-    {
-        core::Log::Error("ui2d", "SDL_GPU device does not support SPIR-V shaders");
-        return {};
-    }
-    SDL_GPUShaderCreateInfo info{};
-    info.stage = stage;
-    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-    info.code = code;
-    info.code_size = len;
-    info.entrypoint = "main";
-    info.num_samplers = samplers;
-    info.num_uniform_buffers = uniform_buffers;
-    SDL_GPUShader* shader = SDL_CreateGPUShader(dev, &info);
-    if (shader == nullptr)
-    {
-        core::Log::Error("ui2d", "SDL_CreateGPUShader: {}", SDL_GetError());
-        return {};
-    }
-    return {dev, shader};
+    SDL_GPUShader* s =
+        psx::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
+    return s != nullptr ? ShaderHandle{dev, s} : ShaderHandle{};
 }
 
 SDL_GPUColorTargetDescription MakeBlendTarget(SDL_GPUTextureFormat format)
@@ -179,22 +170,25 @@ struct Ui2dBatcher::Impl
     std::uint32_t ibuf_cap = 0U;
     std::uint32_t transfer_cap = 0U;
 
+    bool EnsureGpuBuffer(BufferHandle& buf, std::uint32_t& cap_ref, std::uint32_t bytes,
+                         std::uint32_t initial, SDL_GPUBufferUsageFlags usage) const
+    {
+        if (bytes > cap_ref)
+        {
+            const std::uint32_t cap = GrowCapacity(cap_ref, bytes, initial);
+            const SDL_GPUBufferCreateInfo info{usage, cap, 0};
+            buf.Reset(device, SDL_CreateGPUBuffer(device, &info));
+            cap_ref = buf ? cap : 0U;
+        }
+        return static_cast<bool>(buf);
+    }
+
     bool EnsureGeometryBuffers(std::uint32_t vtx_bytes, std::uint32_t idx_bytes)
     {
-        if (vtx_bytes > vbuf_cap)
-        {
-            const std::uint32_t cap = GrowCapacity(vbuf_cap, vtx_bytes, kInitialVtxBytes);
-            const SDL_GPUBufferCreateInfo info{SDL_GPU_BUFFERUSAGE_VERTEX, cap, 0};
-            vbuf.Reset(device, SDL_CreateGPUBuffer(device, &info));
-            vbuf_cap = vbuf ? cap : 0U;
-        }
-        if (idx_bytes > ibuf_cap)
-        {
-            const std::uint32_t cap = GrowCapacity(ibuf_cap, idx_bytes, kInitialIdxBytes);
-            const SDL_GPUBufferCreateInfo info{SDL_GPU_BUFFERUSAGE_INDEX, cap, 0};
-            ibuf.Reset(device, SDL_CreateGPUBuffer(device, &info));
-            ibuf_cap = ibuf ? cap : 0U;
-        }
+        const bool ok_v = EnsureGpuBuffer(vbuf, vbuf_cap, vtx_bytes, kInitialVtxBytes,
+                                          SDL_GPU_BUFFERUSAGE_VERTEX);
+        const bool ok_i =
+            EnsureGpuBuffer(ibuf, ibuf_cap, idx_bytes, kInitialIdxBytes, SDL_GPU_BUFFERUSAGE_INDEX);
         const std::uint32_t total = vtx_bytes + idx_bytes;
         if (total > transfer_cap)
         {
@@ -204,7 +198,7 @@ struct Ui2dBatcher::Impl
             transfer.Reset(device, SDL_CreateGPUTransferBuffer(device, &info));
             transfer_cap = transfer ? cap : 0U;
         }
-        return vbuf && ibuf && transfer;
+        return ok_v && ok_i && transfer;
     }
 
     void UploadWhiteTextureIfNeeded(Ui2dBatcher& owner, SDL_GPUCommandBuffer* cmd)
@@ -260,21 +254,10 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
 
 void Ui2dBatcher::Shutdown()
 {
-    if (!m_impl)
+    if (m_impl)
     {
-        return;
+        *m_impl = Impl{};
     }
-    m_impl->transfer.Reset();
-    m_impl->ibuf.Reset();
-    m_impl->vbuf.Reset();
-    m_impl->white_tex.Reset();
-    m_impl->sampler.Reset();
-    m_impl->pipeline.Reset();
-    m_impl->vbuf_cap = 0U;
-    m_impl->ibuf_cap = 0U;
-    m_impl->transfer_cap = 0U;
-    m_impl->white_uploaded = false;
-    m_impl->device = nullptr;
 }
 
 SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
@@ -283,16 +266,9 @@ SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
     {
         return nullptr;
     }
-    SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = static_cast<Uint32>(width);
-    info.height = static_cast<Uint32>(height);
-    info.layer_count_or_depth = 1;
-    info.num_levels = 1;
-    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    return SDL_CreateGPUTexture(m_impl->device, &info);
+    return psx::gpu_detail::CreateTexture2D(
+        m_impl->device, static_cast<unsigned>(width), static_cast<unsigned>(height),
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
 void Ui2dBatcher::ReleaseTexture(SDL_GPUTexture* tex)

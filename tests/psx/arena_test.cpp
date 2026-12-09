@@ -215,11 +215,6 @@ void TestExternalScratchpadBinding()
     VerifyExternalScratchpadCase(/*check_shifts=*/true, /*check_unbind_empty=*/true);
 }
 
-void TestExternalScratchpadSnapshotRoundTrip()
-{
-    VerifyExternalScratchpadCase(/*check_shifts=*/false, /*check_unbind_empty=*/false);
-}
-
 void TestCAbiAndAddressSpace()
 {
     auto console = std::make_unique<Console>();
@@ -305,7 +300,6 @@ int RunArenaTest()
     TestSixteenArenas();
     TestScratchpadAndSnapshot();
     TestExternalScratchpadBinding();
-    TestExternalScratchpadSnapshotRoundTrip();
     TestCAbiAndAddressSpace();
     TestGpuTagHostFallback();
     if (g_failures != 0)
@@ -317,8 +311,3 @@ int RunArenaTest()
 }
 
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunArenaTest();
-}

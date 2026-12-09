@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that bof3-chocolate links the faithful machine and zero enhancement-layer symbols."""
+"""Verify bof3-chocolate links faithful core only and stays within its source line budget."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("machine", re.compile(r"engine::Machine::(Create|RunVBlank)\b")),
+    ("machine", re.compile(r"engine::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
     ("game", re.compile(r"\bSYS_Main\b")),
     ("spu", re.compile(r"psx::Spu::")),
 )
@@ -36,6 +36,8 @@ FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("toml", re.compile(r"\btoml::")),
 )
 
+SOURCE_SUFFIXES = {".cpp", ".h", ".c", ".cmake"}
+
 
 def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[str, str]]]:
     proc = subprocess.run(
@@ -45,11 +47,9 @@ def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[st
         check=True,
     )
     lines = proc.stdout.splitlines()
-    missing: list[str] = []
-    for label, pattern in REQUIRED_PATTERNS:
-        if not any(pattern.search(line) for line in lines):
-            missing.append(label)
-
+    missing = [
+        label for label, pat in REQUIRED_PATTERNS if not any(pat.search(line) for line in lines)
+    ]
     forbidden_hits: list[tuple[str, str]] = []
     for label, pattern in FORBIDDEN_PATTERNS:
         for line in lines:
@@ -59,24 +59,54 @@ def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[st
     return missing, forbidden_hits
 
 
+def count_source_lines(source_dir: Path) -> tuple[int, list[tuple[str, int]]]:
+    breakdown: list[tuple[str, int]] = []
+    total = 0
+    for path in sorted(source_dir.rglob("*")):
+        if path.is_file() and (path.suffix in SOURCE_SUFFIXES or path.name == "CMakeLists.txt"):
+            n = sum(1 for _ in path.open("rb"))
+            breakdown.append((path.relative_to(source_dir).as_posix(), n))
+            total += n
+    return total, breakdown
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--nm", default="nm")
+    parser.add_argument("--source-dir", type=Path)
+    parser.add_argument("--max-lines", type=int)
     args = parser.parse_args(argv)
 
     if not args.binary.is_file():
         print(f"error: binary not found: {args.binary}", file=sys.stderr)
         return 1
 
+    failed = False
     missing, hits = inspect_binary(args.binary, args.nm)
     if missing:
         print(f"FAIL: missing required faithful-core symbol group(s): {', '.join(missing)}")
+        failed = True
     for label, sample in hits:
         print(f"FAIL: forbidden symbol group '{label}' linked into {args.binary.name}: {sample}")
-    if missing or hits:
+        failed = True
+
+    budget_msg = ""
+    if args.source_dir is not None and args.max_lines is not None:
+        total, breakdown = count_source_lines(args.source_dir)
+        summary = ", ".join(f"{name}={n}" for name, n in breakdown)
+        budget_msg = f"; {args.source_dir.name} = {total}/{args.max_lines} lines ({summary})"
+        if total > args.max_lines:
+            print(
+                f"FAIL: {args.source_dir} exceeds line budget: {total} > {args.max_lines} ({summary})"
+            )
+            failed = True
+
+    if failed:
         return 1
-    print(f"PASS: {args.binary.name} links faithful core only (0 forbidden symbol groups)")
+    print(
+        f"PASS: {args.binary.name} links faithful core only (0 forbidden symbol groups){budget_msg}"
+    )
     return 0
 
 

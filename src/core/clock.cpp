@@ -1,11 +1,21 @@
 #include "core/clock.h"
 
+#include "core/strings.h"
+
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <numeric>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace core
 {
@@ -184,6 +194,81 @@ StepPlan FrameClock::Advance(std::int64_t host_dt_ns) noexcept
     const auto vblanks = static_cast<std::uint32_t>(ticks);
     m_total_vblanks += vblanks;
     return {vblanks, Alpha(), TimeToNextTickNs(), clamped};
+}
+
+bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
+{
+    constexpr int kDecimalBase = 10;
+    const std::string_view trimmed = TrimAscii(text);
+    const std::size_t plus = (trimmed.starts_with("image:") || trimmed.starts_with("display:"))
+                                 ? trimmed.rfind('+')
+                                 : 0U;
+    const std::size_t event_len = plus == std::string_view::npos ? trimmed.size() : plus;
+    out = VBlankAnchor{.event = std::string(trimmed.substr(0, event_len)), .offset = 0};
+    if (event_len == trimmed.size())
+    {
+        return event_len > 0U;
+    }
+    const std::string_view tail = trimmed.substr(event_len == 0U ? 0U : event_len + 1U);
+    const auto [ptr, ec] =
+        std::from_chars(tail.data(), tail.data() + tail.size(), out.offset, kDecimalBase);
+    return !tail.empty() && ec == std::errc{} && ptr == tail.data() + tail.size();
+}
+
+std::vector<VBlankAnchor> ParseAnchorList(std::string_view list)
+{
+    std::vector<VBlankAnchor> anchors;
+    for (const std::string_view part : SplitTrimmed(list, ','))
+    {
+        VBlankAnchor anchor;
+        if (!ParseVBlankAnchor(part, anchor))
+        {
+            break;
+        }
+        anchors.push_back(std::move(anchor));
+    }
+    return anchors;
+}
+
+std::string FormatAnchorPath(std::string_view pattern, const VBlankAnchor& anchor)
+{
+    std::string path(pattern);
+    if (const std::size_t slot = path.find("{}"); slot != std::string::npos)
+    {
+        std::string label = anchor.event.empty()
+                                ? std::to_string(anchor.offset)
+                                : std::format("{}+{}", anchor.event, anchor.offset);
+        std::ranges::replace(label, '/', '_');
+        path.replace(slot, 2U, label);
+    }
+    return path;
+}
+
+void DisplayEdgeTracker::Note(std::int64_t vblank, bool display_on)
+{
+    if (display_on && off_run >= kOffDebounce)
+    {
+        edges.push_back(vblank);
+    }
+    off_run = display_on ? 0 : off_run + 1;
+}
+
+std::optional<std::int64_t> DisplayEdgeTracker::Resolve(std::string_view event) const noexcept
+{
+    if (event.empty())
+    {
+        return 0;
+    }
+    constexpr std::string_view kPrefix = "display:";
+    std::size_t nth = 0U;
+    const std::string_view digits = event.substr(std::min(kPrefix.size(), event.size()));
+    const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), nth);
+    if (!event.starts_with(kPrefix) || ec != std::errc{} || end != digits.data() + digits.size() ||
+        nth == 0U || nth > edges.size())
+    {
+        return std::nullopt;
+    }
+    return edges[nth - 1U];
 }
 
 } // namespace core

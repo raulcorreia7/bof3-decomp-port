@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -277,14 +278,9 @@ std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, cons
 
 int DynamicChoiceIndex(const std::vector<DynamicChoice>& choices, std::string_view val)
 {
-    for (std::size_t i = 0U; i < choices.size(); ++i)
-    {
-        if (choices[i].config_name == val)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return 0;
+    const auto it =
+        std::ranges::find_if(choices, [&](const DynamicChoice& c) { return c.config_name == val; });
+    return it == choices.end() ? 0 : static_cast<int>(it - choices.begin());
 }
 
 ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
@@ -742,6 +738,14 @@ std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view 
     return std::format("{}_new.mcr", stem);
 }
 
+void WriteCardImage(const std::filesystem::path& dir, const std::string& name,
+                    std::span<const std::uint8_t> data, const std::string& ok_msg,
+                    const std::string& fail_msg)
+{
+    const bool ok = core::WriteFileAtomic(dir / name, data);
+    PushToast(ok ? ok_msg : fail_msg, ok ? ActiveTheme().accent : theme::kDanger);
+}
+
 void CreateBlankCardImage(const std::filesystem::path& dir, const Settings& st)
 {
     if (dir.empty())
@@ -752,14 +756,8 @@ void CreateBlankCardImage(const std::filesystem::path& dir, const Settings& st)
     const std::string name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
     std::vector<std::uint8_t> blank;
     psx::FormatBlankMemCard(blank);
-    if (core::WriteFileAtomic(dir / name, blank))
-    {
-        PushToast(std::format("Created {}", name), ActiveTheme().accent);
-    }
-    else
-    {
-        PushToast(std::format("Failed to create {}", name), theme::kDanger);
-    }
+    WriteCardImage(dir, name, blank, std::format("Created {}", name),
+                   std::format("Failed to create {}", name));
 }
 
 void CopyCardImage(const std::filesystem::path& dir, const std::string& src_name)
@@ -780,14 +778,8 @@ void CopyCardImage(const std::filesystem::path& dir, const std::string& src_name
     {
         psx::FormatBlankMemCard(data);
     }
-    if (core::WriteFileAtomic(dir / dst_name, data))
-    {
-        PushToast(std::format("Copied {} -> {}", src_name, dst_name), ActiveTheme().accent);
-    }
-    else
-    {
-        PushToast(std::format("Failed to copy {}", src_name), theme::kDanger);
-    }
+    WriteCardImage(dir, dst_name, data, std::format("Copied {} -> {}", src_name, dst_name),
+                   std::format("Failed to copy {}", src_name));
 }
 
 void DeleteCardImage(const std::filesystem::path& dir, Settings& st, const std::string& name)

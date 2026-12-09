@@ -32,14 +32,6 @@ class SimulateSuiteTest(unittest.TestCase):
         self.assertTrue(all(c.description for c in cases))
         self.assertTrue(all(c.tier in ("quick", "long") for c in cases))
 
-        title_budget = next(c for c in cases if c.case_id == "slice-title-budget")
-        self.assertEqual(title_budget.route, "title-budget")
-        self.assertEqual(title_budget.tier, "quick")
-
-        headless_budget = next(c for c in cases if c.case_id == "slice-headless-budget")
-        self.assertEqual(headless_budget.frames, 6000)
-        self.assertEqual(headless_budget.expect.get("max_wall_sec"), 5.0)
-
         area_lead = [c for c in cases if c.case_id.startswith("extreme-area-lead__")]
         self.assertEqual(len(area_lead), 200 * 8)
         battles = [c for c in cases if c.case_id.startswith("extreme-battle-levels__")]

@@ -228,6 +228,12 @@ constexpr std::array<ChoiceOption, 3> kTexFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 2},
 }};
 
+constexpr std::array<ChoiceOption, 3> kTexScaleChoices = {{
+    {"off", "Off", 0},
+    {"2x", "2x (xBRZ)", 2},
+    {"4x", "4x (xBRZ)", 4},
+}};
+
 constexpr std::array<ChoiceOption, 4> kPostFilterChoices = {{
     {"none", "None", 0},
     {"fxaa", "FXAA", 1},
@@ -501,6 +507,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
+    },
+    {
+        .id = "video.texture_scale",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "texture_scale",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Texture Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Upscale sprites and textures with xBRZ-style filter (off, 2x, or 4x)",
+        .default_int = 0,
+        .choices = kTexScaleChoices,
+        .get_int = &GetIntField<&Settings::texture_scale>,
+        .set_int = &SetIntField<&Settings::texture_scale>,
     },
     {
         .id = "video.post_filter",
@@ -1267,44 +1289,31 @@ std::span<const SettingSpec> SettingsTable() noexcept
     return kSettingsTable;
 }
 
+namespace
+{
+template <typename Pred> const SettingSpec* FindSpec(Pred pred) noexcept
+{
+    const auto it = std::ranges::find_if(kSettingsTable, pred);
+    return it == kSettingsTable.end() ? nullptr : &*it;
+}
+} // namespace
+
 const SettingSpec* FindSetting(std::string_view id) noexcept
 {
-    for (const SettingSpec& spec : kSettingsTable)
-    {
-        if (spec.id == id)
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
+    return FindSpec([id](const SettingSpec& s) { return s.id == id; });
 }
 
 const SettingSpec* FindSettingByKey(std::string_view section, std::string_view key) noexcept
 {
-    for (const SettingSpec& spec : kSettingsTable)
-    {
-        if (spec.section == section && spec.key == key)
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
+    return FindSpec([section, key](const SettingSpec& s)
+                    { return s.section == section && s.key == key; });
 }
 
 const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
 {
-    if (cli_flag.empty())
-    {
-        return nullptr;
-    }
-    for (const SettingSpec& spec : kSettingsTable)
-    {
-        if (spec.cli_flag == cli_flag)
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
+    return cli_flag.empty()
+               ? nullptr
+               : FindSpec([cli_flag](const SettingSpec& s) { return s.cli_flag == cli_flag; });
 }
 
 namespace
@@ -1342,14 +1351,9 @@ void ApplyVanillaSettings(Settings& settings) noexcept
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
 {
-    for (std::size_t i = 0; i < spec.choices.size(); ++i)
-    {
-        if (spec.choices[i].value == value)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return 0;
+    const auto it =
+        std::ranges::find_if(spec.choices, [value](const auto& c) { return c.value == value; });
+    return it == spec.choices.end() ? 0 : static_cast<int>(it - spec.choices.begin());
 }
 
 int ChoiceValueForIndex(const SettingSpec& spec, int index) noexcept
@@ -1378,27 +1382,22 @@ namespace
 {
 std::string FormatSettingDefault(const SettingSpec& spec)
 {
-    if (spec.type == SettingType::Bool)
+    switch (spec.type)
     {
+    case SettingType::Bool:
         return spec.default_bool ? "true" : "false";
-    }
-    if (spec.type == SettingType::Choice)
-    {
-        if (spec.config_as_int)
-        {
-            return std::to_string(spec.default_int);
-        }
-        return std::format("\"{}\"", ChoiceConfigName(spec, spec.default_int));
-    }
-    if (spec.type == SettingType::IntRange)
-    {
+    case SettingType::Choice:
+        return spec.config_as_int ? std::to_string(spec.default_int)
+                                  : std::format("\"{}\"", ChoiceConfigName(spec, spec.default_int));
+    case SettingType::IntRange:
         return std::to_string(spec.default_int);
-    }
-    if (spec.type == SettingType::FloatRange)
-    {
+    case SettingType::FloatRange:
         return std::format("{:.1f}", spec.default_float);
+    case SettingType::String:
+    case SettingType::Path:
+        return std::format("\"{}\"", spec.default_string);
     }
-    return std::format("\"{}\"", spec.default_string);
+    return {};
 }
 }
 

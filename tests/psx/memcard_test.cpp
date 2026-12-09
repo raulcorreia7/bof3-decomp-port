@@ -343,23 +343,21 @@ void TestPerFrameIoLatency()
 } // namespace
 } // namespace psx::test
 
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C" void PsxBackend_KernelRaise([[maybe_unused]] unsigned int desc,
-                                       [[maybe_unused]] unsigned int spec)
+namespace psx::test
 {
+
+int RunMemcardTest()
+{
+    TestFreshFormatAndChecksums();
+    TestMultiBlockReadWriteAndDirectory();
+    TestListingCapacityAndFragmentedErase();
+    TestDiskPersistenceRoundTrip();
+    TestCardEventsAndRawSectors();
+    TestMissingCardCreatesBlank();
+    TestCorruptCardFallback();
+    TestPerFrameIoLatency();
+    ConfigureMemCards({});
+    return g_failures == 0 ? 0 : 1;
 }
 
-// NOLINTEND(readability-identifier-naming)
-
-int main()
-{
-    psx::test::TestFreshFormatAndChecksums();
-    psx::test::TestMultiBlockReadWriteAndDirectory();
-    psx::test::TestListingCapacityAndFragmentedErase();
-    psx::test::TestDiskPersistenceRoundTrip();
-    psx::test::TestCardEventsAndRawSectors();
-    psx::test::TestMissingCardCreatesBlank();
-    psx::test::TestCorruptCardFallback();
-    psx::test::TestPerFrameIoLatency();
-    return psx::test::g_failures == 0 ? 0 : 1;
-}
+} // namespace psx::test

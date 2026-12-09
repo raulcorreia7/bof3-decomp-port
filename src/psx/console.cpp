@@ -46,7 +46,12 @@ constexpr int kVSyncDefaultCh = 4;
 
 constexpr int kBaseHBlankLine = 0x20;
 constexpr int kHBlankStep = 0x10;
-constexpr int kMaxHBlankLine = 0xC0;
+constexpr int kMaxIdleHBlankLine = 0xC0;
+// PSX-SPX GPU Video Timings: 3413 GPU cycles/HBlank (263 lines) NTSC, 3406 (314 lines) PAL.
+constexpr std::uint64_t kNtscGpuCyclesPerHBlank = 3413ULL;
+constexpr std::uint64_t kPalGpuCyclesPerHBlank = 3406ULL;
+constexpr int kNtscMaxHBlankLine = 262;
+constexpr int kPalMaxHBlankLine = 313;
 
 bool IsDue(std::uint32_t deadline_us, std::uint32_t now_us)
 {
@@ -90,6 +95,7 @@ void EventKernel::Reset()
 void EventKernel::ResetVSyncState()
 {
     m_vsync_count = 0;
+    m_gpu_cycles_in_vblank = 0;
     m_pending_vblanks = 0;
     m_hblank_queries = 0;
     m_last_yield_mode = 0;
@@ -98,6 +104,7 @@ void EventKernel::ResetVSyncState()
 void EventKernel::ConsumeOneVBlank() noexcept
 {
     ++m_vsync_count;
+    m_gpu_cycles_in_vblank = 0;
     m_hblank_queries = 0;
     if (m_pending_vblanks > 0)
     {
@@ -105,11 +112,22 @@ void EventKernel::ConsumeOneVBlank() noexcept
     }
 }
 
+void EventKernel::NoteGpuCycles(std::uint32_t cycles) noexcept
+{
+    m_gpu_cycles_in_vblank += cycles;
+}
+
 int EventKernel::SyntheticHBlank() noexcept
 {
-    const int line = kBaseHBlankLine + (m_hblank_queries * kHBlankStep);
+    const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
+    const std::uint64_t per_line = pal ? kPalGpuCyclesPerHBlank : kNtscGpuCyclesPerHBlank;
+    const int max_line = pal ? kPalMaxHBlankLine : kNtscMaxHBlankLine;
+    const int poll_line =
+        std::min(kBaseHBlankLine + (m_hblank_queries * kHBlankStep), kMaxIdleHBlankLine);
     ++m_hblank_queries;
-    return std::min(line, kMaxHBlankLine);
+    const std::uint64_t gpu_lines = std::min<std::uint64_t>(m_gpu_cycles_in_vblank / per_line,
+                                                            static_cast<std::uint64_t>(max_line));
+    return std::min(poll_line + static_cast<int>(gpu_lines), max_line);
 }
 
 void EventKernel::SetPadBuffers(char* buf_a, int len_a, char* buf_b, int len_b) noexcept
@@ -753,6 +771,7 @@ struct PendingEventSnapshotPod
 struct EventKernelSnapshotPod
 {
     std::uint64_t count = 0;
+    std::uint64_t gpu_cycles_in_vblank = 0;
     std::int32_t pending_vblanks = 0;
     std::int32_t hblank_queries = 0;
     std::int32_t last_yield_mode = 0;
@@ -832,6 +851,7 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
 {
     EventKernelSnapshotPod pod{};
     pod.count = m_vsync_count;
+    pod.gpu_cycles_in_vblank = m_gpu_cycles_in_vblank;
     pod.pending_vblanks = static_cast<std::int32_t>(m_pending_vblanks);
     pod.hblank_queries = static_cast<std::int32_t>(m_hblank_queries);
     pod.last_yield_mode = static_cast<std::int32_t>(m_last_yield_mode);
@@ -882,6 +902,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     EventKernelSnapshotPod pod{};
     std::memcpy(&pod, data.data(), sizeof(pod));
     m_vsync_count = pod.count;
+    m_gpu_cycles_in_vblank = pod.gpu_cycles_in_vblank;
     m_pending_vblanks = static_cast<int>(pod.pending_vblanks);
     m_hblank_queries = static_cast<int>(pod.hblank_queries);
     m_last_yield_mode = static_cast<int>(pod.last_yield_mode);

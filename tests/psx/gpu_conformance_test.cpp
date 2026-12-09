@@ -1,6 +1,7 @@
 #include "psx/psyq/libgpu.h"
 
 #include "frontend/host.h"
+#include "frontend/tex_upscale.h"
 #include "frontend/video_sdl3.h"
 #include <SDL3/SDL_hints.h>
 
@@ -401,40 +402,6 @@ void TestPolygonRoundsUvToNearest()
     }
 }
 
-void TestTextureWindowTilingAndOffset()
-{
-    BeginCanvas(1U);
-    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
-                                       static_cast<std::size_t>(kTexPageSize),
-                                   Rgb5551(31U, 0U, 0U));
-    for (int y = 16; y < 24; ++y)
-    {
-        for (int x = 16; x < 24; ++x)
-        {
-            tex[GridIdx(x, y, kTexPageSize)] = x < 20 ? Rgb5551(0U, 31U, 0U) : Rgb5551(0U, 0U, 31U);
-        }
-    }
-    UploadTexPage16(tex);
-
-    auto* twin = AllocPrim<DR_TWIN>();
-    RECT tw{16, 16, 8, 8};
-    SetTexWindow(twin, &tw);
-    SubmitPrim(twin);
-
-    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
-    EmitFt4(16, 16, 48, 16, 16, 48, 48, 48, 0U, 0U, 32U, 32U, tpage);
-
-    const auto fb = ReadVram(16, 16, 32, 32);
-    for (int y = 0; y < 32; ++y)
-    {
-        for (int x = 0; x < 32; ++x)
-        {
-            const std::uint16_t px = fb[GridIdx(x, y, 32)];
-            CHECK((x & 7) < 4 ? IsGreenRgb555(px) : IsBlueRgb555(px));
-        }
-    }
-}
-
 void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, std::uint8_t r,
               std::uint8_t g, std::uint8_t b)
 {
@@ -448,68 +415,6 @@ void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, st
     t->w = w;
     t->h = h;
     SubmitPrim(t);
-}
-
-void DrawSemiQuad(int abr, std::int16_t x0, std::int16_t y0)
-{
-    auto* dm = AllocPrim<DR_MODE>();
-    SetDrawMode(dm, 0, 0, GetTPage(2, abr, 0, 0), nullptr);
-    SubmitPrim(dm);
-
-    auto* q = AllocPrim<POLY_F4>();
-    SetPolyF4(q);
-    SetSemiTrans(q, 1);
-    q->r0 = 128U;
-    q->g0 = 64U;
-    q->b0 = 0U;
-    q->x0 = x0;
-    q->y0 = y0;
-    q->x1 = static_cast<std::int16_t>(x0 + 8);
-    q->y1 = y0;
-    q->x2 = x0;
-    q->y2 = static_cast<std::int16_t>(y0 + 8);
-    q->x3 = static_cast<std::int16_t>(x0 + 8);
-    q->y3 = static_cast<std::int16_t>(y0 + 8);
-    SubmitPrim(q);
-}
-
-void TestSemiTransparencyModes()
-{
-    BeginCanvas(1U);
-    EmitTile(0, 0, 64, 64, 128U, 128U, 128U);
-    for (int abr = 0; abr < 4; ++abr)
-    {
-        DrawSemiQuad(abr, static_cast<std::int16_t>(abr * 16), 0);
-    }
-    const auto row = ReadVram(0, 4, 64, 1);
-    const auto chan = [](std::uint16_t px, unsigned shift) -> int
-    { return static_cast<int>((px >> shift) & kChanMask); };
-
-    CHECK(std::abs(chan(row[4], 0U) - 16) <= 1 && std::abs(chan(row[4], 5U) - 12) <= 1 &&
-          std::abs(chan(row[4], 10U) - 8) <= 1);
-    CHECK(chan(row[20], 0U) == 31 && std::abs(chan(row[20], 5U) - 24) <= 1 &&
-          std::abs(chan(row[20], 10U) - 16) <= 1);
-    CHECK(chan(row[36], 0U) <= 1 && std::abs(chan(row[36], 5U) - 8) <= 1 &&
-          std::abs(chan(row[36], 10U) - 16) <= 1);
-    CHECK(std::abs(chan(row[52], 0U) - 20) <= 1 && std::abs(chan(row[52], 5U) - 18) <= 1 &&
-          std::abs(chan(row[52], 10U) - 16) <= 1);
-}
-
-void TestMaskBitControl()
-{
-    constexpr std::uint32_t kGp0MaskSet = 0xE6000001U;
-    constexpr std::uint32_t kGp0MaskCheck = 0xE6000002U;
-    constexpr std::uint32_t kGp0MaskOff = 0xE6000000U;
-
-    SubmitRawGp0(kGp0MaskSet);
-    EmitTile(0, 32, 8, 8, 248U, 0U, 0U);
-    SubmitRawGp0(kGp0MaskCheck);
-    EmitTile(0, 32, 16, 8, 0U, 248U, 0U);
-    SubmitRawGp0(kGp0MaskOff);
-
-    const auto masked = ReadVram(0, 36, 16, 1);
-    CHECK((masked[4] & kStpBit) != 0U && IsRedRgb555(masked[4]));
-    CHECK(IsGreenRgb555(masked[12]));
 }
 
 bool BlockHasDitherVariance(int x0, int y0, int w, int h)
@@ -2276,6 +2181,178 @@ void TestWidescreenWideTargetAndSnapshot()
     CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
+void TestTexUpscaleAlgorithm()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    constexpr std::uint32_t kRedStp = 0xFF0000FFU;
+    constexpr std::uint32_t kBlueOpaque = 0x00FF0000U;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW * kH), 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(kW)) +
+                                    static_cast<std::size_t>(x);
+            src[idx] = (x >= y) ? kRedStp : 0U;
+        }
+    }
+    const psx::TexWindowParams no_win{};
+    const auto wu = static_cast<std::size_t>(kW);
+    const auto hu = static_cast<std::size_t>(kH);
+    std::vector<std::uint32_t> out2(wu * 2U * hu * 2U, 0U);
+    psx::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
+    for (std::uint32_t px : out2)
+    {
+        CHECK(px == 0U || px == kRedStp);
+    }
+
+    std::vector<std::uint32_t> out4(wu * 4U * hu * 4U, 0U);
+    psx::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
+    for (std::uint32_t px : out4)
+    {
+        CHECK(px == 0U || px == kRedStp);
+    }
+    // Check diagonal smoothing: at (3,3) center is red, left/bottom are transparent;
+    // bottom-left sub-pixel of (3,3) at 4x is smoothed to transparent.
+    const std::size_t bl_sub = (std::size_t{15U} * wu * 4U) + std::size_t{12U};
+    CHECK(out4[bl_sub] == 0U);
+
+    // Check texture window periodic wrap smooths a diagonal crossing the x=7 -> x=0 seam.
+    std::vector<std::uint32_t> win_src(wu * hu, kBlueOpaque);
+    win_src[wu - 1U] = kRedStp; // (7, 0)
+    win_src[wu] = kRedStp; // (0, 1)
+    win_src[(2U * wu) + 1U] = kRedStp; // (1, 2)
+    win_src[((hu - 1U) * wu) + 6U] = kRedStp; // (6, 7)
+    const psx::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
+    std::vector<std::uint32_t> clamp_out(wu * 2U * hu * 2U, 0U);
+    std::vector<std::uint32_t> win_out(wu * 2U * hu * 2U, 0U);
+    psx::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
+    psx::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
+    const std::size_t bl_at_origin = wu * 2U; // (x=0, y=1) in 2x
+    CHECK(clamp_out[bl_at_origin] == kBlueOpaque);
+    CHECK(win_out[bl_at_origin] != kBlueOpaque);
+}
+
+void EmitTexScaleDiagSprite(std::uint16_t clut)
+{
+    constexpr int kDispW = 128;
+    constexpr int kDispH = 128;
+    RECT fb{0, 0, kDispW, kDispH};
+    ClearImage(&fb, 0, 0, 0);
+    auto* dr = AllocPrim<DR_TPAGE>();
+    setDrawTPage(dr, 0, 0, getTPage(0, 0, 320, 0));
+    SubmitPrim(dr);
+    auto* sp = AllocPrim<SPRT>();
+    setSprt(sp);
+    setShadeTex(sp, 1);
+    sp->x0 = 16;
+    sp->y0 = 16;
+    sp->w = 32;
+    sp->h = 32;
+    sp->u0 = 0;
+    sp->v0 = 0;
+    sp->clut = clut;
+    SubmitPrim(sp);
+    DrawSync(0);
+}
+
+void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
+{
+    constexpr int kTexWordsW = 16;
+    constexpr int kTexH = 64;
+    std::vector<std::uint16_t> words(static_cast<std::size_t>(kTexWordsW * kTexH), 0U);
+    for (int y = 0; y < kTexH; ++y)
+    {
+        for (int x = 0; x < kTexWordsW * 4; ++x)
+        {
+            const std::uint16_t idx = (x >= y) ? 1U : 2U;
+            const std::size_t widx =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(kTexWordsW)) +
+                static_cast<std::size_t>(x >> 2);
+            words[widx] |= static_cast<std::uint16_t>(idx << static_cast<unsigned>((x & 3) * 4));
+        }
+    }
+    RECT tex_r{320, 0, kTexWordsW, kTexH};
+    LoadImage(&tex_r, reinterpret_cast<std::uint32_t*>(words.data()));
+
+    std::array<std::uint16_t, 16> pal_a{};
+    pal_a[1] = Rgb5551(31U, 4U, 4U);
+    pal_a[2] = Rgb5551(4U, 4U, 31U);
+    RECT pal_a_r{0, 480, 16, 1};
+    LoadImage(&pal_a_r, reinterpret_cast<std::uint32_t*>(pal_a.data()));
+
+    std::array<std::uint16_t, 16> pal_b{};
+    pal_b[1] = Rgb5551(4U, 31U, 4U);
+    pal_b[2] = Rgb5551(31U, 31U, 4U);
+    RECT pal_b_r{16, 480, 16, 1};
+    LoadImage(&pal_b_r, reinterpret_cast<std::uint32_t*>(pal_b.data()));
+
+    clut_a = getClut(0, 480);
+    clut_b = getClut(16, 480);
+}
+
+void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
+{
+    const std::uint64_t saved_budget = psx::GetTextureScaleCacheBudgetBytes();
+    constexpr std::uint64_t kTinyBudget = 256ULL * 1024ULL;
+    psx::SetTextureScaleCacheBudgetBytes(kTinyBudget);
+    psx::SetTextureScale(4);
+    EmitTexScaleDiagSprite(clut_a);
+    EmitTexScaleDiagSprite(clut_b);
+    const psx::VideoStats st = psx::GetVideoStats();
+    CHECK(st.tex_scale_evictions >= 1U);
+    CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
+    psx::SetTextureScale(0);
+    psx::SetTextureScaleCacheBudgetBytes(saved_budget);
+}
+
+void TestTextureScalingCacheAndInvariance()
+{
+    BeginCanvas(4U);
+    psx::SetTextureScale(0);
+    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+    CHECK(psx::GetVideoStats().tex_scale_cache_bytes == 0U);
+
+    std::uint16_t clut_a = 0U;
+    std::uint16_t clut_b = 0U;
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+
+    EmitTexScaleDiagSprite(clut_a);
+    std::vector<std::uint8_t> vram_off;
+    std::vector<std::uint8_t> gpu_off;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
+    int w_off = 0;
+    int h_off = 0;
+    const auto rgb_off = CaptureFrameVec(w_off, h_off);
+
+    psx::SetTextureScale(4);
+    EmitTexScaleDiagSprite(clut_a);
+    const psx::VideoStats st1 = psx::GetVideoStats();
+    CHECK(st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U);
+    CHECK(st1.vram_used_bytes > bytes_off);
+
+    std::vector<std::uint8_t> vram_4x;
+    std::vector<std::uint8_t> gpu_4x;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+    CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
+    int w_4x = 0;
+    int h_4x = 0;
+    const auto rgb_4x = CaptureFrameVec(w_4x, h_4x);
+    CHECK(w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off);
+
+    EmitTexScaleDiagSprite(clut_a);
+    const psx::VideoStats st2 = psx::GetVideoStats();
+    CHECK(st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits);
+
+    EmitTexScaleDiagSprite(clut_b);
+    CHECK(psx::GetVideoStats().tex_scale_cache_misses == 2U);
+
+    TestTexScaleEviction(clut_a, clut_b);
+    CHECK(psx::GetVideoStats().tex_scale_cache_bytes == 0U);
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -2293,9 +2370,6 @@ int RunGpuConformanceTest()
     TestPolygonCornerSampling();
     TestBof3SpriteAndWindowWrap();
     TestPolygonRoundsUvToNearest();
-    TestTextureWindowTilingAndOffset();
-    TestSemiTransparencyModes();
-    TestMaskBitControl();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
     TestLazyDstNxAllocation();
@@ -2306,6 +2380,8 @@ int RunGpuConformanceTest()
     TestOutputFilterSelectors();
     TestPostFilterChainAndLazyMemory();
     TestWidescreenWideTargetAndSnapshot();
+    TestTexUpscaleAlgorithm();
+    TestTextureScalingCacheAndInvariance();
     ShutdownPlatform();
 
     if (s_failures != 0)

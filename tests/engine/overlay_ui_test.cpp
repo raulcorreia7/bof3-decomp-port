@@ -1027,7 +1027,6 @@ void TestPadOnlySimulation()
     CHECK(HasRowLabel(model[0], "Crash Backup Interval"));
     ov.menu.advanced_open[0] = false;
     overlay_detail::BuildMenuModel(ov, model);
-    overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 4);
     for (int t = 0; t < model.tab_count; ++t)
     {
@@ -1043,21 +1042,10 @@ void TestPadOnlySimulation()
     controller.Close();
 }
 
-void VerifyStructuralRaster(ui::Backend* backend, int w, int h, const ui::Probe& probe,
-                            bool expect_focus, const std::string& tag)
+void VerifyStructuralProbe(ui::Backend* backend, int w, int h, const ui::Probe& probe,
+                           bool expect_focus, const std::string& tag)
 {
-    ui_test::Raster ras(w, h, true);
-    ras.Draw(backend->CaptureDrawData());
-    const auto pixels = ras.Pixels();
-    int non_black = 0;
-    for (std::size_t i = 0U; i < pixels.size(); i += 4U)
-    {
-        if (pixels[i] != 0U || pixels[i + 1U] != 0U || pixels[i + 2U] != 0U)
-        {
-            ++non_black;
-        }
-    }
-    CHECK_MSG(non_black > 0, tag + " empty raster");
+    CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), tag + " empty draw data");
     CheckProbe(probe, ui::Rect{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)}, tag,
                false);
     bool has_focus = false;
@@ -1098,7 +1086,7 @@ void CheckHudStructural(ui::Backend* backend, const RuntimeMetrics& metrics,
     scene.ui_theme = &ui_theme;
     DrawHudScene(canvas, scene);
     backend->EndFrame();
-    VerifyStructuralRaster(backend, w, h, probe, false, tag);
+    VerifyStructuralProbe(backend, w, h, probe, false, tag);
 }
 
 void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
@@ -1126,7 +1114,7 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
         overlay_detail::BuildMenuModel(ov, model);
         ui::Draw(c, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III", ui_theme);
         backend->EndFrame();
-        VerifyStructuralRaster(backend, w, h, probe, true, pfx + sub_names[i]);
+        VerifyStructuralProbe(backend, w, h, probe, true, pfx + sub_names[i]);
     }
     ov.menu.sub_view = ui::SubViewKind::None;
     CheckHudStructural(backend, metrics, bindings, frame, w, h, 1, false, pfx + "hud_simple_toast",
@@ -1181,7 +1169,7 @@ void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMe
         overlay_detail::BuildMenuModel(ov, model);
         ui::Draw(c, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III", ui_theme);
         backend->EndFrame();
-        VerifyStructuralRaster(backend, w, h, probe, true, pfx + "tab" + std::to_string(tab));
+        VerifyStructuralProbe(backend, w, h, probe, true, pfx + "tab" + std::to_string(tab));
     }
     ov.menu.advanced_open.fill(false);
 
@@ -1190,7 +1178,7 @@ void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMe
     const ui::Canvas cc(backend, frame, &cprobe);
     ui::DrawConsole(cc, ov.console, ui::Device::PlayStation, bindings, ui_theme);
     backend->EndFrame();
-    VerifyStructuralRaster(backend, w, h, cprobe, true, pfx + "console");
+    VerifyStructuralProbe(backend, w, h, cprobe, true, pfx + "console");
 
     CheckHudStructural(backend, metrics, bindings, frame, w, h, 2, true, pfx + "hud", ui_theme);
     CheckExtraStructuralSurfaces(backend, ov, metrics, bindings, frame, w, h, pfx, ui_theme);

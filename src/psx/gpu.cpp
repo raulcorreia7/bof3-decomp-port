@@ -1,6 +1,7 @@
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
+#include "psx/vsync.h"
 
 #include "gpu_tag.h"
 
@@ -106,6 +107,19 @@ constexpr int kResetModeAlt = 5;
 constexpr int kMaxDrawLoadWords = 12;
 constexpr int kDrawLoadHeaderWords = 4;
 constexpr std::uint32_t kGp0LoadImage = 0xA0000000U;
+constexpr std::uint32_t kGpuPrimSetupCycles = 40U;
+constexpr std::uint32_t kGpuPrimWordCycles = 16U;
+constexpr std::uint32_t kGpuNopCycles = 4U;
+constexpr std::uint32_t kGpuStateOpCycles = 8U;
+constexpr std::uint8_t kOpSemiTransBit = 0x02U;
+constexpr std::uint32_t kFillRectWords = 3U;
+constexpr std::uint32_t kVramCopyWords = 4U;
+constexpr std::size_t kVramCopySizeWord = 3U;
+
+std::uint32_t RectPixels(int w, int h) noexcept
+{
+    return static_cast<std::uint32_t>(std::max(0, w) * std::max(0, h));
+}
 
 struct PendingStoreRange
 {
@@ -320,15 +334,16 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
     if (code >= kOpPrimMin && code < kOpPrimMax)
     {
         const int consumed = video.PushPrim(words, static_cast<int>(remaining));
-        return consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
+        const std::uint32_t n = consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
+        psx::NoteGpuCycles((kGpuPrimSetupCycles + (n * kGpuPrimWordCycles)) *
+                           ((code & kOpSemiTransBit) != 0U ? 2U : 1U));
+        return n;
     }
     if (code == kOpNop || code == kOpClearCache)
     {
+        psx::NoteGpuCycles(kGpuNopCycles);
         return 1U;
     }
-    constexpr std::uint32_t kFillRectWords = 3U;
-    constexpr std::uint32_t kVramCopyWords = 4U;
-    constexpr std::size_t kVramCopySizeWord = 3U;
     if (code == kOpFillRect && remaining >= kFillRectWords)
     {
         const psx::VideoRect rect{
@@ -336,6 +351,7 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
+        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) / 2U);
         video.ClearImage(rect, static_cast<std::uint8_t>(op & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorGreenShift) & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorBlueShift) & kByteMask));
@@ -348,11 +364,12 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[kVramCopySizeWord] & kHalfMask),
             static_cast<std::int16_t>((words[kVramCopySizeWord] >> kCoordHighShift) & kHalfMask)};
-        const auto dst_x = static_cast<unsigned int>(words[2] & kHalfMask);
-        const auto dst_y = static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask);
-        video.MoveImage(rect, dst_x, dst_y);
+        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) * 2U);
+        video.MoveImage(rect, static_cast<unsigned int>(words[2] & kHalfMask),
+                        static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
         return kVramCopyWords;
     }
+    psx::NoteGpuCycles(kGpuStateOpCycles);
     return DispatchGp0StateOp(video, code, op);
 }
 
@@ -525,6 +542,9 @@ extern "C"
         clamped.h = static_cast<std::int16_t>(std::clamp<int>(clamped.h, 0, kVramHeight - 1));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            psx::NoteGpuCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
+                                                          std::max<int>(0, clamped.h)) /
+                               2U);
             video->ClearImage(ToVideoRect(clamped), r, g, b);
         }
         return 0;
@@ -548,6 +568,8 @@ extern "C"
             {
                 SyncPendingStores();
             }
+            psx::NoteGpuCycles(
+                static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->LoadImage(ToVideoRect(*rect), p);
         }
         return 0;
@@ -566,6 +588,8 @@ extern "C"
             {
                 SyncPendingStores();
             }
+            psx::NoteGpuCycles(
+                static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->StoreImage(ToVideoRect(*rect), p);
             s_pending_stores[s_pending_store_count++] = {reinterpret_cast<const std::uint8_t*>(p),
                                                          TransferBytes(*rect)};
@@ -585,6 +609,7 @@ extern "C"
         }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            psx::NoteGpuCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
             video->MoveImage(ToVideoRect(*rect), static_cast<unsigned int>(x),
                              static_cast<unsigned int>(y));
         }
@@ -806,51 +831,52 @@ extern "C"
         return GetTPage(tp, abr, x, y);
     }
 
-    std::uint16_t LoadClut(std::uint32_t* clut, int x, int y)
+    static std::uint16_t LoadClutImpl(std::uint32_t* clut, int x, int y, std::int16_t w)
     {
-        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kClut256Width, 1};
+        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), w, 1};
         LoadImage(&rect, clut);
         return GetClut(x, y);
+    }
+
+    static void SetDraw2(void* p, std::uint32_t w0, std::uint32_t w1)
+    {
+        GpuSetLen(p, 2);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = w0;
+        code[1] = w1;
+    }
+
+    std::uint16_t LoadClut(std::uint32_t* clut, int x, int y)
+    {
+        return LoadClutImpl(clut, x, y, kClut256Width);
     }
 
     std::uint16_t LoadClut2(std::uint32_t* clut, int x, int y)
     {
-        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kClut16Width, 1};
-        LoadImage(&rect, clut);
-        return GetClut(x, y);
+        return LoadClutImpl(clut, x, y, kClut16Width);
     }
 
     void SetDrawMode(DR_MODE* p, int dfe, int dtd, int tpage, RECT* tw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = DrawModeWord(dfe, dtd, tpage);
-        code[1] = TexWindowWord(tw);
+        SetDraw2(p, DrawModeWord(dfe, dtd, tpage), TexWindowWord(tw));
     }
 
     void SetTexWindow(DR_TWIN* p, RECT* tw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = TexWindowWord(tw);
-        code[1] = 0;
+        SetDraw2(p, TexWindowWord(tw), 0);
     }
 
     void SetDrawArea(DR_AREA* p, RECT* r)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
-        code[1] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
-                                kAreaCoordMask, kAreaYShift);
+        SetDraw2(p, CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift),
+                 CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
+                               kAreaCoordMask, kAreaYShift));
     }
 
     void SetDrawOffset(DR_OFFSET* p, std::uint16_t* ofs)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
-        code[1] = 0;
+        SetDraw2(p, CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift),
+                 0);
     }
 
     void SetDrawMove(DR_MOVE* p, RECT* rect, int x, int y)
@@ -887,10 +913,7 @@ extern "C"
 
     void SetDrawStp(DR_STP* p, int pbw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
-        code[1] = 0;
+        SetDraw2(p, kGp0MaskBit | (pbw != 0 ? 1U : 0U), 0);
     }
 }
 // NOLINTEND(readability-identifier-naming)

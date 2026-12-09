@@ -357,36 +357,61 @@ void CDiskCardStore::SetCardName(int port, std::string_view name)
     const std::filesystem::path leaf = std::filesystem::path(name).filename();
     const std::string fallback = port == 0 ? "card1.mcr" : "card2.mcr";
     m_card_names[static_cast<std::size_t>(port)] = leaf.empty() ? fallback : leaf.generic_string();
+    m_card_paths[static_cast<std::size_t>(port)].clear();
+}
+
+void CDiskCardStore::SetCardPath(int port, std::filesystem::path path)
+{
+    if (port >= 0 && port < kMemCardPortCount)
+    {
+        m_card_paths[static_cast<std::size_t>(port)] = std::move(path);
+    }
 }
 
 std::filesystem::path CDiskCardStore::CardPath(int port) const
 {
     const auto idx = static_cast<std::size_t>(port == 0 ? 0 : 1);
+    if (!m_card_paths[idx].empty())
+    {
+        return m_card_paths[idx].is_absolute() || m_save_dir.empty()
+                   ? m_card_paths[idx]
+                   : m_save_dir / m_card_paths[idx];
+    }
     return m_save_dir / m_card_names[idx];
 }
 
 void CDiskCardStore::EnsureReady()
 {
-    if (m_save_dir.empty())
-    {
-        return;
-    }
     std::error_code ec;
-    std::filesystem::create_directories(m_save_dir, ec);
-    if (ec)
+    const auto mkdir = [&](const std::filesystem::path& dir)
     {
-        core::Log::Warn("memcard", R"(cannot create save directory "{}": {})", m_save_dir.string(),
-                        ec.message());
+        if (!dir.empty())
+        {
+            std::filesystem::create_directories(dir, ec);
+            if (ec)
+            {
+                core::Log::Warn("memcard", R"(cannot create save directory "{}": {})", dir.string(),
+                                ec.message());
+            }
+        }
+    };
+    mkdir(m_save_dir);
+    for (int port = 0; port < kMemCardPortCount; ++port)
+    {
+        if (!m_card_paths[static_cast<std::size_t>(port)].empty())
+        {
+            mkdir(CardPath(port).parent_path());
+        }
     }
 }
 
 CardReadStatus CDiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
 {
-    if (m_save_dir.empty())
+    const std::filesystem::path target = CardPath(port);
+    if (target.empty())
     {
         return CardReadStatus::Missing;
     }
-    const std::filesystem::path target = CardPath(port);
     std::error_code ec;
     if (!std::filesystem::exists(target, ec))
     {
@@ -404,11 +429,11 @@ CardReadStatus CDiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
 
 bool CDiskCardStore::Write(int port, std::span<const std::uint8_t> data)
 {
-    if (m_save_dir.empty())
+    const std::filesystem::path target = CardPath(port);
+    if (target.empty())
     {
         return true;
     }
-    const std::filesystem::path target = CardPath(port);
     std::string error;
     if (!core::WriteFileAtomic(target, data, &error))
     {
@@ -774,6 +799,20 @@ void MemoryCards::SetCardName(int port, std::string_view name)
     ReloadCard(port);
 }
 
+void MemoryCards::SetCardPath(int port, const std::filesystem::path& path)
+{
+    m_disk_store.SetCardPath(port, path);
+    if (m_store == nullptr && m_disk_store.Active())
+    {
+        m_store = &m_disk_store;
+    }
+    if (m_store == &m_disk_store)
+    {
+        m_disk_store.EnsureReady();
+    }
+    ReloadCard(port);
+}
+
 void MemoryCards::ReloadCard(int port)
 {
     if (port < 0 || port >= kPortCount)
@@ -1101,6 +1140,11 @@ void SetMemCardName(int port, std::string_view name)
         return;
     }
     ActiveConsole()->memcards.SetCardName(port, name);
+}
+
+void SetMemCardPath(int port, const std::filesystem::path& path)
+{
+    ActiveConsole()->memcards.SetCardPath(port, path);
 }
 
 void ReloadMemCard(int port)

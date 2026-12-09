@@ -31,18 +31,13 @@ ComputeVBlankDigests(std::uint64_t frame, std::span<const std::uint8_t> ram,
 {
     const auto hash_or_zero = [](std::span<const std::uint8_t> data) noexcept -> std::uint64_t
     { return data.empty() ? 0ULL : core::Fnv1a64(data); };
-    const std::span<const std::uint8_t> pcm_bytes =
-        audio_pcm.empty()
-            ? std::span<const std::uint8_t>{}
-            : std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(audio_pcm.data()),
-                                            audio_pcm.size_bytes());
     return VBlankDigests{
         .frame = frame,
         .ram = hash_or_zero(ram),
         .scratchpad = hash_or_zero(scratchpad),
         .vram = hash_or_zero(vram),
         .spu_ram = hash_or_zero(spu_ram),
-        .audio_pcm = core::Fnv1a64(pcm_bytes),
+        .audio_pcm = core::Fnv1a64Le16(audio_pcm),
     };
 }
 

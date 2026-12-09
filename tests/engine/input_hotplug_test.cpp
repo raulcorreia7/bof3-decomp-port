@@ -1,8 +1,5 @@
-#include "psx/pad_bits.h"
-
 #include "engine/input.h"
 #include "engine/input_sdl.h"
-#include "engine/keybindings.h"
 #include "frontend/host.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
@@ -11,7 +8,6 @@
 #include <SDL3/SDL_timer.h>
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 
@@ -25,7 +21,6 @@ constexpr int kFrames = 120;
 constexpr int kAttachFrame = 30;
 constexpr int kDetachFrame = 90;
 constexpr int kBurstCount = 2;
-constexpr float kSamplePollUs = 12.5F;
 constexpr std::uint64_t kFrameBudgetNs = 8'000'000U;
 constexpr std::uint64_t kNsPerUs = 1'000U;
 int s_failures = 0;
@@ -48,40 +43,6 @@ SDL_JoystickID AttachVirtualPad()
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = "Hotplug Test Pad";
     return SDL_AttachVirtualJoystick(&desc);
-}
-
-void TestFakeInputSeam()
-{
-    CFakeInput fake;
-    IInput& input = fake;
-    input.Install({});
-
-    PadDeviceState pad{};
-    pad.buttons[static_cast<std::size_t>(PadToken::South)] = true;
-    fake.SetConnectedGamepads(1);
-    fake.SetLastGamepadPollUs(kSamplePollUs);
-    fake.SetGamepadState(pad);
-
-    CHECK(input.ConnectedGamepadCount() == 1);
-    CHECK(input.LastGamepadPollUs() == kSamplePollUs);
-
-    fake.SuppressHeld(0U, pad);
-    CHECK((input.PollRouter().game_pad & psx::PadBit::kCross) == 0U);
-
-    fake.SetGamepadState(PadDeviceState{});
-    (void)input.PollRouter();
-    fake.SetGamepadState(pad);
-    CHECK((input.PollRouter().game_pad & psx::PadBit::kCross) != 0U);
-
-    input.SetLayer(InputLayer::Overlay);
-    CHECK((input.PollRouter().game_pad & psx::PadBit::kCross) == 0U);
-
-    input.SetLayer(InputLayer::Game);
-    fake.SetFocused(false);
-    CHECK((input.PollRouter().game_pad & psx::PadBit::kCross) == 0U);
-
-    input.Close();
-    CHECK(input.ConnectedGamepadCount() == 0);
 }
 
 void TestHotplugKeepsFramesWithinBudget()
@@ -176,7 +137,6 @@ void TestCoalescedAndPacedHotplug()
 
 int RunInputHotplugTest()
 {
-    TestFakeInputSeam();
     TestHotplugKeepsFramesWithinBudget();
     TestCoalescedAndPacedHotplug();
     SDL_Quit();
@@ -184,8 +144,3 @@ int RunInputHotplugTest()
 }
 
 } // namespace engine::test
-
-int main()
-{
-    return engine::test::RunInputHotplugTest();
-}

@@ -55,8 +55,12 @@ public:
     void SetSaveDir(std::filesystem::path save_dir) { m_save_dir = std::move(save_dir); }
 
     void SetCardName(int port, std::string_view name);
+    void SetCardPath(int port, std::filesystem::path path);
 
-    [[nodiscard]] bool Active() const noexcept { return !m_save_dir.empty(); }
+    [[nodiscard]] bool Active() const noexcept
+    {
+        return !m_save_dir.empty() || !m_card_paths[0].empty() || !m_card_paths[1].empty();
+    }
 
     [[nodiscard]] std::filesystem::path CardPath(int port) const;
 
@@ -67,6 +71,7 @@ public:
 private:
     std::filesystem::path m_save_dir;
     std::array<std::string, kMemCardPortCount> m_card_names{"card1.mcr", "card2.mcr"};
+    std::array<std::filesystem::path, kMemCardPortCount> m_card_paths{};
 };
 
 class CMemoryCardStore final : public ICardStore
@@ -100,6 +105,7 @@ public:
     void Configure(const std::filesystem::path& save_dir);
     void SetStore(ICardStore* store);
     void SetCardName(int port, std::string_view name);
+    void SetCardPath(int port, const std::filesystem::path& path);
     void ReloadCard(int port);
 
     void SetEventSink(IEventSink* sink) noexcept { m_event_sink = sink; }
@@ -202,6 +208,7 @@ void ConfigureMemCards(const std::filesystem::path& save_dir);
 void SetMemCardStore(ICardStore* store);
 
 void SetMemCardName(int port, std::string_view name);
+void SetMemCardPath(int port, const std::filesystem::path& path);
 
 void ReloadMemCard(int port);
 

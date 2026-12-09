@@ -81,7 +81,7 @@ deny path ^src/game/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)
 
 # GPU/host in frontend must not depend on engine, game, sim, or machine
 deny path ^src/frontend/gpu_sdl3 -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|pad_bits|snapshot|spu|vsync)
-deny path ^src/frontend/(audio_out|digest_log|host|gpu_sdl3|video_sdl3|ui2d_sdl3) -> ^src/(engine|game|sim|machine)/
+deny path ^src/frontend/(audio_out|digest_log|host|pad_input|gpu_sdl3|video_sdl3|ui2d_sdl3) -> ^src/(engine|game|sim|machine)/
 
 # engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)
 deny engine -> game
@@ -96,10 +96,11 @@ deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. 
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/machine/machine\.h$
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/psx/(audio|cd|disc|pad_bits|snapshot|vsync)\.h$
 
-# chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, or third_party
+# chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, third_party, or SDL3 directly
 deny chocolate -> engine
 deny chocolate -> sim
 deny chocolate -> third_party
+deny path ^src/(chocolate|machine|game|core|platform)/ -> ^SDL3/
 deny path ^src/chocolate/ -> ^src/frontend/ui2d_sdl3\.h$
 deny path ^src/chocolate/ -> ^src/core/(codec|rewind)\.h$
 deny path ^src/chocolate/ -> ^src/game/save_codec\.h$

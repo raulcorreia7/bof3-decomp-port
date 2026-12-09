@@ -11,6 +11,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -89,11 +91,15 @@ inline constexpr std::size_t kMaxIndices = (kMaxVertices / 4) * 6;
 inline constexpr std::size_t kMaxPendingStores = 16;
 inline constexpr std::uint32_t kReadbackAlign = 512U;
 inline constexpr std::size_t kMaxFramesInFlight = 2;
-inline constexpr double kNtscFps = 59.94;
+inline constexpr double kNtscFps = 59.826;
 inline constexpr double kPalFps = 50.0;
 inline constexpr double kMicrosPerSecond = 1000000.0;
 inline constexpr float kAspectFourThirds = 4.0F / 3.0F;
 inline constexpr float kBaseHorizRange = 256.0F;
+inline constexpr float kNtscActiveHorizRange = 280.0F;
+inline constexpr float kPalActiveHorizRange = 276.66F;
+inline constexpr float kNtscVisibleLines = 240.0F;
+inline constexpr float kPalVisibleLines = 288.0F;
 inline constexpr int kHorizRangeDivisor = 10;
 inline constexpr double kRefreshTolerance = 0.05;
 inline constexpr double kDefaultMonitorHz = 60.0;
@@ -159,6 +165,42 @@ inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Bicubic);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::SharpBilinear);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::FxaaCrt);
 inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+inline constexpr std::uint64_t kDefaultTexScaleCacheBudgetBytes = 64ULL * 1024ULL * 1024ULL;
+inline constexpr std::size_t kShadowTileRows = 32U;
+
+struct TexScaleKey
+{
+    std::uint64_t tex_hash = 0U;
+    std::uint64_t clut_hash = 0U;
+    std::uint32_t twin = kDefaultTwin;
+    std::uint16_t tex_w = 0U;
+    std::uint16_t tex_h = 0U;
+    std::uint8_t bpp = 0U;
+    std::uint8_t scale = 0U;
+
+    [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
+};
+
+struct TexScaleKeyHash
+{
+    [[nodiscard]] std::size_t operator()(const TexScaleKey& k) const noexcept;
+};
+
+struct TexScaleEntry
+{
+    GpuTextureHandle texture;
+    std::uint64_t bytes = 0U;
+    std::uint64_t last_used = 0U;
+};
+
+struct BatchTexRun
+{
+    std::uint32_t first_index = 0U;
+    std::uint32_t index_count = 0U;
+    SDL_GPUTexture* tex = nullptr;
+    SDL_Rect texel_rect{0, 0, 0, 0};
+    int scale = 0;
+};
 
 struct PostPassResource
 {
@@ -233,6 +275,10 @@ struct FragUbo
     std::uint32_t check_mask = 0;
     std::uint32_t flags = 0;
     std::uint32_t dither_scale = 1;
+    std::int32_t tex_origin_u = 0;
+    std::int32_t tex_origin_v = 0;
+    std::int32_t tex_width = 0;
+    std::int32_t tex_height = 0;
 };
 
 struct ClearUbo
@@ -286,6 +332,7 @@ struct GpuContext
     bool dither_force_on = false;
     bool color_24bit = false;
     int tex_3d_filter = 0;
+    int texture_scale = 0;
     bool flash_reduction = false;
     float frame_flash_peak = 0.0F;
     float flash_damp_alpha = 0.0F;
@@ -359,6 +406,7 @@ struct GpuContext
 
     bool disp_on = false;
     bool display_rgb24 = false;
+    bool display_pal = false;
     int disp_x = 0;
     int disp_y = 0;
     int disp_w = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
@@ -366,6 +414,7 @@ struct GpuContext
     int cur_disp_w = -1;
     int cur_disp_h = -1;
     int disp_horiz = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
+    int disp_v_lines = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
     int draw_offset_x = 0;
     int draw_offset_y = 0;
     int area_start_x = 0;
@@ -406,6 +455,24 @@ struct GpuContext
     std::uint64_t upload_cache_clock = 0U;
     std::uint64_t upload_total = 0U;
     std::uint64_t upload_skips = 0U;
+    std::array<std::uint64_t, gpu_detail::kShadowTileRows> shadow_valid_tiles{};
+    std::unordered_map<gpu_detail::TexScaleKey, gpu_detail::TexScaleEntry,
+                       gpu_detail::TexScaleKeyHash>
+        tex_scale_cache;
+    std::uint64_t tex_scale_cache_bytes = 0U;
+    std::uint64_t tex_scale_budget_bytes = gpu_detail::kDefaultTexScaleCacheBudgetBytes;
+    std::uint64_t tex_scale_clock = 0U;
+    std::uint64_t tex_scale_hits = 0U;
+    std::uint64_t tex_scale_misses = 0U;
+    std::uint64_t tex_scale_evictions = 0U;
+    double tex_scale_upload_us = 0.0;
+    gpu_detail::GpuTransferBufferHandle tex_scale_transfer;
+    Uint32 tex_scale_transfer_bytes = 0U;
+    Uint32 tex_scale_transfer_used = 0U;
+    bool tex_scale_transfer_cycle = true;
+    std::vector<std::uint32_t> tex_scale_src_scratch;
+    std::vector<std::uint32_t> tex_scale_dst_scratch;
+    std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
 
     psx::IOverlayHooks* overlay_hooks = nullptr;
 };
@@ -493,12 +560,23 @@ void ResetGpuState();
 void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
+void SetHostInitError(std::string_view message);
 
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);
+void InvalidateUploadCache(const SDL_Rect& dirty) noexcept;
+[[nodiscard]] bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
+void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void ClearUploadCache();
+void MarkShadowTilesValid(const SDL_Rect& rect) noexcept;
+void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
+[[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
+void ReleaseTexScaleCache();
+void ResetTexScaleTransferCursor() noexcept;
+void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
+[[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
 bool CreateBuffersAndTextures();
 bool EnsureDstNx();
 void ReleaseScaledTargets();
@@ -526,6 +604,8 @@ std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect);
 void EnsurePresentTexture(unsigned w, unsigned h);
+SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 SDL_GPUTexture* PrepareRgb24();
 void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);

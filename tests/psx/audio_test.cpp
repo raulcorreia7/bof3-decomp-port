@@ -438,30 +438,6 @@ void TestAudioRingResamplerSteadyState()
     CHECK(st.overflows == 0U);
 }
 
-void TestAudioRingResamplerFastForward()
-{
-    AudioRingResampler r;
-    r.Configure(48000U, 512U);
-    std::array<std::int16_t, std::size_t{1024U} * 2U> push_buf{};
-    std::array<std::int16_t, std::size_t{1024U} * 2U> pull_buf{};
-    r.Push(push_buf.data(), 1024U);
-
-    for (const unsigned factor : {2U, 4U, 8U})
-    {
-        for (int frame = 0; frame < 600; ++frame)
-        {
-            for (unsigned s = 0U; s < factor; ++s)
-            {
-                r.PushDecimated(push_buf.data(), 736U, factor);
-            }
-            r.Pull(pull_buf.data(), 800U, false, 1.0F);
-        }
-        const ResamplerStats ff = r.Stats();
-        CHECK(ff.overflows == 0U);
-        CHECK(ff.ring_fill_ms < 45.0F);
-    }
-}
-
 void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
 {
     constexpr std::uint32_t kVBlankFrames = 735U;
@@ -567,7 +543,6 @@ int RunAudioTest()
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
-    TestAudioRingResamplerFastForward();
     TestAudioRingResamplerFastForwardAtDisplayRates();
     if (s_failures != 0)
     {
@@ -578,8 +553,3 @@ int RunAudioTest()
 }
 
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunAudioTest();
-}

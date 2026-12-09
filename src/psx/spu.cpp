@@ -374,7 +374,7 @@ std::pair<std::int64_t, std::int32_t> ComputeEnvelopeStep(const RateParams& rate
         step = (step * level) >> kFractionBits;
         if (level > 0 && step == 0)
         {
-            step = -1;
+            step = rate.step < 0 ? -1 : 1;
         }
     }
     return {cycles, step};
@@ -729,7 +729,20 @@ void Spu::WriteReg(std::uint32_t reg_offset, std::uint16_t value)
 
 std::uint16_t Spu::ReadReg(std::uint32_t reg_offset) const
 {
-    if (reg_offset >= kSpuRegBytes || (reg_offset & 1U) != 0U)
+    if ((reg_offset & 1U) != 0U)
+    {
+        return 0U;
+    }
+    constexpr std::uint32_t kVoiceCurVolBase = 0x200U;
+    constexpr std::uint32_t kVoiceCurVolEnd = kVoiceCurVolBase + (kSpuNumVoices * 4U);
+    if (reg_offset >= kVoiceCurVolBase && reg_offset < kVoiceCurVolEnd)
+    {
+        const std::size_t voice = (reg_offset - kVoiceCurVolBase) >> 2U;
+        const std::int16_t cur =
+            (reg_offset & 2U) == 0U ? m_voices[voice].vol_l.current : m_voices[voice].vol_r.current;
+        return static_cast<std::uint16_t>(cur);
+    }
+    if (reg_offset >= kSpuRegBytes)
     {
         return 0U;
     }
@@ -877,16 +890,15 @@ void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
     const bool neg = (reg & kVolNegBit) != 0U;
     const int shift = (static_cast<int>(reg) >> 2) & kShiftMask5;
     const int bits = static_cast<int>(reg) & kStepMask2;
+    const bool dec_step = dec != neg;
     const RateParams rate{
         .exponential = exp,
         .decrease = dec,
         .shift = shift,
-        .step = dec ? (kDecBase + bits) : (kIncBase - bits),
+        .step = dec_step ? (kDecBase + bits) : (kIncBase - bits),
     };
-    const std::int32_t mag =
-        std::min<std::int32_t>(std::abs(static_cast<int>(sweep.current)), kLevelMax);
-    const auto [cycles, raw_step] = ComputeEnvelopeStep(rate, mag);
-    const std::int32_t signed_step = neg ? -raw_step : raw_step;
+    const std::int32_t mag = std::abs(static_cast<std::int32_t>(sweep.current));
+    const auto [cycles, signed_step] = ComputeEnvelopeStep(rate, mag);
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
     sweep.current =
@@ -985,8 +997,12 @@ std::int16_t Spu::StepNoise()
         const auto parity = static_cast<std::uint16_t>(
             ((u >> kTapA) ^ (u >> kTapB) ^ (u >> kTapC) ^ (u >> kTapD) ^ 1U) & 1U);
         m_noise_level = static_cast<std::int16_t>((u << 1U) | parity);
-        m_noise_timer =
-            std::max(0, m_noise_timer + static_cast<std::int32_t>(kNoiseTimerBase >> shift));
+        const auto period = static_cast<std::int32_t>(kNoiseTimerBase >> shift);
+        m_noise_timer += period;
+        if (m_noise_timer < 0)
+        {
+            m_noise_timer += period;
+        }
     }
     return m_noise_level;
 }
@@ -1227,12 +1243,17 @@ bool Spu::RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
     {
         StepEnvelopeSlow(voice);
     }
-    const std::uint32_t step =
-        (!SimpleVoice && ctx.use_pmon)
-            ? std::min((p.pitch * static_cast<std::uint32_t>(ctx.prev_voice_buf[i] + kPmonBias)) >>
-                           kFractionBits,
-                       kPitchMax)
-            : p.clamped_pitch;
+    const auto modulated_pitch = [](std::uint32_t raw_pitch, std::int16_t prev) noexcept
+    {
+        const std::int32_t factor = static_cast<std::int32_t>(prev) + kPmonBias;
+        const std::int32_t signed_pitch = static_cast<std::int16_t>(raw_pitch);
+        const auto wrapped =
+            static_cast<std::uint32_t>((signed_pitch * factor) >> kFractionBits) & kU16Mask;
+        return wrapped >= kPitchMax ? kPitchMax : wrapped;
+    };
+    const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
+                                   ? modulated_pitch(p.pitch, ctx.prev_voice_buf[i])
+                                   : p.clamped_pitch;
     v.counter += step;
     const std::int32_t vl_cur = StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
     const std::int32_t vr_cur = StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
@@ -1363,13 +1384,11 @@ void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& 
     WriteCapture(1U, cd_r);
     WriteCapture(2U, cap_v1);
     WriteCapture(kCaptureSlotV3, cap_v3);
-    const std::uint16_t prev_pos = m_capture_pos;
-    m_capture_pos = static_cast<std::uint16_t>((prev_pos + 2U) & kCaptureMask);
+    m_capture_pos = static_cast<std::uint16_t>((m_capture_pos + 2U) & kCaptureMask);
     ++m_ticks;
-    if (((prev_pos ^ m_capture_pos) & kCaptureHalfBit) != 0U)
-    {
-        SetRegRaw(kRegSpuStat, static_cast<std::uint16_t>(m_regs[kRegSpuStat] ^ kStatCaptureHalf));
-    }
+    const std::uint16_t half = (m_capture_pos & kCaptureHalfBit) != 0U ? kStatCaptureHalf : 0U;
+    SetRegRaw(kRegSpuStat,
+              static_cast<std::uint16_t>((m_regs[kRegSpuStat] & ~kStatCaptureHalf) | half));
 }
 
 void Spu::MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
@@ -1429,12 +1448,9 @@ void Spu::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r
     const std::uint32_t pmon_mask = mask32(kRegPmonLo, kRegPmonHi);
     const std::uint32_t noise_mask = mask32(kRegNonLo, kRegNonHi);
     const std::uint32_t rev_mask = mask32(kRegEonLo, kRegEonHi);
-    if ((noise_mask & m_active_mask) != 0U)
+    for (int i = 0; i < block; ++i)
     {
-        for (int i = 0; i < block; ++i)
-        {
-            noise_buf[static_cast<std::size_t>(i)] = StepNoise();
-        }
+        noise_buf[static_cast<std::size_t>(i)] = StepNoise();
     }
     std::uint32_t active = m_active_mask;
     std::size_t last_recorded = kSpuNumVoices;

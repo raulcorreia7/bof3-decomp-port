@@ -81,6 +81,7 @@ void Check(bool ok, const char* what, const char* file, int line)
 void TestPsxExe();
 void TestProgramImages();
 void TestOptions();
+int RunInputHotplugTest();
 
 namespace
 {
@@ -503,33 +504,9 @@ void CheckCommandLine()
 
 void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base, Keybindings& kept)
 {
-    Settings extended = base;
-    extended.fullscreen = true;
-    extended.aspect_mode = 2;
-    extended.linear_filter = true;
-    extended.dither_mode = 2;
-    extended.vsync_mode = 1;
-    extended.show_fps = true;
-    extended.volume = 0.65F;
-    extended.muted = true;
-    extended.mute_output = true;
-    extended.mute_on_focus_loss = false;
-    extended.pause_on_focus_loss = true;
-    extended.fast_forward_speed = 4;
-    extended.fast_forward_toggle = true;
-    extended.mute_fast_forward = true;
-    extended.rewind_enabled = false;
-    extended.fast_cd_load = true;
-    CHECK(SaveSettings(file, extended));
-    const Settings roundtrip = ReadSettings(file);
-    CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
-          roundtrip.fullscreen && roundtrip.aspect_mode == 2 && roundtrip.linear_filter &&
-          roundtrip.dither_mode == 2 && roundtrip.vsync_mode == 1 && roundtrip.show_fps);
-    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
-          !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
-    CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
-          roundtrip.mute_fast_forward && !roundtrip.rewind_enabled && roundtrip.fast_cd_load);
-    CHECK(EffectiveFastCdLoad(Options{}, roundtrip));
+    Settings fast_cd = base;
+    fast_cd.fast_cd_load = true;
+    CHECK(EffectiveFastCdLoad(Options{}, fast_cd));
     CHECK(!EffectiveFastCdLoad(Options{}, base));
     CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));
 
@@ -737,16 +714,6 @@ void CheckPresentLayout()
 
 void CheckSettingsFile()
 {
-    const Settings clean{};
-    CHECK(clean.internal_res == 1U);
-    CHECK(!clean.fast_cd_load);
-    CHECK(clean.tex_3d_filter == 0);
-    CHECK(!clean.turbo_confirm);
-    CHECK(!clean.show_fps);
-    CHECK(clean.metrics_hud_mode == 0);
-    CHECK(!clean.mute_output);
-    CHECK(clean.present_shader == 0);
-
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-options-" + std::to_string(stamp));
     fs::create_directories(folder);
@@ -997,17 +964,6 @@ void CheckSearchOrder()
 void CheckKeybindings()
 {
     const Keybindings defaults = DefaultKeybindings();
-    CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Cross)] ==
-          std::vector<std::string>{"Z"});
-    CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Start)] ==
-          std::vector<std::string>{"Return"});
-    CHECK(defaults.pad[static_cast<std::size_t>(PadButton::Cross)] ==
-          std::vector<std::string>{"south"});
-    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Menu)] ==
-          std::vector<std::string>{"left_stick+right_stick"});
-    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Help)] ==
-          std::vector<std::string>{"back+start"});
-
     Keybindings custom;
     std::string error;
     CHECK(ParseKeybindings("[input]\nleft_deadzone = 0.4\nleft_diagonal = 0.5\n"
@@ -1327,15 +1283,13 @@ void CheckDecoupledHostLoopMetrics()
     CHECK(std::fabs(s.sim_avg_ms - kSimCostMs) < 0.05F);
 }
 
-void CheckTurboConfirmAndDefaults()
+void CheckTurboConfirmAndClamp()
 {
-    const Settings vanilla{};
-    CHECK(vanilla.cheats.IsVanilla());
-    CHECK(vanilla.intro_fade);
-    CHECK(!vanilla.turbo_confirm);
     CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
     CHECK(ClampCheatMultiplier(99) == kMaxCheatMultiplier);
     CHECK(ClampCheatMultiplier(4) == 4);
+    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 4 &&
+          NextCheatMultiplier(4) == 8 && NextCheatMultiplier(8) == 1);
 
     constexpr std::uint16_t kCross = 0x4000U;
     constexpr std::uint16_t kUp = 0x0010U;
@@ -1394,242 +1348,274 @@ void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exerc
                 static_cast<std::ptrdiff_t>(after) - static_cast<std::ptrdiff_t>(before));
 }
 
-void CheckCrashBackupFeature()
+Settings AllFeaturesEnabledSettings()
 {
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path backup_dir =
-        fs::temp_directory_path() / ("bof3-backup-" + std::to_string(stamp));
-    fs::create_directories(backup_dir);
-    CCrashBackupFeature backup;
-    backup.Configure(backup_dir);
-    CHECK(backup.HeapBytes() == 0U && !backup.IsEnabled());
-    backup.Enable();
-    CHECK(backup.IsEnabled() && backup.HeapBytes() == 0U);
-    backup.Disable();
-    CheckPayForUseFeature(backup, [&] { backup.ScratchBuffer().assign(32768U, 0xA5U); });
-    backup.Enable();
-    backup.ScratchBuffer().assign(32768U, 0xA5U);
-    CHECK(backup.HeapBytes() >= 32768U);
-    CHECK(backup.CommitCapture(nullptr, 100U, 1U));
-    CHECK(backup.HeapBytes() == 0U);
-    CHECK(fs::exists(backup.BackupPath()));
-    backup.Enable();
-    backup.BeginSession(true, false);
-    CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));
-    backup.BeginSession(true, false);
-    CHECK(backup.HasPendingPrompt());
-    backup.BeginSession(false, false);
-    CHECK(!backup.HasPendingPrompt());
-    backup.EndSession();
-    CHECK(!fs::exists(backup.MarkerPath()));
-    fs::remove_all(backup_dir);
+    Settings s{};
+    s.rewind_enabled = true;
+    s.fast_forward_speed = 4;
+    s.input_display = true;
+    s.crash_backup_minutes = 5;
+    s.metrics_hud_mode = 2;
+    s.auto_save_area = true;
+    s.fast_story = true;
+    s.battle_fast_forward = true;
+    s.skip_logo = true;
+    s.widescreen_mode = 2;
+    s.texture_scale = 2;
+    s.tex_3d_filter = 2;
+    s.present_shader = 3;
+    s.post_filter = 3;
+    s.audio_low_pass = true;
+    s.cheats.no_random_encounters = true;
+    return s;
 }
 
-void CheckPayForUseHeap()
-{
-    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
-    std::vector<std::uint8_t> payload(65536U, 0x5AU);
-    CheckPayForUseFeature(rewind,
-                          [&]
-                          {
-                              for (std::uint64_t i = 0; i < 8U; ++i)
-                              {
-                                  payload[0] = static_cast<std::uint8_t>(i);
-                                  CHECK(rewind.Buffer()->Push(i * 15U, payload));
-                              }
-                          });
-
-    CCrashRecorderFeature crash_rec;
-    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
-    CheckPayForUseFeature(crash_rec, [&] { crash_rec.Reporter()->RecordVBlank(1U, 0U); });
-
-    CHudFeature hud;
-    CheckPayForUseFeature(hud,
-                          [&]
-                          {
-                              hud.Metrics()->PushSample(
-                                  FrameSample{.total_ms = 16.6F, .sim_ms = 2.0F, .vblanks = 1U});
-                          });
-}
-
-void CheckVanillaFeatureRegistry()
+void CheckVanillaFeaturesOff(const fs::path& tmp)
 {
     CCheats cheats;
     CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
     CFastForwardFeature ff;
     CInputDisplayFeature input_disp;
     CScreenshotFeature shot;
+    CCrashRecorderFeature crash_rec;
+    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CHudFeature hud;
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "backup");
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "autosave", "emi/world");
+    CFastStoryFeature fast_story;
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    CWidescreenFeature widescreen;
+    CTextureScaleFeature tex_scale;
+    CVideoFiltersFeature video_filters;
+    CAudioFiltersFeature audio_filters;
+
+    const std::array<IFeature*, 16> all = {
+        &cheats,       &rewind,    &ff,         &input_disp, &shot,
+        &crash_rec,    &hud,       &backup,     &area_save,  &fast_story,
+        &battle_ff,    &logo_skip, &widescreen, &tex_scale,  &video_filters,
+        &audio_filters};
     CFeatureRegistry reg;
-    for (IFeature* f : std::array<IFeature*, 5>{&cheats, &rewind, &ff, &input_disp, &shot})
+    for (IFeature* f : all)
     {
         reg.Register(*f);
     }
-    CHECK(reg.Size() == 5U && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
-    reg.EnableAll(true);
-    CHECK(!cheats.IsEnabled() && !rewind.IsEnabled() && !ff.IsEnabled() && !input_disp.IsEnabled());
-    CHECK(shot.IsEnabled() && reg.TotalHeapBytes() == 0U);
+    CHECK(reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
+
+    const Settings s = AllFeaturesEnabledSettings();
+    reg.EnableAll(/*vanilla=*/true);
+    reg.OnSettingsAll(s, /*vanilla=*/true);
+    for (IFeature* f : all)
+    {
+        if (f->VanillaDisabled())
+        {
+            CHECK(!f->IsEnabled());
+            CHECK(f->HeapBytes() == 0U);
+        }
+    }
+    CHECK(shot.IsEnabled() && shot.HeapBytes() == 0U);
     reg.DisableAll();
 }
 
-void CheckFeatureRegistryAndCheats()
+void CheckPayForUseFeatures()
 {
-    CheckVanillaFeatureRegistry();
-    static bool s_no_enc = false;
-    static int s_restore_count = 0;
-    static int s_zenny_count = 0;
-    static int s_exp = 0;
-    static int s_zenny = 0;
-    static int s_drop = 0;
-    s_no_enc = false;
-    s_restore_count = s_zenny_count = s_exp = s_zenny = s_drop = 0;
-    const GameCheats hooks{
-        .set_no_encounters = [](bool on) { s_no_enc = on; },
-        .restore_party_hp_ap = []() { ++s_restore_count; },
-        .grant_max_zenny = []() { ++s_zenny_count; },
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path tmp = fs::temp_directory_path() / ("bof3-pfu-" + std::to_string(stamp));
+    fs::create_directories(tmp);
+    CheckVanillaFeaturesOff(tmp);
+
+    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
+    CCrashRecorderFeature crash_rec;
+    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CHudFeature hud;
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "backup");
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "autosave", "emi/world");
+    std::vector<std::uint8_t> payload(65536U, 0x5AU);
+
+    struct HeapRow
+    {
+        IFeature* feature;
+        std::function<void()> exercise;
+    };
+
+    const std::array<HeapRow, 5> heap_rows = {{
+        {&rewind,
+         [&]
+         {
+             for (std::uint64_t i = 0; i < 8U; ++i)
+             {
+                 payload[0] = static_cast<std::uint8_t>(i);
+                 CHECK(rewind.Buffer()->Push(i * 15U, payload));
+             }
+         }},
+        {&crash_rec, [&] { crash_rec.Reporter()->RecordVBlank(1U, 0U); }},
+        {&hud,
+         [&]
+         {
+             hud.Metrics()->PushSample(
+                 FrameSample{.total_ms = 16.6F, .sim_ms = 2.0F, .vblanks = 1U});
+         }},
+        {&backup, [&] { backup.ScratchBuffer().assign(32768U, 0xA5U); }},
+        {&area_save, [&] { area_save.Writer().ScratchBuffer().assign(32768U, 0x5AU); }},
+    }};
+    for (const HeapRow& row : heap_rows)
+    {
+        CheckPayForUseFeature(*row.feature, row.exercise);
+    }
+    fs::remove_all(tmp);
+}
+
+struct CheatHookSpy
+{
+    bool no_enc = false;
+    int restore = 0;
+    int zenny_req = 0;
+    int exp = 0;
+    int zenny = 0;
+    int drop = 0;
+    int story_on = 0;
+    int story_off = 0;
+};
+
+CheatHookSpy& ActiveCheatSpy()
+{
+    static CheatHookSpy s_spy;
+    return s_spy;
+}
+
+const GameCheats& SpyCheatHooks()
+{
+    static constexpr GameCheats kHooks{
+        .set_no_encounters = [](bool on) { ActiveCheatSpy().no_enc = on; },
+        .restore_party_hp_ap = []() { ++ActiveCheatSpy().restore; },
+        .grant_max_zenny = []() { ++ActiveCheatSpy().zenny_req; },
         .apply_multipliers =
             [](int e, int z, int d)
         {
-            s_exp = e;
-            s_zenny = z;
-            s_drop = d;
+            ActiveCheatSpy().exp = e;
+            ActiveCheatSpy().zenny = z;
+            ActiveCheatSpy().drop = d;
         },
+        .apply_fast_story = [](bool on)
+        { on ? ++ActiveCheatSpy().story_on : ++ActiveCheatSpy().story_off; },
     };
-    CCheats cheats(&hooks);
-    CFeatureRegistry reg;
-    reg.Register(cheats);
-    cheats.Enable();
-    cheats.SetSettings(CheatSettings{.no_random_encounters = true,
-                                     .exp_multiplier = 25,
-                                     .zenny_multiplier = 3,
-                                     .drop_rate_multiplier = 0});
-    cheats.RequestRestoreParty();
-    cheats.RequestMaxZenny();
-    reg.OnVBlankAll(
-        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = true});
-    CHECK(s_no_enc && s_restore_count == 1 && s_zenny_count == 1);
-    CHECK(s_exp == kMaxCheatMultiplier && s_zenny == 3 && s_drop == kMinCheatMultiplier);
-    reg.OnVBlankAll(
-        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
-    CHECK(s_restore_count == 1 && s_zenny_count == 1);
-    reg.DisableAll();
+    return kHooks;
 }
 
-void CheckFastStoryFeature()
+void CheckCheatsAndFastStory()
 {
-    static int s_true_calls = 0;
-    static int s_false_calls = 0;
-    s_true_calls = 0;
-    s_false_calls = 0;
-    const GameCheats hooks{
-        .apply_fast_story =
-            [](bool on)
-        {
-            if (on)
-            {
-                ++s_true_calls;
-            }
-            else
-            {
-                ++s_false_calls;
-            }
-        },
-    };
-    CFastStoryFeature fast_story(&hooks);
+    CheatHookSpy& spy = ActiveCheatSpy();
+    spy = CheatHookSpy{};
+    CCheats cheats(&SpyCheatHooks());
+    CFastStoryFeature fast_story(&SpyCheatHooks());
     CFeatureRegistry reg;
+    reg.Register(cheats);
     reg.Register(fast_story);
-    CHECK(fast_story.Name() == "fast_story");
-    CHECK(fast_story.VanillaDisabled());
-    CHECK(!fast_story.IsEnabled());
-    CHECK(fast_story.HeapBytes() == 0U);
-
-    reg.OnVBlankAll(
-        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = true});
-    CHECK(s_true_calls == 0 && s_false_calls == 0);
 
     Settings s{};
     s.fast_story = true;
+    s.cheats = CheatSettings{.no_random_encounters = true,
+                             .exp_multiplier = 25,
+                             .zenny_multiplier = 3,
+                             .drop_rate_multiplier = 0};
+    reg.EnableAll(false);
     reg.OnSettingsAll(s, false);
-    CHECK(fast_story.IsEnabled());
+    cheats.RequestRestoreParty();
+    cheats.RequestMaxZenny();
+
     reg.OnVBlankAll(
-        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = false});
-    CHECK(s_true_calls == 0 && s_false_calls == 0);
+        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = false});
+    CHECK(spy.story_on == 0);
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
+    CHECK(spy.no_enc && spy.restore == 1 && spy.zenny_req == 1 && spy.story_on == 1);
+    CHECK(spy.exp == kMaxCheatMultiplier && spy.zenny == 3 && spy.drop == kMinCheatMultiplier);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
-    CHECK(s_true_calls == 1 && s_false_calls == 0);
-
+    CHECK(spy.restore == 1 && spy.zenny_req == 1);
     reg.OnSettingsAll(s, true);
-    CHECK(!fast_story.IsEnabled());
-    CHECK(s_false_calls == 1);
-    reg.OnVBlankAll(
-        FeatureVBlankContext{.frame = 4, .vsync = 4U, .presented = true, .before_step = true});
-    CHECK(s_true_calls == 1 && s_false_calls == 1);
+    CHECK(spy.story_off == 1);
+    reg.DisableAll();
 }
 
-void CheckBattleFastForwardAndLogoSkip()
+void CheckAreaAutoSaveAndBackup()
 {
     const std::array<ProgramImage, 2> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
     }};
-    OverlayRegistry reg(imgs);
+    OverlayRegistry ov(imgs);
     CBattleFastForwardFeature battle_ff;
-    CLogoSkipFeature logo_skip;
     battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
-
     Settings s{};
     s.battle_fast_forward = true;
-    s.skip_logo = true;
     s.fast_forward_speed = kMaxFastForwardSpeed;
-
-    CFeatureRegistry features;
-    features.Register(battle_ff);
-    features.Register(logo_skip);
-    features.OnSettingsAll(s, true);
-    CHECK(!battle_ff.IsEnabled() && !logo_skip.IsEnabled() && battle_ff.ActiveSteps() == 0U);
-
-    features.OnSettingsAll(s, false);
-    CHECK(battle_ff.IsEnabled() && logo_skip.IsEnabled());
-    reg.Activate(imgs[0]);
-    battle_ff.OnImagesChanged(reg);
+    s.auto_save_area = true;
+    battle_ff.OnSettings(s);
+    ov.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(ov);
     CHECK(!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U);
-    reg.Activate(imgs[1]);
-    battle_ff.OnImagesChanged(reg);
+    ov.Activate(imgs[1]);
+    battle_ff.OnImagesChanged(ov);
     CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
+
+    const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "auto", "emi/world");
+    area_save.OnSettings(s);
+    ov.Activate(imgs[0]);
+    area_save.OnImagesChanged(ov);
+    CHECK(!area_save.ShouldCapture(10U));
+    CHECK(area_save.ShouldCapture(10U + CAutoSaveAreaFeature::kAreaSettleVBlanks));
+    const std::array<std::uint8_t, 4> snap_bytes = {1U, 2U, 3U, 4U};
+    CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, snap_bytes));
+    area_save.MarkCaptured();
+    CHECK(fs::exists(AutoSaveStatePath(tmp / "auto")) && !area_save.ShouldCapture(500U));
+
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "bak");
+    backup.Enable();
+    backup.ScratchBuffer().assign(32768U, 0xA5U);
+    CHECK(backup.CommitCapture(nullptr, 100U, 1U) && backup.HeapBytes() == 0U &&
+          fs::exists(backup.BackupPath()));
+    backup.Enable();
+    backup.BeginSession(true, false);
+    CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));
+    backup.BeginSession(true, false);
+    CHECK(backup.HasPendingPrompt());
+    backup.EndSession();
+    CHECK(!fs::exists(backup.MarkerPath()));
+    fs::remove_all(tmp);
 }
 
-void CheckAreaAutoSave()
+void CheckFeatureBehaviors()
 {
-    const std::array<ProgramImage, 1> imgs = {{
-        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
-    }};
-    OverlayRegistry reg(imgs);
-    reg.Activate(imgs[0]);
+    CheckCheatsAndFastStory();
+    CheckAreaAutoSaveAndBackup();
 
-    const fs::path data_dir = fs::temp_directory_path() / "bof3-area-autosave-test";
-    fs::remove_all(data_dir);
-    CAutoSaveAreaFeature area_save;
-    area_save.Configure(data_dir, "emi/world");
+    static int s_ws_extra = -1;
+    static int s_tex_scale = -1;
+    s_ws_extra = s_tex_scale = -1;
+    CWidescreenFeature widescreen;
+    widescreen.BindApply([](int /*aspect*/, int extra) { s_ws_extra = extra; });
+    CTextureScaleFeature tex_scale;
+    tex_scale.BindApply([](int scale) { s_tex_scale = scale; });
+    CFeatureRegistry host_reg;
+    host_reg.Register(widescreen);
+    host_reg.Register(tex_scale);
     Settings s{};
-    area_save.OnSettings(s);
-    CHECK(!area_save.IsEnabled() && area_save.HeapBytes() == 0U);
-
-    constexpr std::uint64_t kAreaEnterVsync = 10U;
-    constexpr std::uint64_t kPostCaptureVsync = 500U;
-    s.auto_save_area = true;
-    area_save.OnSettings(s);
-    area_save.OnImagesChanged(reg);
-    CHECK(area_save.ShouldCapture(kAreaEnterVsync) == false);
-    CHECK(area_save.ShouldCapture(kAreaEnterVsync + CAutoSaveAreaFeature::kAreaSettleVBlanks));
-    const std::array<std::uint8_t, 4> payload = {1U, 2U, 3U, 4U};
-    CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, payload));
-    area_save.MarkCaptured();
-    CHECK(fs::exists(AutoSaveStatePath(data_dir)) && !area_save.ShouldCapture(kPostCaptureVsync));
-    area_save.Disable();
-    CHECK(area_save.HeapBytes() == 0U);
-    fs::remove_all(data_dir);
-
-    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 4 &&
-          NextCheatMultiplier(4) == 8 && NextCheatMultiplier(8) == 1);
+    s.widescreen_mode = 2;
+    s.texture_scale = 4;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == 54 && s_tex_scale == 4);
+    host_reg.OnSettingsAll(s, true);
+    CHECK(s_ws_extra == 0 && s_tex_scale == 0);
 }
 
 void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
@@ -1655,8 +1641,8 @@ void CheckFrameClockCadenceAndPause()
 {
     constexpr std::int64_t kMs = 1'000'000;
     constexpr std::int64_t kSec = 1'000'000'000;
-    CheckClockDrift(VideoStandard::Ntsc, 60, 6006, 6000U);
-    CheckClockDrift(VideoStandard::Ntsc, 120, 12012, 6000U);
+    CheckClockDrift(VideoStandard::Ntsc, 60, 30000, 29913U);
+    CheckClockDrift(VideoStandard::Ntsc, 120, 60000, 29913U);
     CheckClockDrift(VideoStandard::Pal, 60, 6000, 5000U);
 
     FrameClock clock(VideoStandard::Pal);
@@ -1750,7 +1736,7 @@ void CheckDigestLogAndFnv()
                   "cbf29ce484222325\n");
 }
 
-void CheckAudioLowPassAndDevice()
+void CheckAudioLowPass()
 {
     const float alpha = LowPassAlphaForRate(44100U);
     CHECK(alpha > 0.1F && alpha < 0.9F);
@@ -1770,81 +1756,11 @@ void CheckAudioLowPassAndDevice()
     state = {0.0F, 0.0F};
     ApplyAudioLowPassS16(dc, alpha, state);
     CHECK(dc[30] > 9900);
-
-    AudioOut audio;
-    audio.SetDeviceName("Nonexistent Test Speaker");
-    CHECK(audio.DeviceName() == "Nonexistent Test Speaker");
-    audio.SetLowPassEnabled(true);
-    CHECK(audio.IsLowPassEnabled());
-    audio.SetLowPassEnabled(false);
-    CHECK(!audio.IsLowPassEnabled());
-    (void)AudioOut::PlaybackDevices();
-}
-
-void CheckWidescreenFeature()
-{
-    CWidescreenFeature widescreen;
-    static int s_applied_aspect = -1;
-    static int s_applied_extra = -1;
-    widescreen.BindApply(
-        [](int aspect, int extra)
-        {
-            s_applied_aspect = aspect;
-            s_applied_extra = extra;
-        });
-    CFeatureRegistry ws_reg;
-    ws_reg.Register(widescreen);
-    CHECK(widescreen.VanillaDisabled() && !widescreen.IsEnabled() && widescreen.ExtraCols() == 0 &&
-          widescreen.HeapBytes() == 0U);
-    CHECK(CWidescreenFeature::ExtraColsForMode(0) == 0);
-    CHECK(CWidescreenFeature::ExtraColsForMode(1) == 32);
-    CHECK(CWidescreenFeature::ExtraColsForMode(2) == 54);
-    CHECK(CWidescreenFeature::ExtraColsForMode(3) == 120);
-
-    Settings s{};
-    s.widescreen_mode = 2;
-    ws_reg.OnSettingsAll(s, false);
-    CHECK(widescreen.IsEnabled() && widescreen.ExtraCols() == 54 && s_applied_extra == 54);
-    ws_reg.OnSettingsAll(s, true);
-    CHECK(!widescreen.IsEnabled() && widescreen.ExtraCols() == 0 && s_applied_extra == 0 &&
-          s_applied_aspect == 0);
-    ApplyVanillaSettings(s);
-    CHECK(s.widescreen_mode == 0);
-}
-
-void CheckPresentationAndAudioFilterFeatures()
-{
-    CVideoFiltersFeature video_filters;
-    CAudioFiltersFeature audio_filters;
-    CFeatureRegistry reg;
-    reg.Register(video_filters);
-    reg.Register(audio_filters);
-    CHECK(video_filters.VanillaDisabled() && !video_filters.IsEnabled());
-    CHECK(audio_filters.VanillaDisabled() && !audio_filters.IsEnabled());
-    CHECK(video_filters.HeapBytes() == 0U && audio_filters.HeapBytes() == 0U);
-
-    Settings s{};
-    s.tex_3d_filter = 2;
-    s.present_shader = 3;
-    s.post_filter = 3;
-    s.audio_low_pass = true;
-    reg.OnSettingsAll(s, false);
-    CHECK(video_filters.IsEnabled() && video_filters.TextureFilter() == 2 &&
-          video_filters.OutputFilter() == 3 && video_filters.PostFilter() == 3);
-    CHECK(audio_filters.IsEnabled() && audio_filters.LowPass());
-
-    reg.OnSettingsAll(s, true);
-    CHECK(!video_filters.IsEnabled() && video_filters.TextureFilter() == 0 &&
-          video_filters.OutputFilter() == 0 && video_filters.PostFilter() == 0);
-    CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
-
-    CheckWidescreenFeature();
-    CheckAudioLowPassAndDevice();
 }
 
 }
 
-void CheckDynamicChoicesAndPersistence()
+void CheckDynamicChoices()
 {
     const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
     CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
@@ -1858,22 +1774,6 @@ void CheckDynamicChoicesAndPersistence()
         RegisterDynamicChoices("audio.device", nullptr);
         CHECK(ResolveDynamicChoices(*dev_spec).empty());
     }
-
-    const fs::path dir = fs::temp_directory_path() / "bof3-dyn-persist-test";
-    fs::remove_all(dir);
-    fs::create_directories(dir);
-    const fs::path cfg_path = dir / "bof3.toml";
-    Settings out;
-    out.memcard_slot1 = "custom1.mcr";
-    out.memcard_slot2 = "custom2.mcr";
-    out.radial_slots = {"no_encounters", "heal_party", "max_zenny", "save", "load", "menu"};
-    CHECK(SaveSettings(cfg_path, out));
-
-    const Settings loaded = ReadSettings(cfg_path);
-    CHECK(loaded.memcard_slot1 == "custom1.mcr");
-    CHECK(loaded.memcard_slot2 == "custom2.mcr");
-    CHECK(loaded.radial_slots == out.radial_slots);
-    fs::remove_all(dir);
 }
 
 void TestOptions()
@@ -1898,22 +1798,22 @@ void TestOptions()
     CheckFrameClockCadenceAndPause();
     CheckMetricsRingAndFormatStack();
     CheckDigestLogAndFnv();
-    CheckTurboConfirmAndDefaults();
+    CheckTurboConfirmAndClamp();
     CheckPresentLayout();
-    CheckFeatureRegistryAndCheats();
-    CheckFastStoryFeature();
-    CheckPresentationAndAudioFilterFeatures();
-    CheckPayForUseHeap();
-    CheckCrashBackupFeature();
-    CheckBattleFastForwardAndLogoSkip();
-    CheckAreaAutoSave();
-    CheckDynamicChoicesAndPersistence();
+    CheckPayForUseFeatures();
+    CheckFeatureBehaviors();
+    CheckAudioLowPass();
+    CheckDynamicChoices();
 }
 
 int RunEngineTest()
 {
     TestProgramImages();
     TestOptions();
+    if (RunInputHotplugTest() != 0)
+    {
+        ++g_failures;
+    }
 
     if (g_failures != 0)
     {

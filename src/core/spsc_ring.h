@@ -24,7 +24,7 @@ public:
     SpscRing& operator=(SpscRing&&) = delete;
     ~SpscRing() = default;
 
-    [[nodiscard]] bool TryPush(const T& item) noexcept
+    template <typename U> [[nodiscard]] bool TryPush(U&& item) noexcept
     {
         const std::size_t write = m_write.load(std::memory_order_relaxed);
         const std::size_t next = (write + 1U) & kMask;
@@ -32,20 +32,7 @@ public:
         {
             return false;
         }
-        m_slots[write] = item;
-        m_write.store(next, std::memory_order_release);
-        return true;
-    }
-
-    [[nodiscard]] bool TryPush(T&& item) noexcept
-    {
-        const std::size_t write = m_write.load(std::memory_order_relaxed);
-        const std::size_t next = (write + 1U) & kMask;
-        if (next == m_read.load(std::memory_order_acquire))
-        {
-            return false;
-        }
-        m_slots[write] = std::move(item);
+        m_slots[write] = std::forward<U>(item);
         m_write.store(next, std::memory_order_release);
         return true;
     }

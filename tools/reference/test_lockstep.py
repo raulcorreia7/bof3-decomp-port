@@ -28,17 +28,19 @@ class LockstepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "digests.tsv"
             path.write_text(
-                "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n"
-                "1\t0000000000000001\t0000000000000002\t0000000000000003\t0000000000000004\t0000000000000005\n"
-                "2\t0000000000000011\t0000000000000012\t0000000000000013\t0000000000000014\t0000000000000015\n",
+                "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n"
+                "1\t0000000000000001\t0000000000000002\t0000000000000003\t0000000000000004\t0000000000000005\t0\n"
+                "2\t0000000000000011\t0000000000000012\t0000000000000013\t0000000000000014\t0000000000000015\t1\n",
                 encoding="utf-8",
             )
             rows = lockstep.parse_digest_log(path)
             self.assertEqual(len(rows), 2)
-            self.assertEqual(rows[0].vblank, 1)
-            self.assertEqual(rows[0].vram, "0000000000000003")
-            self.assertEqual(rows[1].vblank, 2)
-            self.assertEqual(rows[1].audio_pcm, "0000000000000015")
+            self.assertEqual(
+                (rows[0].vblank, rows[0].vram, rows[0].display), (1, "0000000000000003", False)
+            )
+            self.assertEqual(
+                (rows[1].vblank, rows[1].audio_pcm, rows[1].display), (2, "0000000000000015", True)
+            )
 
     def test_identical_series_passes(self) -> None:
         rows = [_make_row(i) for i in range(1, 25)]
@@ -83,17 +85,6 @@ class LockstepTest(unittest.TestCase):
         self.assertEqual(lockstep.display_edges(rows), [4, 11])
         self.assertEqual(lockstep.event_vblank(rows, "display:2"), 11)
         self.assertIsNone(lockstep.event_vblank(rows, "display:3"))
-
-    def test_parse_digest_log_reads_display_column(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "digests.tsv"
-            path.write_text(
-                "vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n"
-                "7\t01\t02\t03\t04\t05\t1\n",
-                encoding="utf-8",
-            )
-            rows = lockstep.parse_digest_log(path)
-            self.assertEqual((rows[0].vblank, rows[0].display), (7, True))
 
     def test_cli_compare_mode_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

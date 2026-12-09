@@ -1,20 +1,15 @@
 #include "engine/input.h"
 
 #include "core/log.h"
-#include "core/raii.h"
 #include "core/strings.h"
 #include "engine/input_sdl.h"
 #include "engine/keybindings.h"
 #include "engine/worker.h"
 #include "frontend/host.h"
+#include "frontend/pad_input.h"
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gamepad.h>
-#include <SDL3/SDL_hints.h>
-#include <SDL3/SDL_init.h>
-#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
-#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -22,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,33 +27,9 @@ namespace engine
 {
 namespace
 {
-constexpr float kAxisMax = static_cast<float>(SDL_JOYSTICK_AXIS_MAX);
 constexpr float kNsPerUs = static_cast<float>(SDL_NS_PER_US);
 
 using KeyChord = Chord<int>;
-
-struct SDLFreeDeleter
-{
-    void operator()(void* ptr) const noexcept { SDL_free(ptr); }
-};
-
-const char* GamepadNameOrDefault(SDL_Gamepad* pad)
-{
-    const char* raw_name = pad != nullptr ? SDL_GetGamepadName(pad) : nullptr;
-    return raw_name != nullptr ? raw_name : "Gamepad";
-}
-
-void ConfigureGamepadHints()
-{
-    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-#if defined(__linux__)
-    SDL_SetHintWithPriority(SDL_HINT_HIDAPI_LIBUSB, "0", SDL_HINT_DEFAULT);
-    SDL_SetHintWithPriority(SDL_HINT_HIDAPI_UDEV, "0", SDL_HINT_DEFAULT);
-    SDL_SetHintWithPriority("SDL_JOYSTICK_DISABLE_UDEV", "1", SDL_HINT_DEFAULT);
-    SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_8BITDO, "0", SDL_HINT_DEFAULT);
-    SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI, "0", SDL_HINT_DEFAULT);
-#endif
-}
 
 int ResolveKeyName(std::string_view name)
 {
@@ -102,17 +74,17 @@ bool ScancodeDown(int raw_code, const bool* state, int key_count)
         const auto idx = static_cast<int>(sc);
         return idx >= 0 && idx < key_count && state[idx];
     };
-    if (code == SDL_SCANCODE_LCTRL)
+    static constexpr std::array<std::pair<SDL_Scancode, SDL_Scancode>, 3> kModPairs = {{
+        {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
+        {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT},
+        {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT},
+    }};
+    for (const auto& [left, right] : kModPairs)
     {
-        return check(SDL_SCANCODE_LCTRL) || check(SDL_SCANCODE_RCTRL);
-    }
-    if (code == SDL_SCANCODE_LALT)
-    {
-        return check(SDL_SCANCODE_LALT) || check(SDL_SCANCODE_RALT);
-    }
-    if (code == SDL_SCANCODE_LSHIFT)
-    {
-        return check(SDL_SCANCODE_LSHIFT) || check(SDL_SCANCODE_RSHIFT);
+        if (code == left)
+        {
+            return check(left) || check(right);
+        }
     }
     return check(code);
 }
@@ -143,62 +115,6 @@ bool KeyChordBlocked(const KeyChord& chord, const int* hidden, std::size_t hidde
     const int* const end = hidden + hidden_count;
     return std::ranges::any_of(chord.tokens, [hidden, end](int code)
                                { return std::find(hidden, end, code) != end; });
-}
-
-float NormalizeAxis(Sint16 raw)
-{
-    return std::clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
-}
-
-void MergeGamepad(SDL_Gamepad* pad, PadDeviceState& out)
-{
-    static constexpr struct
-    {
-        SDL_GamepadButton src = SDL_GAMEPAD_BUTTON_INVALID;
-        PadToken dst = PadToken::None;
-    } kButtonMap[] = {
-        {SDL_GAMEPAD_BUTTON_SOUTH, PadToken::South},
-        {SDL_GAMEPAD_BUTTON_EAST, PadToken::East},
-        {SDL_GAMEPAD_BUTTON_WEST, PadToken::West},
-        {SDL_GAMEPAD_BUTTON_NORTH, PadToken::North},
-        {SDL_GAMEPAD_BUTTON_DPAD_UP, PadToken::DpadUp},
-        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PadToken::DpadDown},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PadToken::DpadLeft},
-        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PadToken::DpadRight},
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PadToken::LeftShoulder},
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PadToken::RightShoulder},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, PadToken::LeftStick},
-        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, PadToken::RightStick},
-        {SDL_GAMEPAD_BUTTON_START, PadToken::Start},
-        {SDL_GAMEPAD_BUTTON_BACK, PadToken::Back},
-        {SDL_GAMEPAD_BUTTON_GUIDE, PadToken::Guide},
-    };
-
-    for (const auto& entry : kButtonMap)
-    {
-        if (SDL_GetGamepadButton(pad, entry.src))
-        {
-            out.buttons[static_cast<std::size_t>(entry.dst)] = true;
-        }
-    }
-    const float lx = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
-    const float ly = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
-    if ((lx * lx) + (ly * ly) > (out.left_x * out.left_x) + (out.left_y * out.left_y))
-    {
-        out.left_x = lx;
-        out.left_y = ly;
-    }
-    const float rx = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX));
-    const float ry = NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
-    if ((rx * rx) + (ry * ry) > (out.right_x * out.right_x) + (out.right_y * out.right_y))
-    {
-        out.right_x = rx;
-        out.right_y = ry;
-    }
-    out.left_trigger = std::max(
-        out.left_trigger, NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)));
-    out.right_trigger = std::max(
-        out.right_trigger, NormalizeAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
 }
 
 bool MatchesShellKeyPass(const KeyChord& chord, const bool* state, int key_count, bool multi_key,
@@ -260,52 +176,30 @@ void CSDLInput::MaybeReloadFile()
     LoadOrReload(true);
 }
 
-bool CSDLInput::HasPadId(std::uint32_t id) const noexcept
-{
-    for (std::size_t i = 0; i < m_pad_count; ++i)
-    {
-        if (m_pads[i].id == id)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool CSDLInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
 {
-    for (std::size_t i = 0; i < m_pending_hotplug_count; ++i)
-    {
-        if (m_pending_hotplug[i].id == id && m_pending_hotplug[i].added == added)
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of(std::span(m_pending_hotplug.data(), m_pending_hotplug_count),
+                               [id, added](const PendingHotplug& p)
+                               { return p.id == id && p.added == added; });
 }
 
 void CSDLInput::ErasePendingAt(std::size_t index) noexcept
 {
-    for (std::size_t j = index + 1U; j < m_pending_hotplug_count; ++j)
-    {
-        m_pending_hotplug[j - 1U] = m_pending_hotplug[j];
-    }
+    std::move(m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(index + 1U),
+              m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(m_pending_hotplug_count),
+              m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(index));
     --m_pending_hotplug_count;
 }
 
 bool CSDLInput::CancelPendingAdd(std::uint32_t id) noexcept
 {
-    bool cancelled = false;
-    for (std::size_t i = 0; i < m_pending_hotplug_count;)
-    {
-        if (m_pending_hotplug[i].id == id && m_pending_hotplug[i].added)
-        {
-            ErasePendingAt(i);
-            cancelled = true;
-            continue;
-        }
-        ++i;
-    }
+    PendingHotplug* const end =
+        m_pending_hotplug.data() + static_cast<std::ptrdiff_t>(m_pending_hotplug_count);
+    PendingHotplug* const kept =
+        std::remove_if(m_pending_hotplug.data(), end,
+                       [id](const PendingHotplug& p) { return p.id == id && p.added; });
+    const bool cancelled = kept != end;
+    m_pending_hotplug_count = static_cast<std::size_t>(kept - m_pending_hotplug.data());
     return cancelled;
 }
 
@@ -314,12 +208,12 @@ void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
     if (!added)
     {
         const bool cancelled = CancelPendingAdd(id);
-        if ((cancelled && !HasPadId(id)) || HasPendingHotplug(id, false))
+        if ((cancelled && !m_pads.HasId(id)) || HasPendingHotplug(id, false))
         {
             return;
         }
     }
-    else if (HasPadId(id) || HasPendingHotplug(id, true))
+    else if (m_pads.HasId(id) || HasPendingHotplug(id, true))
     {
         return;
     }
@@ -337,22 +231,22 @@ void CSDLInput::DrainHotplug(bool one_add_limit)
 {
     for (std::size_t i = 0; i < m_pending_hotplug_count;)
     {
-        if (!m_pending_hotplug[i].added)
+        if (m_pending_hotplug[i].added)
         {
-            const std::uint32_t id = m_pending_hotplug[i].id;
-            ErasePendingAt(i);
-            RemoveGamepad(id);
+            ++i;
             continue;
         }
-        ++i;
-    }
-    for (std::size_t i = 0; i < m_pending_hotplug_count;)
-    {
         const std::uint32_t id = m_pending_hotplug[i].id;
         ErasePendingAt(i);
-        const std::size_t prev_count = m_pad_count;
+        RemoveGamepad(id);
+    }
+    while (m_pending_hotplug_count > 0U)
+    {
+        const std::uint32_t id = m_pending_hotplug[0].id;
+        ErasePendingAt(0U);
+        const std::size_t prev_count = m_pads.Size();
         AddGamepad(id);
-        if (one_add_limit && m_pad_count > prev_count)
+        if (one_add_limit && m_pads.Size() > prev_count)
         {
             break;
         }
@@ -361,65 +255,21 @@ void CSDLInput::DrainHotplug(bool one_add_limit)
 
 void CSDLInput::AddGamepad(std::uint32_t id)
 {
-    if (HasPadId(id))
+    if (SDL_Gamepad* pad = m_pads.Add(id, true))
     {
-        return;
+        PadDeviceState initial{};
+        psx::MergeGamepadState(pad, initial);
+        m_router.SuppressCurrentHeld(0U, initial);
+        m_connected_pad_count = m_pads.ConnectedCount();
     }
-    if (m_pad_count >= kMaxGamepads)
-    {
-        core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected", id, kMaxGamepads);
-        return;
-    }
-    SDL_Gamepad* pad = SDL_OpenGamepad(static_cast<SDL_JoystickID>(id));
-    if (pad == nullptr)
-    {
-        core::Log::Warn("input", "cannot open gamepad {}", id);
-        return;
-    }
-    core::Log::Info("input", "gamepad connected: \"{}\"", GamepadNameOrDefault(pad));
-    m_pads[m_pad_count++] = ConnectedPad{.id = id, .pad = UniqueGamepad(pad)};
-    PadDeviceState initial_state{};
-    MergeGamepad(pad, initial_state);
-    m_router.SuppressCurrentHeld(0U, initial_state);
-    RefreshConnectedCount();
-}
-
-void CSDLInput::GamepadDeleter::operator()(SDL_Gamepad* pad) const noexcept
-{
-    SDL_CloseGamepad(pad);
 }
 
 void CSDLInput::RemoveGamepad(std::uint32_t id)
 {
-    for (std::size_t i = 0; i < m_pad_count; ++i)
+    if (m_pads.Remove(id, true))
     {
-        if (m_pads[i].id != id)
-        {
-            continue;
-        }
-        core::Log::Info("input", "gamepad disconnected: \"{}\"",
-                        GamepadNameOrDefault(m_pads[i].pad.get()));
-        for (std::size_t j = i + 1U; j < m_pad_count; ++j)
-        {
-            m_pads[j - 1U] = std::move(m_pads[j]);
-        }
-        m_pads[--m_pad_count] = ConnectedPad{};
-        RefreshConnectedCount();
-        return;
+        m_connected_pad_count = m_pads.ConnectedCount();
     }
-}
-
-void CSDLInput::RefreshConnectedCount() noexcept
-{
-    int connected = 0;
-    for (std::size_t i = 0; i < m_pad_count; ++i)
-    {
-        if (m_pads[i].pad && SDL_GamepadConnected(m_pads[i].pad.get()))
-        {
-            ++connected;
-        }
-    }
-    m_connected_pad_count = connected;
 }
 
 void CSDLInput::OnEvent(const SDL_Event& event)
@@ -491,18 +341,8 @@ std::uint32_t CSDLInput::ReadKeyboardActions() const
 PadDeviceState CSDLInput::ReadGamepadState()
 {
     const std::uint64_t t0 = SDL_GetTicksNS();
-    PadDeviceState out;
-    int connected = 0;
-    for (std::size_t i = 0; i < m_pad_count; ++i)
-    {
-        const ConnectedPad& entry = m_pads[i];
-        if (entry.pad && SDL_GamepadConnected(entry.pad.get()))
-        {
-            ++connected;
-            MergeGamepad(entry.pad.get(), out);
-        }
-    }
-    m_connected_pad_count = connected;
+    PadDeviceState out{};
+    m_connected_pad_count = m_pads.Sample(out);
     const std::uint64_t t1 = SDL_GetTicksNS();
     m_last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
     return out;
@@ -515,20 +355,13 @@ void CSDLInput::Install(std::filesystem::path file)
     m_active = true;
     CompileBindings(DefaultKeybindings());
 
-    ConfigureGamepadHints();
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD) && !SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+    if (!m_pads.OpenConnected(true))
     {
         core::Log::Warn("input", "cannot start gamepad support; keyboard input stays active");
     }
-    int count = 0;
-    if (const core::UniqueHandle<SDL_JoystickID, SDLFreeDeleter> ids(SDL_GetGamepads(&count)); ids)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            AddGamepad(static_cast<std::uint32_t>(ids.get()[i]));
-        }
-    }
-    RefreshConnectedCount();
+    PadDeviceState initial{};
+    m_connected_pad_count = m_pads.Sample(initial);
+    m_router.SuppressCurrentHeld(0U, initial);
     m_registered_listener = true;
     psx::SetHostEventListener(psx::HostEventPriority::Input, this);
 
@@ -554,11 +387,7 @@ void CSDLInput::Close()
         worker.WatchFile({});
         m_watching_file = false;
     }
-    for (std::size_t i = 0; i < m_pad_count; ++i)
-    {
-        m_pads[i] = ConnectedPad{};
-    }
-    m_pad_count = 0U;
+    m_pads.Close();
     m_connected_pad_count = 0;
     m_pending_hotplug_count = 0U;
     m_last_pad_state = PadDeviceState{};
@@ -598,27 +427,7 @@ int CSDLInput::ConnectedGamepadCount() const noexcept
 
 PadKind CSDLInput::ActivePadKind() const noexcept
 {
-    if (!m_active || m_pad_count == 0U)
-    {
-        return PadKind::Other;
-    }
-    switch (SDL_GetGamepadType(m_pads[0].pad.get()))
-    {
-    case SDL_GAMEPAD_TYPE_PS3:
-    case SDL_GAMEPAD_TYPE_PS4:
-    case SDL_GAMEPAD_TYPE_PS5:
-        return PadKind::PlayStation;
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-        return PadKind::Switch;
-    case SDL_GAMEPAD_TYPE_XBOX360:
-    case SDL_GAMEPAD_TYPE_XBOXONE:
-        return PadKind::Xbox;
-    default:
-        return PadKind::Other;
-    }
+    return m_active ? m_pads.ActiveKind() : PadKind::Other;
 }
 
 RouterOutput CSDLInput::PollRouter()

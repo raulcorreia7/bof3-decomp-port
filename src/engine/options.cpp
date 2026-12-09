@@ -1,9 +1,9 @@
 #include "engine/options.h"
 
+#include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/strings.h"
-#include "engine/keybindings.h"
 #include "engine/settings_table.h"
 #include "machine/game.h"
 
@@ -32,23 +32,6 @@ namespace
 {
 constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
-
-std::vector<VBlankAnchor> ParseAnchors(std::string_view list)
-{
-    std::vector<VBlankAnchor> anchors;
-    while (!list.empty())
-    {
-        const auto comma = list.find(',');
-        VBlankAnchor anchor;
-        if (!ParseVBlankAnchor(list.substr(0, comma), anchor))
-        {
-            break;
-        }
-        anchors.push_back(std::move(anchor));
-        list.remove_prefix(comma == std::string_view::npos ? list.size() : comma + 1);
-    }
-    return anchors;
-}
 
 template <bool Options::* Field>
 void SetFlag(Options& options, [[maybe_unused]] std::span<const char* const> args)
@@ -162,14 +145,14 @@ constexpr OptionSpec kOptionSpecs[] = {
      SetPath<&Options::input_script>},
     {"--shot", "", "--shot V[,V...]", "Developer",
      "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N", 1,
-     [](Options& o, std::span<const char* const> a) { o.shots = ParseAnchors(a[0]); }},
+     [](Options& o, std::span<const char* const> a) { o.shots = core::ParseAnchorList(a[0]); }},
     {"--vram-dump", "", "--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end", 0,
      SetFlag<&Options::vram_dump>},
     {"--dump-vram", "", "--dump-vram V[,V...] FILE", "Developer",
      "Write the VRAM at these VBlanks (as --shot; {} in FILE becomes each V), then exit", 2,
      [](Options& o, std::span<const char* const> a)
      {
-         o.dump_at = ParseAnchors(a[0]);
+         o.dump_at = core::ParseAnchorList(a[0]);
          o.dump_path = a[1];
      }},
     {"--out", "", "--out DIR", "Developer", "Folder for screenshots and the report", 1,

@@ -88,14 +88,8 @@ float RowHeight(const Row& r, float f)
 
 int FirstFocusable(std::span<const Row> rows)
 {
-    for (std::size_t i = 0U; i < rows.size(); ++i)
-    {
-        if (rows[i].Focusable())
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return 0;
+    const auto it = std::ranges::find_if(rows, [](const Row& r) { return r.Focusable(); });
+    return it == rows.end() ? 0 : static_cast<int>(it - rows.begin());
 }
 
 int StepFocusable(std::span<const Row> rows, int from, int dir)
@@ -110,7 +104,7 @@ int StepFocusable(std::span<const Row> rows, int from, int dir)
     return from;
 }
 
-std::span<const Row> ActiveRowSpan(const Model& model, const MenuState& st)
+template <typename ModelT> auto& ActiveRows(ModelT& model, const MenuState& st)
 {
     if (st.sub_view != SubViewKind::None && st.sub_view != SubViewKind::SaveStates)
     {
@@ -118,34 +112,28 @@ std::span<const Row> ActiveRowSpan(const Model& model, const MenuState& st)
     }
     const int tab = std::clamp(st.tab, 0, std::max(1, model.tab_count) - 1);
     return model[static_cast<std::size_t>(tab)].rows;
+}
+
+std::span<const Row> ActiveRowSpan(const Model& model, const MenuState& st)
+{
+    return ActiveRows(model, st);
 }
 
 std::vector<Row>& ActiveRowVec(Model& model, const MenuState& st)
 {
-    if (st.sub_view != SubViewKind::None && st.sub_view != SubViewKind::SaveStates)
-    {
-        return model.sub_rows;
-    }
-    const int tab = std::clamp(st.tab, 0, std::max(1, model.tab_count) - 1);
-    return model[static_cast<std::size_t>(tab)].rows;
+    return ActiveRows(model, st);
 }
 
 int& ActiveFocusRef(MenuState& st)
 {
-    if (st.sub_view != SubViewKind::None)
-    {
-        return st.sub_focus;
-    }
-    return st.focus[static_cast<std::size_t>(st.tab)];
+    return st.sub_view != SubViewKind::None ? st.sub_focus
+                                            : st.focus[static_cast<std::size_t>(st.tab)];
 }
 
 float& ActiveScrollRef(MenuState& st)
 {
-    if (st.sub_view != SubViewKind::None)
-    {
-        return st.sub_scroll;
-    }
-    return st.scroll[static_cast<std::size_t>(st.tab)];
+    return st.sub_view != SubViewKind::None ? st.sub_scroll
+                                            : st.scroll[static_cast<std::size_t>(st.tab)];
 }
 
 float ValueTextWidth(const Canvas& c, const Row& r, float f)

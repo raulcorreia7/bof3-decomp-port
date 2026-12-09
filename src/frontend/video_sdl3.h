@@ -25,6 +25,7 @@ enum class AspectMode : int
     Integer = 1,
     Stretch = 2,
     Crop16x9 = 3,
+    ConsolePar = 4,
 };
 
 enum class TextureFilter : int
@@ -32,6 +33,13 @@ enum class TextureFilter : int
     Nearest = 0,
     Bilinear = 1,
     SharpBilinear = 2,
+};
+
+enum class TextureScale : int
+{
+    Off = 0,
+    Scale2x = 2,
+    Scale4x = 4,
 };
 
 enum class OutputFilter : int
@@ -71,6 +79,23 @@ struct PresentLayout
 [[nodiscard]] PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h,
                                                  PresentRect full_src, int disp_w, int disp_h,
                                                  float display_aspect) noexcept;
+[[nodiscard]] float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept;
+
+struct VideoConfigSnapshot
+{
+    std::uint32_t internal_res = 1;
+    AspectMode aspect_mode = AspectMode::FourThree;
+    int output_filter = 0;
+    int post_filter = 0;
+    int tex_3d_filter = 0;
+    int dither_mode = 0;
+    bool color_24bit = false;
+    bool present_linear = false;
+    bool flash_reduction = false;
+    int vsync_mode = kVsyncAuto;
+};
+
+[[nodiscard]] VideoConfigSnapshot GetVideoConfigSnapshot() noexcept;
 
 struct DisplayViewport
 {
@@ -94,6 +119,11 @@ struct VideoStats
     std::uint64_t vram_used_bytes = 0;
     std::uint64_t vram_upload_total = 0;
     std::uint64_t vram_upload_skips = 0;
+    std::uint64_t tex_scale_cache_hits = 0;
+    std::uint64_t tex_scale_cache_misses = 0;
+    std::uint64_t tex_scale_evictions = 0;
+    std::uint64_t tex_scale_cache_bytes = 0;
+    double tex_scale_upload_us = 0.0;
     bool driver_vsync = false;
     bool display_on = false;
 };
@@ -113,6 +143,10 @@ void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
+void SetTextureScale(int scale);
+[[nodiscard]] int GetTextureScale();
+void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
+[[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);
 [[nodiscard]] float GetFlashDampAlpha();
 [[nodiscard]] DisplayViewport GetDisplayViewport();

@@ -262,8 +262,3 @@ int RunDiscTest()
 }
 
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunDiscTest();
-}

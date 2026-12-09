@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <vector>
@@ -198,6 +201,26 @@ template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out
     std::array<std::uint8_t, sizeof(T)> bytes{};
     WriteInt<T, false>(bytes.data(), value);
     out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+inline void CopyLe16ToNative(std::span<const std::uint8_t> src_le,
+                             std::span<std::uint16_t> dst) noexcept
+{
+    const std::size_t count = std::min(src_le.size() / sizeof(std::uint16_t), dst.size());
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        if (count > 0U)
+        {
+            std::memcpy(dst.data(), src_le.data(), count * sizeof(std::uint16_t));
+        }
+    }
+    else
+    {
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            dst[i] = ReadLe16(src_le.data() + (i * sizeof(std::uint16_t)));
+        }
+    }
 }
 
 }

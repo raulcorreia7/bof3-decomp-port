@@ -9,13 +9,7 @@
 namespace engine
 {
 
-enum class PadKind : std::uint8_t
-{
-    Other,
-    PlayStation,
-    Xbox,
-    Switch,
-};
+using psx::PadKind;
 
 class IInput
 {

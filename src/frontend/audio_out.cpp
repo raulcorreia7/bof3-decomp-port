@@ -103,47 +103,33 @@ void AudioOut::PullIntoStream(SDL_AudioStream* stream, int additional_amount)
     const bool low_pass = m_low_pass.load(std::memory_order_relaxed);
     if (m_use_float)
     {
-        PullFloatIntoStream(stream, additional_amount, paused, target_gain, low_pass);
+        PullTypedIntoStream<float>(
+            stream, additional_amount, kBytesPerF32Frame, [&](float* p, std::uint32_t n)
+            { m_resampler.PullFloat(p, n, paused, target_gain); }, [&](std::span<float> s)
+            { ApplyAudioLowPassFloat(s, m_lp_alpha, m_lp_state); }, low_pass);
         return;
     }
-    PullS16IntoStream(stream, additional_amount, paused, target_gain, low_pass);
+    PullTypedIntoStream<std::int16_t>(
+        stream, additional_amount, kBytesPerS16Frame, [&](std::int16_t* p, std::uint32_t n)
+        { m_resampler.Pull(p, n, paused, target_gain); }, [&](std::span<std::int16_t> s)
+        { ApplyAudioLowPassS16(s, m_lp_alpha, m_lp_state); }, low_pass);
 }
 
-void AudioOut::PullFloatIntoStream(SDL_AudioStream* stream, int additional_amount, bool paused,
-                                   float target_gain, bool low_pass)
+template <typename Sample, typename PullFn, typename LowPassFn>
+void AudioOut::PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
+                                   PullFn pull, LowPassFn low_pass_fn, bool low_pass)
 {
-    int frames_needed = (additional_amount + kBytesPerF32Frame - 1) / kBytesPerF32Frame;
-    std::array<float, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
+    int frames_needed = (additional_amount + frame_bytes - 1) / frame_bytes;
+    std::array<Sample, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
     while (frames_needed > 0)
     {
         const int batch = std::min(frames_needed, kPullChunkFrames);
-        m_resampler.PullFloat(out.data(), static_cast<std::uint32_t>(batch), paused, target_gain);
+        pull(out.data(), static_cast<std::uint32_t>(batch));
         if (low_pass)
         {
-            const std::size_t samples = static_cast<std::size_t>(batch) * kChannels;
-            ApplyAudioLowPassFloat(std::span<float>(out.data(), samples), m_lp_alpha, m_lp_state);
+            low_pass_fn(std::span<Sample>(out.data(), static_cast<std::size_t>(batch) * kChannels));
         }
-        SDL_PutAudioStreamData(stream, out.data(), batch * kBytesPerF32Frame);
-        frames_needed -= batch;
-    }
-}
-
-void AudioOut::PullS16IntoStream(SDL_AudioStream* stream, int additional_amount, bool paused,
-                                 float target_gain, bool low_pass)
-{
-    int frames_needed = (additional_amount + kBytesPerS16Frame - 1) / kBytesPerS16Frame;
-    std::array<std::int16_t, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
-    while (frames_needed > 0)
-    {
-        const int batch = std::min(frames_needed, kPullChunkFrames);
-        m_resampler.Pull(out.data(), static_cast<std::uint32_t>(batch), paused, target_gain);
-        if (low_pass)
-        {
-            const std::size_t samples = static_cast<std::size_t>(batch) * kChannels;
-            ApplyAudioLowPassS16(std::span<std::int16_t>(out.data(), samples), m_lp_alpha,
-                                 m_lp_state);
-        }
-        SDL_PutAudioStreamData(stream, out.data(), batch * kBytesPerS16Frame);
+        SDL_PutAudioStreamData(stream, out.data(), batch * frame_bytes);
         frames_needed -= batch;
     }
 }

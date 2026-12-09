@@ -30,6 +30,7 @@ metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Comp
 filter = "nearest"  # Output presentation filter (nearest or bilinear)
 present_shader = "sharp_bilinear"  # Output scaling filter (sharp_bilinear, nearest, bilinear, or bicubic)
 tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, or sharp_bilinear)
+texture_scale = "off"  # Upscale sprites and textures with xBRZ-style filter (off, 2x, or 4x)
 post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, or fxaa_crt)
 dither = "auto"  # PS1 15-bit dithering mode
 color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555

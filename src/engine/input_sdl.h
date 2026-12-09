@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/raii.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "frontend/host.h"
+#include "frontend/pad_input.h"
 
 #include <array>
 #include <cstddef>
@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <vector>
 
-struct SDL_Gamepad;
 union SDL_Event;
 
 namespace engine
@@ -46,19 +45,6 @@ public:
     void OnEvent(const SDL_Event& event) override;
 
 private:
-    struct GamepadDeleter
-    {
-        void operator()(SDL_Gamepad* pad) const noexcept;
-    };
-
-    using UniqueGamepad = core::UniqueHandle<SDL_Gamepad, GamepadDeleter>;
-
-    struct ConnectedPad
-    {
-        std::uint32_t id = 0;
-        UniqueGamepad pad;
-    };
-
     struct PendingHotplug
     {
         std::uint32_t id = 0;
@@ -80,12 +66,10 @@ private:
     void EnqueueHotplug(std::uint32_t id, bool added);
     void ErasePendingAt(std::size_t index) noexcept;
     [[nodiscard]] bool CancelPendingAdd(std::uint32_t id) noexcept;
-    [[nodiscard]] bool HasPadId(std::uint32_t id) const noexcept;
     [[nodiscard]] bool HasPendingHotplug(std::uint32_t id, bool added) const noexcept;
     void DrainHotplug(bool one_add_limit);
     void AddGamepad(std::uint32_t id);
     void RemoveGamepad(std::uint32_t id);
-    void RefreshConnectedCount() noexcept;
 
     std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
                                            HiddenKeys& hidden) const;
@@ -99,8 +83,7 @@ private:
     bool m_watching_file = false;
     Keybindings m_current_bindings = DefaultKeybindings();
     std::array<std::vector<Chord<int>>, kInputActionCount> m_key_chords{};
-    std::array<ConnectedPad, kMaxGamepads> m_pads{};
-    std::size_t m_pad_count = 0U;
+    psx::GamepadPool m_pads;
     int m_connected_pad_count = 0;
     std::array<PendingHotplug, kPendingHotplugCap> m_pending_hotplug{};
     std::size_t m_pending_hotplug_count = 0U;

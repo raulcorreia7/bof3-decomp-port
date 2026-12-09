@@ -49,15 +49,17 @@ endif()
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 
 set(_native_game_opts
+    -fwrapv
     -fno-strict-aliasing
 )
 
 set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(REBOF3_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(REBOF3_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
-set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "")
+set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
 
-if(NOT REBOF3_PYTHON)
+set(BOF3_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
+if(NOT BOF3_DECOMP_PYTHON)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     set(_bof3_py_candidates "")
     if(Python3_EXECUTABLE)
@@ -75,10 +77,32 @@ if(NOT REBOF3_PYTHON)
             ERROR_QUIET
         )
         if(_yaml_rc EQUAL 0)
-            set(REBOF3_PYTHON "${_py}" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp" FORCE)
+            set(BOF3_DECOMP_PYTHON "${_py}" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp" FORCE)
             break()
         endif()
     endforeach()
+endif()
+
+set(BOF3_NATIVE_EMIT_CACHE
+    "${PROJECT_SOURCE_DIR}/build/.cache/native-emit"
+    CACHE PATH
+    "Folder that keeps native.py emit output by input key; empty runs it on every configure"
+)
+if(BOF3_DECOMP_PYTHON AND BOF3_NATIVE_EMIT_CACHE)
+    set(_bof3_launcher_args
+        "\"${BOF3_DECOMP_PYTHON}\" \"${PROJECT_SOURCE_DIR}/tools/decomp_python.py\" --cache \"${BOF3_NATIVE_EMIT_CACHE}\""
+    )
+    if(CMAKE_HOST_WIN32)
+        set(_bof3_launcher "${CMAKE_CURRENT_BINARY_DIR}/decomp-python.cmd")
+        file(CONFIGURE OUTPUT "${_bof3_launcher}" CONTENT "@${_bof3_launcher_args} %*\r\n" @ONLY)
+    else()
+        set(_bof3_launcher "${CMAKE_CURRENT_BINARY_DIR}/decomp-python")
+        file(CONFIGURE OUTPUT "${_bof3_launcher}" CONTENT "#!/bin/sh\nexec ${_bof3_launcher_args} \"$@\"\n" @ONLY)
+        file(CHMOD "${_bof3_launcher}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    endif()
+    set(REBOF3_PYTHON "${_bof3_launcher}" CACHE FILEPATH "" FORCE)
+else()
+    set(REBOF3_PYTHON "${BOF3_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
 endif()
 
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
@@ -94,8 +118,7 @@ set_target_properties(
 
 set(_port_game_c_args
     -funsigned-char
-    -fwrapv
-    -fno-strict-aliasing
+    ${_native_game_opts}
     -DTARGET_PSX=0
     -DBOF3_PORT=1
     "SHELL:-include \"${_prelude}\""

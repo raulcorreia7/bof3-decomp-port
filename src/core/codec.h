@@ -37,12 +37,12 @@ public:
     [[nodiscard]] static bool Decompress(std::span<const std::uint8_t> compressed,
                                          std::vector<std::uint8_t>& out_raw);
 
-    [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
-                                    std::span<const std::uint8_t> delta) const;
+    [[nodiscard]] static bool ApplyInPlace(std::span<std::uint8_t> state,
+                                           std::span<const std::uint8_t> delta);
 
-    [[nodiscard]] bool Decode(std::span<const std::uint8_t> base,
-                              std::span<const std::uint8_t> delta,
-                              std::vector<std::uint8_t>& out_target) const;
+    [[nodiscard]] static bool Decode(std::span<const std::uint8_t> base,
+                                     std::span<const std::uint8_t> delta,
+                                     std::vector<std::uint8_t>& out_target);
 
 private:
     void EnsureState();

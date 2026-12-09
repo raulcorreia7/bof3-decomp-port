@@ -142,6 +142,25 @@ std::span<std::uint8_t> AllocCodecScratch(std::size_t bytes, std::vector<std::ui
     return fallback;
 }
 
+void XorBuffers(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
+                std::span<std::uint8_t> out)
+{
+    std::size_t i = 0;
+    for (; i + sizeof(std::uint64_t) <= out.size(); i += sizeof(std::uint64_t))
+    {
+        std::uint64_t a = 0;
+        std::uint64_t b = 0;
+        std::memcpy(&a, base.data() + i, sizeof(a));
+        std::memcpy(&b, target.data() + i, sizeof(b));
+        const std::uint64_t diff = a ^ b;
+        std::memcpy(out.data() + i, &diff, sizeof(diff));
+    }
+    for (; i < out.size(); ++i)
+    {
+        out[i] = static_cast<std::uint8_t>(base[i] ^ target[i]);
+    }
+}
+
 } // namespace
 
 bool XorRleEncode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
@@ -256,20 +275,7 @@ bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
     ArenaScope scope(SharedScratchArena());
     std::vector<std::uint8_t> xor_fallback;
     const std::span<std::uint8_t> xor_scratch = AllocCodecScratch(total, xor_fallback);
-    std::size_t i = 0;
-    for (; i + sizeof(std::uint64_t) <= total; i += sizeof(std::uint64_t))
-    {
-        std::uint64_t a = 0;
-        std::uint64_t b = 0;
-        std::memcpy(&a, base.data() + i, sizeof(a));
-        std::memcpy(&b, target.data() + i, sizeof(b));
-        const std::uint64_t diff = a ^ b;
-        std::memcpy(xor_scratch.data() + i, &diff, sizeof(diff));
-    }
-    for (; i < total; ++i)
-    {
-        xor_scratch[i] = static_cast<std::uint8_t>(base[i] ^ target[i]);
-    }
+    XorBuffers(base, target, xor_scratch);
 
     constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
     const int max_dst = LZ4_compressBound(static_cast<int>(total));
@@ -362,7 +368,7 @@ bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
 }
 
 bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
-                                  std::span<const std::uint8_t> delta) const
+                                  std::span<const std::uint8_t> delta)
 {
     constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
     if (delta.size() < kDeltaHeaderBytes)
@@ -411,7 +417,7 @@ bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
 }
 
 bool CLZ4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,
-                            std::vector<std::uint8_t>& out_target) const
+                            std::vector<std::uint8_t>& out_target)
 {
     out_target.assign(base.begin(), base.end());
     if (!ApplyInPlace(out_target, delta))
@@ -420,21 +426,6 @@ bool CLZ4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const 
         return false;
     }
     return true;
-}
-
-std::span<std::uint8_t> AllocCodecScratch(std::size_t bytes, std::vector<std::uint8_t>& fallback)
-{
-    if (bytes == 0U)
-    {
-        return {};
-    }
-    if (const std::span<std::uint8_t> view = SharedScratchArena().AllocSpan<std::uint8_t>(bytes);
-        !view.empty())
-    {
-        return view;
-    }
-    fallback.resize(bytes);
-    return fallback;
 }
 
 } // namespace core

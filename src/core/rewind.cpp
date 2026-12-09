@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <utility>
@@ -139,7 +140,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     top.total_bytes -= popped.delta.size();
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
-    return m_codec.Decode(m_active_keyframe, popped.delta, out_bytes);
+    return CLZ4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -176,14 +177,14 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     out_vsync = frame.vsync;
     if (target_gop == &m_gops.back() && m_active_keyframe.size() == target_gop->keyframe_raw_size)
     {
-        return m_codec.Decode(m_active_keyframe, frame.delta, out_bytes);
+        return CLZ4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
     }
     std::vector<std::uint8_t> base;
     if (!DecodeKeyframe(*target_gop, base))
     {
         return false;
     }
-    return m_codec.Decode(base, frame.delta, out_bytes);
+    return CLZ4DeltaCodec::Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

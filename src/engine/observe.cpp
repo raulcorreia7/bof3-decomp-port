@@ -144,6 +144,15 @@ struct SessionObserver::FrametimeHistory
     std::map<unsigned, std::int64_t> vblanks_per_tick;
 };
 
+namespace
+{
+toml::table BuildReportArtifacts(const std::string& log, const std::string& vram,
+                                 const toml::array& shots)
+{
+    return toml::table{{"log", log}, {"vram", vram}, {"shots", shots}};
+}
+} // namespace
+
 SessionObserver::SessionObserver() = default;
 
 SessionObserver::~SessionObserver()
@@ -382,16 +391,12 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
         {"stack",
          MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
         {"log_tail", MapToTomlArray(LogTail(), id)},
-        {"artifacts", toml::table{{"log", m_log.string()},
-                                  {"vram", m_vram},
-                                  {"shots", MapToTomlArray(m_shots,
-                                                           [](const Shot& s)
-                                                           {
-                                                               return toml::table{
-                                                                   {"at", s.at},
-                                                                   {"vblank", s.vblank},
-                                                                   {"path", s.path}};
-                                                           })}}},
+        {"artifacts",
+         BuildReportArtifacts(
+             m_log.string(), m_vram,
+             MapToTomlArray(
+                 m_shots, [](const Shot& s)
+                 { return toml::table{{"at", s.at}, {"vblank", s.vblank}, {"path", s.path}}; }))},
     };
     std::ostringstream oss;
     oss << toml::json_formatter{report} << "\n";

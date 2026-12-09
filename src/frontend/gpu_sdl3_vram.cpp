@@ -354,7 +354,7 @@ bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
-    VramUploadEntry* victim = &ActiveGpu().upload_cache[0];
+    VramUploadEntry* victim = ActiveGpu().upload_cache.data();
     for (VramUploadEntry& entry : ActiveGpu().upload_cache)
     {
         if (!entry.valid)
@@ -997,6 +997,40 @@ extern "C"
         return reinterpret_cast<const std::uint16_t*>(p);
     }
 
+    bool UploadLoadImageRegion(const RECT& rect, const SDL_Rect& area,
+                               const std::uint16_t* src_words, std::size_t pixels)
+    {
+        const auto bytes = static_cast<Uint32>(pixels * kRgbaBytesPerPixel);
+        Uint32 base_offset = 0;
+        auto* mapped = MapUploadTransfer(bytes, base_offset);
+        if (mapped == nullptr)
+        {
+            return false;
+        }
+        ConvertRgb5551ToRgba(src_words, mapped, pixels);
+        SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
+
+        const auto offset =
+            base_offset + static_cast<Uint32>((((area.y - rect.y) * rect.w) + (area.x - rect.x)) *
+                                              kRgbaBytesPerPixel);
+        if (!UploadTransferToTexture(ActiveGpu().vram_1x.Get(), offset, static_cast<Uint32>(rect.w),
+                                     area))
+        {
+            return false;
+        }
+        if (ActiveGpu().rgb24_shadow_valid)
+        {
+            UpdateRgb24ShadowLoad(rect, area, src_words);
+        }
+        MarkVramDirty(area);
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && !ActiveGpu().display_rgb24)
+        {
+            BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
+                        ScaleRect(area, ActiveGpu().internal_res), false);
+        }
+        return true;
+    }
+
     void Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 ||
@@ -1031,36 +1065,7 @@ extern "C"
                 return;
             }
         }
-        const auto bytes = static_cast<Uint32>(pixels * kRgbaBytesPerPixel);
-        Uint32 base_offset = 0;
-        auto* mapped = MapUploadTransfer(bytes, base_offset);
-        if (mapped == nullptr)
-        {
-            return;
-        }
-        ConvertRgb5551ToRgba(src_words, mapped, pixels);
-        SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
-
-        const auto offset =
-            base_offset +
-            static_cast<Uint32>((((area.y - rect->y) * rect->w) + (area.x - rect->x)) *
-                                kRgbaBytesPerPixel);
-        if (!UploadTransferToTexture(ActiveGpu().vram_1x.Get(), offset,
-                                     static_cast<Uint32>(rect->w), area))
-        {
-            return;
-        }
-        if (ActiveGpu().rgb24_shadow_valid)
-        {
-            UpdateRgb24ShadowLoad(*rect, area, src_words);
-        }
-        MarkVramDirty(area);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && !ActiveGpu().display_rgb24)
-        {
-            BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
-                        ScaleRect(area, ActiveGpu().internal_res), false);
-        }
-        if (can_cache)
+        if (UploadLoadImageRegion(*rect, area, src_words, pixels) && can_cache)
         {
             RecordUploadCache(area, content_hash);
         }

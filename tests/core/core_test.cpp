@@ -253,6 +253,22 @@ void TestArenaAndMappedFile()
     auto span = heap_arena.Get().AllocSpan<std::uint64_t>(8U);
     CHECK(span.size() == 8U);
 
+    const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
+    const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
+    CHECK(u::WriteFileAtomic(map_file, payload));
+    {
+        const u::MappedFile mapped = u::MappedFile::Open(map_file, true);
+        CHECK(mapped.IsOpen());
+        CHECK(mapped.Size() == payload.size());
+        CHECK(mapped.Bytes().size() == payload.size());
+        CHECK(mapped.Data()[0] == 1U && mapped.Data()[4] == 5U);
+    }
+    std::error_code ec;
+    fs::remove(map_file, ec);
+}
+
+void TestSharedScratchLease()
+{
     CHECK(u::SharedScratchUserCount() == 0U);
     CHECK(u::SharedScratchCapacity() == 0U);
     {
@@ -271,19 +287,6 @@ void TestArenaAndMappedFile()
     }
     CHECK(u::SharedScratchUserCount() == 0U);
     CHECK(u::SharedScratchCapacity() == 0U);
-
-    const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
-    const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
-    CHECK(u::WriteFileAtomic(map_file, payload));
-    {
-        const u::MappedFile mapped = u::MappedFile::Open(map_file, true);
-        CHECK(mapped.IsOpen());
-        CHECK(mapped.Size() == payload.size());
-        CHECK(mapped.Bytes().size() == payload.size());
-        CHECK(mapped.Data()[0] == 1U && mapped.Data()[4] == 5U);
-    }
-    std::error_code ec;
-    fs::remove(map_file, ec);
 }
 }
 }
@@ -295,5 +298,6 @@ int main()
     core::test::TestConcurrency();
     core::test::TestAsyncLog();
     core::test::TestArenaAndMappedFile();
+    core::test::TestSharedScratchLease();
     return core::test::g_failures == 0 ? 0 : 1;
 }

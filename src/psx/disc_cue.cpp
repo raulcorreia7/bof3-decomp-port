@@ -6,7 +6,6 @@
 #include "core/raii.h"
 #include "core/strings.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>

@@ -945,6 +945,19 @@ extern "C"
         return 1;
     }
 
+    void DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst)
+    {
+        DrawBatchToTarget(cmd, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), 1U);
+        if (ActiveGpu().internal_res <= 1U || !ActiveGpu().display_nx ||
+            (needs_dst && !ActiveGpu().dst_nx))
+        {
+            return;
+        }
+        SDL_GPUTexture* sample_tex =
+            needs_dst ? ActiveGpu().dst_nx.Get() : ActiveGpu().vram_sample.Get();
+        DrawBatchToTarget(cmd, ActiveGpu().display_nx.Get(), sample_tex, ActiveGpu().internal_res);
+    }
+
     void Draw_FlushBuffer(void)
     {
         if (ActiveGpu().vertex_count == 0 || ActiveGpu().index_count == 0)
@@ -969,14 +982,7 @@ extern "C"
             return;
         }
 
-        DrawBatchToTarget(cmd, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), 1U);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx &&
-            (!needs_dst || ActiveGpu().dst_nx))
-        {
-            DrawBatchToTarget(cmd, ActiveGpu().display_nx.Get(),
-                              needs_dst ? ActiveGpu().dst_nx.Get() : ActiveGpu().vram_sample.Get(),
-                              ActiveGpu().internal_res);
-        }
+        DispatchFlushTargets(cmd, needs_dst);
         ++ActiveGpu().frame_batches;
         ActiveGpu().frame_triangles +=
             static_cast<std::uint32_t>(ActiveGpu().index_count / kTriIndices);

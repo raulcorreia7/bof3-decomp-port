@@ -125,13 +125,14 @@ jobs:
         env:
           SDL_VIDEO_DRIVER: offscreen
           SDL_AUDIO_DRIVER: dummy
+          RELEASE_PRESET: linux-x64-release
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
-          make package CMAKE_ARGS="-DBOF3_GAME=ON"
-          tar -tzf build/linux-x64-release/dist/bof3-*.tar.gz | grep -E '/bof3$'
+          make package RELEASE_PRESET="$RELEASE_PRESET" CMAKE_ARGS="-DBOF3_GAME=ON"
+          tar -tzf "build/$RELEASE_PRESET/dist/bof3-"*.tar.gz | grep -E '/bof3$'
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

@@ -5,6 +5,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "engine/options.h"
 
 #include <algorithm>
 #include <array>
@@ -907,24 +908,7 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     {
         return false;
     }
-    toml::table root;
-    std::error_code ec;
-    if (std::filesystem::exists(file, ec))
-    {
-        toml::parse_result parsed = toml::parse_file(file.string());
-        if (!parsed)
-        {
-            core::Log::Warn("input", "\"{}\" is malformed; keybindings were not saved",
-                            file.string());
-            return false;
-        }
-        root = std::move(parsed).table();
-    }
-    if (!root["input"].is_table())
-    {
-        root.insert_or_assign("input", toml::table{});
-    }
-    toml::table& input = *root["input"].as_table();
+    toml::table input;
     input.insert_or_assign("left_deadzone", static_cast<double>(bindings.sticks.left_deadzone));
     input.insert_or_assign("left_diagonal", static_cast<double>(bindings.sticks.left_diagonal));
     input.insert_or_assign("right_deadzone", static_cast<double>(bindings.sticks.right_deadzone));
@@ -943,12 +927,8 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     input.insert_or_assign("pad", std::move(pad_tbl));
 
     std::ostringstream out;
-    out << root << '\n';
-    const std::string text = out.str();
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    std::string error;
-    return core::WriteFileAtomic(file, bytes, &error);
+    out << input << '\n';
+    return UpdateConfigSection(file, "input", out.str());
 }
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error)

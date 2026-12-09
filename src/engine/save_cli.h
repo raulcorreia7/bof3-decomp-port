@@ -6,13 +6,10 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace engine
 {
-
-inline constexpr std::uint32_t kBof3PayloadOffset = 0x200U;
-inline constexpr std::uint32_t kBof3PayloadLength = 0x10B0U;
-inline constexpr std::uint32_t kBof3ChecksumOffset = 0x270U;
 
 enum class SaveFormat : std::uint8_t
 {
@@ -20,9 +17,23 @@ enum class SaveFormat : std::uint8_t
     Json = 1,
 };
 
-[[nodiscard]] std::uint16_t ComputeBof3SaveChecksum(std::span<const std::uint8_t> block);
-[[nodiscard]] bool VerifyBof3SaveChecksum(std::span<const std::uint8_t> block);
-void UpdateBof3SaveChecksum(std::span<std::uint8_t> block);
+class ISaveSlotCodec
+{
+public:
+    virtual ~ISaveSlotCodec() = default;
+
+    [[nodiscard]] virtual std::string_view DefaultSlotFilename() const noexcept = 0;
+    [[nodiscard]] virtual bool MatchesFilename(std::string_view filename) const noexcept = 0;
+    [[nodiscard]] virtual std::string ExportBlock(std::span<const std::uint8_t> block, int slot,
+                                                  std::string_view filename,
+                                                  SaveFormat format) const = 0;
+    [[nodiscard]] virtual bool ImportBlock(std::string_view text, SaveFormat format,
+                                           std::span<std::uint8_t> block, int& io_slot,
+                                           std::string& io_filename,
+                                           std::string& error_out) const = 0;
+};
+
+void SetSaveSlotCodec(const ISaveSlotCodec* codec) noexcept;
 
 [[nodiscard]] bool ExportMcrSlot(const std::filesystem::path& mcr_path,
                                  const std::filesystem::path& out_path, int slot, SaveFormat format,
@@ -34,4 +45,4 @@ void UpdateBof3SaveChecksum(std::span<std::uint8_t> block);
 
 [[nodiscard]] int RunSaveCli(const Options& options);
 
-} // namespace engine
+}

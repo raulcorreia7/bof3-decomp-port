@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -124,116 +125,113 @@ void CheckExternalScratchpadShifts(MemoryArenas& def, std::uint8_t* sp_base, std
     CHECK(def.ExternalScratchpad().size() == kArenaScratchpadBytes + kArenaAlign);
 }
 
-void TestExternalScratchpadBinding()
+struct ExternalArenaBuffers
 {
-    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab{};
-    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp{};
-    BindDefaultArenas(ext_slab.data(), ext_sp.data());
+    struct alignas(kArenaAlign) Slab
+    {
+        std::array<std::uint8_t, kArenaTotalBytes> bytes{};
+    };
+
+    struct alignas(kArenaAlign) Scratchpad
+    {
+        std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> bytes{};
+    };
+
+    // Heap-allocate the 1.2 MiB arena slab so test frames stay well under the Windows stack limit.
+    std::unique_ptr<Slab> slab = std::make_unique<Slab>();
+    std::unique_ptr<Scratchpad> scratchpad = std::make_unique<Scratchpad>();
+};
+
+#if CORE_PTR32
+constexpr std::size_t kScratchpadDelta1 = 0U;
+constexpr std::size_t kScratchpadDelta2 = 0U;
+#else
+constexpr std::size_t kScratchpadDelta1 = 4U;
+constexpr std::size_t kScratchpadDelta2 = 8U;
+#endif
+
+void SeedExternalScratchpad(MemoryArenas& def, std::uint8_t* sp_base,
+                            std::span<std::uint8_t> res_region)
+{
+    ClearResidentRegions();
+    RegisterResidentRegion(res_region.data(), res_region.size());
+    const auto area_ptr = reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U));
+    const auto self_ptr = reinterpret_cast<std::uintptr_t>(res_region.data() + 0x20U);
+    std::memcpy(sp_base + 0x10U, &area_ptr, sizeof(area_ptr));
+    std::memcpy(sp_base + 0x44U + kScratchpadDelta1, &self_ptr, sizeof(self_ptr));
+    sp_base[0x3FFU + kScratchpadDelta2] = 0xE7U;
+}
+
+void VerifyRestoredScratchpad(MemoryArenas& def, const std::uint8_t* sp_base,
+                              std::span<const std::uint8_t> res_region)
+{
+    std::uintptr_t restored_area = 0U;
+    std::uintptr_t restored_self = 0U;
+    std::memcpy(&restored_area, sp_base + 0x10U, sizeof(restored_area));
+    std::memcpy(&restored_self, sp_base + 0x44U + kScratchpadDelta1, sizeof(restored_self));
+    CHECK(restored_area == reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U)));
+    CHECK(restored_self == reinterpret_cast<std::uintptr_t>(res_region.data() + 0x20U));
+    CHECK(sp_base[0x3FFU + kScratchpadDelta2] == 0xE7U);
+}
+
+void VerifyExternalScratchpadCase(bool check_shifts, bool check_unbind_empty)
+{
+    ExternalArenaBuffers src;
+    BindDefaultArenas(src.slab->bytes.data(), src.scratchpad->bytes.data());
     MemoryArenas* prev_active = SetActiveArenas(nullptr);
     MemoryArenas& def = *ActiveArenas();
-#if CORE_PTR32
-    constexpr std::size_t kDelta1 = 0U;
-    constexpr std::size_t kDelta2 = 0U;
-#else
-    constexpr std::size_t kDelta1 = 4U;
-    constexpr std::size_t kDelta2 = 8U;
-#endif
-    CheckExternalScratchpadShifts(def, ext_sp.data(), kDelta1, kDelta2);
+    if (check_shifts)
+    {
+        CheckExternalScratchpadShifts(def, src.scratchpad->bytes.data(), kScratchpadDelta1,
+                                      kScratchpadDelta2);
+    }
 
     std::array<std::uint8_t, 128> res_a{};
     std::array<std::uint8_t, 128> res_b{};
-    ClearResidentRegions();
-    RegisterResidentRegion(res_a.data(), res_a.size());
-    const auto area_ptr_a = reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U));
-    const auto self_ptr_a = reinterpret_cast<std::uintptr_t>(res_a.data() + 0x20U);
-    std::memcpy(ext_sp.data() + 0x10U, &area_ptr_a, sizeof(area_ptr_a));
-    std::memcpy(ext_sp.data() + 0x44U + kDelta1, &self_ptr_a, sizeof(self_ptr_a));
-    ext_sp[0x3FFU + kDelta2] = 0xE7U;
+    SeedExternalScratchpad(def, src.scratchpad->bytes.data(), res_a);
 
     std::vector<std::uint8_t> snap;
     CHECK(def.CaptureSnapshot(snap));
 
-    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab_b{};
-    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp_b{};
-    BindDefaultArenas(ext_slab_b.data(), ext_sp_b.data());
+    ExternalArenaBuffers dst;
+    BindDefaultArenas(dst.slab->bytes.data(), dst.scratchpad->bytes.data());
     ClearResidentRegions();
     RegisterResidentRegion(res_b.data(), res_b.size());
     CHECK(def.RestoreSnapshot(snap));
-
-    std::uintptr_t restored_area = 0U;
-    std::uintptr_t restored_self = 0U;
-    std::memcpy(&restored_area, ext_sp_b.data() + 0x10U, sizeof(restored_area));
-    std::memcpy(&restored_self, ext_sp_b.data() + 0x44U + kDelta1, sizeof(restored_self));
-    CHECK(restored_area == reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U)));
-    CHECK(restored_self == reinterpret_cast<std::uintptr_t>(res_b.data() + 0x20U));
-    CHECK(ext_sp_b[0x3FFU + kDelta2] == 0xE7U);
+    VerifyRestoredScratchpad(def, dst.scratchpad->bytes.data(), res_b);
 
     ClearResidentRegions();
     BindDefaultArenas(nullptr, nullptr);
-    CHECK(def.ExternalScratchpad().empty());
+    if (check_unbind_empty)
+    {
+        CHECK(def.ExternalScratchpad().empty());
+    }
     SetActiveArenas(prev_active);
+}
+
+void TestExternalScratchpadBinding()
+{
+    VerifyExternalScratchpadCase(/*check_shifts=*/true, /*check_unbind_empty=*/true);
 }
 
 void TestExternalScratchpadSnapshotRoundTrip()
 {
-    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab{};
-    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp{};
-    BindDefaultArenas(ext_slab.data(), ext_sp.data());
-    MemoryArenas* prev_active = SetActiveArenas(nullptr);
-    MemoryArenas& def = *ActiveArenas();
-#if CORE_PTR32
-    constexpr std::size_t kDelta1 = 0U;
-    constexpr std::size_t kDelta2 = 0U;
-#else
-    constexpr std::size_t kDelta1 = 4U;
-    constexpr std::size_t kDelta2 = 8U;
-#endif
-    std::array<std::uint8_t, 128> res_a{};
-    std::array<std::uint8_t, 128> res_b{};
-    ClearResidentRegions();
-    RegisterResidentRegion(res_a.data(), res_a.size());
-    const auto area_ptr_a = reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U));
-    const auto self_ptr_a = reinterpret_cast<std::uintptr_t>(res_a.data() + 0x20U);
-    std::memcpy(ext_sp.data() + 0x10U, &area_ptr_a, sizeof(area_ptr_a));
-    std::memcpy(ext_sp.data() + 0x44U + kDelta1, &self_ptr_a, sizeof(self_ptr_a));
-    ext_sp[0x3FFU + kDelta2] = 0xE7U;
-
-    std::vector<std::uint8_t> snap;
-    CHECK(def.CaptureSnapshot(snap));
-
-    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab_b{};
-    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp_b{};
-    BindDefaultArenas(ext_slab_b.data(), ext_sp_b.data());
-    ClearResidentRegions();
-    RegisterResidentRegion(res_b.data(), res_b.size());
-    CHECK(def.RestoreSnapshot(snap));
-
-    std::uintptr_t restored_area = 0U;
-    std::uintptr_t restored_self = 0U;
-    std::memcpy(&restored_area, ext_sp_b.data() + 0x10U, sizeof(restored_area));
-    std::memcpy(&restored_self, ext_sp_b.data() + 0x44U + kDelta1, sizeof(restored_self));
-    CHECK(restored_area == reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U)));
-    CHECK(restored_self == reinterpret_cast<std::uintptr_t>(res_b.data() + 0x20U));
-    CHECK(ext_sp_b[0x3FFU + kDelta2] == 0xE7U);
-
-    ClearResidentRegions();
-    BindDefaultArenas(nullptr, nullptr);
-    SetActiveArenas(prev_active);
+    VerifyExternalScratchpadCase(/*check_shifts=*/false, /*check_unbind_empty=*/false);
 }
 
 void TestCAbiAndAddressSpace()
 {
-    Console console;
-    Console* prev = SetActiveConsole(&console);
+    auto console = std::make_unique<Console>();
+    Console* prev = SetActiveConsole(console.get());
 
     for (std::uint32_t i = 0; i < kArenaCount; ++i)
     {
-        CHECK(Psx_ArenaBase(i) == console.arenas.Region(static_cast<ArenaId>(i)).data());
+        CHECK(Psx_ArenaBase(i) == console->arenas.Region(static_cast<ArenaId>(i)).data());
         CHECK(Psx_ArenaSize(i) == kArenaTable[i].size);
     }
     CHECK(Psx_ArenaBase(static_cast<std::uint32_t>(kArenaCount)) == nullptr);
     CHECK(Psx_ArenaSize(static_cast<std::uint32_t>(kArenaCount)) == 0U);
-    CHECK(Psx_ScratchpadBase() == console.arenas.Scratchpad().data());
+    CHECK(Psx_ScratchpadBase() == console->arenas.Scratchpad().data());
 
 #if !CORE_PTR32
     // On 64-bit, HostPointer/GuestAddress route all 16 arenas and scratchpad through Console.
@@ -241,11 +239,11 @@ void TestCAbiAndAddressSpace()
     {
         const ArenaDesc& desc = kArenaTable[i];
         std::uint8_t* ptr = HostPointer(desc.ps1_base);
-        CHECK(ptr == console.arenas.Region(desc.id).data());
+        CHECK(ptr == console->arenas.Region(desc.id).data());
         CHECK(GuestAddress(ptr) == desc.ps1_base);
     }
     std::uint8_t* sp = HostPointer(kScratchpadBase + 0x44U);
-    CHECK(sp == console.arenas.Scratchpad().data() + 0x44U);
+    CHECK(sp == console->arenas.Scratchpad().data() + 0x44U);
     CHECK(GuestAddress(sp) == kScratchpadBase + 0x44U);
 
     static const std::uint8_t s_static_data[4] = {1, 2, 3, 4};

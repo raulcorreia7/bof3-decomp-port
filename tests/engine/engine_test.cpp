@@ -1677,6 +1677,37 @@ void CheckAudioLowPassAndDevice()
     (void)AudioOut::PlaybackDevices();
 }
 
+void CheckWidescreenFeature()
+{
+    CWidescreenFeature widescreen;
+    static int s_applied_aspect = -1;
+    static int s_applied_extra = -1;
+    widescreen.BindApply(
+        [](int aspect, int extra)
+        {
+            s_applied_aspect = aspect;
+            s_applied_extra = extra;
+        });
+    CFeatureRegistry ws_reg;
+    ws_reg.Register(widescreen);
+    CHECK(widescreen.VanillaDisabled() && !widescreen.IsEnabled() && widescreen.ExtraCols() == 0 &&
+          widescreen.HeapBytes() == 0U);
+    CHECK(CWidescreenFeature::ExtraColsForMode(0) == 0);
+    CHECK(CWidescreenFeature::ExtraColsForMode(1) == 32);
+    CHECK(CWidescreenFeature::ExtraColsForMode(2) == 54);
+    CHECK(CWidescreenFeature::ExtraColsForMode(3) == 120);
+
+    Settings s{};
+    s.widescreen_mode = 2;
+    ws_reg.OnSettingsAll(s, false);
+    CHECK(widescreen.IsEnabled() && widescreen.ExtraCols() == 54 && s_applied_extra == 54);
+    ws_reg.OnSettingsAll(s, true);
+    CHECK(!widescreen.IsEnabled() && widescreen.ExtraCols() == 0 && s_applied_extra == 0 &&
+          s_applied_aspect == 0);
+    ApplyVanillaSettings(s);
+    CHECK(s.widescreen_mode == 0);
+}
+
 void CheckPresentationAndAudioFilterFeatures()
 {
     CVideoFiltersFeature video_filters;
@@ -1703,23 +1734,7 @@ void CheckPresentationAndAudioFilterFeatures()
           video_filters.OutputFilter() == 0 && video_filters.PostFilter() == 0);
     CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
 
-    CWidescreenFeature widescreen;
-    CFeatureRegistry ws_reg;
-    ws_reg.Register(widescreen);
-    CHECK(widescreen.VanillaDisabled() && !widescreen.IsEnabled() && widescreen.ExtraCols() == 0 &&
-          widescreen.HeapBytes() == 0U);
-    CHECK(CWidescreenFeature::ExtraColsForMode(0) == 0);
-    CHECK(CWidescreenFeature::ExtraColsForMode(1) == 32);
-    CHECK(CWidescreenFeature::ExtraColsForMode(2) == 54);
-    CHECK(CWidescreenFeature::ExtraColsForMode(3) == 120);
-    s.widescreen_mode = 2;
-    ws_reg.OnSettingsAll(s, false);
-    CHECK(widescreen.IsEnabled() && widescreen.ExtraCols() == 54);
-    ws_reg.OnSettingsAll(s, true);
-    CHECK(!widescreen.IsEnabled() && widescreen.ExtraCols() == 0);
-    ApplyVanillaSettings(s);
-    CHECK(s.widescreen_mode == 0);
-
+    CheckWidescreenFeature();
     CheckAudioLowPassAndDevice();
 }
 

@@ -231,10 +231,36 @@ int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
     return kCols[idx];
 }
 
+void CWidescreenFeature::Disable()
+{
+    m_aspect_mode = 0;
+    m_widescreen_mode = 0;
+    if (m_apply != nullptr)
+    {
+        m_apply(0, 0);
+    }
+}
+
 void CWidescreenFeature::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
     m_widescreen_mode = settings.widescreen_mode;
+    if (m_apply != nullptr)
+    {
+        m_apply(m_aspect_mode, ExtraCols());
+    }
+}
+
+void CVideoFiltersFeature::Disable()
+{
+    m_texture_filter = 0;
+    m_output_filter = 0;
+    m_post_filter = 0;
+    m_linear_filter = false;
+    if (m_apply != nullptr)
+    {
+        m_apply(0, 0, 0, false);
+    }
 }
 
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
@@ -242,11 +268,31 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
     m_texture_filter = settings.tex_3d_filter;
     m_output_filter = settings.present_shader;
     m_post_filter = settings.post_filter;
+    m_linear_filter = settings.linear_filter;
+    if (m_apply != nullptr)
+    {
+        m_apply(m_texture_filter, m_output_filter, m_post_filter, m_linear_filter);
+    }
+}
+
+void CAudioFiltersFeature::Disable()
+{
+    m_low_pass = false;
+    m_device.clear();
+    if (m_apply != nullptr)
+    {
+        m_apply(m_apply_user, false, m_device);
+    }
 }
 
 void CAudioFiltersFeature::OnSettings(const Settings& settings)
 {
     m_low_pass = settings.audio_low_pass;
+    m_device = settings.audio_device;
+    if (m_apply != nullptr)
+    {
+        m_apply(m_apply_user, m_low_pass, m_device);
+    }
 }
 
 void CCrashBackupFeature::Configure(std::filesystem::path dir)

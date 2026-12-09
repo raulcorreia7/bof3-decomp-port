@@ -305,6 +305,25 @@ struct Session
 
 Session* s_session = nullptr;
 
+bool CaptureAndWriteSnapshot(const Machine& machine, const std::filesystem::path& path,
+                             std::string* error_out = nullptr)
+{
+    if (path.empty() || !machine.CanSnapshot())
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> bytes;
+    if (const psx::SnapshotError err = machine.Snapshot(bytes); err != psx::SnapshotError::Ok)
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = std::string(SnapshotErrorString(err));
+        }
+        return false;
+    }
+    return WriteSnapshotBytes(path, std::move(bytes), nullptr, error_out);
+}
+
 void TryWriteSaveSnapshot(const Session& app, int status)
 {
     if (status != 0 || app.options.save_snapshot.empty() || app.machine == nullptr ||
@@ -312,15 +331,8 @@ void TryWriteSaveSnapshot(const Session& app, int status)
     {
         return;
     }
-    std::vector<std::uint8_t> bytes;
-    if (app.machine->Snapshot(bytes) != psx::SnapshotError::Ok)
-    {
-        core::Log::Warn("snapshot", "failed to capture snapshot for \"{}\"",
-                        app.options.save_snapshot.string());
-        return;
-    }
     std::string error;
-    if (!core::WriteFileAtomic(app.options.save_snapshot, bytes, &error))
+    if (!CaptureAndWriteSnapshot(*app.machine, app.options.save_snapshot, &error))
     {
         core::Log::Warn("snapshot", "cannot write \"{}\": {}", app.options.save_snapshot.string(),
                         error);
@@ -635,23 +647,14 @@ bool TryRestoreSuspendState(Session& app, Machine& machine)
 
 void TrySaveSuspendState(const Session& app, const Machine& machine)
 {
-    if (!Windowed(app.options) || !app.settings.suspend_on_quit || !machine.CanSnapshot())
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
         return;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
-    if (path.empty())
+    if (CaptureAndWriteSnapshot(machine, path))
     {
-        return;
-    }
-    std::vector<std::uint8_t> bytes;
-    if (machine.Snapshot(bytes) == psx::SnapshotError::Ok)
-    {
-        std::string err;
-        if (core::WriteFileAtomic(path, bytes, &err))
-        {
-            core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
-        }
+        core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
     }
 }
 

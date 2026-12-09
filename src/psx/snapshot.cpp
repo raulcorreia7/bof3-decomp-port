@@ -26,6 +26,9 @@ constexpr std::size_t kHeaderChunkCountOffset = 24;
 constexpr std::size_t kHeaderCrcOffset = 28;
 constexpr std::size_t kChunkSizeOffset = 4;
 constexpr std::size_t kChunkVersionOffset = 8;
+constexpr std::size_t kMetaPointerWidthOffset = 4U;
+constexpr std::size_t kMetaImageCountOffset = 8U;
+constexpr std::size_t kMetaFrameOffset = 12U;
 
 bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
 {
@@ -99,6 +102,30 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     return SnapshotError::Ok;
 }
 
+}
+
+std::array<std::uint8_t, kSnapshotMetaBytes> EncodeSnapshotMeta(const SnapshotMeta& meta) noexcept
+{
+    std::array<std::uint8_t, kSnapshotMetaBytes> bytes{};
+    core::WriteInt<std::uint32_t, false>(bytes.data(), meta.abi_version);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
+                                         meta.pointer_width);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, meta.image_count);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, meta.frame);
+    return bytes;
+}
+
+bool DecodeSnapshotMeta(std::span<const std::uint8_t> data, SnapshotMeta& out) noexcept
+{
+    if (data.size() != kSnapshotMetaBytes)
+    {
+        return false;
+    }
+    out.abi_version = core::ReadLe32(data.data());
+    out.pointer_width = core::ReadLe32(data.data() + kMetaPointerWidthOffset);
+    out.image_count = core::ReadLe32(data.data() + kMetaImageCountOffset);
+    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
+    return true;
 }
 
 std::string_view SnapshotErrorString(SnapshotError error)

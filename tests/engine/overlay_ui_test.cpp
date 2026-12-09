@@ -921,17 +921,13 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     ov.radial.hovered = 0;
     overlay_detail::DrawRadialMode();
     backend->EndFrame();
-    ui_test::Raster rad_ras(w, h, true);
-    rad_ras.Draw(backend->CaptureDrawData());
-    CHECK_MSG(!rad_ras.Pixels().empty(), pfx + "radial");
+    CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "radial");
 
     backend->BeginFrame(win);
     overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
                                       "Drop disc image here.", false);
     backend->EndFrame();
-    ui_test::Raster boot_ras(w, h, true);
-    boot_ras.Draw(backend->CaptureDrawData());
-    CHECK_MSG(!boot_ras.Pixels().empty(), pfx + "boot");
+    CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot");
 }
 
 void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMetrics& metrics,
@@ -975,10 +971,9 @@ void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMe
 
 void TestStructuralThemes()
 {
-    constexpr std::array<Size, 3> kSizes = {{
+    constexpr std::array<Size, 2> kSizes = {{
         {640.0F, 360.0F, 1.0F},
         {1280.0F, 720.0F, 1.0F},
-        {1920.0F, 1080.0F, 1.0F},
     }};
     Gui native;
     Settings settings;

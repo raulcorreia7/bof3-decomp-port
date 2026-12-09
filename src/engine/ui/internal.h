@@ -162,9 +162,39 @@ void CancelRewindBar();
 void ApplyRewindView(const RewindBarViewData& bar);
 void MaybeCaptureRewindSnapshot();
 
+enum class OverlayCommand : std::uint8_t
+{
+    Resume = 0,
+    OpenMenu,
+    ToggleMenu,
+    ToggleHelp,
+    ToggleQuickPause,
+    SaveActiveSlot,
+    LoadActiveSlot,
+    PrevSlot,
+    NextSlot,
+    OpenRewind,
+    ToggleRewind,
+    ToggleFastForward,
+    CycleFastForwardSpeed,
+    ToggleFastStory,
+    ToggleFullscreen,
+    TakeScreenshot,
+    CycleMetricsHud,
+    PromptSoftReset,
+    SoftReset,
+    OpenConsole,
+    ExitGame,
+    Count,
+};
+
+[[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
+void DispatchCommand(OverlayCommand cmd);
+
 void DrawMainMenuShell();
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
+void ExecuteSoftReset();
 void OpenSoftResetDialog();
 void OpenConsole();
 void DrawConsoleMode();

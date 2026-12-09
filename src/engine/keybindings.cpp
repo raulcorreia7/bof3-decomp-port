@@ -80,6 +80,23 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::MetricsHud, "metrics_hud", "F8", "", "Cycle live metrics HUD mode", false},
 }};
 
+constexpr std::array<PadChipSpec, 14> kPadInputChips = {{
+    {psx::PadBit::kUp, "U"},
+    {psx::PadBit::kDown, "D"},
+    {psx::PadBit::kLeft, "L"},
+    {psx::PadBit::kRight, "R"},
+    {psx::PadBit::kCross, "X"},
+    {psx::PadBit::kCircle, "O"},
+    {psx::PadBit::kSquare, "[]"},
+    {psx::PadBit::kTriangle, "/\\"},
+    {psx::PadBit::kL1, "L1"},
+    {psx::PadBit::kR1, "R1"},
+    {psx::PadBit::kL2, "L2"},
+    {psx::PadBit::kR2, "R2"},
+    {psx::PadBit::kSelect, "SL"},
+    {psx::PadBit::kStart, "ST"},
+}};
+
 constexpr std::array<InputSettingSpec, 4> kInputSettingSpecs = {{
     {"left_deadzone", SettingClass::Comfort, kDefaultLeftDeadzone, 0.0F, kMaxStickThreshold,
      "Left stick dead zone before a direction engages"},
@@ -769,6 +786,11 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
 std::span<const ActionSpec> ActionRegistry()
 {
     return kActionSpecs;
+}
+
+std::span<const PadChipSpec> PadInputChips()
+{
+    return kPadInputChips;
 }
 
 std::span<const InputSettingSpec> InputSettingsRegistry()

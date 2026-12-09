@@ -826,7 +826,7 @@ def _collect_sub_aliases(
 ) -> tuple[dict[str, list[tuple[str, str, int]]], dict[str, dict[str, list[tuple[str, str, int]]]]]:
     ov_sub: dict[str, list[tuple[str, str, int]]] = {}
     res_sub: dict[str, dict[str, list[tuple[str, str, int]]]] = {}
-    skip = window_syms | sdk
+    skip = window_syms | sdk | set(manifest.grown_struct_layouts)
     global_data_by_sym = _build_global_data_map(manifest)
 
     for img in manifest.images:

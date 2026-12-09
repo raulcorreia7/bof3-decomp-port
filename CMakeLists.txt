@@ -10,7 +10,6 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
 option(BOF3_SIM "Build optional simulation harness library (src/sim)" ON)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 

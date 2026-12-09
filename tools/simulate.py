@@ -732,7 +732,9 @@ def check_compare(check: routes.Check, disc: Path, case_dir: Path) -> str | None
         try:
             share, summary = compare_vram_ppm(ppm, ref, rect)
         except (OSError, ValueError) as exc:
-            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {exc}"
+            return (
+                f"expected {target} {rect} to match reference {name} at least {minimum}; saw {exc}"
+            )
         if share < float(minimum):
             return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {summary}"
     return None

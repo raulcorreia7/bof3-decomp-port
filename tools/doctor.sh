@@ -15,9 +15,9 @@ else printf '  optional cargo: the slice compares against the interpreter only w
 echo "Sources:"
 if [ -f third_party/psyz/psyz/CMakeLists.txt ] && [ -f third_party/psyz/external/SDL/CMakeLists.txt ] && [ -f third_party/tomlplusplus/include/toml++/toml.hpp ] && [ -f third_party/minicoro/minicoro.h ]; then ok "submodules"
 else missing "submodules" "run make setup"; fi
-if [ -f "$decomp/exports/port_manifest.json" ]; then
+if [ -f "$decomp/cmake/native.cmake" ]; then
     ok "decomp at $decomp"
-else missing "decomp" "set BOF3_DECOMP_DIR to a bof3-decomp checkout holding exports/port_manifest.json (core and tests build without it)"; fi
+else missing "decomp" "set BOF3_DECOMP_DIR to a bof3-decomp checkout holding cmake/native.cmake (core and tests build without it)"; fi
 echo "Disc:"
 if [ -n "${BOF3_DISC:-}" ] && [ -e "$BOF3_DISC" ]; then ok "BOF3_DISC=$BOF3_DISC"
 else printf '  not set  BOF3_DISC: the slice needs your Breath of Fire III (USA) .cue\n'; fi

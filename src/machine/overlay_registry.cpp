@@ -75,6 +75,26 @@ void RestoreInitialMutable(std::span<const StateRegion> regions,
     }
 }
 
+void ApplyImageBindings(const ProgramImage& image)
+{
+    for (const ImageFunction& f : image.functions)
+    {
+        if (f.import_slot != nullptr)
+        {
+            *f.import_slot = f.ResolvedNative();
+        }
+    }
+    for (const OverlayDataBinding& binding : image.data_bindings)
+    {
+        const void* src = binding.ResolvedSrc();
+        const std::size_t size = binding.ResolvedSize();
+        if (binding.dest != nullptr && src != nullptr && size > 0U)
+        {
+            std::memcpy(binding.dest, src, size);
+        }
+    }
+}
+
 } // namespace
 
 OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images)
@@ -202,29 +222,18 @@ void OverlayRegistry::Activate(const ProgramImage& image, bool reset_mutable)
     {
         return;
     }
-    if (reset_mutable)
+    if (const auto idx = ImageIndex(image); idx.has_value())
     {
-        if (const auto idx = ImageIndex(image); idx.has_value())
+        if (reset_mutable)
         {
             RestoreInitialMutable(image.mutable_regions, m_initial_mutable[*idx]);
         }
-    }
-    for (const ImageFunction& f : image.functions)
-    {
-        if (f.import_slot != nullptr)
+        if (m_slot_hooks.on_activate != nullptr)
         {
-            *f.import_slot = f.ResolvedNative();
+            m_slot_hooks.on_activate(*idx, reset_mutable);
         }
     }
-    for (const OverlayDataBinding& binding : image.data_bindings)
-    {
-        const void* src = binding.ResolvedSrc();
-        const std::size_t size = binding.ResolvedSize();
-        if (binding.dest != nullptr && src != nullptr && size > 0U)
-        {
-            std::memcpy(binding.dest, src, size);
-        }
-    }
+    ApplyImageBindings(image);
     m_installed.push_back(&image);
 }
 
@@ -232,6 +241,10 @@ void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
 {
     for (const ProgramImage* image : std::vector(m_installed))
     {
+        if (image->is_resident)
+        {
+            continue;
+        }
         const bool overlaps_code =
             image->HasCodeRange() && begin < image->code_end && image->code_begin < end;
         const bool overlaps_data = !image->HasCodeRange() && !image->data_bindings.empty() &&
@@ -248,6 +261,10 @@ void OverlayRegistry::ForgetAll()
     for (const ProgramImage* image : std::vector(m_installed))
     {
         Forget(*image);
+    }
+    if (m_slot_hooks.on_forget_all != nullptr)
+    {
+        m_slot_hooks.on_forget_all();
     }
 }
 
@@ -381,6 +398,13 @@ std::vector<const ImageFunction*> OverlayRegistry::MissingBodies() const
 
 void OverlayRegistry::Forget(const ProgramImage& image)
 {
+    if (m_slot_hooks.on_forget != nullptr)
+    {
+        if (const auto idx = ImageIndex(image); idx.has_value())
+        {
+            m_slot_hooks.on_forget(*idx);
+        }
+    }
     for (const ImageFunction& f : image.functions)
     {
         if (f.import_slot != nullptr && *f.import_slot == f.ResolvedNative())
@@ -389,6 +413,26 @@ void OverlayRegistry::Forget(const ProgramImage& image)
         }
     }
     std::erase(m_installed, &image);
+}
+
+void ApplyImageBindings(const ProgramImage& image)
+{
+    for (const ImageFunction& f : image.functions)
+    {
+        if (f.import_slot != nullptr)
+        {
+            *f.import_slot = f.ResolvedNative();
+        }
+    }
+    for (const OverlayDataBinding& binding : image.data_bindings)
+    {
+        const void* src = binding.ResolvedSrc();
+        const std::size_t size = binding.ResolvedSize();
+        if (binding.dest != nullptr && src != nullptr && size > 0U)
+        {
+            std::memcpy(binding.dest, src, size);
+        }
+    }
 }
 
 } // namespace engine

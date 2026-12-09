@@ -43,11 +43,11 @@ diagram in [README.md](../README.md#four-layer-architecture)).
 
 Generated files live under `build/<preset>/gen` and are never committed:
 
-| Input                                              | Kind              | Output                                                                 |
-| -------------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `third_party/bof3-decomp` C units + `tools/gen.py` | Build-time script | Native 64-bit symbol registration, overlay tables, and CMake unit list |
-| `third_party/bof3-decomp/config/disc.toml`         | Build-time input  | `disc_layout.cpp` (LBA map and `SLUS-00422` verification table)        |
-| `src/psx/psyz_renames.h`                           | Declarative       | Symbol renames at the PsyZ boundary                                    |
+| Input                                                      | Kind                | Output                                                               |
+| ---------------------------------------------------------- | ------------------- | -------------------------------------------------------------------- |
+| `third_party/bof3-decomp` (`native_game` + `native_slots`) | Decomp CMake target | Native game units, slot dispatch runtime, and mutable state metadata |
+| `third_party/bof3-decomp/config/disc.toml`                 | Build-time input    | `disc_layout.cpp` (LBA map and `SLUS-00422` verification table)      |
+| `src/psx/psyz_renames.h`                                   | Declarative         | Symbol renames at the PsyZ boundary                                  |
 
 ## Settings, saves, and logs
 

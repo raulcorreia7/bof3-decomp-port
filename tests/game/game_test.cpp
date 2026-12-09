@@ -1,10 +1,10 @@
 #include "game/emi.h"
-#include "psx/address_space.h"
+#include "game/native_runtime.h"
 #include "psx/disc.h"
 
 #include "core/endian.h"
-#include "machine/game.h"
 #include "machine/images.h"
+#include "machine/overlay_registry.h"
 #include "machine/ui_skin.h"
 
 #include <cstddef>
@@ -21,35 +21,42 @@
 extern "C"
 {
     extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
-    std::uint32_t g_EmiStep = 0;
-    std::uint8_t bof3_psx_arenas[1]{};
-    std::uint8_t bof3_psx_scratchpad[1]{};
-    std::uint8_t bof3_slus_bss_1[0x9C00]{};
-    std::uint8_t bof3_slus_bss_2[0x11C88]{};
-    std::uint8_t bof3_game_bss[0x38C00]{};
-    std::uint8_t bof3_overlay_bss[0x30C00]{};
-    extern const engine::StateRegion bof3_resident_bss_regions[1] = {
-        {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
-    };
-    extern const std::size_t bof3_resident_bss_region_count = 1;
-    extern const engine::StatePointerSpan bof3_resident_pointer_spans[1] = {
-        {0U, 0U, 0U, 0U},
-    };
-    extern const std::size_t bof3_resident_pointer_span_count = 0;
-
-    void bof3_zero_resident_bss(void) {}
-
-    void bof3_fixup_overlay_entries(void) {}
 
     void SYS_Main(void) {}
 }
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3::generated
+namespace bof3
 {
-extern const std::span<const engine::ProgramImage> kProgramImages{};
+std::span<const engine::ProgramImage> NativeProgramImages()
+{
+    return {};
 }
+
+std::span<const engine::StateRegion> NativeStateRegions()
+{
+    return {};
+}
+
+std::span<const engine::StatePointerSpan> NativePointerSpans()
+{
+    return {};
+}
+
+engine::OverlayRegistry::SlotHooks NativeSlotHooks()
+{
+    return {};
+}
+
+std::uint32_t* NativeEmiStepPtr()
+{
+    static std::uint32_t s_step = 0U;
+    return &s_step;
+}
+
+void NativeResetAll() {}
+} // namespace bof3
 
 namespace bof3::test
 {
@@ -135,20 +142,10 @@ void TestEmiSkinBaker()
     }
 }
 
-void TestBssSlabHostPointerMapping()
-{
-    psx::ClearBssSlabs();
-    psx::RegisterBssSlab(0x80140000U, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
-    CHECK(psx::HostPointer(0x80144F5AU) == bof3_slus_bss_1 + 0x4F5AU);
-    CHECK(psx::GuestAddress(bof3_slus_bss_1 + 0x4F5AU) == 0x80144F5AU);
-    psx::ClearBssSlabs();
-}
-
 } // namespace bof3::test
 
 int main()
 {
-    bof3::test::TestBssSlabHostPointerMapping();
     bof3::test::TestEmiSkinBaker();
     if (bof3::test::g_failures != 0)
     {

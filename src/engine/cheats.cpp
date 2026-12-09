@@ -1,7 +1,13 @@
 #include "engine/cheats.h"
 
+#include "engine/features.h"
+#include "engine/options.h"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace engine
 {
@@ -11,21 +17,34 @@ int ClampCheatMultiplier(int value) noexcept
     return std::clamp(value, kMinCheatMultiplier, kMaxCheatMultiplier);
 }
 
-std::uint16_t ApplyTurboConfirmBit(std::uint16_t port1, bool turbo_enabled, std::int64_t game_frame,
-                                   std::uint16_t confirm_bit) noexcept
+std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
+                                  std::uint16_t confirm_bit) noexcept
 {
-    if (!turbo_enabled || (port1 & confirm_bit) == 0U)
+    if (!enabled || (port1 & confirm_bit) == 0U)
+    {
+        Reset();
+        return port1;
+    }
+    if (frame != last_frame)
+    {
+        last_frame = frame;
+        if (held_frames < std::numeric_limits<std::uint32_t>::max())
+        {
+            ++held_frames;
+        }
+    }
+    if (held_frames <= kTurboConfirmDelayFrames)
     {
         return port1;
     }
-    if ((game_frame & 1) != 0)
+    if (((held_frames - kTurboConfirmDelayFrames) & 1U) != 0U)
     {
         return static_cast<std::uint16_t>(port1 & static_cast<std::uint16_t>(~confirm_bit));
     }
     return port1;
 }
 
-CCheats::CCheats(const GameCheats* hooks) noexcept : m_hooks(hooks) {}
+CCheats::CCheats(const machine::GameCheats* hooks) noexcept : m_hooks(hooks) {}
 
 void CCheats::SetSettings(const CheatSettings& settings) noexcept
 {
@@ -70,6 +89,32 @@ void CCheats::BeforeFrame()
         m_hooks->apply_multipliers(m_settings.exp_multiplier, m_settings.zenny_multiplier,
                                    m_settings.drop_rate_multiplier);
     }
+}
+
+void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (ctx.before_step)
+    {
+        BeforeFrame();
+    }
+}
+
+void CCheats::OnSettings(const engine::Settings& settings)
+{
+    SetSettings(settings.cheats);
+}
+
+int NextCheatMultiplier(int current) noexcept
+{
+    constexpr std::array<int, 4> kSteps = {1, 2, 4, 8};
+    for (std::size_t i = 0U; i < kSteps.size(); ++i)
+    {
+        if (kSteps[i] == current)
+        {
+            return kSteps[(i + 1U) % kSteps.size()];
+        }
+    }
+    return 1;
 }
 
 } // namespace engine

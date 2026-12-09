@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace psx
 {
@@ -14,7 +15,7 @@ inline constexpr std::size_t kSpuRegHalfwords = 0x100U;
 inline constexpr std::size_t kSpuRegBytes = kSpuRegHalfwords * sizeof(std::uint16_t);
 
 using SpuCdPullFn = std::size_t (*)(std::int16_t* out, std::size_t frames);
-using SpuWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value);
+using SpuWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
 
 enum class AdsrPhase : std::uint8_t
 {
@@ -55,8 +56,8 @@ struct alignas(64) SpuVoice
 struct SpuReverbState
 {
     std::uint32_t cursor = 0U;
-    std::array<std::array<std::int32_t, 2>, 64> input_ring{};
-    std::array<std::array<std::int16_t, 32>, 2> output_ring{};
+    std::array<std::array<std::array<std::int16_t, 64>, 2>, 2> input_half{};
+    std::array<std::array<std::int16_t, 64>, 2> output_ring{};
     std::array<std::uint32_t, 2> output_ticks{};
 };
 
@@ -110,30 +111,32 @@ private:
     void KeyOffVoice(std::size_t voice);
     void DecodeBlock(std::size_t voice);
     void NextBlock(std::size_t voice);
-    void AdvanceHistory(std::size_t voice);
-    void StepEnvelope(std::size_t voice);
-    static void StepVolumeSweep(VolumeSweep& sweep, std::uint16_t reg);
+    void AdvanceHistorySlow(std::size_t voice);
+    void StepEnvelopeSlow(std::size_t voice);
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
-    [[nodiscard]] std::uint32_t ReverbAddr(std::uint32_t base, std::int64_t offset_bytes) const;
-    [[nodiscard]] std::int16_t ReverbRead(std::uint32_t base, std::int64_t offset_bytes) const;
-    void ReverbWrite(std::uint32_t base, std::int64_t offset_bytes, std::int32_t value);
     [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input);
     [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre) const;
     [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame) const;
-    void ReverbTick(std::int32_t in_left, std::int32_t in_right, std::int32_t& out_l,
-                    std::int32_t& out_r);
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t> ReverbTick(std::int32_t in_left,
+                                                                   std::int32_t in_right);
     void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
     struct VoiceBlockCtx;
-    [[nodiscard]] std::int16_t StepVoiceSample(std::size_t voice, int i, const VoiceBlockCtx& ctx,
-                                               std::uint32_t pitch);
+    struct VoiceBlockParams;
+    [[nodiscard]] VoiceBlockParams BuildVoiceBlockParams(std::size_t voice) const noexcept;
+    template <bool SimpleVoice>
+    [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
+                                        const VoiceBlockParams& p);
+    template <bool SimpleVoice>
+    void RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);
-    void MixOneFrame(std::int16_t* out, std::size_t idx, std::int32_t dry_l, std::int32_t dry_r,
-                     std::int32_t rev_l, std::int32_t rev_r, std::int16_t cd_l, std::int16_t cd_r,
-                     std::int16_t cap_v1, std::int16_t cap_v3);
+    struct MixBlockParams;
+    void MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p, std::int32_t dl,
+                     std::int32_t dr, std::int32_t rl, std::int32_t rr, std::int16_t cd_l,
+                     std::int16_t cd_r, std::int16_t cap_v1, std::int16_t cap_v3);
     void MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
                         const std::int32_t* dry_r, const std::int32_t* rev_l,
                         const std::int32_t* rev_r, const std::int16_t* cd_pcm,
@@ -161,6 +164,6 @@ private:
 };
 
 Spu& GlobalSpu();
-void SetGlobalSpuWriteObserver(SpuWriteObserver observer);
+void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);
 
 }

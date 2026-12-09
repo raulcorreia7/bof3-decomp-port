@@ -1,13 +1,12 @@
 #include "core/fs.h"
 
-#include "core/platform.h"
+#include "core/raii.h"
+#include "platform/platform.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <limits>
 #include <optional>
 #include <span>
@@ -19,9 +18,63 @@
 namespace core
 {
 
-std::FILE* OpenFile(const std::filesystem::path& file_path, const char* mode)
+MappedFile::~MappedFile() noexcept
 {
-    return OpenFilePlatform(file_path, mode);
+    Close();
+}
+
+MappedFile::MappedFile(MappedFile&& other) noexcept
+    : m_data(other.m_data), m_size(other.m_size), m_os_handle(other.m_os_handle)
+{
+    other.m_data = nullptr;
+    other.m_size = 0U;
+    other.m_os_handle = nullptr;
+}
+
+MappedFile& MappedFile::operator=(MappedFile&& other) noexcept
+{
+    if (this != &other)
+    {
+        Close();
+        m_data = other.m_data;
+        m_size = other.m_size;
+        m_os_handle = other.m_os_handle;
+        other.m_data = nullptr;
+        other.m_size = 0U;
+        other.m_os_handle = nullptr;
+    }
+    return *this;
+}
+
+MappedFile MappedFile::Open(const std::filesystem::path& file_path, bool sequential) noexcept
+{
+    MappedFileView view{};
+    if (!MapReadOnlyFilePlatform(file_path, view, sequential))
+    {
+        return {};
+    }
+    MappedFile out;
+    out.m_data = view.data;
+    out.m_size = view.size;
+    out.m_os_handle = view.os_handle;
+    return out;
+}
+
+void MappedFile::Close() noexcept
+{
+    if (m_data != nullptr)
+    {
+        MappedFileView view{.data = m_data, .size = m_size, .os_handle = m_os_handle};
+        UnmapReadOnlyFilePlatform(view);
+        m_data = nullptr;
+        m_size = 0U;
+        m_os_handle = nullptr;
+    }
+}
+
+UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode)
+{
+    return UniqueFile(OpenFilePlatform(file_path, mode));
 }
 
 bool SeekFile(std::FILE* file, std::int64_t offset)
@@ -49,25 +102,21 @@ bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem:
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,
                     std::string* error_out)
 {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open())
+    UniqueFile file = OpenFile(path, "wb");
+    if (!file)
     {
         SetError(error_out, "cannot open \"" + path.string() + "\" for writing");
         return false;
     }
-    if (!data.empty())
-    {
-        out.write(reinterpret_cast<const char*>(data.data()),
-                  static_cast<std::streamsize>(data.size()));
-    }
-    out.flush();
-    if (!out.good())
+    const bool write_ok =
+        data.empty() || std::fwrite(data.data(), 1U, data.size(), file.get()) == data.size();
+    const bool close_ok = std::fclose(file.release()) == 0;
+    if (!write_ok)
     {
         SetError(error_out, "write failed for \"" + path.string() + "\"");
         return false;
     }
-    out.close();
-    if (out.fail())
+    if (!close_ok)
     {
         SetError(error_out, "close failed for \"" + path.string() + "\"");
         return false;
@@ -103,36 +152,30 @@ std::optional<std::vector<std::uint8_t>> ReadFileBytes(const std::filesystem::pa
         SetError(error_out, "cannot read directory \"" + file_path.string() + "\"");
         return std::nullopt;
     }
-    std::ifstream in(file_path, std::ios::binary | std::ios::ate);
-    if (!in.is_open())
+    const auto raw_size = std::filesystem::file_size(file_path, ec);
+    if (ec)
     {
         SetError(error_out, "cannot open \"" + file_path.string() + "\" for reading");
         return std::nullopt;
     }
-    const auto end_pos = in.tellg();
-    if (end_pos < 0)
-    {
-        SetError(error_out, "cannot determine size of \"" + file_path.string() + "\"");
-        return std::nullopt;
-    }
-    const auto raw_size = static_cast<std::uint64_t>(end_pos);
-    if (raw_size > std::numeric_limits<std::size_t>::max() ||
-        raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()))
+    if (raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
     {
         SetError(error_out, "file \"" + file_path.string() + "\" is too large to read into memory");
         return std::nullopt;
     }
     const auto size = static_cast<std::size_t>(raw_size);
-    std::vector<std::uint8_t> bytes(size);
-    if (size > 0)
+    UniqueFile file = OpenFile(file_path, "rb");
+    if (!file)
     {
-        in.seekg(0, std::ios::beg);
-        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
-        if (!in || in.gcount() != static_cast<std::streamsize>(size))
-        {
-            SetError(error_out, "short read on \"" + file_path.string() + "\"");
-            return std::nullopt;
-        }
+        SetError(error_out, "cannot open \"" + file_path.string() + "\" for reading");
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> bytes(size);
+    const std::size_t got = size > 0U ? std::fread(bytes.data(), 1U, size, file.get()) : 0U;
+    if (got != size)
+    {
+        SetError(error_out, "short read on \"" + file_path.string() + "\"");
+        return std::nullopt;
     }
     return bytes;
 }
@@ -159,22 +202,6 @@ bool WriteFileAtomic(const std::filesystem::path& file_path, std::span<const std
         return false;
     }
     return true;
-}
-
-std::optional<std::ofstream> OpenBinaryOutput(const std::filesystem::path& file_path,
-                                              std::string* error_out)
-{
-    if (!EnsureParentDir(file_path, error_out))
-    {
-        return std::nullopt;
-    }
-    std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open())
-    {
-        SetError(error_out, "cannot open \"" + file_path.string() + "\" for writing");
-        return std::nullopt;
-    }
-    return out;
 }
 
 }

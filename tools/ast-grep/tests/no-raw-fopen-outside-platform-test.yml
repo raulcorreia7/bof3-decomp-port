@@ -1,0 +1,6 @@
+id: no-raw-fopen-outside-platform
+valid:
+  - 'auto f = core::OpenFile(path, "rb");'
+invalid:
+  - 'FILE* f = fopen("a.bin", "rb");'
+  - 'FILE* f = std::fopen("a.bin", "rb");'

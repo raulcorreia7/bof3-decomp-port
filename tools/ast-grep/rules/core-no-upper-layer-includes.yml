@@ -1,0 +1,15 @@
+id: core-no-upper-layer-includes
+language: cpp
+severity: error
+message: src/core/ must stay independent of upper layers (psx, engine, game, sim) and SDL3.
+files:
+  - "src/core/**"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    any:
+      - kind: string_literal
+        regex: '^"(psx|engine|game|sim)/'
+      - kind: system_lib_string
+        regex: '^<SDL3/'

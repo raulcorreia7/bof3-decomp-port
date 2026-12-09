@@ -1,0 +1,28 @@
+#include "engine/build_info.h"
+
+#ifndef BOF3_GIT_COMMIT
+#define BOF3_GIT_COMMIT "unknown"
+#endif
+
+#ifndef BOF3_BUILD_TYPE
+#define BOF3_BUILD_TYPE "unknown"
+#endif
+
+#ifndef BOF3_COMPILER
+#define BOF3_COMPILER "unknown"
+#endif
+
+namespace engine
+{
+
+const BuildInfo& GetBuildInfo() noexcept
+{
+    static constexpr BuildInfo kInfo{
+        .git_commit = BOF3_GIT_COMMIT,
+        .build_type = BOF3_BUILD_TYPE,
+        .compiler = BOF3_COMPILER,
+    };
+    return kInfo;
+}
+
+}

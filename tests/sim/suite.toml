@@ -1,7 +1,11 @@
-# Declarative simulation suite and extreme permutation matrix for Breath of Fire III.
-# Expanded and executed by tools/simulate.py (replaces slice.sh and soak.sh).
-# Every run isolates XDG_DATA_HOME / XDG_CONFIG_HOME and mutes system audio via --mute-audio
-# (unless --watch is passed to view a single case with rendering and live audio).
+# Simulation suite for Breath of Fire III. tools/simulate.py --list prints it as a table.
+# Each case says what it proves (description), when it runs (tier: quick on every commit, long for
+# minutes-long runs), what outside data it needs (needs: disc, tree, snapshot, cargo; a case whose
+# data is absent skips with the reason) and which route drives it (tests/routes/NAME.txt, see
+# docs/routes.md). Routes name their own screenshots, reference compares and checks; a case holds
+# only run limits and pass conditions. Every run isolates XDG_DATA_HOME / XDG_CONFIG_HOME, passes
+# --vanilla and mutes system audio via --mute-audio (unless --watch is passed).
+# frames counts VBlanks since the game executable starts.
 
 [defaults]
 frames = 300
@@ -9,168 +13,250 @@ hang_timeout = 20
 internal_res = 1
 headless = true
 mute_audio = true
-no_fault = true
-no_sanitizer = true
-no_hang = true
-
-# --- Frontier routes (happy path + attract demo) ---
+tier = "long"
+needs = ["disc"]
 
 [[cases]]
 id = "frontier-new-game"
 suite = "frontier"
-start = "boot"
-frames = 1750
-input = { policy = "route", route = "tests/routes/new-game.txt" }
-expect = { shots = [550, 1150, 1450, 1750], shots_not_black = true, shots_progress = true, audio = { min_peak = 500, min_rms = 50.0 } }
+tier = "quick"
+description = "Title to name entry with real button presses: every screen draws and changes, sound plays, nothing crashes"
+route = "new-game-audio"
+frames = 3100
+expect = { shots_not_black = true, shots_progress = true, audio = { min_peak = 500, min_rms = 50.0 } }
 
 [[cases]]
 id = "frontier-idle-title"
 suite = "frontier"
-start = "boot"
-frames = 2000
-input = { policy = "none" }
-expect = { shots = [550, 1500, 1800], shots_not_black = true }
+tier = "quick"
+description = "With no input the title hands over to the attract demo and the demo keeps drawing"
+route = "idle-title"
+frames = 3600
+expect = { shots_not_black = true }
 
 [[cases]]
 id = "frontier-dauna-exit"
 suite = "frontier"
-start = "boot"
-frames = 6650
+tier = "quick"
+description = "Dauna mine to its exit through two bosses and a summon: the long battle, field and load paths stay alive"
+route = "dauna-exit"
+frames = 13300
 until_image = "emi/world00/area002/09"
-input = { policy = "route", route = "tests/routes/dauna-exit.txt" }
-expect = { shots = [3600, 4500, 5700, 6600], shots_not_black = true }
+expect = { shots_not_black = true }
 
-# --- Slice checks (replaces tools/slice.sh) ---
+[[cases]]
+id = "frontier-load-empty-slot"
+suite = "frontier"
+tier = "quick"
+description = "Title menu Continue with a 1-save memory card renders the slot screen without faulting on empty NULL slots, then loads slot 1 through the save-image checksum into the field"
+route = "load-empty-slot"
+save_mcr = "tests/routes/one-slot-save.toml"
+frames = 4600
+expect = { shots_not_black = true }
 
 [[cases]]
 id = "slice-no-disc"
 suite = "slice"
+tier = "quick"
+description = "Starting without a disc fails cleanly with exit code 2"
 kind = "no_disc"
+needs = []
 expect = { exit_code = 2 }
 
 [[cases]]
 id = "slice-title-budget"
 suite = "slice"
-start = "boot"
-frames = 550
-until_image = "emi/etc/game/01"
-input = { policy = "none" }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
+tier = "quick"
+description = "The title screen loads within 658 VBlanks of start"
+route = "title-budget"
+frames = 700
 
 [[cases]]
 id = "slice-boot-cue"
 suite = "slice"
-kind = "vram_reference"
-start = "boot"
-frames = 1920
-expect = { reference_frame = 1920 }
+tier = "quick"
+description = "The title screen's display and texture pages equal the reference renderer's"
+route = "boot-cue"
+needs = ["disc", "cargo"]
+frames = 2400
 
 [[cases]]
 id = "slice-boot-tree"
 suite = "slice"
-kind = "vram_reference"
-start = "boot"
-disc_env = "BOF3_TREE"
-optional = true
-frames = 1920
-expect = { reference_frame = 1920 }
+tier = "quick"
+description = "An extracted disc tree boots to the same title pixels as the disc image"
+route = "boot-cue"
+needs = ["tree", "cargo"]
+frames = 2400
 
 [[cases]]
 id = "slice-quiet-log"
 suite = "slice"
+tier = "quick"
+description = "Boot logs exactly the golden lines and nothing after the game is ready"
 kind = "golden_log"
-start = "boot"
-frames = 600
+frames = 758
 expect = { golden_log = "tests/golden/start.log" }
 
-# --- Rendering & video mode matrix ---
+[[cases]]
+id = "slice-turbo-equivalence"
+suite = "slice"
+tier = "quick"
+description = "Turbo 2x, 4x, and 8x match 1x digests and VBlanks per tick"
+kind = "turbo_equivalence"
+start = "boot"
+frames = 1500
+expect = { speeds = [2, 4, 8] }
+
+[[cases]]
+id = "slice-headless-budget"
+suite = "slice"
+tier = "quick"
+description = "6,000 VBlanks headless vanilla stays under a 5.0 s wall-time budget"
+frames = 6000
+expect = { max_wall_sec = 5.0 }
+
+[[cases]]
+id = "frontier-dauna-exterior"
+suite = "frontier"
+tier = "quick"
+description = "Exits Dauna Mine after Boss 004 into the exterior walkway (area002/09) and climbs to the mid-landing"
+route = "dauna-exterior"
+frames = 18000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
+id = "frontier-dauna-train"
+suite = "frontier"
+tier = "quick"
+description = "Crosses Dauna exterior through Boss 007 (crane), area031/13 and area001/13 (17 images) cleanly under sanitizers"
+route = "dauna-train"
+frames = 18000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
+id = "frontier-yraall-party-shop-battle"
+suite = "frontier"
+tier = "long"
+description = "Crosses steam train, Cedar Woods, Rei's house, Yraall world map, McNeil Village, Yraall Road (3-member party), all 6 Party Menu pages, Item Shop, and wins a random battle in area029/13 (31 images)"
+route = "yraall-party-shop-battle"
+frames = 70000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
+id = "regress-dauna-intro-hang"
+suite = "regress"
+tier = "quick"
+description = "Recorded New Game name-entry inputs into Dauna Mine intro complete without hanging (crash-hang-f942-v1666)"
+route = "dauna-intro-hang"
+frames = 1900
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-gene-found"
+suite = "regress"
+tier = "quick"
+description = "Logo R2 hold and name-entry d-pad inputs enter Dauna Mine without Scene_RunGeneFound faulting (crash-SIGSEGV-f1158-v2200)"
+route = "dauna-gene-found"
+frames = 2500
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-start-menu"
+suite = "regress"
+tier = "quick"
+description = "Idle name entry into Dauna Mine followed by Start menu open completes without faulting (crash-SIGSEGV-f3021-v5997)"
+route = "dauna-start-menu"
+frames = 6200
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-long-play"
+suite = "regress"
+tier = "quick"
+description = "Sustained 45k-VBlank play session through Dauna Mine, Boss 001, summon magic120, and Boss 004 passes cleanly (crash-SIGSEGV-f22893-v45726)"
+route = "dauna-long-play"
+frames = 46000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-fast-forward-paced"
+suite = "regress"
+tier = "quick"
+description = "Paced offscreen window at 4x turbo achieves >3.5x VBlanks/s vs 1x with batched VBlanks per present"
+kind = "turbo_paced"
+start = "boot"
+frames = 480
+expect = { speed = 4, min_ratio = 3.5 }
 
 [[cases]]
 id = "video-matrix"
 suite = "video"
-start = "boot"
+description = "New game route renders at every internal resolution, HUD mode and video mode"
+route = "new-game"
 headless = false
 offscreen = true
 unthrottled = true
-frames = 1500
-input = { policy = "route", route = "tests/routes/new-game.txt" }
+frames = 3100
 permute = { internal_res = [1, 2, 4], hud_mode = [1, 3, 4], video_mode = ["ntsc", "pal"] }
-expect = { shots = [650, 1040, 1480], shots_not_black = true, shots_progress = true }
-
-# --- Seeded random input soak (replaces tools/soak.sh) ---
+expect = { shots_not_black = true, shots_progress = true }
 
 [[cases]]
 id = "soak-boot"
 suite = "soak"
-start = "boot"
-frames = 6000
+description = "Seeded random button mashing from boot never faults, hangs or trips a sanitizer"
+frames = 11558
 input = { policy = "random" }
 permute = { seed = { range = [1, 4] } }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
-
-# --- Extreme simulation permutations (run from a free-roam snapshot or save) ---
 
 [[cases]]
 id = "extreme-area-lead"
 suite = "extreme"
+description = "Every field area with every lead character survives random input"
 start = "snapshot"
-frames = 180
+needs = ["disc", "snapshot"]
+frames = 360
 input = { policy = "random", seed = 101 }
 permute = { area = { range = [0, 199] }, lead = [0, 1, 2, 3, 4, 5, 6, 7] }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
 
 [[cases]]
 id = "extreme-battle-levels"
 suite = "extreme"
+description = "Every battle group at level 1 and 99 survives random input, including the dispatch path"
 start = "snapshot"
-frames = 240
+needs = ["disc", "snapshot"]
+frames = 480
 input = { policy = "random", seed = 202 }
 permute = { battle_group = { range = [0, 55] }, level = [1, 99] }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
-
-[[cases]]
-id = "battle-dispatch"
-suite = "battle"
-start = "snapshot"
-frames = 240
-input = { policy = "random", seed = 203 }
-permute = { battle_group = [0, 1] }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
 
 [[cases]]
 id = "extreme-inventory-zenny-counters"
 suite = "extreme"
+description = "Menus open with empty and full inventory, zero and maximum zenny and counters without faulting"
 start = "snapshot"
-frames = 240
+needs = ["disc", "snapshot"]
+frames = 480
 input = { policy = "random", seed = 303 }
 permute = { inventory = ["empty", "full"], zenny = [0, 9999999], counters = ["default", "max"], menu = [1, 6, 7] }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
 
 [[cases]]
 id = "extreme-magic-summons"
 suite = "extreme"
+description = "Every magic and summon plays out in battle without faulting"
 start = "snapshot"
+needs = ["disc", "snapshot"]
 battle_group = 1
 level = 99
-frames = 180
+frames = 360
 input = { policy = "random", seed = 404 }
 permute = { magic = { range = [0, 123] } }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
 
 [[cases]]
 id = "extreme-scenarios"
 suite = "extreme"
+description = "Each scripted story scenario runs under random input without faulting"
 start = "snapshot"
-frames = 360
+needs = ["disc", "snapshot"]
+frames = 720
 input = { policy = "random", seed = 505 }
 permute = { scenario = { range = [0, 19] } }
-expect = { no_fault = true, no_sanitizer = true, no_hang = true }
-
-[[cases]]
-id = "extreme-video-modes"
-suite = "extreme"
-start = "boot"
-frames = 1200
-input = { policy = "route", route = "tests/routes/new-game.txt" }
-permute = { video_mode = ["ntsc", "pal"], seed = [1, 2] }
-expect = { shots = [550, 1150], shots_not_black = true, audio = { min_peak = 500, min_rms = 50.0 } }

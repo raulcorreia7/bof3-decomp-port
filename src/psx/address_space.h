@@ -11,8 +11,8 @@ inline constexpr std::uint32_t kScratchpadBase = 0x1F800000u;
 inline constexpr std::uint32_t kScratchpadSize = 0x00000400u;
 
 void SeedKernelRam();
-void ClearBssSlabs() noexcept;
-void RegisterBssSlab(std::uint32_t ps1_base, std::uint8_t* host_base, std::size_t size) noexcept;
+void ClearResidentRegions() noexcept;
+void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept;
 
 inline bool InRam(std::uint32_t address)
 {
@@ -26,5 +26,10 @@ inline bool InScratchpad(std::uint32_t address)
 
 std::uint8_t* HostPointer(std::uint32_t address);
 std::uint32_t GuestAddress(const void* host);
+std::uint32_t PackableGuestAddress(const void* host);
+std::uint64_t EncodeGpuTagAddress(const void* host) noexcept;
+void* DecodeGpuTagAddress(std::uint64_t addr) noexcept;
+[[nodiscard]] bool HasGpuTagHostFallback() noexcept;
+void ClearGpuTagHostFallback() noexcept;
 
 } // namespace psx

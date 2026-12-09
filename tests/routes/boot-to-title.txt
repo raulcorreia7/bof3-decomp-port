@@ -1,0 +1,3 @@
+# Boots to the title screen. The title must be up within 658 VBlanks of the executable starting.
+step "Boot to title"
+wait until image emi/etc/game/01 timeout 658

@@ -3,18 +3,15 @@
 #include "psx/pad_bits.h"
 
 #include "core/fs.h"
-#include "core/log.h"
 #include "core/strings.h"
+#include "engine/options.h"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <span>
 #include <sstream>
 #include <string>
@@ -33,31 +30,31 @@ namespace
 constexpr float kMaxStickThreshold = 0.95F;
 constexpr float kMinTriggerThreshold = 0.05F;
 constexpr std::uint32_t kLow16Mask = 0xFFFFU;
-constexpr int kHexBase = 16;
-constexpr int kDecimalBase = 10;
+
+constexpr auto& kPad = psx::kDefaultPadBindings;
 
 constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
-    {InputAction::Up, "up", "Up", "dpad_up, left_stick_up", "RetroArch / DuckStation", true},
-    {InputAction::Down, "down", "Down", "dpad_down, left_stick_down", "RetroArch / DuckStation",
-     true},
-    {InputAction::Left, "left", "Left", "dpad_left, left_stick_left", "RetroArch / DuckStation",
-     true},
-    {InputAction::Right, "right", "Right", "dpad_right, left_stick_right",
+    {InputAction::Up, "up", kPad[0].key, "dpad_up, left_stick_up", "RetroArch / DuckStation", true},
+    {InputAction::Down, "down", kPad[1].key, "dpad_down, left_stick_down",
      "RetroArch / DuckStation", true},
-    {InputAction::Cross, "cross", "Z", "south", "RetroArch / PS1", true},
-    {InputAction::Circle, "circle", "X", "east", "RetroArch / PS1", true},
-    {InputAction::Square, "square", "A", "west", "RetroArch / PS1", true},
-    {InputAction::Triangle, "triangle", "S", "north", "RetroArch / PS1", true},
-    {InputAction::L1, "l1", "Q", "left_shoulder, right_stick_left", "RetroArch / camera turn",
-     true},
-    {InputAction::R1, "r1", "W", "right_shoulder, right_stick_right", "RetroArch / camera turn",
-     true},
-    {InputAction::L2, "l2", "1", "left_trigger", "RetroArch / SDL", true},
-    {InputAction::R2, "r2", "2", "right_trigger", "RetroArch / SDL", true},
-    {InputAction::L3, "l3", "3", "left_stick", "PS1 / SDL", true},
-    {InputAction::R3, "r3", "4", "right_stick", "PS1 / SDL", true},
-    {InputAction::Start, "start", "Return", "start", "RetroArch / PS1", true},
-    {InputAction::Select, "select", "Backspace", "back", "PlayStation / SDL", true},
+    {InputAction::Left, "left", kPad[2].key, "dpad_left, left_stick_left",
+     "RetroArch / DuckStation", true},
+    {InputAction::Right, "right", kPad[3].key, "dpad_right, left_stick_right",
+     "RetroArch / DuckStation", true},
+    {InputAction::Cross, "cross", kPad[4].key, "south", "RetroArch / PS1", true},
+    {InputAction::Circle, "circle", kPad[5].key, "east", "RetroArch / PS1", true},
+    {InputAction::Square, "square", kPad[6].key, "west", "RetroArch / PS1", true},
+    {InputAction::Triangle, "triangle", kPad[7].key, "north", "RetroArch / PS1", true},
+    {InputAction::L1, "l1", kPad[8].key, "left_shoulder, right_stick_left",
+     "RetroArch / camera turn", true},
+    {InputAction::R1, "r1", kPad[9].key, "right_shoulder, right_stick_right",
+     "RetroArch / camera turn", true},
+    {InputAction::L2, "l2", kPad[10].key, "left_trigger", "RetroArch / SDL", true},
+    {InputAction::R2, "r2", kPad[11].key, "right_trigger", "RetroArch / SDL", true},
+    {InputAction::L3, "l3", kPad[12].key, "left_stick", "PS1 / SDL", true},
+    {InputAction::R3, "r3", kPad[13].key, "right_stick", "PS1 / SDL", true},
+    {InputAction::Start, "start", kPad[14].key, "start", "RetroArch / PS1", true},
+    {InputAction::Select, "select", kPad[15].key, "back", "PlayStation / SDL", true},
     {InputAction::Menu, "menu", "Escape", "left_stick+right_stick", "RetroArch / Steam", false},
     {InputAction::Help, "help", "F1", "back+start", "Desktop / RetroArch", false},
     {InputAction::Radial, "radial", "G", "right_stick", "Quick radial menu", false},
@@ -75,6 +72,23 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::FastForwardCycle, "fast_forward_cycle", "Shift+Tab", "",
      "Cycle fast-forward multiplier", false},
     {InputAction::MetricsHud, "metrics_hud", "F8", "", "Cycle live metrics HUD mode", false},
+}};
+
+constexpr std::array<PadChipSpec, 14> kPadInputChips = {{
+    {psx::PadBit::kUp, "U"},
+    {psx::PadBit::kDown, "D"},
+    {psx::PadBit::kLeft, "L"},
+    {psx::PadBit::kRight, "R"},
+    {psx::PadBit::kCross, "X"},
+    {psx::PadBit::kCircle, "O"},
+    {psx::PadBit::kSquare, "[]"},
+    {psx::PadBit::kTriangle, "/\\"},
+    {psx::PadBit::kL1, "L1"},
+    {psx::PadBit::kR1, "R1"},
+    {psx::PadBit::kL2, "L2"},
+    {psx::PadBit::kR2, "R2"},
+    {psx::PadBit::kSelect, "SL"},
+    {psx::PadBit::kStart, "ST"},
 }};
 
 constexpr std::array<InputSettingSpec, 4> kInputSettingSpecs = {{
@@ -453,61 +467,6 @@ std::string PadColumn(std::string_view value, std::size_t width)
     return out;
 }
 
-bool ParseClockDirective(std::string_view comment, RouteClock& clock)
-{
-    const std::string lower = core::LowerAscii(core::TrimAscii(comment));
-    constexpr std::string_view kPrefix = "clock:";
-    if (!lower.starts_with(kPrefix))
-    {
-        return false;
-    }
-    const std::string_view value = core::TrimAscii(std::string_view(lower).substr(kPrefix.size()));
-    if (value == "frames")
-    {
-        clock = RouteClock::Frames;
-        return true;
-    }
-    if (value == "vsync" || value == "vsyncs")
-    {
-        clock = RouteClock::VSync;
-        return true;
-    }
-    return false;
-}
-
-bool ParseExact(std::string_view text, auto& value, int base)
-{
-    const char* begin = text.data();
-    const char* end = begin + text.size();
-    const auto [ptr, ec] = std::from_chars(begin, end, value, base);
-    return ec == std::errc{} && ptr == end;
-}
-
-bool ParseRouteWord(std::string_view word, RoutePress& out)
-{
-    const auto at = word.find('@');
-    if (at == std::string_view::npos)
-    {
-        return false;
-    }
-    const auto dash = word.find('-', at + 1);
-    if (dash == std::string_view::npos)
-    {
-        return false;
-    }
-    std::uint16_t mask = 0;
-    std::int64_t from = 0;
-    std::int64_t until = 0;
-    if (!ParseExact(word.substr(0, at), mask, kHexBase) ||
-        !ParseExact(word.substr(at + 1, dash - (at + 1)), from, kDecimalBase) ||
-        !ParseExact(word.substr(dash + 1), until, kDecimalBase))
-    {
-        return false;
-    }
-    out = {mask, from, until};
-    return true;
-}
-
 }
 
 InputRouter::InputRouter()
@@ -585,6 +544,11 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
 std::span<const ActionSpec> ActionRegistry()
 {
     return kActionSpecs;
+}
+
+std::span<const PadChipSpec> PadInputChips()
+{
+    return kPadInputChips;
 }
 
 std::span<const InputSettingSpec> InputSettingsRegistry()
@@ -709,13 +673,13 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
         out = DefaultKeybindings();
         return true;
     }
-    std::ifstream in(file);
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    if (!in.good() && !in.eof())
+    const auto bytes = core::ReadFileBytes(file);
+    if (!bytes)
     {
         error = "cannot read the file";
         return false;
     }
+    const std::string text(bytes->begin(), bytes->end());
     return ParseKeybindings(text, out, error);
 }
 
@@ -743,24 +707,7 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     {
         return false;
     }
-    toml::table root;
-    std::error_code ec;
-    if (std::filesystem::exists(file, ec))
-    {
-        toml::parse_result parsed = toml::parse_file(file.string());
-        if (!parsed)
-        {
-            core::Log::Warn("input", "\"{}\" is malformed; keybindings were not saved",
-                            file.string());
-            return false;
-        }
-        root = std::move(parsed).table();
-    }
-    if (!root["input"].is_table())
-    {
-        root.insert_or_assign("input", toml::table{});
-    }
-    toml::table& input = *root["input"].as_table();
+    toml::table input;
     input.insert_or_assign("left_deadzone", static_cast<double>(bindings.sticks.left_deadzone));
     input.insert_or_assign("left_diagonal", static_cast<double>(bindings.sticks.left_diagonal));
     input.insert_or_assign("right_deadzone", static_cast<double>(bindings.sticks.right_deadzone));
@@ -779,55 +726,8 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     input.insert_or_assign("pad", std::move(pad_tbl));
 
     std::ostringstream out;
-    out << root << '\n';
-    const std::string text = out.str();
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    std::string error;
-    return core::WriteFileAtomic(file, bytes, &error);
-}
-
-bool ParseInputScript(std::string_view text, InputScript& out, std::string& error)
-{
-    out = InputScript{};
-    std::istringstream lines{std::string(text)};
-    std::string line;
-    while (std::getline(lines, line))
-    {
-        const auto hash = line.find('#');
-        if (hash != std::string::npos)
-        {
-            ParseClockDirective(std::string_view(line).substr(hash + 1), out.clock);
-            line.resize(hash);
-        }
-        std::istringstream words(line);
-        std::string word;
-        while (words >> word)
-        {
-            RoutePress press{};
-            if (!ParseRouteWord(word, press))
-            {
-                error = word;
-                return false;
-            }
-            out.presses.push_back(press);
-        }
-    }
-    return true;
-}
-
-std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame, std::int64_t vsync)
-{
-    const std::int64_t tick = script.clock == RouteClock::VSync ? vsync : frame;
-    std::uint16_t buttons = 0;
-    for (const RoutePress& press : script.presses)
-    {
-        if (tick >= press.from && tick < press.until)
-        {
-            buttons = static_cast<std::uint16_t>(buttons | press.mask);
-        }
-    }
-    return buttons;
+    out << input << '\n';
+    return UpdateConfigSection(file, "input", out.str());
 }
 
 }

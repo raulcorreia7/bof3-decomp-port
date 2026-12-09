@@ -1,12 +1,12 @@
 id: port-no-raw-uintptr-max
 language: cpp
 severity: error
-message: Raw UINTPTR_MAX check; use CORE_PTR32 from core/platform.h.
+message: Raw UINTPTR_MAX check; use CORE_PTR32 from platform/platform.h.
 ignores:
-  - "src/core/platform.h"
-  - "src/game/bof3_port.h"
+  - "src/platform/platform.h"
+  - "src/game/port.h"
   - "src/psx/psyq/**"
-  - "src/psx/shaders/**"
+  - "src/frontend/shaders/**"
 rule:
   any:
     - kind: preproc_if

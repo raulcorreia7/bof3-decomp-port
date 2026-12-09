@@ -1,0 +1,42 @@
+# Regression for crash-hang-f942-v1666: New Game name entry into Dauna Mine intro does not hang.
+step "Boot"
+wait image exe/slus_004_22
+wait vblanks 206
+hold cross for 10
+
+step "Title and New Game"
+wait image emi/etc/game/01 timeout 658
+wait vblanks 202
+hold cross for 10
+wait vblanks 33
+hold start for 9
+wait vblanks 57
+hold start for 11
+wait vblanks 11
+hold start for 9
+wait vblanks 8
+tap start
+wait vblanks 16
+hold cross for 10
+wait vblanks 7
+hold start for 7
+
+step "Name entry"
+wait image emi/etc/start/09 timeout 600
+wait vblanks 94
+hold cross for 10
+wait vblanks 65
+hold left for 7
+wait vblanks 5
+hold up for 7
+wait vblanks 6
+tap cross
+wait vblanks 114
+hold cross for 10
+
+step "Dauna Mine intro"
+wait image emi/world00/area024/14 timeout 600
+wait vblanks 240
+shot dauna_intro
+expect image emi/world00/area024/14 loaded
+expect no crash

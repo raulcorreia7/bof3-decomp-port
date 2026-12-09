@@ -6,12 +6,18 @@
 
 #include <stdint.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define PSYQ_OT_ALIGN4 __attribute__((__aligned__(4)))
+#else
+#define PSYQ_OT_ALIGN4
+#endif
+
 #ifndef OT_TYPE
 typedef uint64_t OT_TYPE;
 #define OT_TYPE OT_TYPE
 #endif
 #ifndef O_TAG
-typedef uint64_t O_TAG;
+typedef uint64_t PSYQ_OT_ALIGN4 O_TAG;
 #define O_TAG O_TAG
 #endif
 
@@ -63,7 +69,17 @@ typedef struct
 } DISPENV;
 
 #if defined(__GNUC__) || defined(__clang__)
-typedef struct __attribute__((__may_alias__))
+typedef struct __attribute__((__may_alias__, __packed__, __aligned__(4)))
+#else
+typedef struct
+#endif
+{
+    uint64_t addr : 56;
+    uint64_t len : 8;
+} P_TAG_HEAD;
+
+#if defined(__GNUC__) || defined(__clang__)
+typedef struct __attribute__((__may_alias__, __packed__, __aligned__(4)))
 #else
 typedef struct
 #endif
@@ -575,6 +591,8 @@ typedef struct
 #define PSYQ_OT_ALIGN (sizeof(psyq_ot_align_probe_t) - sizeof(O_TAG))
 #define PSYQ_OT_SIZE(n) (((n) + PSYQ_OT_ALIGN - 1u) & ~(PSYQ_OT_ALIGN - 1u))
 
+PSYQ_ASSERT_SIZE(OT_TYPE, OT_TYPE, 8);
+PSYQ_ASSERT_SIZE(O_TAG, O_TAG, 8);
 PSYQ_ASSERT_SIZE(RECT, RECT, 8);
 PSYQ_ASSERT_SIZE(RECT32, RECT32, 16);
 PSYQ_ASSERT_SIZE(DR_ENV, DR_ENV, PSYQ_OT_SIZE(68));
@@ -614,18 +632,24 @@ PSYQ_ASSERT_SIZE(DR_STP, DR_STP, PSYQ_OT_SIZE(16));
 PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, PSYQ_OT_SIZE(16));
 
 #define PSYQ_OT_TERM_ADDR 0x00ffffffffffffffULL
-#define setlen(p, _len) (((P_TAG*)(p))->len = (uint64_t)(_len) & 0xffULL)
-#define getlen(p) ((uint8_t)(((const P_TAG*)(p))->len))
-#define getaddr(p) ((uint64_t)(((const P_TAG*)(p))->addr))
+#ifndef PSYQ_OT_ENCODE_ADDR
+#define PSYQ_OT_ENCODE_ADDR(addr) ((uint64_t)(uintptr_t)(addr) & PSYQ_OT_TERM_ADDR)
+#endif
+#ifndef PSYQ_OT_DECODE_ADDR
+#define PSYQ_OT_DECODE_ADDR(addr) ((void*)(uintptr_t)(addr))
+#endif
+#define setlen(p, _len) (((P_TAG_HEAD*)(p))->len = (uint64_t)(_len) & 0xffULL)
+#define getlen(p) ((uint8_t)(((const P_TAG_HEAD*)(p))->len))
+#define getaddr(p) ((uint64_t)(((const P_TAG_HEAD*)(p))->addr))
 #define setcode(p, _code) (((P_TAG*)(p))->code = (uint8_t)(_code))
 #define getcode(p) ((uint8_t)(((const P_TAG*)(p))->code))
-#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint64_t)(uintptr_t)(_addr) & PSYQ_OT_TERM_ADDR)
-#define nextPrim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR ? (void*)0 : (void*)(uintptr_t)getaddr(p))
+#define setaddr(p, _addr) (((P_TAG_HEAD*)(p))->addr = PSYQ_OT_ENCODE_ADDR(_addr))
+#define nextPrim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR ? (void*)0 : PSYQ_OT_DECODE_ADDR(getaddr(p)))
 #define isendprim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR)
-#define termPrim(p) (((P_TAG*)(p))->addr = PSYQ_OT_TERM_ADDR)
+#define termPrim(p) (((P_TAG_HEAD*)(p))->addr = PSYQ_OT_TERM_ADDR)
 
-#define addPrim(ot, p) (((P_TAG*)(p))->addr = getaddr(ot), setaddr((ot), (p)))
-#define addPrims(ot, p0, p1) (((P_TAG*)(p1))->addr = getaddr(ot), setaddr((ot), (p0)))
+#define addPrim(ot, p) (((P_TAG_HEAD*)(p))->addr = getaddr(ot), setaddr((ot), (p)))
+#define addPrims(ot, p0, p1) (((P_TAG_HEAD*)(p1))->addr = getaddr(ot), setaddr((ot), (p0)))
 #define catPrim(p0, p1) setaddr((p0), (p1))
 
 #define setSemiTrans(p, abe)                                                                       \

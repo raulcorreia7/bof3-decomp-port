@@ -1,0 +1,16 @@
+id: chocolate-no-engine
+valid:
+  - '#include "chocolate/config.h"'
+  - '#include "machine/machine.h"'
+  - '#include "frontend/audio_out.h"'
+  - '#include "core/clock.h"'
+invalid:
+  - '#include "engine/options.h"'
+  - '#include "sim/game_setup.h"'
+  - '#include "frontend/ui2d_sdl3.h"'
+  - '#include "core/rewind.h"'
+  - '#include "core/codec.h"'
+  - '#include "game/save_codec.h"'
+  - '#include <toml++/toml.hpp>'
+  - '#include <stb_truetype.h>'
+  - '#include <imgui.h>'

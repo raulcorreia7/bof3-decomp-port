@@ -1,8 +1,11 @@
 #include "psx/cd.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/memcard.h"
+#include "psx/psyq/kernel.h"
 #include "psx/vsync.h"
+
+#include "../test_util.h"
 
 #include <array>
 #include <cstddef>
@@ -55,6 +58,14 @@ private:
     std::uint8_t m_tag = 0;
 };
 
+void OnTestCdCb(unsigned char status, unsigned char* result)
+{
+    if (result != nullptr)
+    {
+        *result = status;
+    }
+}
+
 void TestIndependentCdDrives()
 {
     CFakeDisc disc_a(0x11U);
@@ -81,6 +92,8 @@ void TestIndependentCdDrives()
     CHECK(res_b[2] == 0x09U && res_b[4] == 0x22U);
 
     // Zero-alloc snapshot buffer reuse check
+    drive_a.SetSyncCallback(&OnTestCdCb);
+    drive_a.SetReadyCallback(&OnTestCdCb);
     std::vector<std::uint8_t> snap;
     CHECK(drive_a.CaptureSnapshot(snap));
     const std::size_t cap = snap.capacity();
@@ -88,12 +101,16 @@ void TestIndependentCdDrives()
     CHECK(snap.capacity() == cap);
     CHECK(drive_b.RestoreSnapshot(snap));
     CHECK(drive_b.Pos().sector == 0x03U);
+    CHECK(drive_b.SyncCallback() == &OnTestCdCb);
+    CHECK(drive_b.ReadyCallback() == &OnTestCdCb);
 }
 
 void TestIndependentMemoryCards()
 {
-    MemoryCards mc_a;
-    MemoryCards mc_b;
+    auto mc_a_owner = test_util::MakeOnHeap<MemoryCards>();
+    auto mc_b_owner = test_util::MakeOnHeap<MemoryCards>();
+    MemoryCards& mc_a = *mc_a_owner;
+    MemoryCards& mc_b = *mc_b_owner;
     mc_a.Configure({});
     mc_b.Configure({});
 
@@ -148,7 +165,7 @@ void TestIndependentEventKernelsAndConsole()
     k1.VBlank();
     CHECK(g_vsync_cb_hits == 1);
 
-    const std::int32_t ev = k1.OpenEvent(0xF0000001U, 0x1000U, 0x2000, nullptr);
+    const std::int32_t ev = k1.OpenEvent(HwVBLANK, EvSpTRAP, EvMdNOINTR, nullptr);
     CHECK(ev != -1 && k1.EnableEvent(ev) == 1);
     std::vector<std::uint8_t> vs_snap;
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));
@@ -158,10 +175,13 @@ void TestIndependentEventKernelsAndConsole()
     CHECK(EventKernel::ValidateVSyncSnapshot(vs_snap));
     CHECK(k2.RestoreVSyncSnapshot(vs_snap));
     CHECK(k2.VSyncCount() == 2U);
+    k2.VBlank();
+    CHECK(g_vsync_cb_hits == 2);
     CHECK(k2.CloseEvent(ev) == 1);
 
     // Console owns all hardware subsystems cleanly and supports binding/unbinding.
-    Console c1;
+    auto c1_owner = test_util::MakeOnHeap<Console>();
+    Console& c1 = *c1_owner;
     c1.Init();
     Console* prev = SetActiveConsole(&c1);
     CHECK(ActiveConsole() == &c1);
@@ -171,17 +191,18 @@ void TestIndependentEventKernelsAndConsole()
 }
 
 } // namespace
-} // namespace psx::test
 
-int main()
+int RunConsoleTest()
 {
-    psx::test::TestIndependentCdDrives();
-    psx::test::TestIndependentMemoryCards();
-    psx::test::TestIndependentEventKernelsAndConsole();
-    if (psx::test::g_failures != 0)
+    TestIndependentCdDrives();
+    TestIndependentMemoryCards();
+    TestIndependentEventKernelsAndConsole();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("console tests: all passed\n");
     return 0;
 }
+
+} // namespace psx::test

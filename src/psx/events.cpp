@@ -1,11 +1,12 @@
 #include "psx/console.h"
+#include "psx/psyq/_backend.h"
 
 #include <cstdint>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_KernelDmaComplete(int channel)
+    void PsxBackend_KernelDmaComplete(int channel)
     {
         psx::ActiveConsole()->events.DmaComplete(channel);
     }
@@ -15,22 +16,22 @@ extern "C"
         return psx::ActiveConsole()->events.DmaCallback(channel, callback);
     }
 
-    void Psyz_KernelRaise(unsigned int desc, unsigned int spec)
+    void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec)
     {
         psx::ActiveConsole()->events.Raise(desc, spec);
     }
 
-    void Psyz_KernelPost(void (*fn)())
+    void PsxBackend_KernelPost(void (*fn)())
     {
         psx::ActiveConsole()->events.Post(fn);
     }
 
-    void Psyz_KernelPoll(void)
+    void PsxBackend_KernelPoll(void)
     {
         psx::ActiveConsole()->events.Poll();
     }
 
-    void Psyz_KernelVBlank(void)
+    void PsxBackend_KernelVBlank(void)
     {
         psx::ActiveConsole()->events.VBlank();
     }

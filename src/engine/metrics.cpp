@@ -67,6 +67,14 @@ float ComputeJitterMs(const std::array<float, MetricsTracker::kHistorySize>& tot
     return static_cast<float>(std::sqrt(var_sum / static_cast<double>(count)));
 }
 
+std::size_t RingChronologicalIndex(std::size_t head, std::size_t count, std::size_t capacity,
+                                   std::size_t chronological_index) noexcept
+{
+    const std::size_t clamped = std::min(chronological_index, count - 1U);
+    const std::size_t oldest = (head + capacity - count) % capacity;
+    return (oldest + clamped) % capacity;
+}
+
 }
 
 void MetricsTracker::Reset() noexcept
@@ -95,9 +103,7 @@ const FrameSample& MetricsTracker::SampleAt(std::size_t chronological_index) con
     {
         return m_ring[0];
     }
-    const std::size_t clamped = std::min(chronological_index, m_count - 1U);
-    const std::size_t oldest = (m_head + kHistorySize - m_count) % kHistorySize;
-    return m_ring[(oldest + clamped) % kHistorySize];
+    return m_ring[RingChronologicalIndex(m_head, m_count, kHistorySize, chronological_index)];
 }
 
 const FrameSample& MetricsTracker::Latest() const noexcept
@@ -177,6 +183,50 @@ void MetricsTracker::SetActiveOverlay(std::string_view name) noexcept
 std::string_view MetricsTracker::ActiveOverlay() const noexcept
 {
     return {m_active_overlay.data(), m_active_overlay_len};
+}
+
+void FrametimeRing::Reset() noexcept
+{
+    m_ring.fill(0.0);
+    m_head = 0U;
+    m_count = 0U;
+}
+
+void FrametimeRing::Push(double sample) noexcept
+{
+    m_ring[m_head] = sample;
+    m_head = (m_head + 1U) % kCapacity;
+    if (m_count < kCapacity)
+    {
+        ++m_count;
+    }
+}
+
+double FrametimeRing::SampleAt(std::size_t chronological_index) const noexcept
+{
+    if (m_count == 0U)
+    {
+        return 0.0;
+    }
+    return m_ring[RingChronologicalIndex(m_head, m_count, kCapacity, chronological_index)];
+}
+
+double FrametimeRing::Percentile(double fraction) const noexcept
+{
+    if (m_count == 0U)
+    {
+        return 0.0;
+    }
+    std::array<double, kCapacity> scratch{};
+    for (std::size_t i = 0U; i < m_count; ++i)
+    {
+        scratch[i] = SampleAt(i);
+    }
+    const auto clamped = std::clamp(fraction, 0.0, 1.0);
+    const auto at = static_cast<std::size_t>(clamped * static_cast<double>(m_count - 1U));
+    auto* const end_it = scratch.begin() + static_cast<std::ptrdiff_t>(m_count);
+    std::nth_element(scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(at), end_it);
+    return scratch[at];
 }
 
 }

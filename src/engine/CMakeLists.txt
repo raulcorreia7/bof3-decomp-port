@@ -1,59 +1,50 @@
 set(_engine_sources
-    disk_worker.cpp
+    build_info.cpp
+    worker.cpp
     cheats.cpp
-    crash_reporter.cpp
-    frame_clock.cpp
+    crash.cpp
+    crash_symbolize.cpp
+    features.cpp
+    input_script.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
-    overlay_registry.cpp
     save_cli.cpp
-    save_states.cpp
-    sim_setup.cpp
+    saves.cpp
+    settings_io.cpp
+    settings_table.cpp
 )
 
-set(_engine_headers
-    disk_worker.h
-    cheats.h
-    crash_reporter.h
-    plugin.h
-    frame_clock.h
-    game.h
-    images.h
-    input_state.h
-    keybindings.h
-    metrics.h
-    options.h
-    overlay_registry.h
-    save_cli.h
-    save_states.h
-    sim_setup.h
-)
+set(_engine_headers run.h)
 
 if(BOF3_HAS_SDL)
     list(
         APPEND _engine_sources
-        audio_out.cpp
-        digest_log.cpp
+        audio_recorder.cpp
         doctor.cpp
-        input_state.cpp
-        machine.cpp
+        input.cpp
         observe.cpp
-        overlay.cpp
-        overlay_hud.cpp
-        overlay_views.cpp
         run.cpp
+        session_boot.cpp
+        session_loop.cpp
         spu_log.cpp
-        ui_fonts.cpp
-        ui_nav.cpp
-        ui_theme.cpp
-    )
-    list(
-        APPEND _engine_headers
-        digest_log.h
-        doctor.h
-        overlay.h
-        ui_fonts.h
+        ui/backend.cpp
+        ui/boot.cpp
+        ui/canvas.cpp
+        ui/console.cpp
+        ui/font_atlas.cpp
+        ui/fonts.cpp
+        ui/fonts_data.cpp
+        ui/hud.cpp
+        ui/menu.cpp
+        ui/overlay.cpp
+        ui/prompts.cpp
+        ui/radial.cpp
+        ui/saves.cpp
+        ui/settings.cpp
+        ui/skin_atlas.cpp
+        ui/views.cpp
+        ui/widgets.cpp
     )
 endif()
 
@@ -67,10 +58,45 @@ target_sources(
 )
 target_link_libraries(
     bof3_engine
-    PUBLIC bof3_psx bof3_core
+    PUBLIC bof3_machine bof3_psx bof3_core
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
+find_package(Git QUIET)
+set(BOF3_GIT_COMMIT "unknown")
+if(GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _bof3_git_hash
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE _bof3_git_rc
+    )
+    if(_bof3_git_rc EQUAL 0 AND NOT _bof3_git_hash STREQUAL "")
+        set(BOF3_GIT_COMMIT "${_bof3_git_hash}")
+    endif()
+endif()
+set(BOF3_BUILD_TYPE_EXPR "$<IF:$<BOOL:${CMAKE_BUILD_TYPE}>,${CMAKE_BUILD_TYPE},$<CONFIG>>")
+set(BOF3_COMPILER_STRING "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+set_source_files_properties(
+    build_info.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS
+            "BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
+)
 if(BOF3_HAS_SDL)
-    target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
+    target_link_libraries(bof3_engine PUBLIC bof3_frontend PRIVATE SDL3::SDL3-static bof3_stb)
+endif()
+if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+    target_precompile_headers(
+        bof3_engine
+        PRIVATE
+            <algorithm>
+            <cstdint>
+            <memory>
+            <string>
+            <string_view>
+            <vector>
+    )
 endif()

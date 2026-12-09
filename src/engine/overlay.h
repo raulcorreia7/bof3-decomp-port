@@ -1,9 +1,9 @@
 #pragma once
 
-#include "engine/game.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "machine/game.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -13,16 +13,31 @@
 #include <string>
 #include <string_view>
 
+namespace frontend
+{
+class AudioOut;
+}
+
+namespace core
+{
+class RewindBuffer;
+}
+
 namespace psx
 {
 class IDiscSource;
 }
 
+namespace machine
+{
+class Machine;
+}
+
 namespace engine
 {
+using frontend::AudioOut;
 class CCheats;
 class IInput;
-class Machine;
 struct OverlayState;
 
 enum class BootPhase : std::uint8_t
@@ -34,17 +49,26 @@ enum class BootPhase : std::uint8_t
 
 struct OverlayConfig
 {
-    const Game* game = nullptr;
-    Machine* machine = nullptr;
+    const machine::Game* game = nullptr;
+    machine::Machine* machine = nullptr;
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
+    AudioOut* audio = nullptr;
+    std::function<machine::Machine*()> reset_machine;
+    /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
+    /// enable, freed on disable), so callers must not cache the pointer across settings changes.
+    std::function<core::RewindBuffer*()> rewind_buffer;
+    std::function<void()> on_settings_changed;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     bool force_fast_cd_load = false;
+    bool offscreen = false;
+    bool vanilla = false;
+    std::string initial_surface;
 };
 
 class OverlayController
@@ -71,22 +95,21 @@ private:
     std::unique_ptr<OverlayState> m_state;
 };
 
-void ApplyRuntimeSettings(const Settings& settings);
+void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
-std::optional<std::string> SerialInSystemCnf(std::string_view text);
-std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
+std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
                               std::string_view reason);
 std::filesystem::path ExecutableDir();
 [[nodiscard]] bool IsPortableMode();
 std::filesystem::path SettingsDir(std::string_view config_name);
-bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,
+bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
-void ShowFatal(const Game& game, std::string_view sentence);
+void ShowFatal(const machine::Game& game, std::string_view sentence);
 
-bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check);
-void RunBootFatal(const Game& game, std::string_view sentence,
+bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check);
+void RunBootFatal(const machine::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path);
 
 }

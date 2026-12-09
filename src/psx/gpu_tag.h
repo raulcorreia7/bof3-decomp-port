@@ -1,7 +1,10 @@
 #pragma once
 
+#include "psx/address_space.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace psx
 {
@@ -13,14 +16,16 @@ inline constexpr std::size_t kGpuTagWords = sizeof(std::uint64_t) / sizeof(std::
 inline constexpr std::size_t kGpuCodeByteOffset = sizeof(std::uint64_t) + 3U;
 inline constexpr std::uint32_t kGpuLineTerminator = 0x55555555U;
 
-inline std::uint64_t* GpuTagSlot(void* p) noexcept
+inline std::uint64_t GpuLoadTag(const void* p) noexcept
 {
-    return static_cast<std::uint64_t*>(p);
+    std::uint64_t tag = 0U;
+    std::memcpy(&tag, p, sizeof(tag));
+    return tag;
 }
 
-inline const std::uint64_t* GpuTagSlot(const void* p) noexcept
+inline void GpuStoreTag(void* p, std::uint64_t tag) noexcept
 {
-    return static_cast<const std::uint64_t*>(p);
+    std::memcpy(p, &tag, sizeof(tag));
 }
 
 inline std::uint32_t* GpuPayloadWords(void* p) noexcept
@@ -39,28 +44,23 @@ inline std::uint64_t GpuEncodePtr(const void* p) noexcept
     {
         return kGpuTermAddr;
     }
-    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)) & kGpuTermAddr;
+    return EncodeGpuTagAddress(p);
 }
 
 inline void* GpuDecodePtr(std::uint64_t addr) noexcept
 {
-    const std::uint64_t masked = addr & kGpuTermAddr;
-    if (masked == kGpuTermAddr)
-    {
-        return nullptr;
-    }
-    return reinterpret_cast<void*>(static_cast<std::uintptr_t>(masked));
+    return DecodeGpuTagAddress(addr);
 }
 
 inline void GpuSetLen(void* p, std::uint32_t len) noexcept
 {
-    *GpuTagSlot(p) =
-        (*GpuTagSlot(p) & kGpuTermAddr) | (static_cast<std::uint64_t>(len) << kGpuLenShift);
+    GpuStoreTag(p,
+                (GpuLoadTag(p) & kGpuTermAddr) | (static_cast<std::uint64_t>(len) << kGpuLenShift));
 }
 
 inline void GpuSetAddr(void* p, std::uint64_t addr) noexcept
 {
-    *GpuTagSlot(p) = (*GpuTagSlot(p) & kGpuLenMask) | (addr & kGpuTermAddr);
+    GpuStoreTag(p, (GpuLoadTag(p) & kGpuLenMask) | (addr & kGpuTermAddr));
 }
 
 inline void GpuSetCode(void* p, std::uint8_t code) noexcept

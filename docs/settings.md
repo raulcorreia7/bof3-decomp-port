@@ -3,55 +3,100 @@
 `bof3.toml` holds every setting. Each key is optional, and the command line wins over the file. The
 file is in the user's config folder, or beside `bof3` when a `portable.txt` or a `bof3.toml` is
 there; `--config PATH` names another file. `bof3` rewrites it only for the window size and a disc
-folder you pick, and keeps the other keys.
+folder you pick, and keeps the other keys. `--vanilla` ignores the file and runs the console without
+the port's additions: no cheats, fast-forward, rewind, intro fade or suspend state, and memory cards
+kept in memory unless `BOF3_SAVE_DIR` names a folder. Switches given after it still apply.
+
+<!-- BEGIN GENERATED:settings -->
 
 ```toml
 [disc]
-path = "/path/to/Breath of Fire III (USA).cue"   # a .cue or a folder
+path = ""  # The same, as a switch
 
-[video]
-internal_res = 0        # 0 = auto, 1 = native PS1, 2..8 = a multiple (--internal-res N)
-fullscreen = false      # true = borderless fullscreen (F11 / Alt+Enter)
-aspect = "display"      # display (4:3), native, or fill
-filter = "nearest"      # nearest or bilinear
-tex_3d_filter = "nearest" # nearest, bilinear, or sharp_bilinear
-dither = "auto"         # auto, off, or on
-color_24bit = false     # true = 24-bit color output instead of 15-bit PS1 RGB555
-post_shader = "off"     # off, scanlines, crt, or lcd
-flash_reduction = false # soften full-screen white flashes
-vsync = "auto"          # auto, off, or on
-metrics_hud_mode = 0    # 0 = off, 1 = compact, 2 = frametime graph, 3 = full systems (F8)
-show_fps = false        # compact top-right performance HUD pill
-debug_vram = false      # show the full 1024x512 PS1 VRAM
-
-[audio]
-volume = 1.0            # 0.0..1.0 master output volume
-music_volume = 1.0      # 0.0..1.0 music (BGM / XA) volume
-sfx_volume = 1.0        # 0.0..1.0 sound effects volume
-latency = "balanced"    # low (25 ms), balanced (35 ms), or safe (50 ms)
-muted = false           # silence all audio output
-mute_on_focus_loss = true
-pause_on_focus_loss = false
-
-[gameplay]
-fast_forward_speed = 4  # 2, 3, 4, 8, or 0 (uncapped)
-fast_forward_mode = "hold" # hold or toggle
-mute_fast_forward = true
-rewind_enabled = true
-rewind_buffer_mb = 64   # 32, 64, or 128
-glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
-turbo_confirm = false   # rapid-fire confirm button while held
-input_display = false   # on-screen controller input overlay
-suspend_on_quit = false # save a suspend state on exit and resume on next launch
-fast_cd_load = false    # opt-in faster non-streaming CD loads (up to 22 sectors/frame)
-
-[window]                # written by bof3 when the window is resized
-width = 960
-height = 720            # unset: a 4:3 size that fits the monitor
+[window]
+width = 0  # Saved window width in pixels
+height = 0  # Saved window height in pixels
 
 [log]
-level = "info"          # error, warn, info or debug (--log-level, -v, -q)
+level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)
+channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
+[video]
+look_preset = "faithful"  # Curated visual preset (faithful, crisp, smooth, crt, modern_hd, or custom)
+internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
+aspect = "display"  # Viewport aspect ratio (display, integer, fill, or crop_16_9)
+widescreen = "off"  # Render extra horizontal columns (off, 16_10, 16_9, or 21_9)
+fullscreen = false  # Borderless fullscreen window
+metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)
+filter = "nearest"  # Output presentation filter (nearest or bilinear)
+present_shader = "sharp_bilinear"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
+tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
+texture_scale = "off"  # Upscale sprites and textures using the selected scaler (off, 2x, or 4x)
+texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, or hqx)
+aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
+post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, fxaa_crt, smaa, crt_heavy, ntsc, lcd, smaa_crt, or smaa_crt_heavy)
+dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
+color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
+chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
+flash_reduction = false  # Soften full-screen white flashes
+vsync = "auto"  # Vertical sync mode
+hud_opacity = 60  # HUD background opacity percent
+hud_corner = "top_left"  # Corner for the performance HUD
+show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
+debug_vram = false  # Show the full 1024x512 PS1 VRAM
+
+[gameplay]
+input_display = false  # On-screen controller input overlay
+fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, or 0 for uncapped)
+fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
+mute_fast_forward = false  # Silence audio while fast-forwarding
+rewind_enabled = true  # Record periodic snapshots for live rewind
+suspend_on_quit = false  # Save a suspend state on exit and resume on next launch
+crash_backup_minutes = 5  # Rolling crash-recovery backup interval in minutes (0 disables, default 5)
+fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
+fast_story = false  # Display message text instantly and advance non-choice dialogue waits
+intro_fade = true  # Smoothly fade in the first frame on launch
+battle_fast_forward = false  # Speed up simulation automatically while in battle
+skip_logo = false  # Skip the startup publisher logo movie
+auto_save_area = false  # Automatically write an auto-save state when entering a new area
+developer_mode = false  # Reveal the Developer tab and enable the debug console
+glyph_style = "auto"  # Controller button icon style
+turbo_confirm = false  # Rapid-fire confirm button while held
+
+[audio]
+volume = 1.0  # Master output volume
+music_volume = 1.0  # Music (BGM / XA) volume
+sfx_volume = 1.0  # Sound effects volume
+muted = false  # Silence all audio output
+latency = "balanced"  # Audio output buffer latency target
+low_pass = false  # Gentle analog-style low-pass filter on audio output
+device = ""  # Audio playback device name (empty uses system default)
+mute_output = false  # Mute system audio output while still running the SPU mixer and --audio-out ([audio] mute_output)
+mute_on_focus_loss = true  # Mute audio when the window loses focus
+pause_on_focus_loss = false  # Pause simulation when the window loses focus
+
+[cheats]
+no_random_encounters = false  # Disable random battles on the field and world map
+exp_multiplier = 1  # Battle experience point multiplier
+zenny_multiplier = 1  # Battle zenny reward multiplier
+drop_rate_multiplier = 1  # Battle item drop rate multiplier
+
+[saves]
+card1 = "card1.mcr"  # Memory card image file name for Slot 1
+card2 = "card2.mcr"  # Memory card image file name for Slot 2
+
+[radial]
+slot_1 = "save"  # Command assigned to radial menu wedge 1 (North)
+slot_2 = "load"  # Command assigned to radial menu wedge 2 (North-East)
+slot_3 = "rewind"  # Command assigned to radial menu wedge 3 (South-East)
+slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
+slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
+slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
+```
+
+<!-- END GENERATED:settings -->
+
+```toml
 [input]                 # Comfort settings; reloaded while the game runs
 left_deadzone = 0.25    # 0.0..0.95; left stick dead zone
 left_diagonal = 0.35    # 0.0..0.95; off-axis threshold for diagonals
@@ -128,8 +173,8 @@ flags, and headless options; see also [observe.md](observe.md)).
 Save card CLI:
 
 ```sh
-bof3 save export <card.mcr> <out.toml> [--slot N] [--format toml|json]
-bof3 save import <card.mcr> <in.toml> [--slot N] [--format toml|json]
+bof3 --save-export <card.mcr> <out.toml> [--slot N] [--format toml|json]
+bof3 --save-import <card.mcr> <in.toml> [--slot N] [--format toml|json]
 ```
 
 ## First run

@@ -1,11 +1,13 @@
 #include "psx/console.h"
 
+#include "psx/address_space.h"
 #include "psx/arena.h"
+#include "psx/psyq/kernel.h"
+#include "psx/psyq/libetc.h"
 #include "psx/vsync.h"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -18,23 +20,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kEventSlotMask = 0xFFFFU;
-constexpr std::uint32_t kDescEv = 0xF1000000U;
-constexpr std::uint32_t kHwVBlank = 0xF0000001U;
-constexpr std::uint32_t kRCntBase = 0xF2000000U;
-constexpr std::uint32_t kRCnt3 = kRCntBase | 3U;
-
-constexpr std::uint32_t kEvSpInt = 0x0002U;
-constexpr std::uint32_t kEvSpTrap = 0x1000U;
-constexpr std::int32_t kEvMdIntr = 0x1000;
-constexpr std::int32_t kEvMdNoIntr = 0x2000;
-constexpr std::int32_t kEvStUnused = 0x0000;
-constexpr std::int32_t kEvStWait = 0x1000;
-constexpr std::int32_t kEvStActive = 0x2000;
-constexpr std::int32_t kEvStAlready = 0x4000;
-
-constexpr std::int32_t kRCntMdIntr = 0x1000;
-constexpr std::int32_t kRCntMdSc = 0x0001;
-constexpr std::int32_t kModePal = 1;
 
 constexpr std::uint32_t kSystemClockHz = 33868800U;
 constexpr std::uint32_t kSystemClockDiv8 = 8U;
@@ -43,6 +28,9 @@ constexpr std::uint32_t kHBlankNtscHz = 15734U;
 constexpr std::uint32_t kHBlankPalHz = 15625U;
 constexpr std::uint32_t kMinPeriodUs = 32U;
 constexpr std::int32_t kMaxCatchupUs = 200000;
+constexpr std::uint64_t kPalVBlankUs = 20000U;
+constexpr std::uint64_t kNtscVBlankUsNum = 1001000U;
+constexpr std::uint64_t kNtscVBlankUsDen = 60U;
 constexpr std::uint32_t kScaleBase = 15625U;
 constexpr std::uint32_t kScaleShift = 64U;
 constexpr std::uint32_t kQ15Mul = 512U;
@@ -58,7 +46,12 @@ constexpr int kVSyncDefaultCh = 4;
 
 constexpr int kBaseHBlankLine = 0x20;
 constexpr int kHBlankStep = 0x10;
-constexpr int kMaxHBlankLine = 0xC0;
+constexpr int kMaxIdleHBlankLine = 0xC0;
+// PSX-SPX GPU Video Timings: 3413 GPU cycles/HBlank (263 lines) NTSC, 3406 (314 lines) PAL.
+constexpr std::uint64_t kNtscGpuCyclesPerHBlank = 3413ULL;
+constexpr std::uint64_t kPalGpuCyclesPerHBlank = 3406ULL;
+constexpr int kNtscMaxHBlankLine = 262;
+constexpr int kPalMaxHBlankLine = 313;
 
 bool IsDue(std::uint32_t deadline_us, std::uint32_t now_us)
 {
@@ -87,27 +80,22 @@ Console& DefaultConsole()
 
 std::uint32_t EventKernel::NowUs() const
 {
-    if (m_clock_us != nullptr)
-    {
-        return m_clock_us();
-    }
-    const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<std::uint32_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+    const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
+    return static_cast<std::uint32_t>(pal ? m_vsync_count * kPalVBlankUs
+                                          : m_vsync_count * kNtscVBlankUsNum / kNtscVBlankUsDen);
 }
 
 void EventKernel::Reset()
 {
-    const ClockUsFn saved_clock = m_clock_us;
     const VideoModeFn saved_video = m_video_mode;
     *this = EventKernel{};
-    m_clock_us = saved_clock;
     m_video_mode = saved_video;
 }
 
 void EventKernel::ResetVSyncState()
 {
     m_vsync_count = 0;
+    m_gpu_cycles_in_vblank = 0;
     m_pending_vblanks = 0;
     m_hblank_queries = 0;
     m_last_yield_mode = 0;
@@ -116,6 +104,7 @@ void EventKernel::ResetVSyncState()
 void EventKernel::ConsumeOneVBlank() noexcept
 {
     ++m_vsync_count;
+    m_gpu_cycles_in_vblank = 0;
     m_hblank_queries = 0;
     if (m_pending_vblanks > 0)
     {
@@ -123,11 +112,22 @@ void EventKernel::ConsumeOneVBlank() noexcept
     }
 }
 
+void EventKernel::NoteGpuCycles(std::uint32_t cycles) noexcept
+{
+    m_gpu_cycles_in_vblank += cycles;
+}
+
 int EventKernel::SyntheticHBlank() noexcept
 {
-    const int line = kBaseHBlankLine + (m_hblank_queries * kHBlankStep);
+    const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
+    const std::uint64_t per_line = pal ? kPalGpuCyclesPerHBlank : kNtscGpuCyclesPerHBlank;
+    const int max_line = pal ? kPalMaxHBlankLine : kNtscMaxHBlankLine;
+    const int poll_line =
+        std::min(kBaseHBlankLine + (m_hblank_queries * kHBlankStep), kMaxIdleHBlankLine);
     ++m_hblank_queries;
-    return std::min(line, kMaxHBlankLine);
+    const std::uint64_t gpu_lines = std::min<std::uint64_t>(m_gpu_cycles_in_vblank / per_line,
+                                                            static_cast<std::uint64_t>(max_line));
+    return std::min(poll_line + static_cast<int>(gpu_lines), max_line);
 }
 
 void EventKernel::SetPadBuffers(char* buf_a, int len_a, char* buf_b, int len_b) noexcept
@@ -149,7 +149,7 @@ std::int32_t EventKernel::SetEventStatus(std::int32_t event, std::int32_t status
     {
         return 0;
     }
-    if (ev->status != kEvStUnused)
+    if (ev->status != EvStUNUSED)
     {
         ev->status = status;
     }
@@ -160,15 +160,15 @@ void EventKernel::DeliverNow(std::uint32_t desc, std::uint32_t spec)
 {
     for (EventSlot& ev : m_events)
     {
-        if (ev.status != kEvStActive || ev.desc != desc || ev.spec != spec)
+        if (ev.status != EvStACTIVE || ev.desc != desc || ev.spec != spec)
         {
             continue;
         }
-        if (ev.mode == kEvMdNoIntr)
+        if (ev.mode == EvMdNOINTR)
         {
-            ev.status = kEvStAlready;
+            ev.status = EvStALREADY;
         }
-        else if (ev.mode == kEvMdIntr && ev.handler != nullptr)
+        else if (ev.mode == EvMdINTR && ev.handler != nullptr)
         {
             ev.handler();
         }
@@ -205,12 +205,12 @@ void EventKernel::ServiceLine(int line)
     m_irq_latched &= ~(1U << static_cast<unsigned>(line));
     if (line == kIrqVBlank)
     {
-        DeliverNow(kRCnt3, kEvSpInt);
-        DeliverNow(kHwVBlank, kEvSpTrap);
+        DeliverNow(RCntCNT3, EvSpINT);
+        DeliverNow(HwVBLANK, EvSpTRAP);
     }
     else if (line >= kIrqRCnt0 && line <= kIrqRCnt2)
     {
-        DeliverNow(kRCntBase + static_cast<std::uint32_t>(line - kIrqRCnt0), kEvSpInt);
+        DeliverNow(RCntCNT0 + static_cast<std::uint32_t>(line - kIrqRCnt0), EvSpINT);
     }
     else if (line == kIrqDma)
     {
@@ -287,7 +287,7 @@ void EventKernel::ServicePending()
 
 std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) const
 {
-    if ((mode & kRCntMdSc) != 0)
+    if ((mode & RCntMdSC) != 0)
     {
         return kSystemClockHz;
     }
@@ -297,7 +297,7 @@ std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) co
     }
     if (index == 1U)
     {
-        const bool pal = (m_video_mode != nullptr && m_video_mode() == kModePal);
+        const bool pal = (m_video_mode != nullptr && m_video_mode() == MODE_PAL);
         return pal ? kHBlankPalHz : kHBlankNtscHz;
     }
     return kSystemClockHz / kSystemClockDiv8;
@@ -447,14 +447,14 @@ std::int32_t EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, std:
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
         EventSlot& ev = m_events[i];
-        if (ev.status == kEvStUnused)
+        if (ev.status == EvStUNUSED)
         {
             ev.desc = desc;
             ev.spec = spec;
             ev.mode = mode;
             ev.handler = func;
-            ev.status = kEvStWait;
-            return static_cast<std::int32_t>(kDescEv | static_cast<std::uint32_t>(i));
+            ev.status = EvStWAIT;
+            return static_cast<std::int32_t>(DescEv | static_cast<std::uint32_t>(i));
         }
     }
     return -1;
@@ -467,18 +467,18 @@ std::int32_t EventKernel::CloseEvent(std::int32_t event)
     {
         return 0;
     }
-    ev->status = kEvStUnused;
+    ev->status = EvStUNUSED;
     return 1;
 }
 
 std::int32_t EventKernel::EnableEvent(std::int32_t event)
 {
-    return SetEventStatus(event, kEvStActive);
+    return SetEventStatus(event, EvStACTIVE);
 }
 
 std::int32_t EventKernel::DisableEvent(std::int32_t event)
 {
-    return SetEventStatus(event, kEvStWait);
+    return SetEventStatus(event, EvStWAIT);
 }
 
 std::int32_t EventKernel::TestEvent(std::int32_t event)
@@ -488,15 +488,15 @@ std::int32_t EventKernel::TestEvent(std::int32_t event)
     {
         return 0;
     }
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
     ServiceTimers();
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
     return 0;
@@ -509,12 +509,12 @@ std::int32_t EventKernel::WaitEvent(std::int32_t event)
     {
         return 0;
     }
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
-    if (ev->status != kEvStActive)
+    if (ev->status != EvStACTIVE)
     {
         return 0;
     }
@@ -524,7 +524,7 @@ std::int32_t EventKernel::WaitEvent(std::int32_t event)
         ExitCriticalSection();
     }
     ServiceTimers();
-    const std::int32_t ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
+    const std::int32_t ret = (ev->status == EvStALREADY) ? (ev->status = EvStACTIVE, 1) : 0;
     if (was_crit)
     {
         EnterCriticalSection();
@@ -541,9 +541,9 @@ void EventKernel::UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
 {
     for (EventSlot& ev : m_events)
     {
-        if (ev.desc == ev1 && ev.spec == ev2 && ev.mode == kEvMdNoIntr && ev.status == kEvStAlready)
+        if (ev.desc == ev1 && ev.spec == ev2 && ev.mode == EvMdNOINTR && ev.status == EvStALREADY)
         {
-            ev.status = kEvStActive;
+            ev.status = EvStACTIVE;
         }
     }
 }
@@ -571,7 +571,7 @@ std::int32_t EventKernel::SetRCnt(std::int32_t spec, std::uint16_t target, std::
     }
     c.ticks_per_us_q15 =
         ((clock / kScaleBase) * kQ15Mul) + (((clock % kScaleBase) * kQ15Mul) / kScaleBase);
-    c.irq = (mode & kRCntMdIntr) != 0;
+    c.irq = (mode & RCntMdINTR) != 0;
     const std::uint32_t now_us = NowUs();
     c.last_us = now_us;
     c.next_us = now_us + c.period_us;
@@ -746,6 +746,7 @@ struct EventSlotSnapshotPod
     std::uint32_t desc = 0;
     std::uint32_t spec = 0;
     std::int32_t mode = 0;
+    std::uint32_t handler_guest = 0;
 };
 
 struct RootCounterSnapshotPod
@@ -770,6 +771,7 @@ struct PendingEventSnapshotPod
 struct EventKernelSnapshotPod
 {
     std::uint64_t count = 0;
+    std::uint64_t gpu_cycles_in_vblank = 0;
     std::int32_t pending_vblanks = 0;
     std::int32_t hblank_queries = 0;
     std::int32_t last_yield_mode = 0;
@@ -783,6 +785,9 @@ struct EventKernelSnapshotPod
     std::array<EventSlotSnapshotPod, EventKernel::kEventCount> events{};
     std::array<RootCounterSnapshotPod, EventKernel::kCounterCount> counters{};
     std::array<PendingEventSnapshotPod, EventKernel::kPendingCap> pending{};
+    std::array<std::uint32_t, EventKernel::kVSyncChCount> vsync_callbacks{};
+    std::array<std::uint32_t, EventKernel::kIrqCount> irq_callbacks{};
+    std::array<std::uint32_t, EventKernel::kDmaChCount> dma_callbacks{};
 };
 
 constexpr std::uint32_t kEventFlagDefaultVSync = 1U << 0U;
@@ -807,10 +812,46 @@ bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noex
     return pod.pending_len <= kPendingCap;
 }
 
+namespace
+{
+template <typename FnPtr> std::uint32_t PackCallbackPtr(FnPtr fn) noexcept
+{
+    return PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(fn)));
+}
+
+template <typename FnPtr> FnPtr UnpackCallbackPtr(std::uint32_t guest) noexcept
+{
+    return guest != 0U
+               ? reinterpret_cast<FnPtr>(reinterpret_cast<std::uintptr_t>(HostPointer(guest)))
+               : nullptr;
+}
+
+template <typename FnPtr, std::size_t N>
+void PackCallbackArray(const std::array<FnPtr, N>& src, std::array<std::uint32_t, N>& dst) noexcept
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        dst[i] = PackCallbackPtr(src[i]);
+    }
+}
+
+template <typename FnPtr, std::size_t N>
+void UnpackCallbackArray(const std::array<std::uint32_t, N>& src,
+                         std::array<FnPtr, N>& dst) noexcept
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        dst[i] = UnpackCallbackPtr<FnPtr>(src[i]);
+    }
+}
+}
+
 bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
 {
     EventKernelSnapshotPod pod{};
     pod.count = m_vsync_count;
+    pod.gpu_cycles_in_vblank = m_gpu_cycles_in_vblank;
     pod.pending_vblanks = static_cast<std::int32_t>(m_pending_vblanks);
     pod.hblank_queries = static_cast<std::int32_t>(m_hblank_queries);
     pod.last_yield_mode = static_cast<std::int32_t>(m_last_yield_mode);
@@ -831,7 +872,8 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
         pod.events[i] = {static_cast<std::int32_t>(m_events[i].status), m_events[i].desc,
-                         m_events[i].spec, static_cast<std::int32_t>(m_events[i].mode)};
+                         m_events[i].spec, static_cast<std::int32_t>(m_events[i].mode),
+                         PackCallbackPtr(m_events[i].handler)};
     }
     for (std::size_t i = 0; i < kCounterCount; ++i)
     {
@@ -843,6 +885,9 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     {
         pod.pending[i] = {m_pending[i].desc, m_pending[i].spec};
     }
+    PackCallbackArray(m_vsync_callbacks, pod.vsync_callbacks);
+    PackCallbackArray(m_irq_callbacks, pod.irq_callbacks);
+    PackCallbackArray(m_dma_callbacks, pod.dma_callbacks);
     out.resize(sizeof(pod));
     std::memcpy(out.data(), &pod, sizeof(pod));
     return true;
@@ -857,6 +902,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     EventKernelSnapshotPod pod{};
     std::memcpy(&pod, data.data(), sizeof(pod));
     m_vsync_count = pod.count;
+    m_gpu_cycles_in_vblank = pod.gpu_cycles_in_vblank;
     m_pending_vblanks = static_cast<int>(pod.pending_vblanks);
     m_hblank_queries = static_cast<int>(pod.hblank_queries);
     m_last_yield_mode = static_cast<int>(pod.last_yield_mode);
@@ -880,6 +926,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
         m_events[i].desc = pod.events[i].desc;
         m_events[i].spec = pod.events[i].spec;
         m_events[i].mode = pod.events[i].mode;
+        m_events[i].handler = UnpackCallbackPtr<EventHandlerFn>(pod.events[i].handler_guest);
     }
     for (std::size_t i = 0; i < kCounterCount; ++i)
     {
@@ -891,6 +938,9 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     {
         m_pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
     }
+    UnpackCallbackArray(pod.vsync_callbacks, m_vsync_callbacks);
+    UnpackCallbackArray(pod.irq_callbacks, m_irq_callbacks);
+    UnpackCallbackArray(pod.dma_callbacks, m_dma_callbacks);
     m_posted_len = 0U;
     return true;
 }
@@ -983,6 +1033,11 @@ bool Console::CaptureArenasSnapshot(std::vector<std::uint8_t>& out) const
 bool Console::RestoreArenasSnapshot(std::span<const std::uint8_t> in)
 {
     return arenas.RestoreSnapshot(in);
+}
+
+bool HasActiveConsole() noexcept
+{
+    return s_active_console != nullptr;
 }
 
 Console* ActiveConsole()

@@ -1,0 +1,11 @@
+# Leaves the title screen alone so the attract demo starts, and checks it keeps drawing.
+include boot-to-title
+
+step "Idle on the title"
+wait vblanks 250
+shot title
+wait vblanks 1718
+shot demo_start
+wait vblanks 600
+shot demo
+expect no crash

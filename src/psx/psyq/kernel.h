@@ -25,6 +25,13 @@
 #define SwCARD 0xf4000001u
 #define SwMATH 0xf4000002u
 
+#define DescEv 0xf1000000u
+#define RCntCNT0 0xf2000000u
+#define RCntCNT1 0xf2000001u
+#define RCntCNT2 0xf2000002u
+#define RCntCNT3 0xf2000003u
+
+#define EvSpINT 0x00000002
 #define EvSpIOE 0x00000004
 #define EvSpTIMOUT 0x00000100
 #define EvSpTRAP 0x00001000
@@ -38,6 +45,9 @@
 #define EvStWAIT 0x1000
 #define EvStACTIVE 0x2000
 #define EvStALREADY 0x4000
+
+#define RCntMdINTR 0x1000
+#define RCntMdSC 0x0001
 
 #define CAUSE_BD 0x80000000u
 #define CAUSE_CEMASK 0x30000000u
@@ -131,10 +141,12 @@ void DeliverEvent(uint32_t ev1, int32_t ev2);
 
 void PS1_EnterCriticalSection(void);
 void PS1_ExitCriticalSection(void);
+#ifndef __cplusplus
 #undef EnterCriticalSection
 #undef ExitCriticalSection
 #define EnterCriticalSection PS1_EnterCriticalSection
 #define ExitCriticalSection PS1_ExitCriticalSection
+#endif
 void Exception(void);
 
 int32_t OpenTh(int32_t (*func)(void), uint32_t sp, uint32_t gp);
@@ -165,27 +177,27 @@ int32_t _card_wait(int32_t drv);
 void _new_card(void);
 
 #ifdef _WIN32
-int psyz_open(const char* devname, int flag, ...);
-int psyz_read(int fd, void* buf, unsigned int n);
-int psyz_write(int fd, const void* buf, unsigned int n);
+int PsxBackend_Open(const char* devname, int flag, ...);
+int PsxBackend_Read(int fd, void* buf, unsigned int n);
+int PsxBackend_Write(int fd, const void* buf, unsigned int n);
 #else
-int psyz_open(const char* devname, int flag);
-psx_long_t psyz_read(psx_long_t fd, void* buf, psx_long_t n);
-int psyz_write(int fd, char* buf, int n);
+int PsxBackend_Open(const char* devname, int flag);
+psx_long_t PsxBackend_Read(psx_long_t fd, void* buf, psx_long_t n);
+int PsxBackend_Write(int fd, char* buf, int n);
 #endif
-int psyz_close(int fd);
-psx_ulong_t psyz_lseek(int fd, unsigned int offset, int flag);
+int PsxBackend_Close(int fd);
+psx_ulong_t PsxBackend_Lseek(int fd, unsigned int offset, int flag);
 #ifndef __cplusplus
 #undef open
 #undef close
 #undef read
 #undef write
 #undef lseek
-#define open psyz_open
-#define close psyz_close
-#define read psyz_read
-#define write psyz_write
-#define lseek psyz_lseek
+#define open PsxBackend_Open
+#define close PsxBackend_Close
+#define read PsxBackend_Read
+#define write PsxBackend_Write
+#define lseek PsxBackend_Lseek
 #endif
 psx_long_t format(char* fs);
 psx_long_t erase(char* name);

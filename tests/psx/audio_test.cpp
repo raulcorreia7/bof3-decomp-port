@@ -1,6 +1,8 @@
-#include "psx/audio_resampler.h"
 #include "psx/cd_xa.h"
+#include "psx/resampler.h"
 #include "psx/spu.h"
+
+#include "../test_util.h"
 
 #include <algorithm>
 #include <array>
@@ -70,7 +72,8 @@ void SetupBasicVoice(Spu& spu, std::uint32_t voice, std::uint32_t addr, std::uin
 std::array<std::int16_t, 128> RenderSingleBlockVoice(std::uint8_t shift_filter,
                                                      std::uint8_t nibble_byte)
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto blk = MakeAdpcmBlock(shift_filter, 0x03U, nibble_byte);
     spu.MemWrite(0x1000U, blk.data(), 16U);
@@ -92,7 +95,8 @@ void TestSpuAdpcmGoldenAndFullBlock()
     CHECK(RenderSingleBlockVoice(0x74U, 0x22U) == RenderSingleBlockVoice(0x04U, 0x22U));
 
     // Full 28-sample end-block completion (no chop-off at sample 20!).
-    Spu spu_end;
+    auto spu_end_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_end = *spu_end_owner;
     spu_end.Init();
     const auto blk_end = MakeAdpcmBlock(0x04U, 0x01U, 0x44U);
     spu_end.MemWrite(0x2000U, blk_end.data(), 16U);
@@ -110,7 +114,8 @@ void TestSpuAdpcmGoldenAndFullBlock()
 
 void TestSpuGaussAndPitchClamp()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -124,8 +129,10 @@ void TestSpuGaussAndPitchClamp()
         CHECK(std::abs(static_cast<int>(pcm[i * 2U]) - 1024) <= 12);
     }
 
-    Spu spu_hi;
-    Spu spu_max;
+    auto spu_hi_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_hi = *spu_hi_owner;
+    auto spu_max_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_max = *spu_max_owner;
     spu_hi.Init();
     spu_max.Init();
     const auto ramp = MakeAdpcmBlock(0x14U, 0x03U, 0x12U);
@@ -146,7 +153,8 @@ void TestSpuGaussAndPitchClamp()
 
 void TestSpuAdsrCurve()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -171,7 +179,8 @@ void TestSpuAdsrCurve()
 
 void TestSpuNoisePmonSweep()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto osc = MakeAdpcmBlock(0x02U, 0x03U, 0x79U);
     spu.MemWrite(0x1100U, osc.data(), 16U);
@@ -229,7 +238,8 @@ void ConfigureRoomReverb(Spu& spu, std::uint16_t base_reg)
 
 void TestSpuReverbWrapAndSnapshot()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     constexpr std::uint16_t kRoomBaseReg = 0xFB28U;
     constexpr std::uint32_t kRoomBaseBytes = static_cast<std::uint32_t>(kRoomBaseReg) << 3U;
@@ -262,7 +272,8 @@ void TestSpuReverbWrapAndSnapshot()
     std::array<std::int16_t, 512> ref_next{};
     spu.PullSamples(ref_next.data(), 256, nullptr);
 
-    Spu restored;
+    auto restored_owner = test_util::MakeOnHeap<Spu>();
+    Spu& restored = *restored_owner;
     CHECK(restored.RestoreSnapshot(snap.data(), snap.size()));
     std::array<std::int16_t, 512> rest_next{};
     restored.PullSamples(rest_next.data(), 256, nullptr);
@@ -273,7 +284,8 @@ void TestSpuMusicSfxBusSeparation()
 {
     // Music vs SFX bus separation: voice 0 marked as SEQ music scales with MusicVolume, not
     // SfxVolume.
-    Spu bus_spu;
+    auto bus_spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& bus_spu = *bus_spu_owner;
     bus_spu.Init();
     const auto tone = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     bus_spu.MemWrite(0x1000U, tone.data(), 16U);
@@ -333,7 +345,8 @@ void TestXaPolyphaseSineSnr()
     constexpr double kOutRate = 44100.0;
     constexpr std::size_t kStart = 512U;
     constexpr std::size_t kWindow = 8192U;
-    XaDecoder dec;
+    auto dec_owner = test_util::MakeOnHeap<XaDecoder>();
+    XaDecoder& dec = *dec_owner;
     dec.Reset();
     dec.SetMute(false);
     dec.SetVolume({kXaUnityVolume, 0, kXaUnityVolume, 0});
@@ -425,48 +438,118 @@ void TestAudioRingResamplerSteadyState()
     CHECK(st.overflows == 0U);
 }
 
-void TestAudioRingResamplerFastForward()
+void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
 {
+    constexpr std::uint32_t kVBlankFrames = 735U;
+    constexpr std::uint32_t kWarmupTicks = 240U;
+    constexpr std::uint32_t kMeasureTicks = 2400U;
     AudioRingResampler r;
     r.Configure(48000U, 512U);
     std::array<std::int16_t, std::size_t{1024U} * 2U> push_buf{};
     std::array<std::int16_t, std::size_t{1024U} * 2U> pull_buf{};
     r.Push(push_buf.data(), 1024U);
-
-    for (const unsigned factor : {2U, 4U, 8U})
+    double vblank_accum = 0.0;
+    double pull_accum = 0.0;
+    ResamplerStats base{};
+    for (std::uint32_t tick = 0U; tick < kWarmupTicks + kMeasureTicks; ++tick)
     {
-        for (int frame = 0; frame < 600; ++frame)
+        vblank_accum += (60.0 * static_cast<double>(speed)) / hz;
+        while (vblank_accum >= 1.0)
         {
-            for (unsigned s = 0U; s < factor; ++s)
-            {
-                r.PushDecimated(push_buf.data(), 736U, factor);
-            }
-            r.Pull(pull_buf.data(), 800U, false, 1.0F);
+            vblank_accum -= 1.0;
+            r.PushDecimated(push_buf.data(), kVBlankFrames, speed);
         }
-        const ResamplerStats ff = r.Stats();
-        CHECK(ff.overflows == 0U);
-        CHECK(ff.ring_fill_ms < 45.0F);
+        pull_accum += 48000.0 / hz;
+        const auto pull_n = static_cast<std::uint32_t>(pull_accum);
+        pull_accum -= static_cast<double>(pull_n);
+        r.Pull(pull_buf.data(), pull_n, false, 1.0F);
+        if (tick + 1U == kWarmupTicks)
+        {
+            base = r.Stats();
+        }
+    }
+    const ResamplerStats st = r.Stats();
+    CHECK(st.underruns == base.underruns);
+    CHECK(st.overflows == base.overflows);
+    CHECK(st.ring_fill_ms < 45.0F);
+}
+
+void TestSpuReverbFirNoQuietBias()
+{
+    // Verify the 39-tap reverb FIR accumulates before shifting (no negative-tap bias on small DC).
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    spu.Init();
+    // Configure unity pass-through reverb (mLSAME=1, vIIR=0x7FFF, vCOMB1=0x7FFF, vLIN=0x7FFF).
+    spu.WriteReg(0x180U, 0x0000U); // MainVolL = 0 (isolate reverb output)
+    spu.WriteReg(0x182U, 0x0000U); // MainVolR = 0
+    spu.WriteReg(0x184U, 0x7FFFU); // RevVolL = +1.0
+    spu.WriteReg(0x186U, 0x7FFFU); // RevVolR = +1.0
+    spu.WriteReg(0x1A2U, 0xE000U); // mBASE = 0x70000
+    spu.WriteReg(0x1C4U, 0x7FFFU); // vIIR = +1.0
+    spu.WriteReg(0x1C6U, 0x7FFFU); // vCOMB1 = +1.0
+    spu.WriteReg(0x1D0U, 0x7FFFU); // vAPF1 = +1.0
+    spu.WriteReg(0x1D2U, 0x7FFFU); // vAPF2 = +1.0
+    spu.WriteReg(0x1D4U, 0x0001U); // mLSAME
+    spu.WriteReg(0x1D6U, 0x0002U); // mRSAME
+    spu.WriteReg(0x1D8U, 0x0001U); // mLCOMB1
+    spu.WriteReg(0x1DAU, 0x0002U); // mRCOMB1
+    spu.WriteReg(0x1F4U, 0x0100U); // mLAPF1
+    spu.WriteReg(0x1F6U, 0x0200U); // mRAPF1
+    spu.WriteReg(0x1F8U, 0x0300U); // mLAPF2
+    spu.WriteReg(0x1FAU, 0x0400U); // mRAPF2
+    spu.WriteReg(0x1FCU, 0x7FFFU); // vLIN = +1.0
+    spu.WriteReg(0x1FEU, 0x7FFFU); // vRIN = +1.0
+    spu.WriteReg(0x1AAU, 0xC085U); // SPU on, unmute, reverb master enable, CD enable + CD reverb
+    spu.WriteReg(0x1B0U, 0x7FFFU); // CD vol L
+    spu.WriteReg(0x1B2U, 0x7FFFU); // CD vol R
+
+    // Feed quiet constant +32 DC into CD input (reverb send); steady-state reverb output must stay
+    // near +24..+32 (prior per-tap shifting lost ~10 LSB per FIR pass and inverted tiny signals).
+    const auto cd_dc_provider = [](std::int16_t* dst, std::size_t frames) -> std::size_t
+    {
+        std::fill_n(dst, frames * 2U, std::int16_t{32});
+        return frames;
+    };
+    std::array<std::int16_t, 512> out{};
+    spu.PullSamples(out.data(), 256, cd_dc_provider);
+    for (std::size_t i = 200U; i < 256U; ++i)
+    {
+        CHECK(out[i * 2U] >= 24 && out[i * 2U] <= 32);
+        CHECK(out[(i * 2U) + 1U] >= 24 && out[(i * 2U) + 1U] <= 32);
     }
 }
 
-}
-}
-
-int main()
+void TestAudioRingResamplerFastForwardAtDisplayRates()
 {
-    psx::test::TestSpuAdpcmGoldenAndFullBlock();
-    psx::test::TestSpuGaussAndPitchClamp();
-    psx::test::TestSpuAdsrCurve();
-    psx::test::TestSpuNoisePmonSweep();
-    psx::test::TestSpuReverbWrapAndSnapshot();
-    psx::test::TestSpuMusicSfxBusSeparation();
-    psx::test::TestXaPolyphaseSineSnr();
-    psx::test::TestAudioRingResamplerSteadyState();
-    psx::test::TestAudioRingResamplerFastForward();
-    if (psx::test::s_failures != 0)
+    for (const double hz : {60.0, 120.0, 144.0})
+    {
+        for (const unsigned speed : {1U, 2U, 4U, 8U})
+        {
+            CheckFastForwardAtDisplayRate(hz, speed);
+        }
+    }
+}
+} // namespace
+
+int RunAudioTest()
+{
+    TestSpuAdpcmGoldenAndFullBlock();
+    TestSpuGaussAndPitchClamp();
+    TestSpuAdsrCurve();
+    TestSpuNoisePmonSweep();
+    TestSpuReverbWrapAndSnapshot();
+    TestSpuReverbFirNoQuietBias();
+    TestSpuMusicSfxBusSeparation();
+    TestXaPolyphaseSineSnr();
+    TestAudioRingResamplerSteadyState();
+    TestAudioRingResamplerFastForwardAtDisplayRates();
+    if (s_failures != 0)
     {
         return 1;
     }
     std::printf("audio unit tests: all passed\n");
     return 0;
 }
+
+} // namespace psx::test

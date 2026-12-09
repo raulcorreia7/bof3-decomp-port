@@ -1,0 +1,3 @@
+# The title screen must be up within the budget stated in boot-to-title.
+include boot-to-title
+expect image emi/etc/game/01 loaded

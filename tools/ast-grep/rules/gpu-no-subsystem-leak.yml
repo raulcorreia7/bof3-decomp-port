@@ -1,13 +1,13 @@
 id: gpu-no-subsystem-leak
 language: cpp
 severity: error
-message: GPU code must only do GPU work; keep SDL lifecycle/events, window creation, audio, and pad hooks in host_platform/audio/vsync.
+message: GPU code must only do GPU work; keep SDL lifecycle/events, window creation, audio, and pad hooks in host/audio/vsync.
 files:
-  - "src/psx/gpu*.cpp"
-  - "src/psx/gpu*.h"
+  - "src/frontend/gpu_sdl3*.cpp"
+  - "src/frontend/gpu_sdl3*.h"
 rule:
   kind: call_expression
   has:
     field: function
     kind: identifier
-    regex: '^(SDL_Init|SDL_Quit|SDL_PollEvent|SDL_AddEventWatch|SDL_RemoveEventWatch|SDL_CreateWindow|SDL_DestroyWindow|SDL_SetWindowTitle|SDL_SetWindowFullscreen|SDL_SetWindowSize|Psyz_AudioInit|Psyz_AudioDestroy|Psyz_AudioPause|Psyz_AudioUnpause|Psyz_AudioIsPaused|MyPadInit|Psyz_PadsPoll)$'
+    regex: '^(SDL_Init|SDL_Quit|SDL_PollEvent|SDL_AddEventWatch|SDL_RemoveEventWatch|SDL_CreateWindow|SDL_DestroyWindow|SDL_SetWindowTitle|SDL_SetWindowFullscreen|SDL_SetWindowSize|PsxBackend_AudioInit|PsxBackend_AudioDestroy|PsxBackend_AudioPause|PsxBackend_AudioUnpause|PsxBackend_AudioIsPaused|MyPadInit|PsxBackend_PadsPoll)$'

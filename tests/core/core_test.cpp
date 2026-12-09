@@ -1,11 +1,11 @@
+#include "core/arena.h"
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/fs.h"
-#include "core/platform.h"
+#include "core/log.h"
 #include "core/raii.h"
-#include "core/spsc_ring.h"
 #include "core/strings.h"
-#include "core/triple_buffer.h"
+#include "platform/platform.h"
 
 #include <array>
 #include <chrono>
@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -57,16 +58,15 @@ constexpr std::array<std::uint8_t, 8> kSample = {0x01, 0x23, 0x45, 0x67, 0x89, 0
 static_assert(u::ReadLe16(kSample.data()) == 0x2301U && u::ReadBe16(kSample.data()) == 0x0123U &&
               u::ReadLe32(kSample.data()) == 0x67452301U &&
               u::ReadBe32(kSample.data()) == 0x01234567U &&
-              u::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL &&
-              u::ReadBe64(kSample.data()) == 0x0123456789ABCDEFULL);
+              u::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL);
 static_assert(
     []
     {
         std::array<std::uint8_t, 8> b{};
-        return u::TryWriteLe16(b, 0, 0xCAFEU) && u::TryReadLe16(b, 0) == 0xCAFEU &&
-               u::TryWriteBe32(b, 2, 0x12345678U) && u::TryReadBe32(b, 2) == 0x12345678U &&
-               u::TryWriteLe64(b, 0, 0x0123456789ABCDEFULL) && !u::TryWriteLe32(b, 5, 0U) &&
-               !u::TryReadBe64(b, 1).has_value();
+        u::WriteLe16(b.data(), 0xCAFEU);
+        u::WriteLe32(b.data() + 2, 0x12345678U);
+        return u::ReadLe16(b.data()) == 0xCAFEU && u::TryReadLe32(b, 2) == 0x12345678U &&
+               !u::TryReadLe32(b, 5).has_value();
     }());
 static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
@@ -101,12 +101,13 @@ CORE_NOINLINE void TestStringsAndFs()
     CHECK(u::WriteFileAtomic(file, v2, &err) && u::ReadFileBytes(file) == v2 &&
           !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty());
     const fs::path out_path = dir / "out" / "audio.bin";
-    if (auto out = u::OpenBinaryOutput(out_path, &err); out.has_value())
+    CHECK(u::EnsureParentDir(out_path, &err));
+    if (u::UniqueFile out = u::OpenFile(out_path, "wb"))
     {
-        out->write("RIFF", 4);
+        (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
     CHECK(u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
-          !u::OpenBinaryOutput(dir, &err).has_value() && !err.empty());
+          !u::OpenFile(dir, "wb"));
     fs::remove_all(dir, ec);
 }
 
@@ -160,29 +161,163 @@ void TestRaii()
     CHECK(mem != nullptr);
 }
 
-void TestConcurrency()
+void TestAsyncLog()
 {
-    core::SpscRing<int, 4U> ring;
-    CHECK(ring.Empty() && ring.UsableCapacity() == 3U);
-    CHECK(ring.TryPush(10) && ring.TryPush(20) && ring.TryPush(30) && !ring.TryPush(40));
-    CHECK(ring.Size() == 3U);
-    int val = 0;
-    CHECK(ring.TryPop(val) && val == 10);
-    CHECK(ring.TryPush(40));
-    CHECK(ring.TryPop(val) && val == 20);
-    CHECK(ring.TryPop(val) && val == 30);
-    CHECK(ring.TryPop(val) && val == 40);
-    CHECK(!ring.TryPop(val) && ring.Empty());
+    std::error_code ec;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path log_file =
+        fs::temp_directory_path(ec) / ("bof3-log-test-" + std::to_string(stamp) + ".log");
+    u::Log::SetStderr(false);
+    u::Log::SetLevel(u::LogLevel::Debug);
+    CHECK(u::Log::Open(log_file) && u::Log::Path() == log_file);
+    constexpr int kThreads = 4;
+    constexpr int kPerThread = 64;
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (int t = 0; t < kThreads; ++t)
+    {
+        workers.emplace_back(
+            [t]()
+            {
+                for (int i = 0; i < kPerThread; ++i)
+                {
+                    u::Log::Info("mt", "worker={} item={}", t, i);
+                }
+            });
+    }
+    for (std::thread& w : workers)
+    {
+        w.join();
+    }
+    u::Log::Flush();
+    std::array<char, 256> tail{};
+    CHECK(u::Log::CopyTailUnsafe(tail) > 0U);
+    u::Log::Close();
+    const auto bytes = u::ReadFileBytes(log_file);
+    CHECK(bytes.has_value() && !bytes->empty());
+    fs::remove(log_file, ec);
+    u::Log::SetStderr(true);
+}
 
-    core::TripleBuffer<int> tb;
-    CHECK(!tb.HasNewData() && !tb.AcquireLatest());
-    tb.WriteBuffer() = 111;
-    tb.Publish();
-    CHECK(tb.HasNewData());
-    tb.WriteBuffer() = 222;
-    tb.Publish();
-    CHECK(tb.AcquireLatest() && tb.ReadBuffer() == 222);
-    CHECK(!tb.AcquireLatest());
+void TestLogChannelsAndLazyMacros()
+{
+    u::Log::SetStderr(false);
+    u::Log::ClearChannelLevels();
+    u::Log::SetLevel(u::LogLevel::Warn);
+    CHECK(u::Log::ApplyChannelSpec("cd=debug,spu=off"));
+    CHECK(u::Log::ShouldLog(u::LogLevel::Debug, "cd"));
+    CHECK(!u::Log::ShouldLog(u::LogLevel::Error, "spu"));
+    CHECK(!u::Log::ShouldLog(u::LogLevel::Info, "other"));
+
+    int evals = 0;
+    constexpr int kProbeValue = 42;
+    auto probe = [&]()
+    {
+        ++evals;
+        return kProbeValue;
+    };
+    BOF3_LOG_INFO("other", "skip {}", probe());
+    BOF3_LOG_ERROR("spu", "skip {}", probe());
+    CHECK(evals == 0);
+    BOF3_LOG_DEBUG("cd", "emit {}", probe());
+    CHECK(evals == 1);
+    u::Log::ClearChannelLevels();
+    u::Log::SetStderr(true);
+}
+
+void TestLogRingAndRotation()
+{
+    std::error_code ec;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path log_file =
+        fs::temp_directory_path(ec) / ("bof3-log-rot-" + std::to_string(stamp) + ".log");
+    fs::path prev_file = log_file;
+    prev_file.replace_extension(".previous.log");
+
+    u::Log::SetStderr(false);
+    std::vector<u::LogEntry> latest;
+    const std::uint64_t seq_before = u::Log::ReadRing(0U, latest, 1U);
+    constexpr std::size_t kCapBytes = 120U;
+    constexpr int kRotLines = 6;
+    u::Log::SetMaxFileBytes(kCapBytes);
+    CHECK(u::Log::Open(log_file));
+    for (int i = 0; i < kRotLines; ++i)
+    {
+        u::Log::Error("cd", "rotation-entry-{:02}-payload-padding", i);
+    }
+    u::Log::Flush();
+    u::Log::Close();
+    u::Log::SetMaxFileBytes(u::Log::kDefaultMaxFileBytes);
+
+    std::vector<u::LogEntry> ring;
+    u::Log::ReadRing(seq_before, ring);
+    CHECK(ring.size() >= static_cast<std::size_t>(kRotLines));
+    CHECK(fs::exists(prev_file, ec));
+    fs::remove(log_file, ec);
+    fs::remove(prev_file, ec);
+    u::Log::SetStderr(true);
+}
+
+void TestArenaAndMappedFile()
+{
+    u::StackArena<256> stack_arena;
+    u::Arena& arena = stack_arena.Get();
+    CHECK(arena.Capacity() == 256U);
+    CHECK(arena.Used() == 0U);
+
+    auto* a = arena.Alloc<std::uint32_t>(4U);
+    CHECK(a != nullptr);
+    CHECK(reinterpret_cast<std::uintptr_t>(a) % alignof(std::uint32_t) == 0U);
+    const std::size_t mark = arena.Mark();
+    {
+        u::ArenaScope scope(arena);
+        const std::string_view dup = arena.DupString("bof3-arena");
+        CHECK(dup == "bof3-arena");
+        CHECK(arena.Used() > mark);
+    }
+    CHECK(arena.Used() == mark);
+    CHECK(arena.AllocBytes(512U) == nullptr);
+    arena.Reset();
+    CHECK(arena.Used() == 0U);
+
+    u::HeapArena heap_arena(128U);
+    auto span = heap_arena.Get().AllocSpan<std::uint64_t>(8U);
+    CHECK(span.size() == 8U);
+
+    const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
+    const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
+    CHECK(u::WriteFileAtomic(map_file, payload));
+    {
+        const u::MappedFile mapped = u::MappedFile::Open(map_file, true);
+        CHECK(mapped.IsOpen());
+        CHECK(mapped.Size() == payload.size());
+        CHECK(mapped.Bytes().size() == payload.size());
+        CHECK(mapped.Data()[0] == 1U && mapped.Data()[4] == 5U);
+    }
+    std::error_code ec;
+    fs::remove(map_file, ec);
+}
+
+void TestSharedScratchLease()
+{
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
+    {
+        u::ScratchLease lease_a;
+        lease_a.Acquire();
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+        {
+            u::ScratchLease lease_b;
+            lease_b.Acquire();
+            CHECK(u::SharedScratchUserCount() == 2U);
+            CHECK(!u::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
+        }
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+    }
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
 }
 }
 }
@@ -191,6 +326,10 @@ int main()
 {
     core::test::TestStringsAndFs();
     core::test::TestRaii();
-    core::test::TestConcurrency();
+    core::test::TestAsyncLog();
+    core::test::TestLogChannelsAndLazyMacros();
+    core::test::TestLogRingAndRotation();
+    core::test::TestArenaAndMappedFile();
+    core::test::TestSharedScratchLease();
     return core::test::g_failures == 0 ? 0 : 1;
 }

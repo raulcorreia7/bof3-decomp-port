@@ -1,4 +1,4 @@
 INFO  disc    disc image PATH (serial SLUS-N)
 INFO  psyz    SDL_GPU with driver NAME
 INFO  game    ready in N ms
-INFO  game    frames reached after N frames
+INFO  game    frames reached after N VBlanks

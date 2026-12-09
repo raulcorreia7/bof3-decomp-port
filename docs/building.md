@@ -13,10 +13,10 @@ On Linux, install the SDL3 development headers for X11/Wayland and ALSA/PipeWire
 From a clean clone:
 
 ```sh
-make setup      # fetch PsyZ, SDL3, toml++, minicoro, ImGui, and bof3-decomp submodules
-make debug      # build build/linux-x64/bof3 (playable Debug, -Og -g3)
-make release    # build Release (-O2 -DNDEBUG)
-make package    # package a standalone release archive under build/linux-x64/dist/
+make setup                        # fetch PsyZ, SDL3, toml++, minicoro, and bof3-decomp submodules
+make build                        # build build/linux-x64/bof3 (playable Debug, -Og -g3)
+make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
+make package                      # package a standalone release archive under build/linux-x64-release/dist/
 ```
 
 Run the game with your disc ([README](../README.md#quick-start)):
@@ -35,12 +35,12 @@ from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automati
 
 ## Checks and tests
 
-| Command                                              | What it runs                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| `make test`                                          | Unit tests that need no game data                                         |
-| `make format CHECK=1`                                | Verify `clang-format`, `ruff`, and `mdformat` formatting                  |
-| `make lint`                                          | `clang-tidy`, `cppcheck`, `ripwire --arch=arch_rules.txt`, and `ast-grep` |
-| `make check`                                         | Format check, build, lint, tests, and `slice` when `BOF3_DISC` is set     |
-| `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | Boot to the title screen on your disc and compare                         |
+| Command                                              | What it runs                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `make test`                                          | Unit tests that need no game data                                     |
+| `make format CHECK=1`                                | Verify `clang-format`, `ruff`, and `mdformat` formatting              |
+| `make lint`                                          | `clang-tidy`, `ruff`, `ripwire --arch=arch_rules.txt`, and `ast-grep` |
+| `make check`                                         | Format check, build, lint, tests, and `slice` when `BOF3_DISC` is set |
+| `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | Boot to the title screen on your disc and compare                     |
 
 `make help` lists the remaining targets (`run`, `soak`, `doctor`, `clean`).

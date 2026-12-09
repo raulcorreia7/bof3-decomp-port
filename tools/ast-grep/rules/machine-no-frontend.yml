@@ -1,0 +1,25 @@
+id: machine-no-frontend
+language: cpp
+severity: error
+message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, SDL3, wall clocks, and SDL_Delay.
+files:
+  - "src/psx/**"
+  - "src/machine/**"
+  - "src/game/**"
+  - "src/sim/**"
+rule:
+  any:
+    - kind: preproc_include
+      has:
+        field: path
+        any:
+          - kind: string_literal
+            regex: '^"(engine|frontend)/'
+          - kind: system_lib_string
+            regex: '^<SDL3/'
+    - kind: namespace_identifier
+      regex: '^(steady_clock|system_clock)$'
+    - kind: type_identifier
+      regex: '^(steady_clock|system_clock)$'
+    - kind: identifier
+      regex: '^(steady_clock|system_clock|SDL_Delay|SDL_DelayNS|SDL_DelayPrecise)$'

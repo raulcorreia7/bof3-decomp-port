@@ -1,0 +1,3880 @@
+# Long recorded session from crash-SIGSEGV-f22893-v45726: 45k-VBlank play through Dauna Mine, Boss 001, summon magic120, and Boss 004.
+
+step "Boot"
+wait image exe/slus_004_22
+wait vblanks 48
+hold start for 7
+
+step "Title and New Game"
+wait image emi/etc/game/01
+wait vblanks 346
+hold start for 6
+wait vblanks 166
+hold cross for 12
+wait vblanks 13
+hold start for 11
+wait vblanks 125
+hold cross for 11
+
+step "Name entry"
+wait image emi/etc/start/09
+wait vblanks 56
+hold cross for 4
+wait vblanks 52
+tap cross
+wait vblanks 402
+tap left
+wait vblanks 10
+tap up
+wait vblanks 11
+hold cross for 11
+wait vblanks 79
+hold cross for 9
+
+step "Dauna Mine cutscene"
+wait image emi/plchar/plp27a/00
+wait vblanks 64
+hold cross for 3
+hold left cross for 6
+hold left circle cross for 4
+hold left triangle circle cross for 2
+hold up left triangle circle cross for 2
+hold up right triangle circle cross for 2
+hold right triangle circle cross for 1
+hold right triangle circle cross square for 9
+hold up right triangle circle cross square for 4
+hold up right triangle circle cross for 2
+hold up right triangle circle for 2
+hold up triangle circle for 4
+hold triangle circle for 4
+hold triangle for 2
+wait vblanks 33
+hold right for 2
+hold l3 right for 3
+
+step "Dauna Mine field"
+wait image emi/world00/area024/14
+wait vblanks 36
+hold up for 10
+wait vblanks 31
+hold cross for 5
+hold circle cross for 22
+hold circle for 2
+wait vblanks 34
+hold cross for 1
+hold circle cross for 2
+hold circle cross square for 1
+hold triangle circle cross square for 4
+tap up left triangle circle cross square
+hold up left triangle circle cross for 6
+hold up left circle cross for 2
+hold circle cross for 2
+wait vblanks 61
+hold circle cross for 3
+hold triangle circle cross for 12
+hold circle cross for 2
+wait vblanks 19
+hold circle for 4
+hold circle cross for 2
+hold circle cross square for 1
+hold triangle circle cross square for 12
+hold circle cross square for 2
+hold circle for 2
+wait vblanks 10
+hold circle for 11
+hold circle cross for 1
+hold triangle circle cross for 2
+hold triangle circle cross square for 12
+hold circle cross for 2
+hold circle for 4
+wait vblanks 55
+hold circle for 4
+hold triangle circle cross for 1
+hold triangle circle cross square for 12
+hold circle cross for 2
+hold circle for 4
+wait vblanks 83
+hold circle for 2
+hold circle cross for 2
+hold triangle circle cross square for 15
+hold circle cross square for 4
+wait vblanks 73
+hold circle cross for 1
+hold circle cross square for 2
+hold triangle circle cross square for 20
+hold circle cross square for 1
+hold left circle cross square for 1
+hold up left circle cross for 2
+hold up left cross for 2
+tap up left
+hold up left cross for 2
+hold left cross for 2
+hold left circle cross for 2
+hold left triangle circle cross for 1
+hold left triangle circle cross square for 7
+hold triangle circle cross square for 10
+wait vblanks 10
+hold triangle circle square for 1
+hold triangle circle cross square for 4
+hold right triangle circle cross square for 11
+hold triangle circle cross square for 4
+wait vblanks 84
+hold up for 6
+wait vblanks 105
+hold cross for 1
+hold circle cross for 4
+hold triangle circle cross square for 14
+hold triangle cross square for 2
+hold square for 2
+wait vblanks 18
+hold start for 12
+wait vblanks 9
+hold circle for 4
+hold triangle circle for 2
+hold triangle circle cross square for 13
+hold triangle cross square for 2
+hold triangle square for 2
+wait vblanks 14
+hold r1 for 1
+hold down r1 for 3
+hold down for 1
+hold right down for 3
+hold right for 5
+hold up right for 7
+wait vblanks 20
+hold circle for 10
+wait vblanks 25
+hold down for 4
+hold down left for 7
+hold left for 6
+wait vblanks 3
+hold right for 1
+hold up right for 4
+hold up for 4
+wait vblanks 218
+hold l1 for 4
+wait vblanks 82
+hold r2 for 26
+wait vblanks 27
+hold cross for 2
+hold circle cross for 5
+hold triangle circle cross for 14
+hold circle cross for 1
+hold right circle cross for 1
+hold right down circle cross for 4
+hold circle cross for 1
+hold triangle circle cross for 7
+hold triangle circle for 2
+hold circle for 2
+wait vblanks 146
+hold cross for 2
+tap circle cross
+wait vblanks 4
+hold cross for 3
+hold cross square for 1
+hold triangle cross square for 3
+hold triangle circle cross square for 3
+hold r1 triangle circle cross square for 16
+hold triangle circle cross square for 18
+hold triangle circle square for 2
+hold triangle circle for 2
+wait vblanks 76
+hold l3 left for 3
+tap l3 up left
+hold l3 up left circle for 1
+hold up left circle for 4
+hold circle for 3
+hold triangle circle for 5
+hold triangle circle cross for 6
+hold triangle circle for 4
+hold triangle for 2
+wait vblanks 12
+hold start for 12
+wait vblanks 16
+hold circle cross for 3
+hold triangle circle cross for 1
+hold triangle circle cross square for 18
+hold triangle circle for 2
+hold circle for 12
+wait vblanks 35
+tap circle
+hold circle cross for 1
+hold triangle circle cross for 2
+hold up left triangle circle cross square for 18
+hold up left triangle circle for 2
+hold circle for 6
+wait vblanks 90
+hold cross for 1
+hold triangle cross square for 1
+hold triangle circle cross square for 4
+hold l3 triangle circle cross square for 1
+hold l3 up left triangle circle cross square for 7
+hold up left triangle circle cross square for 4
+hold up left triangle circle cross for 2
+hold up left triangle circle for 2
+hold circle for 4
+wait vblanks 466
+hold triangle circle cross for 1
+hold triangle circle cross square for 5
+tap up left triangle circle cross square
+hold up left triangle circle square for 2
+hold up left triangle circle for 2
+hold up left for 2
+wait vblanks 76
+hold triangle for 1
+hold triangle square for 1
+hold triangle circle square for 4
+hold r1 triangle circle square for 5
+hold l3 r1 triangle circle square for 4
+hold l3 r1 triangle circle cross square for 3
+hold r1 triangle circle cross square for 9
+hold l1 r1 triangle circle cross square for 1
+hold up l1 r1 triangle circle cross square for 12
+hold up l1 r1 triangle circle square for 4
+hold up r2 l1 r1 triangle circle for 1
+hold up right r2 l1 r1 triangle circle for 1
+hold up right r2 r1 triangle circle for 1
+hold up right l2 r2 r1 triangle circle for 1
+hold up right l2 r2 triangle circle for 2
+hold l2 r2 triangle circle for 6
+hold l2 for 4
+wait vblanks 3
+hold circle for 3
+hold r1 circle for 1
+hold r1 triangle circle for 15
+wait vblanks 13
+hold triangle circle square for 1
+hold r1 triangle circle square for 6
+hold r1 triangle circle for 10
+wait vblanks 7
+hold r2 for 3
+hold r2 circle for 10
+wait vblanks 15
+hold r1 for 1
+hold r1 circle for 2
+hold r1 triangle circle for 12
+hold triangle circle for 2
+hold triangle for 4
+hold triangle circle for 2
+hold circle for 2
+wait vblanks 25
+hold circle for 2
+hold triangle circle for 3
+hold triangle circle square for 2
+hold r1 triangle circle square for 14
+hold r1 triangle circle for 2
+hold r1 circle for 2
+wait vblanks 19
+hold circle for 2
+hold r1 circle for 2
+hold r1 triangle circle for 4
+hold r1 triangle circle square for 15
+hold circle for 2
+wait vblanks 18
+hold r1 for 11
+hold r1 triangle circle for 4
+hold r1 triangle circle square for 11
+hold triangle circle square for 2
+hold triangle circle for 2
+
+step "Boss 001 (Gary and Mogu)"
+wait image emi/boss/boss001/13
+wait vblanks 238
+hold up for 26
+hold up cross for 10
+tap up
+wait vblanks 20
+hold cross for 10
+
+step "Summon magic120"
+wait image emi/bmagic/magic120/03
+wait vblanks 1114
+hold down left for 1
+hold down for 19
+hold down left for 5
+hold left for 7
+hold down left for 5
+hold down for 7
+hold down circle for 29
+hold down left circle for 6
+hold down circle for 1
+hold right down circle for 7
+hold right circle for 21
+hold right down circle for 33
+hold right circle for 20
+hold up right circle for 36
+hold up right triangle circle for 16
+hold up right circle for 32
+hold right circle for 28
+hold up right circle for 16
+hold right circle for 20
+hold right down circle for 74
+hold down circle for 4
+hold circle for 16
+wait vblanks 19
+hold down for 1
+hold down circle for 21
+hold right down circle for 7
+hold right circle for 20
+hold right for 17
+hold right circle cross for 3
+hold right triangle circle cross for 1
+hold right triangle circle cross square for 19
+hold right circle cross for 2
+hold right circle for 2
+hold right for 6
+hold down for 7
+hold down circle for 48
+hold right down circle for 16
+hold right circle for 18
+hold right down circle for 26
+hold right circle for 23
+hold up right circle for 25
+hold right circle for 4
+hold up right for 2
+wait vblanks 45
+hold up right for 17
+hold up right circle for 56
+hold right circle for 12
+hold right down circle for 18
+hold right circle for 24
+hold right down circle for 82
+hold right circle for 32
+hold up right circle for 2
+hold circle for 9
+hold right down circle for 1
+hold right down for 4
+tap right
+hold right circle for 9
+hold right circle cross for 23
+hold right triangle circle cross for 2
+hold triangle circle cross for 7
+hold right down triangle circle cross for 1
+hold right down circle cross square for 4
+hold circle cross square for 4
+hold circle cross for 11
+hold l1 circle cross for 1
+hold up right l1 circle cross for 1
+hold up right l1 r1 circle cross for 3
+hold up right l1 r1 circle cross square for 6
+hold right l1 r1 circle cross square for 6
+hold right l1 r1 triangle circle cross for 2
+hold right r1 triangle circle cross for 2
+hold right triangle circle cross for 2
+hold right down circle for 2
+hold right down for 4
+hold right cross for 2
+hold right circle cross for 1
+hold right r1 circle cross square for 3
+hold right r1 triangle circle cross square for 2
+hold up right r1 triangle circle cross square for 2
+hold up r1 triangle circle cross square for 4
+hold up left r1 triangle circle cross square for 4
+hold up left r1 circle cross for 2
+hold r1 for 22
+hold right down r1 for 4
+hold right r1 for 2
+hold right r1 cross for 1
+hold right r1 circle cross for 1
+hold right r1 circle cross square for 1
+hold right r1 triangle circle cross square for 5
+hold up right r1 triangle circle cross square for 12
+hold up right r1 circle cross for 2
+hold up right r1 for 4
+hold r1 for 11
+hold r1 circle for 2
+hold r1 circle cross for 1
+hold r1 triangle circle cross square for 16
+hold r1 circle cross square for 2
+hold r1 cross for 2
+hold r1 for 7
+hold r1 circle for 3
+hold r1 circle cross for 1
+hold r1 triangle circle cross for 1
+hold r1 triangle circle cross square for 16
+hold r1 cross square for 2
+hold r1 cross for 2
+hold r1 for 1
+hold r1 cross for 6
+hold r1 circle cross for 3
+hold r1 triangle circle cross for 6
+hold r1 triangle circle for 6
+hold r1 circle for 2
+hold r1 for 2
+wait vblanks 22
+hold circle for 14
+wait vblanks 12
+hold circle for 2
+hold circle cross for 1
+hold triangle circle cross for 19
+hold triangle circle for 4
+wait vblanks 6
+hold cross for 2
+hold circle cross for 4
+hold triangle circle cross square for 4
+hold triangle circle cross for 10
+hold circle cross for 2
+tap cross
+hold circle cross for 2
+hold triangle circle cross for 10
+hold circle cross for 2
+wait vblanks 38
+hold triangle circle square for 2
+hold triangle circle cross square for 14
+hold circle cross square for 4
+hold cross for 10
+hold cross square for 4
+hold circle cross square for 3
+hold triangle circle cross square for 1
+hold triangle circle cross for 2
+hold triangle circle for 5
+hold triangle circle cross for 3
+hold circle cross for 2
+hold cross for 16
+wait vblanks 20
+hold cross for 10
+wait vblanks 116
+hold triangle circle cross for 20
+hold cross for 2
+wait vblanks 58
+hold circle for 1
+hold circle cross for 4
+hold triangle circle cross square for 17
+hold circle cross for 4
+wait vblanks 12
+hold cross for 2
+hold cross square for 2
+hold circle cross square for 2
+hold triangle circle cross square for 6
+tap triangle circle cross
+hold circle for 2
+wait vblanks 7
+hold cross for 3
+hold circle cross square for 2
+hold circle cross for 1
+hold r1 triangle circle cross for 3
+hold r1 triangle circle for 10
+hold circle for 2
+wait vblanks 3
+hold right for 1
+hold right cross for 2
+hold right cross square for 3
+hold right circle cross square for 1
+hold right down circle cross square for 2
+hold right down triangle circle cross square for 2
+hold right down triangle circle cross for 4
+hold right down triangle circle for 4
+hold right triangle circle for 2
+hold right circle for 4
+tap right
+hold right circle for 3
+hold right down circle for 19
+hold right circle for 5
+hold up right circle for 5
+hold up circle for 1
+hold up right circle for 3
+hold right circle for 18
+hold right down circle for 6
+hold right down for 6
+wait vblanks 27
+hold right for 1
+hold right down for 17
+hold right down circle for 19
+hold right circle for 20
+tap right
+hold right down for 11
+hold right down circle for 57
+hold right circle for 42
+hold right for 6
+hold right square for 1
+hold right down square for 6
+hold right down triangle square for 5
+hold right down triangle for 2
+hold right triangle for 2
+hold triangle for 4
+wait vblanks 64
+hold circle for 1
+hold circle cross for 2
+hold triangle circle cross square for 15
+hold circle cross square for 2
+hold cross square for 3
+hold right cross square for 7
+hold right cross for 28
+hold cross for 1
+tap circle cross
+hold up right circle cross for 17
+hold up right circle for 4
+hold up right l1 circle for 3
+hold up right l1 r1 circle cross for 13
+hold up right r1 circle cross for 4
+hold up right cross for 2
+hold cross for 9
+hold circle cross for 3
+hold circle for 10
+wait vblanks 1
+hold up for 9
+wait vblanks 43
+hold cross for 5
+hold cross square for 3
+hold circle cross square for 1
+hold triangle circle cross square for 2
+hold triangle circle cross for 3
+hold up left triangle circle cross for 2
+hold up left l1 triangle circle cross for 1
+hold up left l1 triangle circle for 2
+hold up l1 triangle circle for 4
+hold up l1 circle for 2
+hold up l1 for 4
+wait vblanks 194
+hold up for 20
+wait vblanks 72
+hold l1 for 4
+wait vblanks 33
+hold up for 7
+hold up cross for 10
+hold cross for 4
+wait vblanks 14
+hold cross for 6
+wait vblanks 4
+hold cross for 10
+wait vblanks 580
+hold right down for 14
+hold right for 29
+hold right down for 6
+hold right down circle for 77
+hold right circle for 14
+hold up right circle for 26
+hold right circle for 15
+hold right down circle for 18
+hold right down for 63
+wait vblanks 218
+hold right down for 177
+wait vblanks 140
+hold l3 for 30
+hold l3 right for 66
+hold right for 4
+wait vblanks 66
+hold right for 77
+hold right down for 87
+hold down for 13
+hold down left for 66
+hold down for 20
+hold right down for 67
+hold right for 77
+wait vblanks 110
+hold l1 for 17
+hold l1 r1 for 83
+hold l1 for 6
+wait vblanks 60
+hold l2 for 50
+hold l2 r2 for 17
+hold r2 for 53
+wait vblanks 167
+hold r2 for 47
+hold left r2 for 142
+hold r2 for 29
+wait vblanks 1
+hold right for 77
+hold right r1 for 24
+hold up right r1 for 50
+hold right r1 for 13
+hold r1 for 67
+hold right r1 for 133
+hold right for 3
+wait vblanks 117
+hold r1 for 36
+hold left r1 for 157
+hold r1 for 20
+wait vblanks 70
+hold l1 for 120
+hold up left l1 for 27
+hold up l1 for 76
+hold up right l1 for 17
+hold right l1 for 7
+hold right down l1 for 3
+hold right down for 57
+hold right down l2 for 63
+hold right down for 70
+wait vblanks 123
+hold down for 127
+hold right down for 20
+hold l3 right down for 96
+hold right down for 53
+
+step "Boss 004 and sustained field play"
+wait image emi/boss/boss004/13
+shot boss004_start
+hold r2 for 74
+wait vblanks 63
+hold l2 for 10
+hold up left l2 for 71
+hold left l2 for 17
+wait vblanks 116
+hold l3 for 20
+wait vblanks 174
+hold l2 r2 for 23
+hold up l2 r2 for 40
+hold l2 r2 for 20
+hold l2 for 10
+wait vblanks 64
+hold l1 for 3
+hold l1 r1 for 93
+hold r1 for 14
+wait vblanks 110
+hold right down for 129
+hold down for 27
+hold down left for 63
+hold left for 30
+hold down left for 230
+hold down for 147
+hold right down for 3
+wait vblanks 322
+hold circle for 4
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 6
+wait vblanks 57
+hold down left for 22
+hold down left circle for 40
+hold down circle for 31
+hold circle for 30
+hold right circle for 55
+hold right down circle for 102
+hold right down for 5
+wait vblanks 22
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 131
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 3
+hold circle cross for 1
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 34
+hold circle cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 60
+wait vblanks 191
+hold up for 5
+hold up left for 4
+hold up for 23
+hold up cross for 2
+hold up for 1
+hold up cross for 2
+hold up for 2
+hold up cross for 3
+hold up for 2
+hold up cross for 1
+hold up for 2
+hold up cross for 2
+hold up for 3
+hold up cross for 2
+hold up for 6
+hold up cross for 2
+hold up for 2
+hold up cross for 1
+hold up for 2
+hold up cross for 2
+hold up for 13
+wait vblanks 97
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 239
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 6
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold right circle cross for 2
+hold right circle for 2
+hold right circle cross for 1
+hold right circle for 2
+hold right circle cross for 2
+hold right circle for 1
+hold right circle square for 2
+hold right circle cross square for 2
+hold right circle square for 1
+hold right circle cross square for 2
+hold right circle square for 2
+hold right circle cross square for 3
+hold right circle square for 2
+hold right circle cross square for 1
+hold right circle square for 2
+hold right circle cross square for 2
+hold right circle square for 3
+hold right cross square for 2
+hold right square for 1
+hold right cross square for 2
+hold right square for 2
+hold right cross square for 3
+hold right square for 2
+hold right cross square for 1
+hold right square for 2
+hold right cross square for 3
+hold right square for 2
+hold right cross square for 2
+hold right square for 1
+hold right cross square for 2
+hold right square for 2
+hold right cross square for 3
+hold right square for 2
+hold right cross square for 1
+hold right square for 2
+hold right cross square for 2
+hold right square for 3
+hold right cross for 2
+hold right for 1
+hold right cross for 2
+hold right for 2
+hold right cross for 3
+hold right for 2
+hold right cross for 1
+hold right for 12
+wait vblanks 203
+hold right for 15
+hold right cross for 2
+hold right for 2
+hold right circle cross for 3
+hold right circle square for 2
+hold right circle cross square for 1
+hold right circle square for 2
+hold right circle cross square for 2
+hold right circle square for 3
+hold right circle cross square for 2
+hold right circle square for 1
+hold right circle cross square for 2
+hold right circle square for 2
+hold right circle cross square for 3
+hold right circle square for 2
+hold right triangle circle cross square for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle square for 2
+hold right triangle circle cross square for 2
+hold right triangle circle square for 1
+hold right triangle circle cross square for 2
+hold right triangle circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle square for 2
+hold right triangle circle cross square for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 2
+hold right triangle circle square for 3
+hold right triangle circle cross square for 2
+hold right triangle circle for 1
+hold right triangle circle cross for 2
+hold right triangle circle for 2
+hold right triangle circle cross for 3
+hold right triangle circle for 1
+hold up right triangle circle for 6
+hold up right circle for 13
+hold circle for 21
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 267
+hold right for 30
+hold right circle for 5
+hold right circle cross for 2
+hold right circle for 3
+hold right circle cross for 1
+hold right circle for 2
+hold right circle cross for 2
+hold right circle for 3
+hold right circle cross for 2
+hold right triangle circle square for 1
+hold right triangle circle cross square for 2
+hold right triangle circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle square for 2
+hold up right triangle circle cross square for 1
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 3
+hold up right triangle circle square for 1
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 3
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 1
+hold up right triangle circle square for 2
+hold up right circle cross square for 2
+hold up right circle square for 3
+hold up right circle cross square for 2
+hold up right circle square for 1
+hold up right circle cross square for 2
+hold up right square for 2
+hold up right cross square for 2
+hold up right square for 3
+hold up right cross square for 1
+hold up right square for 2
+hold up right cross square for 3
+hold up right for 2
+hold up right cross for 1
+tap up right
+wait vblanks 9
+hold circle for 33
+wait vblanks 122
+hold right for 2
+hold right circle for 1
+hold right circle cross for 2
+hold right circle for 2
+hold right circle cross for 1
+hold right circle for 2
+hold right triangle circle cross for 2
+hold right triangle circle for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 2
+hold right triangle circle square for 2
+hold right triangle circle cross square for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 2
+hold right triangle circle square for 1
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 1
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 3
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 1
+hold up right triangle circle cross square for 2
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 3
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 1
+hold up right circle square for 2
+hold up right circle cross square for 2
+hold up right square for 3
+hold up right cross square for 5
+hold up right square for 2
+hold up right cross square for 3
+hold up right square for 2
+hold up right cross square for 1
+hold up right square for 2
+hold up right cross square for 2
+hold up right square for 3
+hold up right cross for 2
+hold up right for 1
+hold up right cross for 2
+hold up right for 2
+hold up right cross for 3
+hold up right for 7
+wait vblanks 138
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 5
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold up triangle circle for 2
+hold up triangle circle cross for 2
+hold up triangle circle for 1
+hold up triangle circle cross for 2
+hold up triangle circle for 2
+hold up triangle circle cross for 3
+hold up triangle circle for 2
+hold up triangle circle cross for 1
+hold up triangle circle for 2
+hold up triangle circle cross for 2
+hold up triangle circle for 3
+hold up triangle circle cross for 2
+hold up triangle circle for 1
+hold up triangle circle cross for 2
+hold up triangle circle for 2
+hold up triangle circle cross for 3
+hold up triangle circle for 2
+hold up triangle circle cross for 1
+hold up triangle circle for 2
+hold up circle cross for 2
+hold up circle for 3
+hold up cross for 2
+hold up for 1
+hold up cross for 3
+hold up for 2
+hold up cross for 1
+hold up for 2
+hold up cross for 2
+hold up for 3
+hold up cross for 2
+hold up for 1
+hold up cross for 2
+hold up for 2
+hold up cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+hold right down for 3
+hold right down cross for 2
+hold right down for 1
+hold right down cross for 2
+hold right down circle for 2
+hold right down circle cross for 3
+hold right down circle for 2
+hold right down circle cross for 1
+hold right down circle for 9
+hold right down triangle circle for 20
+hold triangle circle for 5
+hold circle for 3
+wait vblanks 184
+hold up right for 42
+hold right for 5
+wait vblanks 5928
+hold circle for 124
+hold triangle circle for 116
+hold triangle circle square for 540
+hold triangle circle for 60
+hold circle for 136
+wait vblanks 2809
+hold l3 for 53
+wait vblanks 77
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold circle for 2
+hold circle cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 31
+hold l3 for 47
+wait vblanks 57
+hold circle for 1
+hold triangle circle for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross for 2
+wait vblanks 218
+hold circle for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold square for 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 83
+hold up for 82
+hold up right for 10
+wait vblanks 35
+hold circle for 5
+hold circle cross for 2
+hold r1 circle for 1
+hold r1 circle cross for 2
+hold r1 circle for 2
+hold r1 circle cross for 3
+hold r1 circle for 2
+hold r1 circle cross square for 1
+hold r1 circle square for 2
+hold r1 circle cross square for 2
+hold r1 circle square for 3
+hold r1 circle cross square for 2
+hold r1 triangle circle square for 1
+hold r1 triangle circle cross square for 2
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 3
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 1
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 2
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 3
+hold r1 triangle circle square for 1
+hold r1 triangle circle cross square for 2
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 3
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 1
+hold r1 triangle circle square for 2
+hold r1 triangle circle cross square for 2
+hold triangle circle square for 3
+hold circle square for 2
+wait vblanks 45
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 121
+hold up right for 50
+hold right for 9
+wait vblanks 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 31
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 3
+wait vblanks 5
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 45
+hold up right for 45
+hold right for 18
+wait vblanks 182
+hold circle for 5
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 5
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold square for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 37
+wait vblanks 210
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 25
+hold circle for 25
+wait vblanks 200
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+hold cross square for 2
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold up triangle circle cross for 2
+hold up triangle circle for 25
+hold up circle for 5
+tap up right circle
+hold up right for 7
+hold right for 10
+hold right cross for 1
+hold right for 2
+hold right cross for 2
+hold right for 3
+hold right cross for 2
+hold right for 1
+hold right cross for 2
+hold right square for 2
+hold right cross square for 3
+hold right square for 2
+hold right cross square for 1
+hold right square for 2
+hold right circle cross square for 2
+hold right circle square for 3
+hold right circle cross square for 2
+hold right circle square for 1
+hold right circle cross square for 2
+hold right circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle for 2
+hold right triangle circle cross for 1
+hold right triangle circle for 2
+hold right triangle circle cross for 2
+hold right triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 5
+hold circle for 3
+wait vblanks 173
+hold circle for 9
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold up right circle cross square for 3
+hold up right circle square for 2
+hold up right circle cross square for 1
+hold up right circle square for 2
+hold up right circle cross square for 2
+hold up right circle square for 3
+hold up right cross square for 2
+hold up right square for 1
+hold up right cross square for 2
+hold up right square for 2
+hold up right cross square for 3
+hold up right square for 1
+hold up right cross square for 2
+hold up right square for 2
+hold up right cross square for 3
+hold up right square for 2
+hold up right cross square for 1
+hold up right square for 2
+hold up right cross square for 2
+hold up right square for 3
+hold up right cross square for 2
+hold up right square for 1
+hold up right cross square for 2
+hold up right square for 2
+hold up right cross square for 3
+hold up right square for 2
+hold up right cross square for 1
+hold up right square for 2
+hold up right circle cross square for 3
+hold up right circle square for 2
+hold up right circle cross square for 2
+hold up right circle square for 1
+hold up right circle cross square for 2
+hold up right circle for 2
+hold up right circle cross for 3
+hold up right triangle circle for 2
+hold up right triangle circle cross for 1
+hold up right triangle circle for 2
+hold up right triangle circle cross for 2
+hold up right triangle circle for 3
+hold up right triangle circle cross for 2
+hold up right triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 13
+hold circle for 5
+wait vblanks 143
+hold circle for 5
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold up right circle for 2
+hold up right circle cross for 2
+hold up right circle for 1
+hold up right circle cross for 2
+hold up right circle for 2
+hold up right circle cross for 3
+hold up right circle for 2
+hold up right circle cross for 1
+hold up right circle for 2
+hold up right circle cross for 3
+hold up right circle for 2
+hold up right circle cross square for 2
+hold up right circle square for 1
+hold up right circle cross square for 2
+hold up right circle square for 2
+hold up right circle cross square for 3
+hold up right square for 2
+hold up right cross square for 1
+hold up right square for 2
+hold up right cross square for 2
+hold up right square for 3
+hold up right cross square for 2
+hold up right square for 1
+hold up right cross square for 2
+hold up right square for 2
+hold up right cross square for 3
+hold up right square for 2
+hold up right cross square for 1
+hold up right square for 2
+hold up right cross square for 2
+hold up right square for 3
+hold up right circle cross square for 2
+hold up right circle square for 1
+hold up right circle cross square for 2
+hold up right circle square for 2
+hold up right triangle circle cross square for 3
+hold up right triangle circle square for 2
+hold up right triangle circle cross square for 1
+hold up right triangle circle for 2
+hold up right triangle circle cross for 3
+hold up right triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 158
+hold right for 39
+hold up right for 36
+hold right for 14
+hold right down for 33
+hold right for 22
+hold up right for 16
+hold up right cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 5
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 38
+wait vblanks 24
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 47
+wait vblanks 11
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 3
+hold circle for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 38
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 48
+wait vblanks 2
+hold cross for 3
+wait vblanks 5
+hold cross for 2
+wait vblanks 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 43
+hold circle cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 5
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 35
+wait vblanks 1131
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+tap circle
+hold triangle circle for 14
+hold triangle circle cross for 3
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 45
+wait vblanks 75
+hold left for 50
+wait vblanks 85
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 27
+hold circle for 3
+wait vblanks 97
+hold up left for 43
+hold left for 5
+wait vblanks 27
+hold cross for 3
+wait vblanks 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold triangle circle cross square for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 33
+hold circle for 2
+wait vblanks 11
+hold cross for 2
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 10
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold square for 2
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross for 3
+hold circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 19
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold circle for 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+wait vblanks 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 2
+hold circle for 31
+hold circle cross for 2
+hold circle for 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+hold circle for 45
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 45
+wait vblanks 10
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 5
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 40
+wait vblanks 26
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold circle for 2
+hold circle cross for 5
+hold circle for 2
+hold circle cross for 3
+hold circle for 43
+wait vblanks 39
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 80
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold triangle circle for 60
+hold circle for 12
+wait vblanks 46
+hold cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 28
+hold circle for 13
+wait vblanks 52
+hold cross for 2
+wait vblanks 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 23
+hold circle for 15
+wait vblanks 35
+hold cross for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold circle cross square for 3
+hold circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 19
+hold circle for 20
+wait vblanks 79
+hold up left for 41
+wait vblanks 199
+hold cross for 1
+wait vblanks 3
+hold cross for 1
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+tap circle
+hold triangle circle for 30
+hold circle for 2
+wait vblanks 1
+hold cross for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 47
+wait vblanks 35
+hold cross for 1
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold triangle circle cross for 2
+hold triangle circle for 41
+hold circle for 11
+wait vblanks 54
+hold cross for 2
+hold square for 2
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 29
+hold circle for 11
+wait vblanks 37
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 26
+hold circle for 12
+wait vblanks 72
+hold cross for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 30
+hold circle for 10
+wait vblanks 35
+hold square for 7
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 30
+hold circle for 5
+wait vblanks 38
+hold cross for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 22
+hold circle for 13
+wait vblanks 105
+hold right down for 32
+hold right down circle for 6
+hold right down triangle circle for 4
+hold triangle circle for 45
+hold circle for 3
+hold cross for 2
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold circle cross square for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 1
+hold triangle circle for 32
+hold circle cross for 2
+hold circle for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 3
+hold square for 1
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold circle cross square for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 38
+wait vblanks 3
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 1
+hold cross for 2
+hold square for 2
+hold cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold triangle circle for 34
+hold circle for 5
+wait vblanks 117
+hold right down for 73
+wait vblanks 41
+hold circle for 2
+hold circle cross for 2
+hold circle for 2
+hold triangle circle cross for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold circle for 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+wait vblanks 2
+hold cross square for 3
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+wait vblanks 2
+hold cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 46
+hold circle cross for 2
+hold circle for 3
+hold cross for 2
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle for 3
+hold circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 42
+hold circle for 5
+wait vblanks 68
+hold cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 3
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 35
+hold circle for 3
+wait vblanks 5
+hold cross for 2
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 23
+wait vblanks 18
+hold right down for 74
+wait vblanks 16
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle cross square for 2
+hold circle square for 5
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+wait vblanks 2
+hold cross for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 36
+wait vblanks 12
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 18
+hold triangle circle for 25
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle for 3
+wait vblanks 44
+hold right down for 93
+wait vblanks 26
+hold circle for 12
+hold triangle circle for 25
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 5
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold circle for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 34
+hold right down for 77
+wait vblanks 40
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 2
+hold circle cross for 3
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 415
+hold cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle square for 3
+hold circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle square for 2
+hold right triangle circle cross square for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 2
+hold right triangle circle square for 3
+hold right triangle circle cross square for 2
+hold right triangle circle square for 2
+hold right triangle circle cross square for 1
+hold right triangle circle square for 2
+hold right triangle circle cross square for 3
+hold right triangle circle for 2
+hold right triangle circle cross for 2
+hold right triangle circle for 1
+hold right triangle circle cross for 2
+hold right triangle circle for 3
+hold right triangle circle cross for 2
+hold right triangle circle for 38
+hold right triangle circle cross for 2
+hold triangle circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold cross for 1
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 5
+hold circle for 2
+hold circle cross for 3
+hold circle for 44
+wait vblanks 61
+hold right for 4
+hold right cross for 1
+hold right circle cross for 5
+hold right circle for 2
+hold right circle cross for 2
+hold right triangle circle for 3
+hold right triangle circle cross for 2
+hold right triangle circle for 38
+hold right triangle circle cross for 2
+hold right triangle circle for 1
+hold right triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle cross square for 3
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 2
+hold circle cross square for 2
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold triangle circle for 38
+hold circle for 7
+wait vblanks 76
+hold circle for 4
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold right circle for 1
+hold right triangle circle for 2
+hold right triangle circle cross for 2
+hold right triangle circle for 1
+hold right triangle circle cross for 2
+hold right triangle circle for 2
+hold right triangle circle cross for 3
+hold right triangle circle for 2
+hold right triangle circle cross for 1
+hold right triangle circle for 2
+hold right triangle circle cross for 2
+hold right triangle circle for 3
+hold right triangle circle cross for 2
+hold right triangle circle for 1
+hold right triangle circle cross for 2
+hold right triangle circle for 2
+hold right triangle circle cross for 3
+hold right triangle circle for 2
+hold right triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 4
+hold circle for 2
+wait vblanks 65
+hold circle for 7
+hold triangle circle for 30
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 6
+hold circle for 2
+hold cross for 2
+wait vblanks 1
+hold square for 2
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross for 1
+wait vblanks 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold triangle circle for 39
+hold circle for 2
+wait vblanks 29
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 20
+hold circle for 5
+wait vblanks 438
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold circle cross square for 2
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+wait vblanks 68
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 3
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 5
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross square for 2
+hold triangle circle square for 2
+hold triangle circle cross square for 3
+hold triangle circle square for 2
+hold triangle circle cross square for 1
+hold triangle circle square for 2
+hold triangle circle cross square for 2
+hold triangle circle square for 3
+hold triangle circle cross square for 2
+hold triangle circle square for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 5
+hold circle for 25
+wait vblanks 45
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 52
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 1
+hold circle cross square for 2
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold circle for 2
+hold circle cross for 3
+wait vblanks 38
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold circle square for 3
+hold circle cross square for 1
+hold circle square for 3
+hold circle cross square for 2
+hold circle square for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 3
+hold circle cross for 1
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 6
+hold triangle circle for 30
+hold circle for 15
+wait vblanks 35
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold circle cross square for 2
+hold circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 33
+hold circle for 18
+wait vblanks 22
+hold cross for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold circle cross square for 3
+hold circle square for 2
+hold circle cross square for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 38
+hold circle for 12
+wait vblanks 43
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold circle for 1
+hold circle cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold circle square for 2
+hold circle cross square for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 16
+hold triangle circle for 14
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold circle for 2
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 20
+wait vblanks 228
+hold circle for 5
+hold circle cross for 2
+hold circle for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold triangle circle for 2
+hold triangle circle cross for 2
+hold triangle circle for 3
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 15
+hold circle for 12
+wait vblanks 134
+hold circle for 11
+hold triangle circle for 27
+hold triangle circle cross for 2
+hold triangle circle for 1
+hold triangle circle cross for 2
+hold triangle circle for 2
+hold triangle circle cross for 3
+hold triangle circle for 2
+hold triangle circle cross for 1
+hold circle for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold circle cross for 3
+hold circle for 2
+hold circle cross for 1
+hold circle for 2
+hold circle cross for 2
+hold circle for 3
+hold circle cross for 2
+hold circle for 1
+hold circle cross for 2
+hold circle for 2
+hold cross for 2
+wait vblanks 3
+hold cross for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross square for 2
+hold square for 2
+hold cross square for 3
+hold square for 2
+hold cross square for 1
+hold square for 2
+hold cross square for 2
+hold square for 3
+hold cross square for 2
+hold square for 1
+hold cross for 2
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 1
+wait vblanks 175
+hold right down for 13
+hold right for 35
+hold right down for 42
+hold down for 10
+wait vblanks 40
+hold right down for 105
+hold right for 43
+hold right down for 5
+wait vblanks 4
+hold down left for 3
+hold left for 13
+hold down left for 17
+tap down
+hold right down for 17
+hold right for 68
+hold up right for 35
+hold up for 15
+hold up left for 18
+hold up left cross for 2
+hold up left for 2
+hold up left cross for 3
+hold up left for 2
+hold up left cross for 1
+hold up left for 2
+hold up left cross for 2
+hold up left for 3
+hold up left cross for 2
+hold up left for 1
+hold up left cross for 2
+hold up left for 2
+hold up left cross for 3
+hold up left for 2
+hold up left cross for 1
+hold up left for 2
+hold up left cross for 2
+hold up left for 3
+hold up cross for 2
+hold up for 1
+hold up cross for 2
+hold up for 2
+hold up cross for 3
+hold up for 33
+wait vblanks 57
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 2
+hold cross for 3
+wait vblanks 317
+hold cross for 3
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 3
+hold cross for 2
+wait vblanks 1
+hold cross for 2
+wait vblanks 171
+hold cross for 2
+wait vblanks 2
+hold cross for 1
+wait vblanks 2
+hold cross for 2
+wait vblanks 60
+shot long_play_end
+expect image emi/boss/boss001/13 loaded
+expect image emi/bmagic/magic120/03 loaded
+expect image emi/boss/boss004/13 loaded
+expect no crash

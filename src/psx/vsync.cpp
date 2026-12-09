@@ -2,6 +2,7 @@
 
 #include "psx/console.h"
 #include "psx/kernel.h"
+#include "psx/psyq/_backend.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -11,10 +12,10 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_KernelPoll(void);
-    void Psyz_KernelVBlank(void);
-    void Psyz_PadsGet(int port, char* dst, int len);
-    int psyz_InitPAD(char* buf_a, int len_a, char* buf_b, int len_b);
+    void PsxBackend_KernelPoll(void);
+    void PsxBackend_KernelVBlank(void);
+    void PsxBackend_PadsGet(int port, char* dst, int len);
+    int PsxBackend_InitPad(char* buf_a, int len_a, char* buf_b, int len_b);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -47,6 +48,14 @@ void ConsumeOneVBlank()
     ActiveConsole()->events.ConsumeOneVBlank();
 }
 
+void NoteGpuCycles(std::uint32_t cycles) noexcept
+{
+    if (HasActiveConsole())
+    {
+        ActiveConsole()->events.NoteGpuCycles(cycles);
+    }
+}
+
 int SyntheticHBlank()
 {
     return ActiveConsole()->events.SyntheticHBlank();
@@ -61,15 +70,15 @@ void RefreshPadBuffers()
         const int len = events.PadBufferLen(port);
         if (buf != nullptr && len > 0)
         {
-            Psyz_PadsGet(static_cast<int>(port), buf, len);
+            PsxBackend_PadsGet(static_cast<int>(port), buf, len);
         }
     }
 }
 
 void RunKernelVBlank()
 {
-    Psyz_KernelPoll();
-    Psyz_KernelVBlank();
+    PsxBackend_KernelPoll();
+    PsxBackend_KernelVBlank();
 }
 
 bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept
@@ -87,7 +96,7 @@ bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     return ActiveConsole()->events.RestoreVSyncSnapshot(data);
 }
 
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -95,7 +104,7 @@ extern "C"
     int InitPAD(char* buf_a, int len_a, char* buf_b, int len_b)
     {
         psx::ActiveConsole()->events.SetPadBuffers(buf_a, len_a, buf_b, len_b);
-        return psyz_InitPAD(buf_a, len_a, buf_b, len_b);
+        return PsxBackend_InitPad(buf_a, len_a, buf_b, len_b);
     }
 
     int VSync(int mode)
@@ -109,7 +118,7 @@ extern "C"
         {
             return events.SyntheticHBlank();
         }
-        Psyz_KernelPoll();
+        PsxBackend_KernelPoll();
         const int hblank = events.SyntheticHBlank();
         events.SetPendingVBlanks(mode > 0 ? mode : 1);
         events.SetLastYieldMode(mode);
@@ -122,6 +131,6 @@ extern "C"
         (void)mode;
     }
 
-    void Psyz_PadsPoll(void) {}
+    void PsxBackend_PadsPoll(void) {}
 }
 // NOLINTEND(readability-identifier-naming)

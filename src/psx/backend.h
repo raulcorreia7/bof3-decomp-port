@@ -1,0 +1,13 @@
+#pragma once
+
+// Provider headers for the PsyQ backend. With psx/psyq/_backend.h this is the only
+// port file that names the provider.
+// IWYU pragma: begin_exports
+#include "psx/psyq/_backend.h"
+
+#include <psyz/audio.h>
+#include <psyz/input.h>
+#include <psyz/spu.h>
+#include <psyz/system.h>
+#include <psyz/video.h>
+// IWYU pragma: end_exports

@@ -1,7 +1,12 @@
 #include "psx/spu.h"
 
+#include "psx/audio.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
+#include "psx/psyq/_backend.h"
+
+#include "core/bits.h"
+#include "core/endian.h"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace psx
@@ -18,8 +24,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kRamMask = static_cast<std::uint32_t>(kSpuRamSize - 1U);
-constexpr std::size_t kAdpcmBlockBytes = 16U;
-constexpr std::size_t kAdpcmBlockSamples = 28U;
 constexpr std::size_t kAdpcmDataBytes = 14U;
 constexpr std::size_t kGaussEntries = 256U;
 constexpr std::size_t kGaussRawSize = 512U;
@@ -155,13 +159,15 @@ constexpr std::size_t kRevVRIn = 31U;
 constexpr std::uint32_t kCaptureStride = 0x400U;
 constexpr std::uint16_t kCaptureMask = 0x3FFU;
 constexpr std::uint16_t kCaptureHalfBit = 0x200U;
-constexpr std::uint32_t kReverbInMask = 63U;
-constexpr std::uint32_t kReverbOutMask = 31U;
+constexpr std::uint32_t kReverbInSize = 64U;
+constexpr std::uint32_t kReverbInMask = kReverbInSize - 1U;
+constexpr std::uint32_t kReverbHalfSize = 32U;
+constexpr std::uint32_t kReverbHalfMask = kReverbHalfSize - 1U;
+constexpr std::uint32_t kReverbOutSize = 32U;
+constexpr std::uint32_t kReverbOutMask = kReverbOutSize - 1U;
 constexpr std::uint32_t kReverbDownDelay = 19U;
 constexpr std::uint32_t kReverbUpDelay = 10U;
-constexpr int kReverbFirPairs = 10;
 constexpr int kReverbUpTaps = 20;
-constexpr int kReverbUpShift = 14;
 constexpr std::uint32_t kNoiseTimerBase = 0x20000U;
 constexpr std::int32_t kMixGainUnityQ8 = 256;
 constexpr unsigned kMixGainShiftQ8 = 8U;
@@ -173,8 +179,9 @@ constexpr std::uint16_t kNoiseShiftMask = 15U;
 
 constexpr std::array<int, 5> kAdpcmPos = {0, 60, 115, 98, 122};
 constexpr std::array<int, 5> kAdpcmNeg = {0, 0, -52, -55, -60};
-constexpr std::array<std::int16_t, kReverbFirPairs> kReverbFirTaps = {
-    20492, -5920, 2664, -1232, 532, -206, 70, -20, 4, -2,
+alignas(64) constexpr std::array<std::int16_t, kReverbUpTaps> kReverbFirTaps20 = {
+    -2,    4,     -20,  70,    -206, 532,  -1232, 2664, -5920, 20492,
+    20492, -5920, 2664, -1232, 532,  -206, 70,    -20,  4,     -2,
 };
 
 // Exact 512-entry psx-spx Gaussian interpolation table (verified against
@@ -237,10 +244,53 @@ consteval std::array<std::array<std::int16_t, kGaussTaps>, kGaussEntries> BuildG
 
 alignas(64) constexpr auto kGauss = BuildGaussTable();
 
-std::int16_t Clamp16(std::int32_t value)
+std::int32_t WrapReverbSlow(std::int32_t rel, std::int32_t span) noexcept
 {
-    return static_cast<std::int16_t>(std::clamp<std::int32_t>(
-        value, std::numeric_limits<std::int16_t>::min(), std::numeric_limits<std::int16_t>::max()));
+    rel %= span;
+    return (rel < 0) ? (rel + span) : rel;
+}
+
+std::uint32_t WrapReverbAddr(std::uint32_t base, std::int32_t rel, std::int32_t span) noexcept
+{
+    if (rel < 0)
+    {
+        rel += span;
+    }
+    else if (rel >= span)
+    {
+        rel -= span;
+    }
+    if (static_cast<std::uint32_t>(rel) >= static_cast<std::uint32_t>(span)) [[unlikely]]
+    {
+        rel = WrapReverbSlow(rel, span);
+    }
+    return (base + static_cast<std::uint32_t>(rel)) & ~1U;
+}
+
+std::int16_t ReadRamLe16(const std::uint8_t* ram, std::uint32_t addr) noexcept
+{
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        std::int16_t val = 0;
+        std::memcpy(&val, &ram[addr], sizeof(val));
+        return val;
+    }
+    else
+    {
+        return static_cast<std::int16_t>(core::ReadLe16(&ram[addr]));
+    }
+}
+
+void WriteRamLe16(std::uint8_t* ram, std::uint32_t addr, std::int16_t value) noexcept
+{
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        std::memcpy(&ram[addr], &value, sizeof(value));
+    }
+    else
+    {
+        core::WriteLe16(&ram[addr], static_cast<std::uint16_t>(value));
+    }
 }
 
 std::int16_t FixedVolume(std::uint16_t reg)
@@ -323,7 +373,7 @@ std::pair<std::int64_t, std::int32_t> ComputeEnvelopeStep(const RateParams& rate
         step = (step * level) >> kFractionBits;
         if (level > 0 && step == 0)
         {
-            step = -1;
+            step = rate.step < 0 ? -1 : 1;
         }
     }
     return {cycles, step};
@@ -337,11 +387,11 @@ std::int16_t InterpolateGauss(const std::array<std::int16_t, kGaussTaps>& h, std
     acc += (static_cast<std::int32_t>(g[1]) * h[1]) >> kFractionBits;
     acc += (static_cast<std::int32_t>(g[2]) * h[2]) >> kFractionBits;
     acc += (static_cast<std::int32_t>(g[kGaussLastTap]) * h[kGaussLastTap]) >> kFractionBits;
-    return Clamp16(acc);
+    return core::Clamp16(acc);
 }
 
-void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
-                      std::array<std::int16_t, kAdpcmBlockSamples>& out)
+void DecodeAdpcmBlockImpl(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                          std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept
 {
     int shift = block[0] & kNibbleMask;
     if (shift > kMaxAdpcmShift)
@@ -368,7 +418,7 @@ void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16
                 static_cast<int>(static_cast<std::int16_t>(nibble << kAdpcmNibbleShift)) >> shift;
             const int pred =
                 ((prev1 * f0) >> kAdpcmPredictorShift) + ((prev2 * f1) >> kAdpcmPredictorShift);
-            const std::int16_t sample = Clamp16(scaled + pred);
+            const std::int16_t sample = core::Clamp16(scaled + pred);
             out[(i * 2U) + n] = sample;
             prev2 = prev1;
             prev1 = sample;
@@ -376,23 +426,32 @@ void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16
     }
 }
 
+struct SpuReverbSnapshot
+{
+    std::uint32_t cursor = 0U;
+    std::array<std::array<std::int32_t, 2>, kReverbInSize> input_ring{};
+    std::array<std::array<std::int16_t, kReverbOutSize>, 2> output_ring{};
+    std::array<std::uint32_t, 2> output_ticks{};
+};
+
 struct SpuSnapshotPod
 {
-    std::array<std::uint8_t, kSpuRamSize> ram{};
     std::array<SpuVoice, kSpuNumVoices> voices{};
-    std::array<std::uint16_t, kSpuRegHalfwords> regs{};
+    VolumeSweep main_vol_l{};
+    VolumeSweep main_vol_r{};
     std::uint32_t active_mask = 0U;
     std::uint32_t transfer_addr = 0U;
     std::uint32_t ticks = 0U;
+    std::int32_t noise_timer = 0;
+    SpuReverbSnapshot reverb{};
     std::uint16_t capture_pos = 0U;
     std::int16_t noise_level = 1;
-    std::int32_t noise_timer = 0;
-    VolumeSweep main_vol_l{};
-    VolumeSweep main_vol_r{};
-    SpuReverbState reverb{};
+    std::array<std::uint16_t, kSpuRegHalfwords> regs{};
+    std::array<std::uint8_t, kSpuRamSize> ram{};
 };
 
 SpuWriteObserver s_write_observer = nullptr;
+void* s_write_observer_user = nullptr;
 
 }
 
@@ -670,7 +729,20 @@ void Spu::WriteReg(std::uint32_t reg_offset, std::uint16_t value)
 
 std::uint16_t Spu::ReadReg(std::uint32_t reg_offset) const
 {
-    if (reg_offset >= kSpuRegBytes || (reg_offset & 1U) != 0U)
+    if ((reg_offset & 1U) != 0U)
+    {
+        return 0U;
+    }
+    constexpr std::uint32_t kVoiceCurVolBase = 0x200U;
+    constexpr std::uint32_t kVoiceCurVolEnd = kVoiceCurVolBase + (kSpuNumVoices * 4U);
+    if (reg_offset >= kVoiceCurVolBase && reg_offset < kVoiceCurVolEnd)
+    {
+        const std::size_t voice = (reg_offset - kVoiceCurVolBase) >> 2U;
+        const std::int16_t cur =
+            (reg_offset & 2U) == 0U ? m_voices[voice].vol_l.current : m_voices[voice].vol_r.current;
+        return static_cast<std::uint16_t>(cur);
+    }
+    if (reg_offset >= kSpuRegBytes)
     {
         return 0U;
     }
@@ -707,7 +779,7 @@ void Spu::DecodeBlock(std::size_t voice)
     {
         v.repeat_addr = v.cur_addr;
     }
-    DecodeAdpcmBlock(raw.data(), v.adpcm_prev1, v.adpcm_prev2, v.samples);
+    DecodeAdpcmBlockImpl(raw.data(), v.adpcm_prev1, v.adpcm_prev2, v.samples);
     v.pushed = 0U;
 }
 
@@ -742,7 +814,7 @@ void Spu::NextBlock(std::size_t voice)
     DecodeBlock(voice);
 }
 
-void Spu::AdvanceHistory(std::size_t voice)
+void Spu::AdvanceHistorySlow(std::size_t voice)
 {
     SpuVoice& v = m_voices[voice];
     for (;;)
@@ -770,18 +842,9 @@ void Spu::AdvanceHistory(std::size_t voice)
     }
 }
 
-void Spu::StepEnvelope(std::size_t voice)
+void Spu::StepEnvelopeSlow(std::size_t voice)
 {
     SpuVoice& v = m_voices[voice];
-    if (v.env_phase == AdsrPhase::Off)
-    {
-        return;
-    }
-    --v.env_wait;
-    if (v.env_wait > 0)
-    {
-        return;
-    }
     const std::size_t base = voice * kVoiceRegStride;
     const std::uint16_t adsr1 = m_regs[base + kVoiceAdsr1];
     const std::uint16_t adsr2 = m_regs[base + kVoiceAdsr2];
@@ -816,18 +879,8 @@ void Spu::StepEnvelope(std::size_t voice)
     SetRegRaw(base + kVoiceEnvX, static_cast<std::uint16_t>(v.env_level));
 }
 
-void Spu::StepVolumeSweep(VolumeSweep& sweep, std::uint16_t reg)
+void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
 {
-    if ((reg & kVolSweepBit) == 0U)
-    {
-        sweep.current = FixedVolume(reg);
-        return;
-    }
-    --sweep.wait;
-    if (sweep.wait > 0)
-    {
-        return;
-    }
     constexpr int kShiftMask5 = 0x1F;
     constexpr int kStepMask2 = 3;
     constexpr int kIncBase = 7;
@@ -837,21 +890,94 @@ void Spu::StepVolumeSweep(VolumeSweep& sweep, std::uint16_t reg)
     const bool neg = (reg & kVolNegBit) != 0U;
     const int shift = (static_cast<int>(reg) >> 2) & kShiftMask5;
     const int bits = static_cast<int>(reg) & kStepMask2;
+    const bool dec_step = dec != neg;
     const RateParams rate{
         .exponential = exp,
         .decrease = dec,
         .shift = shift,
-        .step = dec ? (kDecBase + bits) : (kIncBase - bits),
+        .step = dec_step ? (kDecBase + bits) : (kIncBase - bits),
     };
-    const std::int32_t mag =
-        std::min<std::int32_t>(std::abs(static_cast<int>(sweep.current)), kLevelMax);
-    const auto [cycles, raw_step] = ComputeEnvelopeStep(rate, mag);
-    const std::int32_t signed_step = neg ? -raw_step : raw_step;
+    const std::int32_t mag = std::abs(static_cast<std::int32_t>(sweep.current));
+    const auto [cycles, signed_step] = ComputeEnvelopeStep(rate, mag);
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
     sweep.current =
         static_cast<std::int16_t>(std::clamp<std::int32_t>(sweep.current + signed_step, lo, hi));
     sweep.wait = cycles;
+}
+
+std::int32_t StepSweepAndCurrent(VolumeSweep& sweep, std::uint16_t reg, bool fixed,
+                                 std::int16_t fixed_val)
+{
+    if (fixed)
+    {
+        sweep.current = fixed_val;
+        return fixed_val;
+    }
+    if (--sweep.wait <= 0)
+    {
+        StepVolumeSweepSlow(sweep, reg);
+    }
+    return sweep.current;
+}
+
+struct ReverbIoCtx
+{
+    std::uint8_t* ram = nullptr;
+    const std::uint16_t* regs = nullptr;
+    std::uint32_t base = 0U;
+    std::int32_t rel_cursor = 0;
+    std::int32_t span = 0;
+    bool write_enabled = false;
+
+    [[nodiscard]] std::int32_t Read(std::int32_t offset_bytes) const noexcept
+    {
+        return ReadRamLe16(ram, WrapReverbAddr(base, rel_cursor + offset_bytes, span));
+    }
+
+    void Write(std::int32_t offset_bytes, std::int32_t value) const noexcept
+    {
+        if (write_enabled)
+        {
+            WriteRamLe16(ram, WrapReverbAddr(base, rel_cursor + offset_bytes, span),
+                         core::Clamp16(value));
+        }
+    }
+};
+
+std::int32_t RegBytes(std::uint16_t reg_val) noexcept
+{
+    return static_cast<std::int32_t>(reg_val) << kAddrShift;
+}
+
+void ReverbReflect(const ReverbIoCtx& rc, std::int32_t v_in, std::uint16_t m_reg,
+                   std::uint16_t d_reg) noexcept
+{
+    const std::int32_t prev = rc.Read(RegBytes(m_reg) - 2);
+    const std::int32_t src = rc.Read(RegBytes(d_reg));
+    const std::int32_t val =
+        Mul15(v_in + Mul15(src, rc.regs[kRevVWall]) - prev, rc.regs[kRevVIir]) + prev;
+    rc.Write(RegBytes(m_reg), val);
+}
+
+std::int32_t ReverbCombSum(const ReverbIoCtx& rc, std::size_t ch) noexcept
+{
+    std::int32_t comb = Mul15(rc.Read(RegBytes(rc.regs[kRevMLComb1 + ch])), rc.regs[kRevVComb1]);
+    comb += Mul15(rc.Read(RegBytes(rc.regs[kRevMLComb2 + ch])), rc.regs[kRevVComb2]);
+    comb += Mul15(rc.Read(RegBytes(rc.regs[kRevMLComb3 + ch])), rc.regs[kRevVComb3]);
+    comb += Mul15(rc.Read(RegBytes(rc.regs[kRevMLComb4 + ch])), rc.regs[kRevVComb4]);
+    return comb;
+}
+
+std::int32_t ReverbAllPass(const ReverbIoCtx& rc, std::int32_t val, std::uint16_t m_reg,
+                           std::uint16_t d_reg, std::uint16_t v_apf) noexcept
+{
+    const std::int32_t delay_off =
+        (static_cast<std::int32_t>(m_reg) - static_cast<std::int32_t>(d_reg)) << kAddrShift;
+    const std::int32_t delayed = rc.Read(delay_off);
+    const std::int32_t next = val - Mul15(delayed, v_apf);
+    rc.Write(RegBytes(m_reg), next);
+    return Mul15(next, v_apf) + delayed;
 }
 
 std::int16_t Spu::StepNoise()
@@ -871,8 +997,12 @@ std::int16_t Spu::StepNoise()
         const auto parity = static_cast<std::uint16_t>(
             ((u >> kTapA) ^ (u >> kTapB) ^ (u >> kTapC) ^ (u >> kTapD) ^ 1U) & 1U);
         m_noise_level = static_cast<std::int16_t>((u << 1U) | parity);
-        m_noise_timer =
-            std::max(0, m_noise_timer + static_cast<std::int32_t>(kNoiseTimerBase >> shift));
+        const auto period = static_cast<std::int32_t>(kNoiseTimerBase >> shift);
+        m_noise_timer += period;
+        if (m_noise_timer < 0)
+        {
+            m_noise_timer += period;
+        }
     }
     return m_noise_level;
 }
@@ -885,123 +1015,58 @@ std::uint32_t Spu::ReverbBase() const
     return std::min(raw, kLastPair) & ~1U;
 }
 
-std::uint32_t Spu::ReverbAddr(std::uint32_t base, std::int64_t offset_bytes) const
-{
-    const std::int64_t span =
-        static_cast<std::int64_t>(kSpuRamSize) - static_cast<std::int64_t>(base);
-    std::int64_t rel =
-        (static_cast<std::int64_t>(m_reverb.cursor) - static_cast<std::int64_t>(base)) +
-        offset_bytes;
-    if (rel < 0)
-    {
-        rel += span;
-        if (rel < 0)
-        {
-            rel = (rel % span) + span;
-            if (rel == span)
-            {
-                rel = 0;
-            }
-        }
-    }
-    else if (rel >= span)
-    {
-        rel -= span;
-        if (rel >= span)
-        {
-            rel %= span;
-        }
-    }
-    return (base + static_cast<std::uint32_t>(rel)) & ~1U;
-}
-
-std::int16_t Spu::ReverbRead(std::uint32_t base, std::int64_t offset_bytes) const
-{
-    constexpr unsigned kByteShift = 8U;
-    const std::uint32_t addr = ReverbAddr(base, offset_bytes);
-    const std::uint16_t lo = m_ram[addr];
-    const std::uint16_t hi = m_ram[(addr + 1U) & kRamMask];
-    return static_cast<std::int16_t>(lo | (hi << kByteShift));
-}
-
-void Spu::ReverbWrite(std::uint32_t base, std::int64_t offset_bytes, std::int32_t value)
-{
-    if ((m_regs[kRegSpuCnt] & kCntRevMasterEnable) == 0U)
-    {
-        return;
-    }
-    constexpr std::uint16_t kByteMask = 0xFFU;
-    constexpr unsigned kByteShift = 8U;
-    const std::uint32_t addr = ReverbAddr(base, offset_bytes);
-    const auto clamped = static_cast<std::uint16_t>(Clamp16(value));
-    m_ram[addr] = static_cast<std::uint8_t>(clamped & kByteMask);
-    m_ram[(addr + 1U) & kRamMask] = static_cast<std::uint8_t>((clamped >> kByteShift) & kByteMask);
-}
-
 std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input)
 {
+    static_assert(kRevMRSame == kRevMLSame + 1U);
+    static_assert(kRevDRSame == kRevDLSame + 1U);
+    static_assert(kRevMRDiff == kRevMLDiff + 1U);
+    static_assert(kRevDRDiff == kRevDLDiff + 1U);
+    static_assert(kRevMRApf1 == kRevMLApf1 + 1U);
+    static_assert(kRevMRApf2 == kRevMLApf2 + 1U);
+    static_assert(kRevVRIn == kRevVLIn + 1U);
+    static_assert(kRevMRComb1 == kRevMLComb1 + 1U);
+    static_assert(kRevMRComb2 == kRevMLComb2 + 1U);
+    static_assert(kRevMRComb3 == kRevMLComb3 + 1U);
+    static_assert(kRevMRComb4 == kRevMLComb4 + 1U);
+
     const std::uint32_t base = ReverbBase();
-    const auto reg = [&](std::size_t idx) { return m_regs[kRegRevBaseIdx + idx]; };
-    const auto to_bytes = [](std::uint16_t v)
-    { return static_cast<std::int64_t>(v) << kAddrShift; };
-
-    const std::uint16_t m_same = reg(ch != 0 ? kRevMRSame : kRevMLSame);
-    const std::uint16_t d_same = reg(ch != 0 ? kRevDRSame : kRevDLSame);
-    const std::uint16_t m_diff = reg(ch != 0 ? kRevMRDiff : kRevMLDiff);
-    const std::uint16_t d_diff = reg(ch != 0 ? kRevDLDiff : kRevDRDiff);
-    const std::uint16_t m_apf1 = reg(ch != 0 ? kRevMRApf1 : kRevMLApf1);
-    const std::uint16_t m_apf2 = reg(ch != 0 ? kRevMRApf2 : kRevMLApf2);
-
-    const std::int32_t v_in = Mul15(input, reg(ch != 0 ? kRevVRIn : kRevVLIn));
-    const std::uint16_t v_wall = reg(kRevVWall);
-    const std::uint16_t v_iir = reg(kRevVIir);
-
-    const auto reflect = [&](std::uint16_t m_reg, std::uint16_t d_reg)
-    {
-        const std::int32_t prev = ReverbRead(base, to_bytes(m_reg) - 2);
-        const std::int32_t src = ReverbRead(base, to_bytes(d_reg));
-        const std::int32_t val = Mul15(v_in + Mul15(src, v_wall) - prev, v_iir) + prev;
-        ReverbWrite(base, to_bytes(m_reg), val);
+    const ReverbIoCtx rc{
+        .ram = m_ram.data(),
+        .regs = &m_regs[kRegRevBaseIdx],
+        .base = base,
+        .rel_cursor = static_cast<std::int32_t>(m_reverb.cursor) - static_cast<std::int32_t>(base),
+        .span = static_cast<std::int32_t>(kSpuRamSize - base),
+        .write_enabled = (m_regs[kRegSpuCnt] & kCntRevMasterEnable) != 0U,
     };
-    reflect(m_same, d_same);
-    reflect(m_diff, d_diff);
-
-    std::int32_t comb = Mul15(ReverbRead(base, to_bytes(reg(ch != 0 ? kRevMRComb1 : kRevMLComb1))),
-                              reg(kRevVComb1));
-    comb += Mul15(ReverbRead(base, to_bytes(reg(ch != 0 ? kRevMRComb2 : kRevMLComb2))),
-                  reg(kRevVComb2));
-    comb += Mul15(ReverbRead(base, to_bytes(reg(ch != 0 ? kRevMRComb3 : kRevMLComb3))),
-                  reg(kRevVComb3));
-    comb += Mul15(ReverbRead(base, to_bytes(reg(ch != 0 ? kRevMRComb4 : kRevMLComb4))),
-                  reg(kRevVComb4));
-
-    const auto all_pass = [&](std::int32_t val, std::uint16_t m_reg, std::uint16_t d_reg,
-                              std::uint16_t v_apf) -> std::int32_t
-    {
-        const std::int64_t delay_off =
-            (static_cast<std::int64_t>(m_reg) - static_cast<std::int64_t>(d_reg)) << kAddrShift;
-        const std::int32_t delayed = ReverbRead(base, delay_off);
-        const std::int32_t next = val - Mul15(delayed, v_apf);
-        ReverbWrite(base, to_bytes(m_reg), next);
-        return Mul15(next, v_apf) + delayed;
-    };
-    const std::int32_t apf1_out = all_pass(comb, m_apf1, reg(kRevDApf1), reg(kRevVApf1));
-    const std::int32_t apf2_out = all_pass(apf1_out, m_apf2, reg(kRevDApf2), reg(kRevVApf2));
-    return Clamp16(apf2_out);
+    const auto c = static_cast<std::size_t>(ch);
+    const std::int32_t v_in = Mul15(input, rc.regs[kRevVLIn + c]);
+    ReverbReflect(rc, v_in, rc.regs[kRevMLSame + c], rc.regs[kRevDLSame + c]);
+    ReverbReflect(rc, v_in, rc.regs[kRevMLDiff + c], rc.regs[kRevDLDiff + (c ^ 1U)]);
+    const std::int32_t comb = ReverbCombSum(rc, c);
+    const std::int32_t apf1 =
+        ReverbAllPass(rc, comb, rc.regs[kRevMLApf1 + c], rc.regs[kRevDApf1], rc.regs[kRevVApf1]);
+    const std::int32_t apf2 =
+        ReverbAllPass(rc, apf1, rc.regs[kRevMLApf2 + c], rc.regs[kRevDApf2], rc.regs[kRevVApf2]);
+    return core::Clamp16(apf2);
 }
 
 std::int32_t Spu::ReverbDownsample(int ch, std::uint32_t centre) const
 {
     const auto c_idx = static_cast<std::size_t>(ch);
-    std::int32_t acc = m_reverb.input_ring[centre & kReverbInMask][c_idx];
-    for (int k = 0; k < kReverbFirPairs; ++k)
+    const std::uint32_t first_slot = (centre - kReverbDownDelay) & kReverbInMask;
+    const std::uint32_t tap_parity = first_slot & 1U;
+    const std::uint32_t start = first_slot >> 1U;
+    const std::uint32_t center_slot = (centre & kReverbInMask) >> 1U;
+    std::int64_t acc =
+        static_cast<std::int64_t>(m_reverb.input_half[c_idx][tap_parity ^ 1U][center_slot])
+        << kFractionBits;
+    const std::int16_t* samples = &m_reverb.input_half[c_idx][tap_parity][start];
+    const std::int16_t* taps = kReverbFirTaps20.data();
+    for (int i = 0; i < kReverbUpTaps; ++i)
     {
-        const auto d = static_cast<std::uint32_t>((2 * k) + 1);
-        const auto tap = static_cast<std::int32_t>(kReverbFirTaps[static_cast<std::size_t>(k)]);
-        acc += (tap * m_reverb.input_ring[(centre - d) & kReverbInMask][c_idx]) >> kFractionBits;
-        acc += (tap * m_reverb.input_ring[(centre + d) & kReverbInMask][c_idx]) >> kFractionBits;
+        acc += static_cast<std::int64_t>(taps[i]) * static_cast<std::int64_t>(samples[i]);
     }
-    return Clamp16(acc >> 1);
+    return core::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
 }
 
 std::int32_t Spu::ReverbUpsample(int ch, bool on_output_frame) const
@@ -1012,28 +1077,35 @@ std::int32_t Spu::ReverbUpsample(int ch, bool on_output_frame) const
     {
         return m_reverb.output_ring[c_idx][(t - kReverbUpDelay) & kReverbOutMask];
     }
-    std::int32_t acc = 0;
-    for (int j = 0; j < kReverbUpTaps; ++j)
+    const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
+    const std::int16_t* samples = &m_reverb.output_ring[c_idx][start];
+    const std::int16_t* taps = kReverbFirTaps20.data();
+    std::int64_t acc = 0;
+    for (int i = 0; i < kReverbUpTaps; ++i)
     {
-        const int d = (j < kReverbFirPairs) ? (kReverbFirPairs - 1 - j) : (j - kReverbFirPairs);
-        const auto sample = static_cast<std::int32_t>(
-            m_reverb.output_ring[c_idx][(t - 1U - static_cast<std::uint32_t>(j)) & kReverbOutMask]);
-        acc += (sample * kReverbFirTaps[static_cast<std::size_t>(d)]) >> kReverbUpShift;
+        acc += static_cast<std::int64_t>(samples[i]) * static_cast<std::int64_t>(taps[i]);
     }
-    return Clamp16(acc >> 1);
+    return core::Clamp16(static_cast<std::int32_t>(acc >> kFractionBits));
 }
 
-void Spu::ReverbTick(std::int32_t in_left, std::int32_t in_right, std::int32_t& out_l,
-                     std::int32_t& out_r)
+std::pair<std::int32_t, std::int32_t> Spu::ReverbTick(std::int32_t in_left, std::int32_t in_right)
 {
     const std::uint32_t n = m_ticks;
     const int ch = static_cast<int>(n & 1U);
-    m_reverb.input_ring[n & kReverbInMask][0] = in_left;
-    m_reverb.input_ring[n & kReverbInMask][1] = in_right;
+    const std::uint32_t parity = n & 1U;
+    const std::uint32_t half_idx = (n >> 1U) & kReverbHalfMask;
+    const auto s_left = static_cast<std::int16_t>(in_left);
+    const auto s_right = static_cast<std::int16_t>(in_right);
+    m_reverb.input_half[0][parity][half_idx] = s_left;
+    m_reverb.input_half[0][parity][half_idx + kReverbHalfSize] = s_left;
+    m_reverb.input_half[1][parity][half_idx] = s_right;
+    m_reverb.input_half[1][parity][half_idx + kReverbHalfSize] = s_right;
     const std::int32_t ds = ReverbDownsample(ch, n - kReverbDownDelay);
     const std::uint32_t slot = m_reverb.output_ticks[static_cast<std::size_t>(ch)]++;
-    m_reverb.output_ring[static_cast<std::size_t>(ch)][slot & kReverbOutMask] =
-        ReverbNetwork(ch, ds);
+    const std::uint32_t out_idx = slot & kReverbOutMask;
+    const std::int16_t rev_out = ReverbNetwork(ch, ds);
+    m_reverb.output_ring[static_cast<std::size_t>(ch)][out_idx] = rev_out;
+    m_reverb.output_ring[static_cast<std::size_t>(ch)][out_idx + kReverbOutSize] = rev_out;
     if (ch == 1)
     {
         const std::uint32_t base = ReverbBase();
@@ -1043,18 +1115,12 @@ void Spu::ReverbTick(std::int32_t in_left, std::int32_t in_right, std::int32_t& 
             m_reverb.cursor = base;
         }
     }
-    out_l = ReverbUpsample(0, ch == 1);
-    out_r = ReverbUpsample(1, ch == 0);
+    return {ReverbUpsample(0, ch == 1), ReverbUpsample(1, ch == 0)};
 }
 
 void Spu::WriteCapture(std::uint32_t idx, std::int16_t value)
 {
-    constexpr std::uint16_t kByteMask = 0xFFU;
-    constexpr unsigned kByteShift = 8U;
-    const std::uint32_t addr = (idx * kCaptureStride) | m_capture_pos;
-    const auto u = static_cast<std::uint16_t>(value);
-    m_ram[addr] = static_cast<std::uint8_t>(u & kByteMask);
-    m_ram[addr + 1U] = static_cast<std::uint8_t>((u >> kByteShift) & kByteMask);
+    WriteRamLe16(m_ram.data(), (idx * kCaptureStride) | m_capture_pos, value);
 }
 
 struct Spu::VoiceBlockCtx
@@ -1073,77 +1139,161 @@ struct Spu::VoiceBlockCtx
     std::int16_t* cap_v3 = nullptr;
 };
 
-std::int16_t Spu::StepVoiceSample(std::size_t voice, int i, const VoiceBlockCtx& ctx,
-                                  std::uint32_t pitch)
+void FillTrailingZeroes(std::int16_t* buf, int from, int block) noexcept
 {
-    SpuVoice& v = m_voices[voice];
-    const std::int16_t raw =
-        ctx.use_noise ? ctx.noise_buf[i] : InterpolateGauss(v.history, v.counter);
-    const auto s =
-        static_cast<std::int16_t>((static_cast<std::int32_t>(raw) * v.env_level) >> kFractionBits);
-    if (ctx.record_prev)
+    if (buf != nullptr && from < block)
     {
-        ctx.prev_voice_buf[i] = s;
+        std::fill(buf + from, buf + block, std::int16_t{0});
+    }
+}
+
+void RecordVoiceExtras(std::size_t voice, int i, std::int16_t sample, bool record_prev,
+                       std::int16_t* prev_buf, std::int16_t* cap_v1, std::int16_t* cap_v3) noexcept
+{
+    if (record_prev)
+    {
+        prev_buf[i] = sample;
     }
     if (voice == 1U)
     {
-        ctx.cap_v1[i] = s;
+        cap_v1[i] = sample;
     }
     else if (voice == kVoiceCapture3)
     {
-        ctx.cap_v3[i] = s;
+        cap_v3[i] = sample;
     }
-    StepEnvelope(voice);
-    const std::uint32_t step =
-        ctx.use_pmon ? ((pitch * static_cast<std::uint32_t>(ctx.prev_voice_buf[i] + kPmonBias)) >>
-                        kFractionBits)
-                     : pitch;
-    v.counter += std::min(step, kPitchMax);
-    return s;
 }
 
-void Spu::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx)
+void AccumulateVoiceSample(std::int32_t* dry_l, std::int32_t* dry_r, std::int32_t* rev_l,
+                           std::int32_t* rev_r, int i, std::int16_t s, std::int32_t vol_l_cur,
+                           std::int32_t vol_r_cur, std::int32_t bus_gain, bool reverb_send) noexcept
+{
+    std::int32_t vl = (static_cast<std::int32_t>(s) * vol_l_cur) >> kFractionBits;
+    std::int32_t vr = (static_cast<std::int32_t>(s) * vol_r_cur) >> kFractionBits;
+    if (bus_gain != kMixGainUnityQ8)
+    {
+        vl = (vl * bus_gain) >> kMixGainShiftQ8;
+        vr = (vr * bus_gain) >> kMixGainShiftQ8;
+    }
+    dry_l[i] += vl;
+    dry_r[i] += vr;
+    if (reverb_send)
+    {
+        rev_l[i] += vl;
+        rev_r[i] += vr;
+    }
+}
+
+struct Spu::VoiceBlockParams
+{
+    std::uint16_t reg_vl = 0U;
+    std::uint16_t reg_vr = 0U;
+    std::uint32_t pitch = 0U;
+    std::uint32_t clamped_pitch = 0U;
+    bool fixed_vl = false;
+    bool fixed_vr = false;
+    std::int16_t fixed_vl_val = 0;
+    std::int16_t fixed_vr_val = 0;
+    std::int32_t bus_gain = kMixGainUnityQ8;
+};
+
+Spu::VoiceBlockParams Spu::BuildVoiceBlockParams(std::size_t voice) const noexcept
 {
     const std::size_t base = voice * kVoiceRegStride;
     const std::uint16_t reg_vl = m_regs[base + kVoiceVolL];
     const std::uint16_t reg_vr = m_regs[base + kVoiceVolR];
     const std::uint32_t pitch = m_regs[base + kVoicePitch];
+    const bool fixed_vl = (reg_vl & kVolSweepBit) == 0U;
+    const bool fixed_vr = (reg_vr & kVolSweepBit) == 0U;
+    return VoiceBlockParams{
+        .reg_vl = reg_vl,
+        .reg_vr = reg_vr,
+        .pitch = pitch,
+        .clamped_pitch = std::min(pitch, kPitchMax),
+        .fixed_vl = fixed_vl,
+        .fixed_vr = fixed_vr,
+        .fixed_vl_val = fixed_vl ? FixedVolume(reg_vl) : std::int16_t{0},
+        .fixed_vr_val = fixed_vr ? FixedVolume(reg_vr) : std::int16_t{0},
+        .bus_gain = ((m_music_voice_mask & (1U << voice)) != 0U) ? m_music_gain_q8 : m_sfx_gain_q8,
+    };
+}
+
+template <bool SimpleVoice>
+bool Spu::RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
+                           const VoiceBlockParams& p)
+{
     SpuVoice& v = m_voices[voice];
+    if (v.pushed <= static_cast<std::size_t>(v.counter >> kPitchShift))
+    {
+        AdvanceHistorySlow(voice);
+        if (v.ended)
+        {
+            return false;
+        }
+    }
+    const std::int16_t raw =
+        (!SimpleVoice && ctx.use_noise) ? ctx.noise_buf[i] : InterpolateGauss(v.history, v.counter);
+    const auto s =
+        static_cast<std::int16_t>((static_cast<std::int32_t>(raw) * v.env_level) >> kFractionBits);
+    if constexpr (!SimpleVoice)
+    {
+        RecordVoiceExtras(voice, i, s, ctx.record_prev, ctx.prev_voice_buf, ctx.cap_v1, ctx.cap_v3);
+    }
+    if (--v.env_wait <= 0)
+    {
+        StepEnvelopeSlow(voice);
+    }
+    const auto modulated_pitch = [](std::uint32_t raw_pitch, std::int16_t prev) noexcept
+    {
+        const std::int32_t factor = static_cast<std::int32_t>(prev) + kPmonBias;
+        const std::int32_t signed_pitch = static_cast<std::int16_t>(raw_pitch);
+        const auto wrapped =
+            static_cast<std::uint32_t>((signed_pitch * factor) >> kFractionBits) & kU16Mask;
+        return wrapped >= kPitchMax ? kPitchMax : wrapped;
+    };
+    const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
+                                   ? modulated_pitch(p.pitch, ctx.prev_voice_buf[i])
+                                   : p.clamped_pitch;
+    v.counter += step;
+    const std::int32_t vl_cur = StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
+    const std::int32_t vr_cur = StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
+    AccumulateVoiceSample(ctx.dry_l, ctx.dry_r, ctx.rev_l, ctx.rev_r, i, s, vl_cur, vr_cur,
+                          p.bus_gain, ctx.reverb_send);
+    return v.env_phase != AdsrPhase::Off;
+}
 
-    const std::int32_t bus_gain =
-        ((m_music_voice_mask & (1U << voice)) != 0U) ? m_music_gain_q8 : m_sfx_gain_q8;
-
+template <bool SimpleVoice>
+void Spu::RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx)
+{
+    const SpuVoice& v = m_voices[voice];
+    std::int16_t* const zero_buf = (!SimpleVoice && ctx.record_prev) ? ctx.prev_voice_buf : nullptr;
+    if (v.env_phase == AdsrPhase::Off || v.ended)
+    {
+        FillTrailingZeroes(zero_buf, 0, block);
+        return;
+    }
+    const VoiceBlockParams p = BuildVoiceBlockParams(voice);
     for (int i = 0; i < block; ++i)
     {
-        if (v.env_phase == AdsrPhase::Off || (AdvanceHistory(voice), v.ended))
+        if (!RenderVoiceFrame<SimpleVoice>(voice, i, ctx, p))
         {
-            if (ctx.record_prev)
-            {
-                ctx.prev_voice_buf[i] = 0;
-            }
-            continue;
+            const int clear_from = v.ended ? i : (i + 1);
+            FillTrailingZeroes(zero_buf, clear_from, block);
+            return;
         }
-        const std::int16_t s = StepVoiceSample(voice, i, ctx, pitch);
-        StepVolumeSweep(v.vol_l, reg_vl);
-        StepVolumeSweep(v.vol_r, reg_vr);
-        std::int32_t vl =
-            (static_cast<std::int32_t>(s) * static_cast<std::int32_t>(v.vol_l.current)) >>
-            kFractionBits;
-        std::int32_t vr =
-            (static_cast<std::int32_t>(s) * static_cast<std::int32_t>(v.vol_r.current)) >>
-            kFractionBits;
-        if (bus_gain != kMixGainUnityQ8)
-        {
-            vl = (vl * bus_gain) >> kMixGainShiftQ8;
-            vr = (vr * bus_gain) >> kMixGainShiftQ8;
-        }
-        ctx.dry_l[i] += vl;
-        ctx.dry_r[i] += vr;
-        if (ctx.reverb_send)
-        {
-            ctx.rev_l[i] += vl;
-            ctx.rev_r[i] += vr;
-        }
+    }
+}
+
+void Spu::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx)
+{
+    if (!ctx.use_noise && !ctx.use_pmon && !ctx.record_prev && voice != 1U &&
+        voice != kVoiceCapture3)
+    {
+        RenderVoiceBlockImpl<true>(voice, block, ctx);
+    }
+    else
+    {
+        RenderVoiceBlockImpl<false>(voice, block, ctx);
     }
 }
 
@@ -1180,55 +1330,65 @@ void Spu::MarkNextKeyOnMusic(std::size_t voice) noexcept
     }
 }
 
-void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, std::int32_t dry_l, std::int32_t dry_r,
-                      std::int32_t rev_l, std::int32_t rev_r, std::int16_t cd_l, std::int16_t cd_r,
-                      std::int16_t cap_v1, std::int16_t cap_v3)
+struct Spu::MixBlockParams
 {
-    const std::uint16_t spucnt = m_regs[kRegSpuCnt];
-    if ((spucnt & kCntCdEnable) != 0U)
+    bool unmuted = false;
+    bool cd_enable = false;
+    bool cd_reverb = false;
+    bool fixed_ml = false;
+    bool fixed_mr = false;
+    bool reverb_active = false;
+    std::uint16_t reg_cd_l = 0U;
+    std::uint16_t reg_cd_r = 0U;
+    std::uint16_t reg_rev_l = 0U;
+    std::uint16_t reg_rev_r = 0U;
+    std::uint16_t reg_main_l = 0U;
+    std::uint16_t reg_main_r = 0U;
+    std::int16_t fixed_ml_val = 0;
+    std::int16_t fixed_mr_val = 0;
+    std::int32_t music_gain_q8 = kMixGainUnityQ8;
+};
+
+void Spu::MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p, std::int32_t dl,
+                      std::int32_t dr, std::int32_t rl, std::int32_t rr, std::int16_t cd_l,
+                      std::int16_t cd_r, std::int16_t cap_v1, std::int16_t cap_v3)
+{
+    if (p.cd_enable)
     {
-        std::int32_t cm_l = Mul15(cd_l, m_regs[kRegCdVolL]);
-        std::int32_t cm_r = Mul15(cd_r, m_regs[kRegCdVolR]);
-        if (m_music_gain_q8 != kMixGainUnityQ8)
+        std::int32_t cm_l = Mul15(cd_l, p.reg_cd_l);
+        std::int32_t cm_r = Mul15(cd_r, p.reg_cd_r);
+        if (p.music_gain_q8 != kMixGainUnityQ8)
         {
-            cm_l = (cm_l * m_music_gain_q8) >> kMixGainShiftQ8;
-            cm_r = (cm_r * m_music_gain_q8) >> kMixGainShiftQ8;
+            cm_l = (cm_l * p.music_gain_q8) >> kMixGainShiftQ8;
+            cm_r = (cm_r * p.music_gain_q8) >> kMixGainShiftQ8;
         }
-        dry_l += cm_l;
-        dry_r += cm_r;
-        if ((spucnt & kCntCdReverb) != 0U)
+        dl += cm_l;
+        dr += cm_r;
+        if (p.cd_reverb)
         {
-            rev_l += cm_l;
-            rev_r += cm_r;
+            rl += cm_l;
+            rr += cm_r;
         }
     }
-    std::int32_t ro_l = 0;
-    std::int32_t ro_r = 0;
-    const bool reverb_active = (spucnt & kCntRevMasterEnable) != 0U || m_regs[kRegRevVolL] != 0U ||
-                               m_regs[kRegRevVolR] != 0U;
-    if (reverb_active)
-    {
-        ReverbTick(Clamp16(rev_l), Clamp16(rev_r), ro_l, ro_r);
-    }
-    StepVolumeSweep(m_main_vol_l, m_regs[kRegMainVolL]);
-    StepVolumeSweep(m_main_vol_r, m_regs[kRegMainVolR]);
-    out[idx * 2U] = Clamp16(
-        ((Clamp16(dry_l) * static_cast<std::int32_t>(m_main_vol_l.current)) >> kFractionBits) +
-        Mul15(ro_l, m_regs[kRegRevVolL]));
-    out[(idx * 2U) + 1U] = Clamp16(
-        ((Clamp16(dry_r) * static_cast<std::int32_t>(m_main_vol_r.current)) >> kFractionBits) +
-        Mul15(ro_r, m_regs[kRegRevVolR]));
+    const auto [ro_l, ro_r] =
+        p.reverb_active ? ReverbTick(core::Clamp16(rl), core::Clamp16(rr)) : std::pair{0, 0};
+    const std::int32_t ml_cur =
+        StepSweepAndCurrent(m_main_vol_l, p.reg_main_l, p.fixed_ml, p.fixed_ml_val);
+    const std::int32_t mr_cur =
+        StepSweepAndCurrent(m_main_vol_r, p.reg_main_r, p.fixed_mr, p.fixed_mr_val);
+    out[idx * 2U] =
+        core::Clamp16(((core::Clamp16(dl) * ml_cur) >> kFractionBits) + Mul15(ro_l, p.reg_rev_l));
+    out[(idx * 2U) + 1U] =
+        core::Clamp16(((core::Clamp16(dr) * mr_cur) >> kFractionBits) + Mul15(ro_r, p.reg_rev_r));
     WriteCapture(0U, cd_l);
     WriteCapture(1U, cd_r);
     WriteCapture(2U, cap_v1);
     WriteCapture(kCaptureSlotV3, cap_v3);
-    const std::uint16_t prev_pos = m_capture_pos;
-    m_capture_pos = static_cast<std::uint16_t>((prev_pos + 2U) & kCaptureMask);
+    m_capture_pos = static_cast<std::uint16_t>((m_capture_pos + 2U) & kCaptureMask);
     ++m_ticks;
-    if (((prev_pos ^ m_capture_pos) & kCaptureHalfBit) != 0U)
-    {
-        SetRegRaw(kRegSpuStat, static_cast<std::uint16_t>(m_regs[kRegSpuStat] ^ kStatCaptureHalf));
-    }
+    const std::uint16_t half = (m_capture_pos & kCaptureHalfBit) != 0U ? kStatCaptureHalf : 0U;
+    SetRegRaw(kRegSpuStat,
+              static_cast<std::uint16_t>((m_regs[kRegSpuStat] & ~kStatCaptureHalf) | half));
 }
 
 void Spu::MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
@@ -1236,13 +1396,39 @@ void Spu::MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l
                          const std::int32_t* rev_r, const std::int16_t* cd_pcm,
                          const std::int16_t* cap_v1, const std::int16_t* cap_v3)
 {
-    const bool unmuted = (m_regs[kRegSpuCnt] & kCntMuteSpu) != 0U;
+    const std::uint16_t spucnt = m_regs[kRegSpuCnt];
+    const std::uint16_t reg_rev_l = m_regs[kRegRevVolL];
+    const std::uint16_t reg_rev_r = m_regs[kRegRevVolR];
+    const std::uint16_t reg_main_l = m_regs[kRegMainVolL];
+    const std::uint16_t reg_main_r = m_regs[kRegMainVolR];
+    const bool fixed_ml = (reg_main_l & kVolSweepBit) == 0U;
+    const bool fixed_mr = (reg_main_r & kVolSweepBit) == 0U;
+    const MixBlockParams params{
+        .unmuted = (spucnt & kCntMuteSpu) != 0U,
+        .cd_enable = (spucnt & kCntCdEnable) != 0U,
+        .cd_reverb = (spucnt & kCntCdReverb) != 0U,
+        .fixed_ml = fixed_ml,
+        .fixed_mr = fixed_mr,
+        .reverb_active = (spucnt & kCntRevMasterEnable) != 0U || reg_rev_l != 0U || reg_rev_r != 0U,
+        .reg_cd_l = m_regs[kRegCdVolL],
+        .reg_cd_r = m_regs[kRegCdVolR],
+        .reg_rev_l = reg_rev_l,
+        .reg_rev_r = reg_rev_r,
+        .reg_main_l = reg_main_l,
+        .reg_main_r = reg_main_r,
+        .fixed_ml_val = fixed_ml ? FixedVolume(reg_main_l) : std::int16_t{0},
+        .fixed_mr_val = fixed_mr ? FixedVolume(reg_main_r) : std::int16_t{0},
+        .music_gain_q8 = m_music_gain_q8,
+    };
     for (int i = 0; i < block; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
-        MixOneFrame(out, idx, unmuted ? dry_l[idx] : 0, unmuted ? dry_r[idx] : 0,
-                    unmuted ? rev_l[idx] : 0, unmuted ? rev_r[idx] : 0, cd_pcm[idx * 2U],
-                    cd_pcm[(idx * 2U) + 1U], cap_v1[idx], cap_v3[idx]);
+        const std::int32_t dl = params.unmuted ? dry_l[idx] : 0;
+        const std::int32_t dr = params.unmuted ? dry_r[idx] : 0;
+        const std::int32_t rl = params.unmuted ? rev_l[idx] : 0;
+        const std::int32_t rr = params.unmuted ? rev_r[idx] : 0;
+        MixOneFrame(out, idx, params, dl, dr, rl, rr, cd_pcm[idx * 2U], cd_pcm[(idx * 2U) + 1U],
+                    cap_v1[idx], cap_v3[idx]);
     }
     SetRegRaw(kRegMainVolCurL, static_cast<std::uint16_t>(m_main_vol_l.current));
     SetRegRaw(kRegMainVolCurR, static_cast<std::uint16_t>(m_main_vol_r.current));
@@ -1262,12 +1448,9 @@ void Spu::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r
     const std::uint32_t pmon_mask = mask32(kRegPmonLo, kRegPmonHi);
     const std::uint32_t noise_mask = mask32(kRegNonLo, kRegNonHi);
     const std::uint32_t rev_mask = mask32(kRegEonLo, kRegEonHi);
-    if ((noise_mask & m_active_mask) != 0U)
+    for (int i = 0; i < block; ++i)
     {
-        for (int i = 0; i < block; ++i)
-        {
-            noise_buf[static_cast<std::size_t>(i)] = StepNoise();
-        }
+        noise_buf[static_cast<std::size_t>(i)] = StepNoise();
     }
     std::uint32_t active = m_active_mask;
     std::size_t last_recorded = kSpuNumVoices;
@@ -1353,26 +1536,79 @@ std::size_t Spu::SnapshotSize()
     return sizeof(SpuSnapshotPod);
 }
 
+namespace
+{
+void CaptureReverbSnapshot(const SpuReverbState& src, SpuReverbSnapshot& dst) noexcept
+{
+    dst.cursor = src.cursor;
+    dst.output_ticks = src.output_ticks;
+    for (std::size_t idx = 0U; idx < kReverbInSize; ++idx)
+    {
+        dst.input_ring[idx][0] = src.input_half[0][idx & 1U][idx >> 1U];
+        dst.input_ring[idx][1] = src.input_half[1][idx & 1U][idx >> 1U];
+    }
+    for (std::size_t c = 0U; c < 2U; ++c)
+    {
+        for (std::size_t idx = 0U; idx < kReverbOutSize; ++idx)
+        {
+            dst.output_ring[c][idx] = src.output_ring[c][idx];
+        }
+    }
+}
+
+void RestoreReverbSnapshot(const SpuReverbSnapshot& src, SpuReverbState& dst) noexcept
+{
+    dst.cursor = src.cursor;
+    dst.output_ticks = src.output_ticks;
+    for (std::size_t idx = 0U; idx < kReverbInSize; ++idx)
+    {
+        const auto s0 = static_cast<std::int16_t>(src.input_ring[idx][0]);
+        const auto s1 = static_cast<std::int16_t>(src.input_ring[idx][1]);
+        const std::size_t p = idx & 1U;
+        const std::size_t h = idx >> 1U;
+        dst.input_half[0][p][h] = s0;
+        dst.input_half[0][p][h + kReverbHalfSize] = s0;
+        dst.input_half[1][p][h] = s1;
+        dst.input_half[1][p][h + kReverbHalfSize] = s1;
+    }
+    for (std::size_t c = 0U; c < 2U; ++c)
+    {
+        for (std::size_t idx = 0U; idx < kReverbOutSize; ++idx)
+        {
+            const std::int16_t val = src.output_ring[c][idx];
+            dst.output_ring[c][idx] = val;
+            dst.output_ring[c][idx + kReverbOutSize] = val;
+        }
+    }
+}
+}
+
+void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                      std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept
+{
+    DecodeAdpcmBlockImpl(block, prev1, prev2, out);
+}
+
 bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
 {
     if (!m_initialized || dst == nullptr || size != sizeof(SpuSnapshotPod))
     {
         return false;
     }
-    SpuSnapshotPod snap{};
-    snap.ram = m_ram;
-    snap.voices = m_voices;
-    snap.regs = m_regs;
-    snap.active_mask = m_active_mask;
-    snap.transfer_addr = m_transfer_addr;
-    snap.ticks = m_ticks;
-    snap.capture_pos = m_capture_pos;
-    snap.noise_level = m_noise_level;
-    snap.noise_timer = m_noise_timer;
-    snap.main_vol_l = m_main_vol_l;
-    snap.main_vol_r = m_main_vol_r;
-    snap.reverb = m_reverb;
-    std::memcpy(dst, &snap, sizeof(snap));
+    auto snap = std::make_unique<SpuSnapshotPod>();
+    snap->ram = m_ram;
+    snap->voices = m_voices;
+    snap->regs = m_regs;
+    snap->active_mask = m_active_mask;
+    snap->transfer_addr = m_transfer_addr;
+    snap->ticks = m_ticks;
+    snap->capture_pos = m_capture_pos;
+    snap->noise_level = m_noise_level;
+    snap->noise_timer = m_noise_timer;
+    snap->main_vol_l = m_main_vol_l;
+    snap->main_vol_r = m_main_vol_r;
+    CaptureReverbSnapshot(m_reverb, snap->reverb);
+    std::memcpy(dst, snap.get(), sizeof(SpuSnapshotPod));
     return true;
 }
 
@@ -1382,24 +1618,24 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
     {
         return false;
     }
-    SpuSnapshotPod snap{};
-    std::memcpy(&snap, src, sizeof(snap));
+    auto snap = std::make_unique<SpuSnapshotPod>();
+    std::memcpy(snap.get(), src, sizeof(SpuSnapshotPod));
     if (!m_initialized)
     {
         Init();
     }
-    m_ram = snap.ram;
-    m_voices = snap.voices;
-    m_regs = snap.regs;
-    m_active_mask = snap.active_mask & ((1U << kSpuNumVoices) - 1U);
-    m_transfer_addr = snap.transfer_addr & kRamMask;
-    m_ticks = snap.ticks;
-    m_capture_pos = static_cast<std::uint16_t>(snap.capture_pos & kCaptureMask);
-    m_noise_level = snap.noise_level;
-    m_noise_timer = snap.noise_timer;
-    m_main_vol_l = snap.main_vol_l;
-    m_main_vol_r = snap.main_vol_r;
-    m_reverb = snap.reverb;
+    m_ram = snap->ram;
+    m_voices = snap->voices;
+    m_regs = snap->regs;
+    m_active_mask = snap->active_mask & ((1U << kSpuNumVoices) - 1U);
+    m_transfer_addr = snap->transfer_addr & kRamMask;
+    m_ticks = snap->ticks;
+    m_capture_pos = static_cast<std::uint16_t>(snap->capture_pos & kCaptureMask);
+    m_noise_level = snap->noise_level;
+    m_noise_timer = snap->noise_timer;
+    m_main_vol_l = snap->main_vol_l;
+    m_main_vol_r = snap->main_vol_r;
+    RestoreReverbSnapshot(snap->reverb, m_reverb);
     const std::uint32_t base = ReverbBase();
     if (m_reverb.cursor < base || m_reverb.cursor >= kSpuRamSize)
     {
@@ -1415,9 +1651,10 @@ Spu& GlobalSpu()
     return ActiveConsole()->spu;
 }
 
-void SetGlobalSpuWriteObserver(SpuWriteObserver observer)
+void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user)
 {
     s_write_observer = observer;
+    s_write_observer_user = user;
 }
 
 }
@@ -1425,93 +1662,93 @@ void SetGlobalSpuWriteObserver(SpuWriteObserver observer)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_SpuInit(void)
+    void PsxBackend_SpuInit(void)
     {
         psx::GlobalSpu().Init();
     }
 
-    void Psyz_SpuReset(int hot)
+    void PsxBackend_SpuReset(int hot)
     {
         psx::GlobalSpu().Reset(hot != 0);
     }
 
-    void Psyz_SpuBindExternalRegs(unsigned short* regs)
+    void PsxBackend_SpuBindExternalRegs(unsigned short* regs)
     {
         psx::GlobalSpu().BindExternalRegs(regs);
     }
 
-    void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value)
+    void PsxBackend_SpuWrite(unsigned int reg_offset, unsigned short value)
     {
         if (psx::s_write_observer != nullptr)
         {
-            psx::s_write_observer(reg_offset, value);
+            psx::s_write_observer(reg_offset, value, psx::s_write_observer_user);
         }
         psx::GlobalSpu().WriteReg(reg_offset, value);
     }
 
-    unsigned short Psyz_SpuRead(unsigned int reg_offset)
+    unsigned short PsxBackend_SpuRead(unsigned int reg_offset)
     {
         return psx::GlobalSpu().ReadReg(reg_offset);
     }
 
-    void Psyz_SpuSetTransferAddr(unsigned int addr)
+    void PsxBackend_SpuSetTransferAddr(unsigned int addr)
     {
         psx::GlobalSpu().SetTransferAddr(addr);
     }
 
-    unsigned int Psyz_SpuGetTransferAddr(void)
+    unsigned int PsxBackend_SpuGetTransferAddr(void)
     {
         return psx::GlobalSpu().GetTransferAddr();
     }
 
-    void Psyz_SpuFifoWrite(unsigned short word)
+    void PsxBackend_SpuFifoWrite(unsigned short word)
     {
         psx::GlobalSpu().FifoWrite(word);
     }
 
-    void Psyz_SpuFifoWriteBulk(const unsigned char* src, unsigned int size)
+    void PsxBackend_SpuFifoWriteBulk(const unsigned char* src, unsigned int size)
     {
         psx::GlobalSpu().FifoWriteBulk(src, size);
     }
 
-    void Psyz_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
+    void PsxBackend_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
     {
         psx::GlobalSpu().MemRead(offset, dst, size);
     }
 
-    void Psyz_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
+    void PsxBackend_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
     {
         psx::GlobalSpu().MemWrite(offset, src, size);
     }
 
-    void Psyz_SpuPullSamples(short* out, int num_frames)
+    void PsxBackend_SpuPullSamples(short* out, int num_frames)
     {
         psx::GlobalSpu().PullSamples(out, num_frames, psx::XaPullSamples);
     }
 
-    unsigned char* Psyz_SpuGetRam(void)
+    unsigned char* PsxBackend_SpuGetRam(void)
     {
         return psx::GlobalSpu().Ram();
     }
 
-    void Psyz_SpuFlushCdRing(void) {}
+    void PsxBackend_SpuFlushCdRing(void) {}
 
-    unsigned Psyz_SpuActiveVoiceCount(void)
+    unsigned PsxBackend_SpuActiveVoiceCount(void)
     {
         return psx::GlobalSpu().ActiveVoiceCount();
     }
 
-    std::size_t Psyz_SpuSnapshotSize(void)
+    std::size_t PsxBackend_SpuSnapshotSize(void)
     {
         return psx::Spu::SnapshotSize();
     }
 
-    int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size)
+    int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size)
     {
         return psx::GlobalSpu().CaptureSnapshot(dst, size) ? 1 : 0;
     }
 
-    int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size)
+    int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size)
     {
         return psx::GlobalSpu().RestoreSnapshot(src, size) ? 1 : 0;
     }

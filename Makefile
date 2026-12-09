@@ -1,5 +1,9 @@
 # Port build, check and run targets driven by CMakePresets.json.
 PRESET ?= linux-x64
+RELEASE_PRESET ?= linux-x64-release
+PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
+PACKAGE_DIR := build/$(PACKAGE_PRESET)
+PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
 BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
@@ -13,17 +17,18 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build package chocolate-psx run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
-	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
+	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro and bof3-decomp submodules."
 	@echo "  update       Fast-forward repo and sync submodules to their pinned commits."
 	@echo "  decomp-bump  Sync and advance third_party/bof3-decomp to latest upstream branch."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
-	@echo "  package  Package the standalone bof3 release archive via CPack."
+	@echo "  package       Package the standalone bof3 release archive via CPack (default $(RELEASE_PRESET))."
+	@echo "  chocolate-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
@@ -31,6 +36,7 @@ help:
 	@echo "  run      Run the game: DISC=<.cue or extracted folder>."
 	@echo "  test     Run the unit tests that need no game data."
 	@echo "  slice    Boot to the title screen on your disc (BOF3_DISC=.cue, BOF3_TREE=folder)."
+	@echo "  sim      Run the quick simulation cases (tools/simulate.py --list shows all; docs/routes.md)."
 	@echo "  soak     Run random input headless (DISC=..., SEED=1, FRAMES=6000)."
 	@echo ""
 	@echo "Quality:"
@@ -43,6 +49,7 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  PRESET=$(PRESET) (native 64-bit playable default)"
+	@echo "  RELEASE_PRESET=$(RELEASE_PRESET) (default CPack release preset)"
 	@echo "  BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR)"
 	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=..."
 
@@ -83,8 +90,16 @@ build: $(BUILD_DIR)/build.ninja
 	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
 
-package: build
-	cpack --config $(BUILD_DIR)/CPackConfig.cmake -B $(BUILD_DIR)/dist
+package:
+	$(MAKE) build PRESET=$(PACKAGE_PRESET)
+	rm -rf $(PACKAGE_DIST_DIR)
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR)
+	@base=$$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$$/\1/p' $(PACKAGE_DIR)/CPackConfig.cmake); \
+	choc="bof3-chocolate-$${base#bof3-}"; \
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR) -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME="$$choc" -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
+
+chocolate-psx:
+	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 
 # ------------------------------------------------------------------------------
 # Run & Test
@@ -112,23 +127,13 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja
-	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
-	@if command -v cppcheck >/dev/null 2>&1; then \
-		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
-			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
-			-i "$(CURDIR)/src/psx/psyq" -i "$(CURDIR)/src/psx/snd" -i "$(CURDIR)/src/psx/shaders" \
-			-i "$(CURDIR)/src/game/bof3_cheats.c" \
-			--enable=warning,performance,portability --std=c++20 --error-exitcode=1 \
-			--suppress=missingIncludeSystem --suppress=unmatchedSuppression \
-			--suppress=danglingLifetime:src/psx/snapshot.cpp \
-			--suppress=CastAddressToIntegerAtReturn:src/psx/address_space.h \
-			--quiet; \
-	fi
-	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
 		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
 	fi
+	$(RUFF) check $(PY_SOURCES)
+	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
+	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 check:
 	$(MAKE) format CHECK=1
@@ -139,6 +144,9 @@ check:
 
 slice: build
 	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3 --out $(BUILD_DIR)/observe/slice
+
+sim: build
+	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
 
 soak: build
 	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak

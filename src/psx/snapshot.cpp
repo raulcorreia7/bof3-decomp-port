@@ -1,15 +1,12 @@
 #include "psx/snapshot.h"
 
 #include "core/endian.h"
-#include <lz4.h>
 
 #include <algorithm>
 #include <array>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -29,25 +26,9 @@ constexpr std::size_t kHeaderChunkCountOffset = 24;
 constexpr std::size_t kHeaderCrcOffset = 28;
 constexpr std::size_t kChunkSizeOffset = 4;
 constexpr std::size_t kChunkVersionOffset = 8;
-
-constexpr std::uint8_t kZeroExtTag = 0x7FU;
-constexpr std::uint8_t kLiteralFlag = 0x80U;
-constexpr std::uint8_t kLiteralExtTag = 0xFFU;
-constexpr std::size_t kMaxShortRun = 127U;
-constexpr std::size_t kMinZeroRunBreak = 6U;
-
-struct RleRun
-{
-    bool literal = false;
-    std::size_t count = 0;
-};
-
-template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
-{
-    std::array<std::uint8_t, sizeof(T)> bytes{};
-    core::WriteInt<T, false>(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
+constexpr std::size_t kMetaPointerWidthOffset = 4U;
+constexpr std::size_t kMetaImageCountOffset = 8U;
+constexpr std::size_t kMetaFrameOffset = 12U;
 
 bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
 {
@@ -121,104 +102,30 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     return SnapshotError::Ok;
 }
 
-std::size_t CountZeroXorRun(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target, std::size_t start)
-{
-    const std::size_t total = base.size();
-    std::size_t pos = start;
-    while (pos + sizeof(std::uint64_t) <= total)
-    {
-        std::uint64_t lhs = 0;
-        std::uint64_t rhs = 0;
-        std::memcpy(&lhs, base.data() + pos, sizeof(lhs));
-        std::memcpy(&rhs, target.data() + pos, sizeof(rhs));
-        if (lhs != rhs)
-        {
-            break;
-        }
-        pos += sizeof(std::uint64_t);
-    }
-    while (pos < total && base[pos] == target[pos])
-    {
-        ++pos;
-    }
-    return pos - start;
 }
 
-std::size_t FindNextZeroRun(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target, std::size_t start)
+std::array<std::uint8_t, kSnapshotMetaBytes> EncodeSnapshotMeta(const SnapshotMeta& meta) noexcept
 {
-    const std::size_t total = base.size();
-    std::size_t pos = start;
-    std::size_t zero_streak = 0;
-    while (pos < total)
-    {
-        if (base[pos] == target[pos])
-        {
-            ++zero_streak;
-            if (zero_streak >= kMinZeroRunBreak)
-            {
-                return pos + 1 - zero_streak;
-            }
-        }
-        else
-        {
-            zero_streak = 0;
-        }
-        ++pos;
-    }
-    return total;
+    std::array<std::uint8_t, kSnapshotMetaBytes> bytes{};
+    core::WriteInt<std::uint32_t, false>(bytes.data(), meta.abi_version);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
+                                         meta.pointer_width);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, meta.image_count);
+    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, meta.frame);
+    return bytes;
 }
 
-void EmitZeroRun(std::vector<std::uint8_t>& out, std::size_t count)
+bool DecodeSnapshotMeta(std::span<const std::uint8_t> data, SnapshotMeta& out) noexcept
 {
-    if (count <= kMaxShortRun)
+    if (data.size() != kSnapshotMetaBytes)
     {
-        out.push_back(static_cast<std::uint8_t>(count - 1U));
-        return;
+        return false;
     }
-    out.push_back(kZeroExtTag);
-    AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
-}
-
-void EmitLiteralRun(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> base,
-                    std::span<const std::uint8_t> target, std::size_t start, std::size_t count)
-{
-    if (count <= kMaxShortRun)
-    {
-        out.push_back(static_cast<std::uint8_t>(kLiteralFlag | (count - 1U)));
-    }
-    else
-    {
-        out.push_back(kLiteralExtTag);
-        AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
-    }
-    const std::size_t old_size = out.size();
-    out.resize(old_size + count);
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        out[old_size + i] = static_cast<std::uint8_t>(base[start + i] ^ target[start + i]);
-    }
-}
-
-std::optional<RleRun> DecodeNextRun(std::span<const std::uint8_t> delta, std::size_t& delta_pos)
-{
-    const std::uint8_t tag = delta[delta_pos++];
-    const bool literal = (tag & kLiteralFlag) != 0U;
-    const auto low_bits = static_cast<std::uint8_t>(tag & kZeroExtTag);
-    if (low_bits != kZeroExtTag)
-    {
-        return RleRun{.literal = literal, .count = static_cast<std::size_t>(low_bits) + 1U};
-    }
-    const auto extended = core::TryReadLe32(delta, delta_pos);
-    if (!extended || *extended == 0U)
-    {
-        return std::nullopt;
-    }
-    delta_pos += sizeof(std::uint32_t);
-    return RleRun{.literal = literal, .count = static_cast<std::size_t>(*extended)};
-}
-
+    out.abi_version = core::ReadLe32(data.data());
+    out.pointer_width = core::ReadLe32(data.data() + kMetaPointerWidthOffset);
+    out.image_count = core::ReadLe32(data.data() + kMetaImageCountOffset);
+    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
+    return true;
 }
 
 std::string_view SnapshotErrorString(SnapshotError error)
@@ -243,7 +150,7 @@ std::string_view SnapshotErrorString(SnapshotError error)
         return "unexpected trailing bytes after final chunk";
     case SnapshotError::DuplicateChunk:
         return "duplicate snapshot chunk id";
-    case SnapshotError::UnsafeState:
+    case SnapshotError::NotAtBoundary:
         return "cannot capture or restore snapshot while an exec program, overlay transfer, or "
                "worker thread is active";
     case SnapshotError::InvalidPayload:
@@ -257,12 +164,19 @@ SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)
 {
 }
 
+void SnapshotWriter::AttachBuffer(std::span<std::uint8_t> storage) noexcept
+{
+    m_ext_storage = storage;
+    m_ext_used = storage.size() >= kSnapshotHeaderSize ? kSnapshotHeaderSize : 0U;
+}
+
 void SnapshotWriter::Reset(std::uint64_t vsync_count, std::uint32_t flags)
 {
     m_vsync_count = vsync_count;
     m_flags = flags;
     m_chunk_ids.clear();
     m_payload.clear();
+    m_ext_used = m_ext_storage.size() >= kSnapshotHeaderSize ? kSnapshotHeaderSize : 0U;
 }
 
 SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
@@ -281,6 +195,25 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
         return SnapshotError::OversizedChunk;
     }
     const std::size_t record_bytes = kSnapshotChunkHeaderSize + data.size();
+    if (!m_ext_storage.empty())
+    {
+        if (m_ext_used < kSnapshotHeaderSize || record_bytes > m_ext_storage.size() - m_ext_used)
+        {
+            return SnapshotError::OversizedChunk;
+        }
+        m_chunk_ids.push_back(id);
+        std::uint8_t* dst = m_ext_storage.data() + m_ext_used;
+        std::memcpy(dst, id.bytes.data(), id.bytes.size());
+        core::WriteInt<std::uint32_t, false>(dst + kChunkSizeOffset,
+                                             static_cast<std::uint32_t>(data.size()));
+        core::WriteInt<std::uint32_t, false>(dst + kChunkVersionOffset, chunk_version);
+        if (!data.empty())
+        {
+            std::memcpy(dst + kSnapshotChunkHeaderSize, data.data(), data.size());
+        }
+        m_ext_used += record_bytes;
+        return SnapshotError::Ok;
+    }
     if (record_bytes > kMaxSnapshotPayloadBytes - m_payload.size())
     {
         return SnapshotError::OversizedChunk;
@@ -292,25 +225,56 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
     {
         m_payload.push_back(static_cast<std::uint8_t>(ch));
     }
-    AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
-    AppendLe<std::uint32_t>(m_payload, chunk_version);
+    core::AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
+    core::AppendLe<std::uint32_t>(m_payload, chunk_version);
     m_payload.insert(m_payload.end(), data.begin(), data.end());
     return SnapshotError::Ok;
 }
 
+std::span<const std::uint8_t> SnapshotWriter::FinishInPlace()
+{
+    if (m_ext_storage.size() < kSnapshotHeaderSize || m_ext_used < kSnapshotHeaderSize)
+    {
+        return {};
+    }
+    std::uint8_t* hdr = m_ext_storage.data();
+    std::memcpy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, m_flags);
+    core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, m_vsync_count);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset,
+                                         static_cast<std::uint32_t>(m_chunk_ids.size()));
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, 0U);
+    return {m_ext_storage.data(), m_ext_used};
+}
+
 void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
 {
+    if (!m_ext_storage.empty() && m_ext_used >= kSnapshotHeaderSize)
+    {
+        out.resize(m_ext_used);
+        std::memcpy(out.data(), m_ext_storage.data(), m_ext_used);
+        std::memcpy(out.data(), kSnapshotMagic.data(), kSnapshotMagic.size());
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderVersionOffset,
+                                             kSnapshotFormatVersion);
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderFlagsOffset, m_flags);
+        core::WriteInt<std::uint64_t, false>(out.data() + kHeaderVsyncOffset, m_vsync_count);
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderChunkCountOffset,
+                                             static_cast<std::uint32_t>(m_chunk_ids.size()));
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderCrcOffset, 0U);
+        return;
+    }
     out.clear();
     out.reserve(kSnapshotHeaderSize + m_payload.size());
     for (const char ch : kSnapshotMagic)
     {
         out.push_back(static_cast<std::uint8_t>(ch));
     }
-    AppendLe<std::uint32_t>(out, kSnapshotFormatVersion);
-    AppendLe<std::uint32_t>(out, m_flags);
-    AppendLe<std::uint64_t>(out, m_vsync_count);
-    AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
-    AppendLe<std::uint32_t>(out, 0U);
+    core::AppendLe<std::uint32_t>(out, kSnapshotFormatVersion);
+    core::AppendLe<std::uint32_t>(out, m_flags);
+    core::AppendLe<std::uint64_t>(out, m_vsync_count);
+    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
+    core::AppendLe<std::uint32_t>(out, 0U);
     out.insert(out.end(), m_payload.begin(), m_payload.end());
 }
 
@@ -447,379 +411,6 @@ SnapshotError SnapshotArchive::Parse(std::span<const std::uint8_t> bytes, Snapsh
         });
     }
     return SnapshotError::Ok;
-}
-
-bool XorRleEncode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
-                  std::vector<std::uint8_t>& out_delta)
-{
-    out_delta.clear();
-    if (base.size() != target.size())
-    {
-        return false;
-    }
-    if constexpr (sizeof(std::size_t) > sizeof(std::uint32_t))
-    {
-        if (base.size() > std::numeric_limits<std::uint32_t>::max())
-        {
-            return false;
-        }
-    }
-
-    const std::size_t total = base.size();
-    std::size_t pos = 0;
-    while (pos < total)
-    {
-        if (base[pos] == target[pos])
-        {
-            const std::size_t zeros = CountZeroXorRun(base, target, pos);
-            EmitZeroRun(out_delta, zeros);
-            pos += zeros;
-        }
-        else
-        {
-            const std::size_t end = FindNextZeroRun(base, target, pos);
-            EmitLiteralRun(out_delta, base, target, pos, end - pos);
-            pos = end;
-        }
-    }
-    return true;
-}
-
-bool XorRleApplyInPlace(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta)
-{
-    std::size_t state_pos = 0;
-    std::size_t delta_pos = 0;
-    while (delta_pos < delta.size())
-    {
-        const auto run = DecodeNextRun(delta, delta_pos);
-        if (!run || run->count > state.size() - state_pos)
-        {
-            return false;
-        }
-        if (run->literal)
-        {
-            if (run->count > delta.size() - delta_pos)
-            {
-                return false;
-            }
-            for (std::size_t i = 0; i < run->count; ++i)
-            {
-                state[state_pos + i] ^= delta[delta_pos + i];
-            }
-            delta_pos += run->count;
-        }
-        state_pos += run->count;
-    }
-    return state_pos == state.size();
-}
-
-bool XorRleDecode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,
-                  std::vector<std::uint8_t>& out_target)
-{
-    out_target.assign(base.begin(), base.end());
-    if (!XorRleApplyInPlace(out_target, delta))
-    {
-        out_target.clear();
-        return false;
-    }
-    return true;
-}
-
-CLZ4DeltaCodec::CLZ4DeltaCodec()
-{
-    const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
-    m_lz4_state.resize((state_bytes + sizeof(std::uint64_t) - 1U) / sizeof(std::uint64_t), 0U);
-}
-
-void CLZ4DeltaCodec::Reserve(std::size_t raw_bytes)
-{
-    if (m_xor_scratch.capacity() < raw_bytes)
-    {
-        m_xor_scratch.reserve(raw_bytes);
-    }
-}
-
-bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target,
-                            std::vector<std::uint8_t>& out_delta)
-{
-    out_delta.clear();
-    if (base.size() != target.size())
-    {
-        return false;
-    }
-    if (base.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
-    {
-        return false;
-    }
-
-    const std::size_t total = base.size();
-    m_xor_scratch.resize(total);
-    std::size_t i = 0;
-    for (; i + sizeof(std::uint64_t) <= total; i += sizeof(std::uint64_t))
-    {
-        std::uint64_t a = 0;
-        std::uint64_t b = 0;
-        std::memcpy(&a, base.data() + i, sizeof(a));
-        std::memcpy(&b, target.data() + i, sizeof(b));
-        const std::uint64_t diff = a ^ b;
-        std::memcpy(m_xor_scratch.data() + i, &diff, sizeof(diff));
-    }
-    for (; i < total; ++i)
-    {
-        m_xor_scratch[i] = static_cast<std::uint8_t>(base[i] ^ target[i]);
-    }
-
-    constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
-    const int max_dst = LZ4_compressBound(static_cast<int>(total));
-    if (max_dst <= 0)
-    {
-        return false;
-    }
-    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(max_dst));
-    core::WriteInt<std::uint32_t, false>(out_delta.data(), static_cast<std::uint32_t>(total));
-
-    const int written = LZ4_compress_fast_extState(
-        m_lz4_state.data(), reinterpret_cast<const char*>(m_xor_scratch.data()),
-        reinterpret_cast<char*>(out_delta.data() + kDeltaHeaderBytes), static_cast<int>(total),
-        max_dst, 1);
-    if (written <= 0)
-    {
-        out_delta.clear();
-        return false;
-    }
-    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(written));
-    return true;
-}
-
-bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
-                                  std::span<const std::uint8_t> delta) const
-{
-    constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
-    if (delta.size() < kDeltaHeaderBytes)
-    {
-        return false;
-    }
-    const auto expected = core::ReadInt<std::uint32_t, false>(delta.data());
-    if (expected != state.size())
-    {
-        return false;
-    }
-    if (expected == 0U)
-    {
-        return delta.size() == kDeltaHeaderBytes;
-    }
-
-    m_xor_scratch.resize(expected);
-    const int decoded = LZ4_decompress_safe(
-        reinterpret_cast<const char*>(delta.data() + kDeltaHeaderBytes),
-        reinterpret_cast<char*>(m_xor_scratch.data()),
-        static_cast<int>(delta.size() - kDeltaHeaderBytes), static_cast<int>(expected));
-    if (decoded < 0 || std::cmp_not_equal(decoded, expected))
-    {
-        return false;
-    }
-
-    std::size_t i = 0;
-    for (; i + sizeof(std::uint64_t) <= state.size(); i += sizeof(std::uint64_t))
-    {
-        std::uint64_t s = 0;
-        std::uint64_t x = 0;
-        std::memcpy(&s, state.data() + i, sizeof(s));
-        std::memcpy(&x, m_xor_scratch.data() + i, sizeof(x));
-        const std::uint64_t out = s ^ x;
-        std::memcpy(state.data() + i, &out, sizeof(out));
-    }
-    for (; i < state.size(); ++i)
-    {
-        state[i] = static_cast<std::uint8_t>(state[i] ^ m_xor_scratch[i]);
-    }
-    return true;
-}
-
-bool CLZ4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,
-                            std::vector<std::uint8_t>& out_target) const
-{
-    out_target.assign(base.begin(), base.end());
-    if (!ApplyInPlace(out_target, delta))
-    {
-        out_target.clear();
-        return false;
-    }
-    return true;
-}
-
-RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
-{
-    if (m_config.keyframe_interval == 0U)
-    {
-        m_config.keyframe_interval = 1U;
-    }
-}
-
-void RewindBuffer::Clear()
-{
-    m_gops.clear();
-    m_frame_count = 0;
-    m_stored_bytes = 0;
-}
-
-void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
-{
-    Gop gop;
-    gop.keyframe_vsync = vsync;
-    gop.keyframe.assign(raw_bytes.begin(), raw_bytes.end());
-    gop.total_bytes = raw_bytes.size();
-    m_stored_bytes += gop.total_bytes;
-    ++m_frame_count;
-    m_gops.push_back(std::move(gop));
-}
-
-void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
-                                 std::span<const std::uint8_t> latest_bytes)
-{
-    while (m_gops.size() > 1U && m_stored_bytes > m_config.max_memory_bytes)
-    {
-        const Gop& oldest = m_gops.front();
-        m_stored_bytes -= oldest.total_bytes;
-        m_frame_count -= 1U + oldest.deltas.size();
-        m_gops.pop_front();
-    }
-    if (m_stored_bytes > m_config.max_memory_bytes)
-    {
-        Clear();
-        PushKeyframe(latest_vsync, latest_bytes);
-    }
-}
-
-bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
-{
-    if (raw_bytes.size() > m_config.max_memory_bytes)
-    {
-        return false;
-    }
-    m_codec.Reserve(raw_bytes.size());
-    const bool can_delta = !m_gops.empty() &&
-                           (1U + m_gops.back().deltas.size() < m_config.keyframe_interval) &&
-                           (raw_bytes.size() == m_gops.back().keyframe.size());
-    if (can_delta)
-    {
-        std::vector<std::uint8_t> delta;
-        if (m_codec.Encode(m_gops.back().keyframe, raw_bytes, delta) &&
-            delta.size() <= raw_bytes.size())
-        {
-            const std::size_t delta_bytes = delta.size();
-            m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
-            m_gops.back().total_bytes += delta_bytes;
-            m_stored_bytes += delta_bytes;
-            ++m_frame_count;
-            EvictToBudget(vsync, raw_bytes);
-            return true;
-        }
-    }
-    PushKeyframe(vsync, raw_bytes);
-    EvictToBudget(vsync, raw_bytes);
-    return true;
-}
-
-bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_bytes)
-{
-    if (m_gops.empty())
-    {
-        return false;
-    }
-    Gop& top = m_gops.back();
-    if (top.deltas.empty())
-    {
-        out_vsync = top.keyframe_vsync;
-        out_bytes = std::move(top.keyframe);
-        m_stored_bytes -= top.total_bytes;
-        --m_frame_count;
-        m_gops.pop_back();
-        return true;
-    }
-
-    const DeltaFrame popped = std::move(top.deltas.back());
-    top.deltas.pop_back();
-    out_vsync = popped.vsync;
-    top.total_bytes -= popped.delta.size();
-    m_stored_bytes -= popped.delta.size();
-    --m_frame_count;
-    return m_codec.Decode(top.keyframe, popped.delta, out_bytes);
-}
-
-bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
-                          std::vector<std::uint8_t>& out_bytes) const
-{
-    if (index >= m_frame_count)
-    {
-        return false;
-    }
-    const Gop* target_gop = nullptr;
-    std::size_t local = 0;
-    std::size_t cursor = 0;
-    for (const Gop& gop : m_gops)
-    {
-        const std::size_t gop_frames = 1U + gop.deltas.size();
-        if (index < cursor + gop_frames)
-        {
-            target_gop = &gop;
-            local = index - cursor;
-            break;
-        }
-        cursor += gop_frames;
-    }
-    if (target_gop == nullptr)
-    {
-        return false;
-    }
-    if (local == 0U)
-    {
-        out_vsync = target_gop->keyframe_vsync;
-        out_bytes = target_gop->keyframe;
-        return true;
-    }
-    const DeltaFrame& frame = target_gop->deltas[local - 1U];
-    out_vsync = frame.vsync;
-    return m_codec.Decode(target_gop->keyframe, frame.delta, out_bytes);
-}
-
-std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const
-{
-    if (index >= m_frame_count)
-    {
-        return std::nullopt;
-    }
-    std::size_t cursor = 0;
-    for (const Gop& gop : m_gops)
-    {
-        const std::size_t gop_frames = 1U + gop.deltas.size();
-        if (index < cursor + gop_frames)
-        {
-            const std::size_t local = index - cursor;
-            return local == 0U ? gop.keyframe_vsync : gop.deltas[local - 1U].vsync;
-        }
-        cursor += gop_frames;
-    }
-    return std::nullopt;
-}
-
-void RewindBuffer::TruncateTo(std::size_t keep_count)
-{
-    if (keep_count >= m_frame_count)
-    {
-        return;
-    }
-    if (keep_count == 0U)
-    {
-        Clear();
-        return;
-    }
-    std::uint64_t dummy_vsync = 0;
-    std::vector<std::uint8_t> dummy_bytes;
-    while (m_frame_count > keep_count && Pop(dummy_vsync, dummy_bytes))
-    {
-    }
 }
 
 }

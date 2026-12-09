@@ -1,0 +1,9 @@
+id: port-provider-names-only-in-backend
+valid:
+  - |
+    void f() { PsxBackend_SpuInit(); }
+invalid:
+  - |
+    void f() { Psyz_SpuInit(); }
+  - |
+    int g() { return psyz_open("bu00:", 0); }

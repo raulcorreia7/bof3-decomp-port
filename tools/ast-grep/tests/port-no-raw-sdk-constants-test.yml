@@ -1,0 +1,12 @@
+id: port-no-raw-sdk-constants
+valid:
+  - "const auto ev = OpenEvent(HwVBLANK, EvSpTRAP, EvMdNOINTR, nullptr);"
+  - 'SDL_setenv_unsafe(SDL_HINT_VIDEO_DRIVER, "offscreen", 1);'
+  - "constexpr std::uint32_t kOther = 0x12345678U;"
+invalid:
+  - "constexpr std::uint32_t kHwVBlank = 0xF0000001U;"
+  - "constexpr std::uint32_t kHwCdRom = 0xF0000003U;"
+  - "constexpr std::uint32_t kDescEv = 0xF1000000U;"
+  - "constexpr std::uint32_t kRCntBase = 0xF2000000U;"
+  - "constexpr std::uint32_t kSwCard = 0xF4000001U;"
+  - 'SDL_setenv_unsafe("SDL_VIDEO_DRIVER", "offscreen", 1);'

@@ -1,15 +1,31 @@
 #pragma once
 
-#include "engine/plugin.h"
+#include "engine/features.h"
+#include "machine/game.h"
 
 #include <cstdint>
-#include <string_view>
 
 namespace engine
 {
 
 inline constexpr int kMinCheatMultiplier = 1;
 inline constexpr int kMaxCheatMultiplier = 10;
+inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
+
+struct TurboConfirm
+{
+    std::int64_t last_frame = -1;
+    std::uint32_t held_frames = 0U;
+
+    void Reset() noexcept
+    {
+        last_frame = -1;
+        held_frames = 0U;
+    }
+
+    [[nodiscard]] std::uint16_t Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
+                                      std::uint16_t confirm_bit) noexcept;
+};
 
 struct CheatSettings
 {
@@ -27,28 +43,29 @@ struct CheatSettings
     }
 };
 
-struct GameCheats
-{
-    void (*set_no_encounters)(bool enabled) = nullptr;
-    void (*restore_party_hp_ap)() = nullptr;
-    void (*grant_max_zenny)() = nullptr;
-    void (*apply_multipliers)(int exp_mult, int zenny_mult, int drop_mult) = nullptr;
-};
-
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
 
-[[nodiscard]] std::uint16_t ApplyTurboConfirmBit(std::uint16_t port1, bool turbo_enabled,
-                                                 std::int64_t game_frame,
-                                                 std::uint16_t confirm_bit) noexcept;
-
-class CCheats final : public IPlugin
+class CCheats final : public IFeature
 {
 public:
-    explicit CCheats(const GameCheats* hooks = nullptr) noexcept;
+    explicit CCheats(const machine::GameCheats* hooks = nullptr) noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
 
-    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override
+    {
+        m_enabled = false;
+        m_restore_party_pending = false;
+        m_max_zenny_pending = false;
+    }
+
+    void BindHooks(const machine::GameCheats* hooks) noexcept { m_hooks = hooks; }
 
     void SetSettings(const CheatSettings& settings) noexcept;
 
@@ -58,13 +75,20 @@ public:
 
     void RequestMaxZenny() noexcept { m_max_zenny_pending = true; }
 
-    void BeforeFrame() override;
+    void BeforeFrame();
+
+    void OnVBlank(const FeatureVBlankContext& ctx) override;
+
+    void OnSettings(const engine::Settings& settings) override;
 
 private:
-    const GameCheats* m_hooks = nullptr;
+    const machine::GameCheats* m_hooks = nullptr;
     CheatSettings m_settings{};
+    bool m_enabled = false;
     bool m_restore_party_pending = false;
     bool m_max_zenny_pending = false;
 };
 
-}
+[[nodiscard]] int NextCheatMultiplier(int current) noexcept;
+
+} // namespace engine

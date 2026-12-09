@@ -1,21 +1,30 @@
 #include "psx/address_space.h"
+#include "psx/disc.h"
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
-#include "core/endian.h"
+#include "core/clock.h"
+#include "core/hash.h"
 #include "core/log.h"
+#include "core/rewind.h"
+#include "engine/audio_out.h"
 #include "engine/cheats.h"
-#include "engine/frame_clock.h"
-#include "engine/game.h"
-#include "engine/images.h"
+#include "engine/crash.h"
+#include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
-#include "engine/overlay_registry.h"
-#include "engine/plugin.h"
-#include "engine/save_states.h"
-#include "engine/sim_setup.h"
+#include "engine/saves.h"
+#include "engine/settings_table.h"
+#include "frontend/digest_log.h"
+#include "frontend/video_sdl3.h"
+#include "machine/game.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
+#ifdef BOF3_WITH_SIM
+#include "sim/setup.h"
+#endif
 
 #include <array>
 #include <chrono>
@@ -26,8 +35,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,6 +52,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char* name);
@@ -49,9 +63,11 @@ extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char
 
 namespace engine::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (ok)
     {
@@ -60,10 +76,12 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
     ++g_failures;
 }
+} // namespace
 
 void TestPsxExe();
 void TestProgramImages();
 void TestOptions();
+int RunInputHotplugTest();
 
 namespace
 {
@@ -109,7 +127,8 @@ extern "C" int FirstB()
     return 3;
 }
 
-void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckFind(const machine::OverlayRegistry& registry,
+               std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
@@ -119,7 +138,7 @@ void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> im
     CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
 }
 
-void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
+void CheckFirstImage(machine::OverlayRegistry& registry, const machine::ProgramImage& image)
 {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
@@ -132,7 +151,8 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
     CHECK(pointer == second && CallSlot(s_slot_second) == 2);
 }
 
-void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckReplacement(machine::OverlayRegistry& registry,
+                      std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
     CHECK(registry.IsInstalled(images[0]));
@@ -147,14 +167,16 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(registry.MissingBodies().size() == 1);
 }
 
-void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckForgotten(machine::OverlayRegistry& registry,
+                    std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
 }
 
-void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckSnapshotGuardsAndRestore(machine::OverlayRegistry& registry,
+                                   std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.CanSnapshot());
     CHECK(registry.ImageIndex(images[0]) == 0U);
@@ -163,7 +185,7 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
     registry.SetActiveExecImage(0U);
     CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
     const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
     registry.SetActiveExecImage(std::nullopt);
     CHECK(registry.CanSnapshot());
@@ -218,14 +240,16 @@ void CheckUnboundAbort()
 #endif
 }
 
-void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
+                               std::span<const machine::ProgramImage> images)
 {
     registry.Activate(images[0]);
     registry.Activate(images[1]);
     CHECK(s_slot_boss_hook == reinterpret_cast<const void*>(&SecondA));
     CHECK(CallSlot(s_slot_boss_hook) == 2);
 
-    const std::string loaded_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string loaded_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(loaded_msg.find("0x800C18FC") != std::string::npos);
     CHECK(loaded_msg.find("emi/battle/battle/03") != std::string::npos);
     CHECK(loaded_msg.find("emi/boss/boss004/13") != std::string::npos);
@@ -241,36 +265,38 @@ void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const Progra
     CHECK(s_slot_boss_hook == nullptr);
 }
 
-ProgramImage MakeBossImage(const char* name, std::span<const ImageFunction> fns, std::uint32_t addr,
-                           std::uint32_t word)
+machine::ProgramImage MakeBossImage(const char* name, std::span<const machine::ImageFunction> fns,
+                                    std::uint32_t addr, std::uint32_t word)
 {
-    return ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
+    return machine::ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
 }
 
 void CheckBossImportSlotAndUnboundCall()
 {
     s_slot_boss_hook = nullptr;
     const std::array battle_fns = {
-        ImageFunction{kTable, kFunctionSize, "BattleStep", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kTable, kFunctionSize, "BattleStep",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array boss_a_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
     };
     const std::array boss_b_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_boss_hook},
     };
     const std::array images = {
         MakeBossImage("emi/battle/battle/03", battle_fns, kTable, kFirstWordA),
         MakeBossImage("emi/boss/boss004/13", boss_a_fns, kBossHookAddr, kFirstWordB),
         MakeBossImage("emi/boss/boss013/16", boss_b_fns, kBossHookAddr, kAssetWord),
     };
-    OverlayRegistry registry(images);
-    CHECK(OverlayRegistry::Active() == &registry);
+    machine::OverlayRegistry registry(images);
+    CHECK(machine::OverlayRegistry::Active() == &registry);
     CHECK(s_slot_boss_hook == nullptr);
 
-    const std::string empty_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string empty_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(empty_msg.find("0x800C18FC") != std::string::npos);
     CHECK(empty_msg.find("func_800C18FC") != std::string::npos);
     CHECK(empty_msg.find("none") != std::string::npos);
@@ -282,20 +308,21 @@ void CheckMutableStateResetAndSnapshotPreserve()
 {
     std::array<std::uint8_t, 4> mut_state{0xAAU, 0xBBU, 0xCCU, 0xDDU};
     const std::array mut_regions = {
-        StateRegion{mut_state.data(), mut_state.size()},
+        machine::StateRegion{mut_state.data(), mut_state.size()},
     };
     const std::array fns = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "mut", "", fns, {}, mut_regions, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     registry.Activate(registry.All()[0], true);
     mut_state = {0x11U, 0x22U, 0x33U, 0x44U};
     const std::vector<std::uint8_t> chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(registry.ValidateImagesChunk(chunk, parsed));
 
     registry.RestoreInstalledImages(parsed);
@@ -312,16 +339,16 @@ void CheckDataOnlyOverlay()
     const std::array<std::uint8_t, 16> payload_a = {1, 2, 3, 4, 5, 6, 7, 8};
     const std::array<std::uint8_t, 16> payload_b = {9, 8, 7, 6, 5, 4, 3, 2};
     const std::array binds_a = {
-        OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
+        machine::OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
     };
     const std::array binds_b = {
-        OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
+        machine::OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
     };
     const std::array images = {
-        ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
-        ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
+        machine::ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
+        machine::ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &registry.All()[1]);
 
@@ -347,23 +374,23 @@ void TestProgramImages()
     s_slot_first = nullptr;
     s_slot_second = nullptr;
     const std::array functions_a = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
     };
     const std::array functions_b = {
-        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
-                      &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
+                               &s_slot_second},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "a", "", functions_a, {}, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
+        machine::ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
     registry.SetIdentity(1, kWindow, kFirstWordB);
 
@@ -401,14 +428,15 @@ void CheckBasicOptions()
                                  "--list-missing", "--dump-vram", "90", "out.ppm", "--load-only"});
     CHECK(flags.disc == "/tree" && flags.config == "/cfg/bof3.toml");
     CHECK(flags.list_missing && flags.load_only);
-    CHECK(flags.dump_after == 90 && flags.dump_path == "out.ppm");
+    CHECK(flags.dump_at.size() == 1 && flags.dump_at[0].offset == 90 &&
+          flags.dump_path == "out.ppm");
     CHECK(flags.internal_res == 1 && !flags.internal_res_given);
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
     CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
-    CHECK(Parse({"bof3", "--soak", "7"}).soak_seed == 7);
+    CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -424,13 +452,14 @@ void CheckBasicOptions()
     const std::string temp_dir = fs::temp_directory_path().string();
     CHECK(Parse({"bof3", temp_dir}).disc == temp_dir);
 
-    const Options quiet =
-        Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-file", "/l.log"});
-    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" && quiet.log_file == "/l.log");
+    const Options quiet = Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-channel",
+                                 "cd=debug,spu=off", "--log-file", "/l.log"});
+    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" &&
+          quiet.log_channels == "cd=debug,spu=off" && quiet.log_file == "/l.log");
     CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
 
     const Options none = Parse({"bof3", "notes.txt"});
-    CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_after == 0 &&
+    CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_at.empty() &&
           none.internal_res == 0 && none.soak_seed == 0);
 }
 
@@ -438,15 +467,18 @@ void CheckObserveOptions()
 {
     const Options observed =
         Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
-               "image:emi/title/game/01", "--shot", "10,20", "--vram-dump", "--fast-cd-load"});
+               "image:emi/title/game/01", "--shot", "10,image:emi/title/game/01+20", "--vram-dump",
+               "--fast-cd-load", "--vanilla"});
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump &&
-          observed.fast_cd_load);
-    CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
+          observed.fast_cd_load && observed.vanilla);
+    CHECK(observed.shots.size() == 2 && observed.shots[0].event.empty() &&
+          observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
+          observed.shots[1].offset == 20 && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
-    CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
+    CHECK(Parse({"bof3", "--mute-audio=false"}).mute_audio == false);
     const Options sim = Parse({"bof3", "--load-snapshot", "a.bin", "--save-snapshot", "b.bin",
                                "--sim-setup", "case.toml"});
     CHECK(sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
@@ -454,43 +486,36 @@ void CheckObserveOptions()
     CHECK(!Parse({"bof3"}).fast_cd_load);
 }
 
+void CheckSwitchErrorsAndSaveFlags()
+{
+    CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
+    CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
+    CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
+    CHECK(Parse({"bof3", "--windowed"}).fullscreen_override == false);
+
+    const Options save_opt =
+        Parse({"bof3", "--save-export", "c.mcr", "out.toml", "--slot", "2", "--format", "json"});
+    CHECK(save_opt.save_cmd == "export" && save_opt.save_mcr == "c.mcr" &&
+          save_opt.save_io == "out.toml" && save_opt.save_slot == 2 &&
+          save_opt.save_format == "json");
+
+    const Options typo = Parse({"bof3", "--headles"});
+    CHECK(typo.parse_error.find("--headless") != std::string::npos);
+    CHECK(!Parse({"bof3", "--definitely-not-a-switch"}).parse_error.empty());
+}
+
 void CheckCommandLine()
 {
     CheckBasicOptions();
     CheckObserveOptions();
+    CheckSwitchErrorsAndSaveFlags();
 }
 
 void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base, Keybindings& kept)
 {
-    Settings extended = base;
-    extended.fullscreen = true;
-    extended.aspect_mode = 2;
-    extended.linear_filter = true;
-    extended.dither_mode = 2;
-    extended.vsync_mode = 1;
-    extended.show_fps = true;
-    extended.volume = 0.65F;
-    extended.muted = true;
-    extended.mute_output = true;
-    extended.mute_on_focus_loss = false;
-    extended.pause_on_focus_loss = true;
-    extended.fast_forward_speed = 4;
-    extended.fast_forward_toggle = true;
-    extended.mute_fast_forward = false;
-    extended.rewind_enabled = false;
-    extended.rewind_buffer_mb = 128;
-    extended.fast_cd_load = true;
-    CHECK(SaveSettings(file, extended));
-    const Settings roundtrip = ReadSettings(file);
-    CHECK(roundtrip.disc == "/discs/updated" && roundtrip.window_width == 960 &&
-          roundtrip.fullscreen && roundtrip.aspect_mode == 2 && roundtrip.linear_filter &&
-          roundtrip.dither_mode == 2 && roundtrip.vsync_mode == 1 && roundtrip.show_fps);
-    CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
-          !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
-    CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
-          !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled &&
-          roundtrip.rewind_buffer_mb == 128 && roundtrip.fast_cd_load);
-    CHECK(EffectiveFastCdLoad(Options{}, roundtrip));
+    Settings fast_cd = base;
+    fast_cd.fast_cd_load = true;
+    CHECK(EffectiveFastCdLoad(Options{}, fast_cd));
     CHECK(!EffectiveFastCdLoad(Options{}, base));
     CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));
 
@@ -509,18 +534,195 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(ReadSettings(file).disc == "/discs/updated");
 }
 
+int NonDefaultChoice(const SettingSpec& spec)
+{
+    for (const ChoiceOption& opt : spec.choices)
+    {
+        if (opt.value != spec.default_int)
+        {
+            return opt.value;
+        }
+    }
+    return spec.default_int;
+}
+
+void MutateSettingToNonDefault(const SettingSpec& spec, Settings& mutated)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        spec.set_bool(mutated, !spec.default_bool);
+    }
+    else if (spec.type == SettingType::Choice)
+    {
+        spec.set_int(mutated, NonDefaultChoice(spec));
+    }
+    else if (spec.type == SettingType::IntRange)
+    {
+        const int alt =
+            spec.default_int == spec.int_max ? spec.int_min : spec.default_int + spec.int_step;
+        spec.set_int(mutated, alt);
+    }
+    else if (spec.type == SettingType::FloatRange)
+    {
+        spec.set_float(mutated, spec.default_float > 0.5F ? 0.35F : 0.75F);
+    }
+    else if (spec.type == SettingType::String && spec.set_string != nullptr)
+    {
+        spec.set_string(mutated, "test-device");
+    }
+}
+
+void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const Settings& expected)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        CHECK(spec.get_bool(actual) == spec.get_bool(expected));
+    }
+    else if (spec.type == SettingType::Choice || spec.type == SettingType::IntRange)
+    {
+        CHECK(spec.get_int(actual) == spec.get_int(expected));
+    }
+    else if (spec.type == SettingType::FloatRange)
+    {
+        CHECK(std::abs(spec.get_float(actual) - spec.get_float(expected)) < 0.01F);
+    }
+    else if (spec.type == SettingType::String && spec.get_string != nullptr)
+    {
+        CHECK(spec.get_string(actual) == spec.get_string(expected));
+    }
+}
+
+void CheckVanillaSettingsReset(const Settings& mutated)
+{
+    Settings vanilla_check = mutated;
+    ApplyVanillaSettings(vanilla_check);
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!spec.vanilla_off)
+        {
+            continue;
+        }
+        const int expected_int =
+            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
+        CHECK(spec.type == SettingType::Bool ? !spec.get_bool(vanilla_check)
+                                             : spec.get_int(vanilla_check) == expected_int);
+    }
+}
+
+void CheckSettingsTableRoundTrip(const fs::path& folder)
+{
+    Settings mutated;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        {
+            MutateSettingToNonDefault(spec, mutated);
+        }
+    }
+    const fs::path table_file = folder / "table_roundtrip.toml";
+    CHECK(SaveSettings(table_file, mutated));
+    const Settings reloaded = ReadSettings(table_file);
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        {
+            CheckSettingMatches(spec, reloaded, mutated);
+        }
+    }
+    CheckVanillaSettingsReset(mutated);
+}
+
+void CheckSettingsTableDocsAndCli()
+{
+    const machine::Game test_game{
+        .title = "Test Game",
+        .short_name = "TEST",
+        .serial = "SLUS-00001",
+        .region = "USA",
+        .boot_exe = "SLUS_000.01",
+        .config_name = "bof3",
+    };
+    const std::string help_all = HelpText(true, test_game);
+    const fs::path docs_path =
+        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
+    std::ifstream docs_in(docs_path);
+    CHECK(docs_in.is_open());
+    const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
+                                std::istreambuf_iterator<char>());
+    constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:settings -->\n\n";
+    constexpr std::string_view kEnd = "\n\n<!-- END GENERATED:settings -->";
+    const auto start = docs_text.find(kBegin);
+    const auto stop = docs_text.find(kEnd);
+    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
+    if (start != std::string::npos && stop != std::string::npos && stop > start)
+    {
+        const std::string_view actual = std::string_view(docs_text).substr(
+            start + kBegin.size(), stop - (start + kBegin.size()));
+        const std::string expected = FormatSettingsTomlMarkdown();
+        CHECK(actual == expected);
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        CHECK(FindSetting(spec.id) == &spec);
+        CHECK(FindSettingByKey(spec.section, spec.key) == &spec);
+        if (!spec.cli_flag.empty())
+        {
+            CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
+            CHECK(help_all.find(spec.cli_flag) != std::string::npos);
+        }
+    }
+}
+
+void CheckPresentLayout()
+{
+    using frontend::AspectMode;
+    using frontend::PresentLayout;
+    using frontend::PresentRect;
+    constexpr PresentRect kFull{0, 0, 320, 240};
+    constexpr PresentRect kCrop{0, 30, 320, 180};
+    constexpr float k4x3 = 4.0F / 3.0F;
+
+    struct Case
+    {
+        int w;
+        int h;
+        AspectMode mode;
+        PresentRect src;
+        PresentRect dst;
+    };
+
+    constexpr std::array<Case, 20> kCases = {{
+        {640, 360, AspectMode::FourThree, kFull, {80, 0, 480, 360}},
+        {640, 360, AspectMode::Integer, kFull, {160, 60, 320, 240}},
+        {640, 360, AspectMode::Stretch, kFull, {0, 0, 640, 360}},
+        {640, 360, AspectMode::Crop16x9, kCrop, {0, 0, 640, 360}},
+        {1280, 720, AspectMode::FourThree, kFull, {160, 0, 960, 720}},
+        {1280, 720, AspectMode::Integer, kFull, {160, 0, 960, 720}},
+        {1280, 720, AspectMode::Stretch, kFull, {0, 0, 1280, 720}},
+        {1280, 720, AspectMode::Crop16x9, kCrop, {0, 0, 1280, 720}},
+        {1920, 1080, AspectMode::FourThree, kFull, {240, 0, 1440, 1080}},
+        {1920, 1080, AspectMode::Integer, kFull, {320, 60, 1280, 960}},
+        {1920, 1080, AspectMode::Stretch, kFull, {0, 0, 1920, 1080}},
+        {1920, 1080, AspectMode::Crop16x9, kCrop, {0, 0, 1920, 1080}},
+        {2560, 1080, AspectMode::FourThree, kFull, {560, 0, 1440, 1080}},
+        {2560, 1080, AspectMode::Integer, kFull, {640, 60, 1280, 960}},
+        {2560, 1080, AspectMode::Stretch, kFull, {0, 0, 2560, 1080}},
+        {2560, 1080, AspectMode::Crop16x9, kCrop, {320, 0, 1920, 1080}},
+        {1080, 1920, AspectMode::FourThree, kFull, {0, 555, 1080, 810}},
+        {1080, 1920, AspectMode::Integer, kFull, {60, 600, 960, 720}},
+        {1080, 1920, AspectMode::Stretch, kFull, {0, 0, 1080, 1920}},
+        {1080, 1920, AspectMode::Crop16x9, kCrop, {0, 656, 1080, 608}},
+    }};
+    for (const Case& c : kCases)
+    {
+        const PresentLayout got =
+            frontend::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
+        CHECK(got.src == c.src && got.dst == c.dst);
+    }
+}
+
 void CheckSettingsFile()
 {
-    const Settings clean{};
-    CHECK(clean.internal_res == 1U);
-    CHECK(!clean.fast_cd_load);
-    CHECK(clean.tex_3d_filter == 0);
-    CHECK(!clean.turbo_confirm);
-    CHECK(!clean.show_fps);
-    CHECK(clean.metrics_hud_mode == 0);
-    CHECK(!clean.mute_output);
-    CHECK(clean.present_shader == 0);
-
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-options-" + std::to_string(stamp));
     fs::create_directories(folder);
@@ -557,13 +759,32 @@ void CheckSettingsFile()
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
     CHECK(kept.keys[static_cast<std::size_t>(PadButton::Cross)] == std::vector<std::string>{"J"});
     CheckExtendedSettingsAndRebinds(folder / "good.toml", updated, kept);
+    CheckSettingsTableRoundTrip(folder);
+    CheckSettingsTableDocsAndCli();
     fs::remove_all(folder);
+}
+
+void CheckCliOverridesAndConfigPath()
+{
+    const fs::path folder = fs::temp_directory_path() / "bof3-cli-overrides";
+    const Options resolved_cfg = Parse({"bof3"});
+    CHECK(ResolveConfigPath(resolved_cfg, folder, "bof3") == (folder / "bof3.toml"));
+    Settings cli_applied;
+    const Options override_opt = Parse(
+        {"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set", "audio.volume=0.5"});
+    std::string override_err;
+    CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
+    constexpr int kCropAspectMode = 3;
+    constexpr float kHalfVolume = 0.5F;
+    CHECK(cli_applied.fullscreen && cli_applied.aspect_mode == kCropAspectMode &&
+          std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
+    CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
 }
 
 void CheckRewindScrub()
 {
-    psx::RewindBuffer rewind(
-        psx::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
+    core::RewindBuffer rewind(
+        core::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
     std::vector<std::uint8_t> state(64U, 0U);
     for (std::uint64_t i = 0; i < 6U; ++i)
     {
@@ -615,15 +836,23 @@ void CheckSaveStateSlotsAndRewind()
     const std::vector<std::uint8_t> thumb = DownscaleRgb24(src_rgb, 2, 2, 2, 2);
     CHECK(thumb.size() == 12U);
 
-    std::vector<std::uint8_t> meta(32U + thumb.size(), 0U);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 12U, 420U);
-    core::WriteInt<std::uint64_t, false>(meta.data() + 16U, 1700000000ULL);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 24U, 2U);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 28U, 2U);
-    std::memcpy(meta.data() + 32U, thumb.data(), thumb.size());
+    const auto raw_meta = psx::EncodeSnapshotMeta({.image_count = 0U, .frame = 420U});
+    psx::SnapshotWriter raw_writer(999U);
+    CHECK(raw_writer.AddChunk(psx::kChunkMeta, raw_meta) == psx::SnapshotError::Ok);
+    const std::vector<std::uint8_t> raw_bytes = raw_writer.Finish();
 
-    psx::SnapshotArchive archive(999U);
-    CHECK(archive.AddChunk(psx::kChunkMeta, meta) == psx::SnapshotError::Ok);
+    const SnapshotSlotMeta slot_meta{
+        .frame = 420U,
+        .timestamp_sec = 1700000000LL,
+        .thumb_w = 2U,
+        .thumb_h = 2U,
+        .thumb_rgb = thumb,
+    };
+    std::vector<std::uint8_t> with_slot;
+    CHECK(AttachSlotMeta(raw_bytes, slot_meta, with_slot) == psx::SnapshotError::Ok);
+
+    psx::SnapshotArchive archive;
+    CHECK(psx::SnapshotArchive::Parse(with_slot, archive) == psx::SnapshotError::Ok);
     std::string err;
     CHECK(WriteSaveSlotArchive(slot1, archive, err) == psx::SnapshotError::Ok);
 
@@ -703,10 +932,10 @@ void CheckLog()
 
 void CheckDiscSentence()
 {
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
-    CHECK(!SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
-    const Game test_game{
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
+    CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00422",
@@ -734,7 +963,7 @@ void CheckSearchOrder()
 
     CHECK(EffectiveInternalRes(options, settings) == 3);
 
-    options.dump_after = 60;
+    options.dump_at = {VBlankAnchor{.event = {}, .offset = 60}};
     CHECK(EffectiveInternalRes(options, settings) == 1);
     options.internal_res = 4;
     options.internal_res_given = true;
@@ -744,17 +973,6 @@ void CheckSearchOrder()
 void CheckKeybindings()
 {
     const Keybindings defaults = DefaultKeybindings();
-    CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Cross)] ==
-          std::vector<std::string>{"Z"});
-    CHECK(defaults.keys[static_cast<std::size_t>(PadButton::Start)] ==
-          std::vector<std::string>{"Return"});
-    CHECK(defaults.pad[static_cast<std::size_t>(PadButton::Cross)] ==
-          std::vector<std::string>{"south"});
-    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Menu)] ==
-          std::vector<std::string>{"left_stick+right_stick"});
-    CHECK(defaults.pad[static_cast<std::size_t>(InputAction::Help)] ==
-          std::vector<std::string>{"back+start"});
-
     Keybindings custom;
     std::string error;
     CHECK(ParseKeybindings("[input]\nleft_deadzone = 0.4\nleft_diagonal = 0.5\n"
@@ -869,28 +1087,95 @@ void CheckChordsAndLayers()
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
 }
 
-void CheckRouteClockAndNeutrality()
+std::optional<std::int64_t> TitleAt500(std::string_view event, [[maybe_unused]] const void* user)
 {
-    InputScript vsync_script;
-    std::string error;
-    CHECK(ParseInputScript("# comment\n0008@100-104 4000@200-204\n", vsync_script, error));
-    CHECK(vsync_script.clock == RouteClock::VSync);
-    CHECK(SampleInputScript(vsync_script, 50, 100) == 0x0008U);
-    CHECK(SampleInputScript(vsync_script, 100, 200) == 0x4000U);
+    return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
+}
 
-    InputScript frame_script;
-    CHECK(ParseInputScript("# clock: frames\n0008@100-104\n", frame_script, error));
-    CHECK(frame_script.clock == RouteClock::Frames);
-    CHECK(SampleInputScript(frame_script, 100, 200) == 0x0008U);
-    CHECK(SampleInputScript(frame_script, 50, 100) == 0U);
-    CHECK(!ParseInputScript("not_a_press\n", frame_script, error));
-    CHECK(!ParseInputScript("0008@100-104xyz\n", frame_script, error));
-    CHECK(!ParseInputScript("10000@100-104\n", frame_script, error));
+struct RouteRow
+{
+    const char* text;
+    std::int64_t vblank;
+    std::uint16_t mask;
+};
+
+constexpr std::uint16_t kRouteStart = 0x0008U;
+constexpr std::uint16_t kRouteCross = 0x4000U;
+constexpr std::array<RouteRow, 17> kRouteRows = {{
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 100, kRouteStart},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 104, 0U},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 207, kRouteCross},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 208, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 509, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 510, kRouteStart},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 512, 0U},
+    {"step \"Hold\"\npress start\nwait vblanks 5\nrelease all\n", 4, kRouteStart},
+    {"press start\nwait vblanks 5\nrelease all\n", 5, 0U},
+    {"press cross every 20 for 50\n", 0, kRouteCross},
+    {"press cross every 20 for 50\n", 8, 0U},
+    {"press cross every 20 for 50\n", 40, kRouteCross},
+    {"press cross every 20 for 50\n", 60, 0U},
+    {"press cross every 20 until image etc/title\n", 20, kRouteCross},
+    {"press cross every 20 until image etc/title\n", 500, 0U},
+    {"press cross every 20 until image etc/title\nhold start for 3\n", 500, kRouteStart},
+    {"wait until display 2 timeout 9\npress start\n", 700, 0U},
+}};
+
+void CheckRouteAnchorsAndNeutrality()
+{
+    for (const RouteRow& row : kRouteRows)
+    {
+        InputScript script;
+        std::string error;
+        CHECK(ParseInputScript(row.text, script, error));
+        CHECK(SampleInputScript(script, row.vblank, TitleAt500) == row.mask);
+    }
+    for (const char* bad : {"jump\n", "hold start for\n", "hold bogus for 3\n", "wait image\n",
+                            "press start every 4 for 9\n", "at x press start\n",
+                            "wait vblanks -1\n", "press start every 20\n"})
+    {
+        InputScript script;
+        std::string error;
+        CHECK(!ParseInputScript(bad, script, error));
+        CHECK(error.starts_with("line 1: "));
+    }
+
+    VBlankAnchor anchor;
+    CHECK(ParseVBlankAnchor("1920", anchor) && anchor.event.empty() && anchor.offset == 1920);
+    CHECK(ParseVBlankAnchor("image:etc/title+30", anchor) && anchor.event == "image:etc/title" &&
+          anchor.offset == 30);
+    CHECK(ParseVBlankAnchor("display:2", anchor) && anchor.event == "display:2" &&
+          anchor.offset == 0);
+    CHECK(!ParseVBlankAnchor("title+3", anchor));
 
     for (const InputSettingSpec& spec : InputSettingsRegistry())
     {
         CHECK(spec.kind == SettingClass::Comfort);
     }
+}
+
+void CheckWalkRouteHelper()
+{
+    static std::int32_t s_walk_x = 0;
+    static std::int32_t s_walk_y = 0;
+    s_walk_x = 0;
+    s_walk_y = 0;
+    const auto fake_pos = [](std::int32_t& x, std::int32_t& y)
+    {
+        x = s_walk_x;
+        y = s_walk_y;
+        return true;
+    };
+    InputScript walk_script;
+    std::string walk_err;
+    CHECK(ParseInputScript("walk up left until image etc/title timeout 600\n", walk_script,
+                           walk_err));
+    const auto up_left = static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft);
+    CHECK(SampleInputScript(walk_script, 0, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 24, TitleAt500, nullptr, fake_pos) == psx::PadBit::kUp);
+    s_walk_x = 0x10000;
+    CHECK(SampleInputScript(walk_script, 60, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 500, TitleAt500, nullptr, fake_pos) == 0U);
 }
 
 void CheckControlsDocMatchesRegistry()
@@ -914,17 +1199,24 @@ void CheckControlsDocMatchesRegistry()
     }
 }
 
-class CFakeSimSetup final : public ISimSetup
+#ifdef BOF3_WITH_SIM
+class CFakeSimSetup final : public machine::ISimSetup
 {
 public:
-    bool Apply(const SimSetup& setup) override
+    bool Load(const fs::path& path, std::string& error) override
     {
-        applied = setup;
+        return sim::LoadSimSetupToml(path, applied, error);
+    }
+
+    [[nodiscard]] bool Active() const noexcept override { return applied.Active(); }
+
+    bool Apply() override
+    {
         ++calls;
         return true;
     }
 
-    SimSetup applied;
+    sim::SimSetup applied;
     int calls = 0;
 };
 
@@ -946,24 +1238,25 @@ void CheckSimSetupToml()
                         << "counters = \"max\"\n"
                         << "video_mode = \"PAL\"\n"
                         << "rng_seed = 42\n";
-    SimSetup parsed;
+    CFakeSimSetup fake;
+    machine::ISimSetup& iface = fake;
     std::string error;
-    CHECK(LoadSimSetupToml(file, parsed, error) && error.empty() && parsed.Active());
+    CHECK(iface.Load(file, error) && error.empty() && iface.Active());
+    const sim::SimSetup& parsed = fake.applied;
     CHECK(parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
           parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 && parsed.zenny == 9999999 &&
           parsed.inventory == "full" && parsed.counters == "max" && parsed.video_mode == "pal" &&
           parsed.has_rng_seed && parsed.rng_seed == 42U);
     CHECK((parsed.party == std::vector<std::uint8_t>{1U, 0U, 2U}));
-    CFakeSimSetup fake;
-    ISimSetup& iface = fake;
-    CHECK(iface.Apply(parsed) && fake.calls == 1 && fake.applied.area == 24);
+    CHECK(iface.Apply() && fake.calls == 1);
     std::error_code ec;
     fs::remove_all(folder, ec);
 }
+#endif
 
 void CheckDecoupledHostLoopMetrics()
 {
-    FrameClock clock(VideoStandard::Ntsc);
+    core::FrameClock clock(core::VideoStandard::Ntsc);
     MetricsTracker tracker;
     constexpr std::int64_t kHostStepNs = 6'944'444;
     constexpr float kHostStepMs = 6.944444F;
@@ -973,7 +1266,7 @@ void CheckDecoupledHostLoopMetrics()
 
     for (std::size_t i = 0U; i < MetricsTracker::kHistorySize; ++i)
     {
-        const StepPlan plan = clock.Advance(kHostStepNs);
+        const core::StepPlan plan = clock.Advance(kHostStepNs);
         if (plan.vblanks == 0U)
         {
             ++host_only_frames;
@@ -999,104 +1292,581 @@ void CheckDecoupledHostLoopMetrics()
     CHECK(std::fabs(s.sim_avg_ms - kSimCostMs) < 0.05F);
 }
 
-void CheckTurboConfirmAndDefaults()
+void CheckTurboConfirmAndClamp()
 {
-    const Settings vanilla{};
-    CHECK(vanilla.cheats.IsVanilla());
-    CHECK(vanilla.intro_fade);
-    CHECK(!vanilla.turbo_confirm);
     CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
     CHECK(ClampCheatMultiplier(99) == kMaxCheatMultiplier);
     CHECK(ClampCheatMultiplier(4) == 4);
+    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 4 &&
+          NextCheatMultiplier(4) == 8 && NextCheatMultiplier(8) == 1);
 
     constexpr std::uint16_t kCross = 0x4000U;
     constexpr std::uint16_t kUp = 0x0010U;
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, false, 1, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 0, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 1, kCross) == kUp);
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 2, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kUp, true, 1, kCross) == kUp);
+    TurboConfirm turbo{};
+    CHECK(turbo.Apply(kCross | kUp, false, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
+
+    // Short taps (including on odd frames) pass through unmodified without dropping or repeating.
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 1U);
+    CHECK(turbo.Apply(kUp, true, 2, kCross) == kUp);
+    CHECK(turbo.held_frames == 0U);
+
+    // Holding past kTurboConfirmDelayFrames keeps Cross solid during the delay, then pulses.
+    for (std::uint32_t f = 0; f < kTurboConfirmDelayFrames; ++f)
+    {
+        CHECK(turbo.Apply(kCross | kUp, true, static_cast<std::int64_t>(10 + f), kCross) ==
+              (kCross | kUp));
+    }
+    const std::int64_t after_delay =
+        std::int64_t{10} + static_cast<std::int64_t>(kTurboConfirmDelayFrames);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 2, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, false, after_delay + 3, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
 }
 
-void CheckCheatsPlugin()
+std::size_t CurrentHeapUsedBytes()
 {
-    static bool s_no_enc = false;
-    static int s_restore_count = 0;
-    static int s_zenny_count = 0;
-    static int s_exp = 0;
-    static int s_zenny = 0;
-    static int s_drop = 0;
-    s_no_enc = false;
-    s_restore_count = 0;
-    s_zenny_count = 0;
-    s_exp = 0;
-    s_zenny = 0;
-    s_drop = 0;
+#if defined(__GLIBC__)
+    return static_cast<std::size_t>(::mallinfo2().uordblks);
+#else
+    return 0U;
+#endif
+}
 
-    const GameCheats hooks{
-        .set_no_encounters = [](bool on) { s_no_enc = on; },
-        .restore_party_hp_ap = []() { ++s_restore_count; },
-        .grant_max_zenny = []() { ++s_zenny_count; },
-        .apply_multipliers =
-            [](int exp_m, int zen_m, int drop_m)
+void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exercise)
+{
+    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    const std::size_t before = CurrentHeapUsedBytes();
+    feature.Enable();
+    exercise();
+    const std::size_t on_reported = feature.HeapBytes();
+    const std::size_t on_heap = CurrentHeapUsedBytes();
+    CHECK(on_reported > 0U && feature.IsEnabled());
+    feature.Disable();
+    const std::size_t after = CurrentHeapUsedBytes();
+    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    CHECK(after <= before + 4096U);
+    std::printf("pay-for-use %.*s: off=%zu on_reported=%zu on_heap_delta=%td after_delta=%td\n",
+                static_cast<int>(feature.Name().size()), feature.Name().data(), feature.HeapBytes(),
+                on_reported,
+                static_cast<std::ptrdiff_t>(on_heap) - static_cast<std::ptrdiff_t>(before),
+                static_cast<std::ptrdiff_t>(after) - static_cast<std::ptrdiff_t>(before));
+}
+
+Settings AllFeaturesEnabledSettings()
+{
+    Settings s{};
+    s.rewind_enabled = true;
+    s.fast_forward_speed = 4;
+    s.input_display = true;
+    s.crash_backup_minutes = 5;
+    s.metrics_hud_mode = 2;
+    s.auto_save_area = true;
+    s.fast_story = true;
+    s.battle_fast_forward = true;
+    s.skip_logo = true;
+    s.widescreen_mode = 2;
+    s.texture_scale = 2;
+    s.texture_scale_algo = 1;
+    s.aa_mode = 2;
+    s.tex_3d_filter = 3;
+    s.present_shader = 7;
+    s.post_filter = 4;
+    s.dither_mode = 3;
+    s.color_24bit = true;
+    s.chroma_smooth = true;
+    s.audio_low_pass = true;
+    s.cheats.no_random_encounters = true;
+    return s;
+}
+
+void CheckVanillaFeaturesOff(const fs::path& tmp)
+{
+    CCheats cheats;
+    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
+    CFastForwardFeature ff;
+    CInputDisplayFeature input_disp;
+    CScreenshotFeature shot;
+    CCrashRecorderFeature crash_rec;
+    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CHudFeature hud;
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "backup");
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "autosave", "emi/world");
+    CFastStoryFeature fast_story;
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    CWidescreenFeature widescreen;
+    CTextureScaleFeature tex_scale;
+    CVideoFiltersFeature video_filters;
+    CAudioFiltersFeature audio_filters;
+
+    const std::array<IFeature*, 16> all = {
+        &cheats,       &rewind,    &ff,         &input_disp, &shot,
+        &crash_rec,    &hud,       &backup,     &area_save,  &fast_story,
+        &battle_ff,    &logo_skip, &widescreen, &tex_scale,  &video_filters,
+        &audio_filters};
+    CFeatureRegistry reg;
+    for (IFeature* f : all)
+    {
+        reg.Register(*f);
+    }
+    CHECK(reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
+
+    const Settings s = AllFeaturesEnabledSettings();
+    reg.EnableAll(/*vanilla=*/true);
+    reg.OnSettingsAll(s, /*vanilla=*/true);
+    for (IFeature* f : all)
+    {
+        if (f->VanillaDisabled())
         {
-            s_exp = exp_m;
-            s_zenny = zen_m;
-            s_drop = drop_m;
-        },
+            CHECK(!f->IsEnabled());
+            CHECK(f->HeapBytes() == 0U);
+        }
+    }
+    CHECK(shot.IsEnabled() && shot.HeapBytes() == 0U);
+    reg.DisableAll();
+}
+
+void CheckPayForUseFeatures()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path tmp = fs::temp_directory_path() / ("bof3-pfu-" + std::to_string(stamp));
+    fs::create_directories(tmp);
+    CheckVanillaFeaturesOff(tmp);
+
+    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
+    CCrashRecorderFeature crash_rec;
+    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CHudFeature hud;
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "backup");
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "autosave", "emi/world");
+    std::vector<std::uint8_t> payload(65536U, 0x5AU);
+
+    struct HeapRow
+    {
+        IFeature* feature;
+        std::function<void()> exercise;
     };
-    CCheats cheats(&hooks);
-    CPluginRegistry reg;
+
+    const std::array<HeapRow, 5> heap_rows = {{
+        {&rewind,
+         [&]
+         {
+             for (std::uint64_t i = 0; i < 8U; ++i)
+             {
+                 payload[0] = static_cast<std::uint8_t>(i);
+                 CHECK(rewind.Buffer()->Push(i * 15U, payload));
+             }
+         }},
+        {&crash_rec, [&] { crash_rec.Reporter()->RecordVBlank(1U, 0U); }},
+        {&hud,
+         [&]
+         {
+             hud.Metrics()->PushSample(
+                 FrameSample{.total_ms = 16.6F, .sim_ms = 2.0F, .vblanks = 1U});
+         }},
+        {&backup, [&] { backup.ScratchBuffer().assign(32768U, 0xA5U); }},
+        {&area_save, [&] { area_save.Writer().ScratchBuffer().assign(32768U, 0x5AU); }},
+    }};
+    for (const HeapRow& row : heap_rows)
+    {
+        CheckPayForUseFeature(*row.feature, row.exercise);
+    }
+    fs::remove_all(tmp);
+}
+
+struct CheatHookSpy
+{
+    bool no_enc = false;
+    int restore = 0;
+    int zenny_req = 0;
+    int exp = 0;
+    int zenny = 0;
+    int drop = 0;
+    int story_on = 0;
+    int story_off = 0;
+};
+
+CheatHookSpy& ActiveCheatSpy()
+{
+    static CheatHookSpy s_spy;
+    return s_spy;
+}
+
+const machine::GameCheats& SpyCheatHooks()
+{
+    static constexpr machine::GameCheats kHooks{
+        .set_no_encounters = [](bool on) { ActiveCheatSpy().no_enc = on; },
+        .restore_party_hp_ap = []() { ++ActiveCheatSpy().restore; },
+        .grant_max_zenny = []() { ++ActiveCheatSpy().zenny_req; },
+        .apply_multipliers =
+            [](int e, int z, int d)
+        {
+            ActiveCheatSpy().exp = e;
+            ActiveCheatSpy().zenny = z;
+            ActiveCheatSpy().drop = d;
+        },
+        .apply_fast_story = [](bool on)
+        { on ? ++ActiveCheatSpy().story_on : ++ActiveCheatSpy().story_off; },
+    };
+    return kHooks;
+}
+
+void CheckCheatsAndFastStory()
+{
+    CheatHookSpy& spy = ActiveCheatSpy();
+    spy = CheatHookSpy{};
+    CCheats cheats(&SpyCheatHooks());
+    CFastStoryFeature fast_story(&SpyCheatHooks());
+    CFeatureRegistry reg;
     reg.Register(cheats);
-    reg.AttachAll();
-    cheats.SetSettings(CheatSettings{
-        .no_random_encounters = true,
-        .exp_multiplier = 25,
-        .zenny_multiplier = 3,
-        .drop_rate_multiplier = 0,
-    });
+    reg.Register(fast_story);
+
+    Settings s{};
+    s.fast_story = true;
+    s.cheats = CheatSettings{.no_random_encounters = true,
+                             .exp_multiplier = 25,
+                             .zenny_multiplier = 3,
+                             .drop_rate_multiplier = 0};
+    reg.EnableAll(false);
+    reg.OnSettingsAll(s, false);
     cheats.RequestRestoreParty();
     cheats.RequestMaxZenny();
-    reg.BeforeFrameAll();
-    CHECK(s_no_enc && s_restore_count == 1 && s_zenny_count == 1);
-    CHECK(s_exp == kMaxCheatMultiplier && s_zenny == 3 && s_drop == kMinCheatMultiplier);
-    reg.BeforeFrameAll();
-    CHECK(s_restore_count == 1 && s_zenny_count == 1);
-    reg.DetachAll();
+
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = false});
+    CHECK(spy.story_on == 0);
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
+    CHECK(spy.no_enc && spy.restore == 1 && spy.zenny_req == 1 && spy.story_on == 1);
+    CHECK(spy.exp == kMaxCheatMultiplier && spy.zenny == 3 && spy.drop == kMinCheatMultiplier);
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
+    CHECK(spy.restore == 1 && spy.zenny_req == 1);
+    reg.OnSettingsAll(s, true);
+    CHECK(spy.story_off == 1);
+    reg.DisableAll();
 }
 
+void CheckAreaAutoSaveAndBackup()
+{
+    const std::array<machine::ProgramImage, 2> imgs = {{
+        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
+        MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
+    }};
+    machine::OverlayRegistry ov(imgs);
+    CBattleFastForwardFeature battle_ff;
+    battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
+    Settings s{};
+    s.battle_fast_forward = true;
+    s.fast_forward_speed = kMaxFastForwardSpeed;
+    s.auto_save_area = true;
+    battle_ff.OnSettings(s);
+    ov.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(ov);
+    CHECK(!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U);
+    ov.Activate(imgs[1]);
+    battle_ff.OnImagesChanged(ov);
+    CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
+
+    const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(tmp / "auto", "emi/world");
+    area_save.OnSettings(s);
+    ov.Activate(imgs[0]);
+    area_save.OnImagesChanged(ov);
+    CHECK(!area_save.ShouldCapture(10U));
+    CHECK(area_save.ShouldCapture(10U + CAutoSaveAreaFeature::kAreaSettleVBlanks));
+    const std::array<std::uint8_t, 4> snap_bytes = {1U, 2U, 3U, 4U};
+    CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, snap_bytes));
+    area_save.MarkCaptured();
+    CHECK(fs::exists(AutoSaveStatePath(tmp / "auto")) && !area_save.ShouldCapture(500U));
+
+    CCrashBackupFeature backup;
+    backup.Configure(tmp / "bak");
+    backup.Enable();
+    backup.ScratchBuffer().assign(32768U, 0xA5U);
+    CHECK(backup.CommitCapture(nullptr, 100U, 1U) && backup.HeapBytes() == 0U &&
+          fs::exists(backup.BackupPath()));
+    backup.Enable();
+    backup.BeginSession(true, false);
+    CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));
+    backup.BeginSession(true, false);
+    CHECK(backup.HasPendingPrompt());
+    backup.EndSession();
+    CHECK(!fs::exists(backup.MarkerPath()));
+    fs::remove_all(tmp);
+}
+
+void CheckFeatureBehaviors()
+{
+    CheckCheatsAndFastStory();
+    CheckAreaAutoSaveAndBackup();
+
+    static int s_ws_extra = -1;
+    static int s_tex_scale = -1;
+    static int s_tex_algo = -1;
+    s_ws_extra = s_tex_scale = s_tex_algo = -1;
+    CWidescreenFeature widescreen;
+    widescreen.BindApply([](int /*aspect*/, int extra) { s_ws_extra = extra; });
+    CTextureScaleFeature tex_scale;
+    tex_scale.BindApply(
+        [](int scale, int algo)
+        {
+            s_tex_scale = scale;
+            s_tex_algo = algo;
+        });
+    CFeatureRegistry host_reg;
+    host_reg.Register(widescreen);
+    host_reg.Register(tex_scale);
+    Settings s{};
+    s.widescreen_mode = 2;
+    s.texture_scale = 4;
+    s.texture_scale_algo = 2;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 2);
+    host_reg.OnSettingsAll(s, true);
+    CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 0);
+
+    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
+    {
+        Settings ps{};
+        ApplyLookPreset(ps, preset);
+        CHECK(DetectLookPreset(ps) == preset);
+    }
+    Settings custom{};
+    ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
+    custom.post_filter = 6;
+    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
+}
+
+void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
+                     std::uint64_t want)
+{
+    constexpr std::int64_t kSec = 1'000'000'000;
+    core::FrameClock clock(std);
+    std::int64_t prev_ns = 0;
+    std::uint64_t sum = 0;
+    bool ok = true;
+    for (std::int64_t i = 0; i < frames; ++i)
+    {
+        const std::int64_t next_ns = ((i + 1) * kSec) / hz;
+        const core::StepPlan p = clock.Advance(next_ns - prev_ns);
+        prev_ns = next_ns;
+        sum += p.vblanks;
+        ok = ok && p.vblanks <= 1U && !p.clamped && p.alpha >= 0.0 && p.alpha < 1.0 &&
+             p.time_to_next_tick_ns > 0;
+    }
+    CHECK(ok && sum == want && clock.TotalVBlanks() == want);
+}
+
+void CheckFrameClockCadenceAndPause()
+{
+    constexpr std::int64_t kMs = 1'000'000;
+    constexpr std::int64_t kSec = 1'000'000'000;
+    CheckClockDrift(core::VideoStandard::Ntsc, 60, 30000, 29913U);
+    CheckClockDrift(core::VideoStandard::Ntsc, 120, 60000, 29913U);
+    CheckClockDrift(core::VideoStandard::Pal, 60, 6000, 5000U);
+
+    core::FrameClock clock(core::VideoStandard::Pal);
+    const core::StepPlan half = clock.Advance(10 * kMs);
+    CHECK(half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
+          half.time_to_next_tick_ns == 10 * kMs);
+    clock.RequestSingleStep();
+    clock.SetPaused(true);
+    const core::StepPlan frozen = clock.Advance(10 * kSec);
+    CHECK(frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9);
+    clock.RequestSingleStep();
+    CHECK(clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U);
+    CHECK(clock.Advance(20 * kMs).vblanks == 0U);
+
+    clock.SetPaused(false);
+    clock.SetSpeedScale(2.0);
+    CHECK(clock.Advance(20 * kMs).vblanks == 2U);
+    clock.SetSpeedScale(1.0);
+    const core::StepPlan stall = clock.Advance(10 * kSec);
+    CHECK(stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
+          stall.alpha == 0.0);
+    clock.SetTickRate({100'000'000, 1});
+    CHECK(clock.Rate() == core::TickRateFor(core::VideoStandard::Ntsc));
+    clock.SetMaxFrameDtNs(0);
+    const core::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
+    CHECK(overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks);
+}
+
+void CheckMetricsRingAndFormatStack()
+{
+    auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
+    MetricsTracker tracker;
+    CHECK(tracker.Count() == 0U && tracker.ComputeSummary().display_fps == 0.0F);
+    for (std::size_t i = 0U; i < 60U; ++i)
+    {
+        tracker.PushSample(FrameSample{.total_ms = 100.0F, .vblanks = 1U});
+    }
+    for (std::size_t i = 1U; i <= MetricsTracker::kHistorySize; ++i)
+    {
+        tracker.PushSample(FrameSample{.total_ms = static_cast<float>(i),
+                                       .spu_pull_us = static_cast<float>(i * 2U),
+                                       .vblanks = 1U});
+    }
+    CHECK(tracker.Count() == MetricsTracker::kHistorySize);
+    CHECK(near(tracker.SampleAt(0U).total_ms, 1.0F) && near(tracker.Latest().total_ms, 240.0F));
+    const MetricsSummary s = tracker.ComputeSummary();
+    CHECK(near(s.min_ms, 1.0F) && near(s.max_ms, 240.0F) && near(s.avg_ms, 120.5F));
+    CHECK(near(s.p95_ms, 228.0F) && near(s.p99_ms, 238.0F));
+    CHECK(near(s.one_pct_low_fps, 1000.0F / 239.0F) && s.jitter_ms > 60.0F &&
+          near(s.spu_max_us, 480.0F));
+
+    const std::string_view long_name =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_EXTRA";
+    tracker.SetActiveOverlay(long_name);
+    CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
+    const auto clipped = FormatStack<8>("1234567890");
+    CHECK(clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0');
+}
+
+void CheckDigestLogAndFnv()
+{
+    constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
+    constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
+    constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
+    CHECK(core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv);
+
+    std::array<std::uint8_t, 16> ram{};
+    std::array<std::uint8_t, 8> scratch{};
+    std::array<std::uint8_t, 16> vram{};
+    std::array<std::uint8_t, 16> spu{};
+    std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
+    const frontend::VBlankDigests base =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const frontend::VBlankDigests empty = frontend::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
+
+    ram[7] ^= 0x01U;
+    const frontend::VBlankDigests mut =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
+    pcm[2] = 301;
+    CHECK(frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
+          base.audio_pcm);
+
+    const std::string line = frontend::FormatDigestLine(frontend::VBlankDigests{
+        .vblank = 7U,
+        .ram = 0x0123456789abcdefULL,
+        .scratchpad = 0x0000000000000001ULL,
+        .vram = 0xfedcba9876543210ULL,
+        .spu_ram = 0x0ULL,
+        .audio_pcm = kEmptyFnv,
+    });
+    CHECK(line == "7\t0123456789abcdef\t0000000000000001\tfedcba9876543210\t0000000000000000\t"
+                  "cbf29ce484222325\n");
+}
+
+void CheckAudioLowPass()
+{
+    const float alpha = LowPassAlphaForRate(44100U);
+    CHECK(alpha > 0.1F && alpha < 0.9F);
+    std::array<float, 32> nyquist{};
+    for (std::size_t i = 0; i < nyquist.size(); i += 2U)
+    {
+        const float v = ((i / 2U) & 1U) == 0U ? 1.0F : -1.0F;
+        nyquist[i] = v;
+        nyquist[i + 1U] = v;
+    }
+    std::array<float, 2> state{0.0F, 0.0F};
+    ApplyAudioLowPassFloat(nyquist, alpha, state);
+    CHECK(std::abs(nyquist[30]) < 0.7F);
+
+    std::array<std::int16_t, 32> dc{};
+    dc.fill(10000);
+    state = {0.0F, 0.0F};
+    ApplyAudioLowPassS16(dc, alpha, state);
+    CHECK(dc[30] > 9900);
+}
+
+}
+
+void CheckDynamicChoices()
+{
+    const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
+    CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
+    if (dev_spec != nullptr)
+    {
+        RegisterDynamicChoices("audio.device", []() -> std::vector<DynamicChoice>
+                               { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
+        const auto resolved = ResolveDynamicChoices(*dev_spec);
+        CHECK(resolved.size() == 2U);
+        CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
+        RegisterDynamicChoices("audio.device", nullptr);
+        CHECK(ResolveDynamicChoices(*dev_spec).empty());
+    }
 }
 
 void TestOptions()
 {
     CheckCommandLine();
     CheckSettingsFile();
+    CheckCliOverridesAndConfigPath();
     CheckSearchOrder();
     CheckKeybindings();
     CheckStickAndTriggerRouting();
     CheckChordsAndLayers();
-    CheckRouteClockAndNeutrality();
+    CheckRouteAnchorsAndNeutrality();
+    CheckWalkRouteHelper();
     CheckControlsDocMatchesRegistry();
     CheckLog();
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
+#ifdef BOF3_WITH_SIM
     CheckSimSetupToml();
+#endif
     CheckDecoupledHostLoopMetrics();
-    CheckTurboConfirmAndDefaults();
-    CheckCheatsPlugin();
+    CheckFrameClockCadenceAndPause();
+    CheckMetricsRingAndFormatStack();
+    CheckDigestLogAndFnv();
+    CheckTurboConfirmAndClamp();
+    CheckPresentLayout();
+    CheckPayForUseFeatures();
+    CheckFeatureBehaviors();
+    CheckAudioLowPass();
+    CheckDynamicChoices();
 }
 
-}
-
-int main()
+int RunEngineTest()
 {
-    engine::test::TestProgramImages();
-    engine::test::TestOptions();
+    TestProgramImages();
+    TestOptions();
+    if (RunInputHotplugTest() != 0)
+    {
+        ++g_failures;
+    }
 
-    if (engine::test::g_failures != 0)
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("core tests: all passed\n");
     return 0;
+}
+
+} // namespace engine::test
+
+int main(int argc, char** argv)
+{
+    if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
+    {
+        std::fputs(engine::FormatSettingsTomlMarkdown().c_str(), stdout);
+        return 0;
+    }
+    return engine::test::RunEngineTest();
 }

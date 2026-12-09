@@ -9,13 +9,13 @@ files:
 ignores:
   - "src/psx/psyq/**"
   # Existing platform-boundary shims (host timer slack, ASan ucontext, PsyZ C ABI, SDL gamepad hints, localtime):
-  - "src/psx/host_platform.cpp"
+  - "src/frontend/host.cpp"
   - "src/psx/kernel.cpp"
   - "src/psx/memcard.cpp"
-  - "src/engine/input_state.cpp"
-  - "src/engine/overlay.cpp"
-  - "src/engine/save_states.cpp"
-  - "src/game/bof3_port.h"
+  - "src/engine/input.cpp"
+  - "src/engine/ui/overlay.cpp"
+  - "src/engine/saves.cpp"
+  - "src/game/port.h"
 rule:
   any:
     - kind: preproc_ifdef

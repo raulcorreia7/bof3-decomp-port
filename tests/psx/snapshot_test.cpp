@@ -1,5 +1,9 @@
 #include "psx/snapshot.h"
 
+#include "core/arena.h"
+#include "core/codec.h"
+#include "core/rewind.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +16,12 @@
 
 namespace psx::test
 {
+using core::CLZ4DeltaCodec;
+using core::RewindBuffer;
+using core::RewindConfig;
+using core::XorRleDecode;
+using core::XorRleEncode;
+
 namespace
 {
 int g_failures = 0;
@@ -34,6 +44,33 @@ std::vector<std::uint8_t> MakeBytes(std::size_t n, std::uint32_t s)
         b = static_cast<std::uint8_t>(s >> 24U);
     }
     return out;
+}
+
+void TestCorruption(const std::vector<std::uint8_t>& blob, SnapshotReader& r)
+{
+    if (blob.size() < 112U)
+    {
+        CHECK(blob.size() >= 112U);
+        return;
+    }
+    auto bad_magic = blob;
+    bad_magic[0] ^= 1U;
+    auto legacy_v1 = blob;
+    const std::uint32_t legacy_crc = 0xDEADBEEFU;
+    std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
+    auto trailing = blob;
+    trailing.push_back(0xAAU);
+    auto dup = blob;
+    std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
+    CHECK(r.Header().payload_crc32 == 0U &&
+          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
+              SnapshotError::TruncatedHeader &&
+          SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
+          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
+              SnapshotError::TruncatedChunk &&
+          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
 }
 
 void TestChunksAndCorruption()
@@ -67,24 +104,7 @@ void TestChunksAndCorruption()
         CHECK(v && v->data.size() == want.size() &&
               std::memcmp(v->data.data(), want.data(), want.size()) == 0);
     }
-    auto bad_magic = blob;
-    bad_magic[0] ^= 1U;
-    auto legacy_v1 = blob;
-    const std::uint32_t legacy_crc = 0xDEADBEEFU;
-    std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
-    auto trailing = blob;
-    trailing.push_back(0xAAU);
-    auto dup = blob;
-    std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
-    CHECK(r.Header().payload_crc32 == 0U &&
-          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
-              SnapshotError::TruncatedHeader &&
-          SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
-          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
-              SnapshotError::TruncatedChunk &&
-          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
+    TestCorruption(blob, r);
 }
 
 void TestXorRle()
@@ -136,6 +156,8 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
         CHECK(buf.Pop(vs, frame) && vs == 1000ULL + idx && frame == hist[idx]);
     }
     CHECK(!buf.CanRewind() && buf.MemoryBytes() == 0U);
+    buf.Clear();
+    CHECK(core::SharedScratchUserCount() == 0U);
 }
 
 void TestLz4DeltaCodec()
@@ -152,12 +174,14 @@ void TestLz4DeltaCodec()
     std::vector<std::uint8_t> decoded;
     CHECK(codec.Encode(base, sparse, encoded));
     CHECK(encoded.size() < kFrame / 20U);
+    CHECK(encoded.capacity() <= encoded.size() * 2U);
     CHECK(codec.Decode(base, encoded, decoded));
     CHECK(decoded == sparse);
 
     std::vector<std::uint8_t> identical;
     CHECK(codec.Encode(base, base, identical));
     CHECK(identical.size() < kFrame / 100U);
+    CHECK(identical.capacity() <= identical.size() * 2U);
     CHECK(codec.Decode(base, identical, decoded));
     CHECK(decoded == base);
 
@@ -166,19 +190,24 @@ void TestLz4DeltaCodec()
     CHECK(!codec.Encode(base, wrong_sz, bad_out));
     const std::array<std::uint8_t, 3> too_short = {0U, 0U, 0U};
     CHECK(!codec.Decode(base, too_short, decoded));
+    if (encoded.empty())
+    {
+        CHECK(!encoded.empty());
+        return;
+    }
     auto bad_hdr = encoded;
     bad_hdr[0] ^= 0xFFU;
     CHECK(!codec.Decode(base, bad_hdr, decoded));
 }
 }
-}
 
-int main()
+int RunSnapshotTest()
 {
-    psx::test::TestChunksAndCorruption();
-    psx::test::TestXorRle();
-    psx::test::TestLz4DeltaCodec();
-    psx::test::RunRewind(std::size_t{1024} * 1024U, 14U, false);
-    psx::test::RunRewind(10000U, 30U, true);
-    return psx::test::g_failures == 0 ? 0 : 1;
+    TestChunksAndCorruption();
+    TestXorRle();
+    TestLz4DeltaCodec();
+    RunRewind(std::size_t{1024} * 1024U, 14U, false);
+    RunRewind(10000U, 30U, true);
+    return g_failures == 0 ? 0 : 1;
+}
 }

@@ -7,6 +7,28 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Native *Breath of Fire III* overlay style (`[video] ui_style = "game" | "modern"`, default `game`,
+  `--ui-style`), drawing the pause menu, settings, save states, Memory Cards, boosters, radial, and
+  console with the disc's own window frames, stone tiles, 8×12 pixel font, cursor, icons, and lazily
+  decoded menu SFX.
+
+- Unified CLI switches generated from the settings and option tables (`--help`, `--help-all`,
+  `-V`/`--version`, `--set KEY=VALUE`, `--fullscreen`, `--windowed`, `--save-export`,
+  `--save-import`, inline `--flag=value` syntax, and nearest-match typo suggestions).
+
+- Per-channel and per-severity logging (`error`, `warn`, `info`, `debug`, `trace`, `off`),
+  structured ring buffer, `--log-channel` filtering, size-capped `.previous.log` rotation beside the
+  binary, and zero-evaluation-cost disabled log macros.
+
+- Quality-of-life feature modules: battle-only fast-forward (`gameplay.battle_fast_forward`), logo
+  skip (`gameplay.skip_logo`), area-change auto-save (`gameplay.auto_save_area`), and radial cheat
+  action IDs (`cheats.*`).
+
+- Link-time optimization (`BOF3_LTO=ON`) enabled for `linux-x64-release`.
+
+- Self-contained release packaging with generated third-party notices (`tools/notices.py`, including
+  `stb`), concise player quick-start `README.md`, and `tools/verify-release.sh`.
+
 - Input router with SDL gamepad hot-plug, rebindable keyboard (`[input.keys]`) and gamepad
   (`[input.pad]`) mappings from one registry, left-stick 8-way directions with `left_deadzone` and
   `left_diagonal` settings, right-stick L1/R1 camera turn, analog triggers as L2/R2, and chord
@@ -31,8 +53,6 @@ All user-visible changes to the port. The format follows
 
 - `--internal-res N` for the internal resolution.
 
-- A Windows x86 build, cross-built in CI with MinGW-w64.
-
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
   hang watchdog ([docs/observe.md](docs/observe.md)).
 
@@ -51,6 +71,8 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- A save written with `--save-import` loads in the game; it was listed on the card but the game said
+  "Can't open file!".
 - Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches
   the speakers (the SPU's CD volume and enable were never set).
 - A new game reaches the first field map under random input (the Dauna Mine); the area setup, the

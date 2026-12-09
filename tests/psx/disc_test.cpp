@@ -1,7 +1,9 @@
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 
+#include "../test_util.h"
+
+#include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -9,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,9 +19,11 @@
 
 namespace psx::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {
@@ -27,8 +32,6 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-namespace
-{
 namespace fs = std::filesystem;
 
 constexpr std::uint32_t kCnfLba = 20;
@@ -42,10 +45,7 @@ const std::string kCnf = "BOOT = cdrom:\\SLUS_004.22;1\n";
 
 fs::path TempFolder(const char* name)
 {
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path folder =
-        fs::temp_directory_path() / (std::string(name) + "-" + std::to_string(stamp));
-    fs::remove_all(folder);
+    const fs::path folder = test_util::MakeTempDir(name);
     fs::create_directories(folder / "BIN");
     return folder;
 }
@@ -160,22 +160,17 @@ void CheckCueImage()
     }
     CHECK(disc->ReadFile("system.cnf") == Bytes(kCnf));
     CHECK(!disc->Find("BIN/A.STR"));
-    const DiscCacheStats after_first = disc->CacheStats();
-    CHECK(after_first.misses > 0U);
-    CHECK(after_first.hits > 0U);
-    CHECK(after_first.HitRatePct() > 0.0);
 
-    // Re-reading sequential sectors from LBA 0..7 should hit read-ahead cache after 1 miss.
     std::array<std::uint8_t, kRawSectorSize> raw{};
-    const std::uint64_t hits_before = disc->CacheStats().hits;
-    const std::uint64_t misses_before = disc->CacheStats().misses;
-    for (std::uint32_t lba = 0; lba < kSectorReadAheadCount; ++lba)
+    std::array<std::uint8_t, kRawSectorSize> scratch{};
+    for (std::uint32_t lba = 0U; lba < disc->TotalSectors(); ++lba)
     {
         CHECK(disc->ReadSector(lba, raw.data()));
+        const std::span<const std::uint8_t> view = disc->SectorView(lba, scratch);
+        CHECK(view.size() == kRawSectorSize);
+        CHECK(view.data() != scratch.data());
+        CHECK(std::equal(view.begin(), view.end(), raw.begin()));
     }
-    const DiscCacheStats after_seq = disc->CacheStats();
-    CHECK(after_seq.misses == misses_before + 1U);
-    CHECK(after_seq.hits == hits_before + (kSectorReadAheadCount - 1U));
 
     disc.reset();
     fs::remove_all(folder);
@@ -245,8 +240,6 @@ void CheckCustomBootExe()
     fs::remove_all(root);
 }
 
-}
-
 void TestDiscSources()
 {
     CheckTree(true);
@@ -255,16 +248,17 @@ void TestDiscSources()
     CheckCueImage();
     CheckBindSlotLbasBounds();
 }
+} // namespace
 
-}
-
-int main()
+int RunDiscTest()
 {
-    psx::test::TestDiscSources();
-    if (psx::test::g_failures != 0)
+    TestDiscSources();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("disc tests: all passed\n");
     return 0;
 }
+
+} // namespace psx::test

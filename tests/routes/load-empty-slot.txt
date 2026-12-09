@@ -1,0 +1,35 @@
+# Title screen -> Continue (Load Game) with a 1-save memory card: draws the slot screen over the empty
+# slots (SAVE_DrawSlot on NULL slots), then loads slot 1 through the save-image checksum into the field.
+include boot-to-title
+
+step "Title menu"
+wait vblanks 968
+hold start for 12
+wait vblanks 388
+hold cross for 12
+wait vblanks 588
+hold start for 12
+wait image emi/etc/start/08 timeout 600
+wait vblanks 90
+
+step "Select Continue and open empty memory card"
+hold right for 12
+wait vblanks 30
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 120
+shot load_empty_slot
+
+step "Load the save in slot 1 into the field"
+hold cross for 12
+wait vblanks 120
+shot load_file_list
+hold cross for 12
+wait vblanks 120
+hold cross for 12
+wait image emi/world00/area000/13 timeout 900
+wait vblanks 300
+shot loaded_field
+expect image emi/world00/area000/13 loaded
+expect no crash

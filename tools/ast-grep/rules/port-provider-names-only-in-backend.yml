@@ -1,0 +1,11 @@
+id: port-provider-names-only-in-backend
+language: cpp
+severity: error
+message: Provider symbol named outside the backend seam; use the PsxBackend_* name from psx/psyq/_backend.h.
+ignores:
+  - "src/psx/psyq/_backend.h"
+  - "src/psx/psyz_renames.h"
+  - "src/psx/snd/**"
+rule:
+  kind: identifier
+  regex: '^(Psyz_|psyz_)'

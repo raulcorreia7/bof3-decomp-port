@@ -1,11 +1,15 @@
 #pragma once
 
+#include "psx/pad_bits.h"
+
+#include "core/clock.h"
 #include "core/strings.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,38 +79,9 @@ enum class InputAction : std::size_t
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
 
-enum class PadToken : std::uint8_t
-{
-    None = 0,
-    South,
-    East,
-    West,
-    North,
-    DpadUp,
-    DpadDown,
-    DpadLeft,
-    DpadRight,
-    LeftShoulder,
-    RightShoulder,
-    LeftTrigger,
-    RightTrigger,
-    LeftStick,
-    RightStick,
-    Start,
-    Back,
-    Guide,
-    LeftStickUp,
-    LeftStickDown,
-    LeftStickLeft,
-    LeftStickRight,
-    RightStickUp,
-    RightStickDown,
-    RightStickLeft,
-    RightStickRight,
-    Count,
-};
-
-constexpr std::size_t kPadTokenCount = static_cast<std::size_t>(PadToken::Count);
+using psx::kPadTokenCount;
+using psx::PadDeviceState;
+using psx::PadToken;
 
 inline constexpr float kDefaultLeftDeadzone = 0.25F;
 inline constexpr float kDefaultLeftDiagonal = 0.35F;
@@ -139,6 +114,12 @@ struct ActionSpec
     bool is_pad_button = false;
 };
 
+struct PadChipSpec
+{
+    std::uint16_t bit = 0;
+    std::string_view label;
+};
+
 struct StickConfig
 {
     float left_deadzone = kDefaultLeftDeadzone;
@@ -154,17 +135,6 @@ struct Keybindings
     std::array<std::vector<std::string>, kInputActionCount> keys;
     std::array<std::vector<std::string>, kInputActionCount> pad;
     StickConfig sticks;
-};
-
-struct PadDeviceState
-{
-    std::array<bool, kPadTokenCount> buttons{};
-    float left_x = 0.0F;
-    float left_y = 0.0F;
-    float right_x = 0.0F;
-    float right_y = 0.0F;
-    float left_trigger = 0.0F;
-    float right_trigger = 0.0F;
 };
 
 enum class InputLayer : std::uint8_t
@@ -260,11 +230,8 @@ private:
     std::uint32_t m_prev_shell = 0;
 };
 
-enum class RouteClock : std::uint8_t
-{
-    VSync,
-    Frames,
-};
+using core::ParseVBlankAnchor;
+using core::VBlankAnchor;
 
 struct RoutePress
 {
@@ -273,13 +240,57 @@ struct RoutePress
     std::int64_t until = 0;
 };
 
-struct InputScript
+enum class RouteOp : std::uint8_t
 {
-    RouteClock clock = RouteClock::VSync;
-    std::vector<RoutePress> presses;
+    Press,
+    Release,
+    Hold,
+    Every,
+    WaitVBlanks,
+    WaitAt,
+    WaitEvent,
+    Walk,
 };
 
+struct RouteStatement
+{
+    RouteOp op = RouteOp::Press;
+    std::uint16_t mask = 0;
+    std::int64_t amount = 0;
+    std::int64_t period = 0;
+    std::int64_t timeout = 0;
+    std::size_t event = 0;
+    std::size_t line = 0;
+    std::size_t step = 0;
+};
+
+struct WalkNavState
+{
+    std::size_t active_line = 0;
+    std::int64_t last_check_vblank = -1;
+    std::int64_t nudge_until_vblank = -1;
+    std::int32_t last_x = 0;
+    std::int32_t last_y = 0;
+    int probe_index = 0;
+};
+
+struct InputScript
+{
+    std::vector<RouteStatement> statements;
+    std::vector<std::string> events;
+    std::vector<std::string> steps{std::string()};
+    mutable WalkNavState walk{};
+    mutable bool failed = false;
+};
+
+inline constexpr std::int64_t kTapVBlanks = 8;
+
+using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event, const void* user);
+using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
+
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
+
+[[nodiscard]] std::span<const PadChipSpec> PadInputChips();
 
 [[nodiscard]] std::span<const InputSettingSpec> InputSettingsRegistry();
 
@@ -305,7 +316,9 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
 
-[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame,
-                                              std::int64_t vsync);
+[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
+                                              EventVBlankFn event_vblank,
+                                              const void* event_user = nullptr,
+                                              PartyPosFn party_pos = nullptr);
 
 }

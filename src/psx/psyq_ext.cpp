@@ -1,11 +1,17 @@
 #include "psx/psyq_ext.h"
 
+#include "psx/backend.h"
+#include "psx/psyq/_backend.h"
 #include "psx/psyq/libgte.h"
+#include "psx/vsync.h"
 
 #include "core/log.h"
 
 #include <array>
+#include <cstdarg>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <format>
 #include <span>
 #include <string>
@@ -20,10 +26,12 @@ extern "C"
     void SetAutoVol(short voice);
     extern void (*_autovol)(short voice);
     extern char _svm_auto_kof_mode;
-    void Psyz_GteLdv0(void* v);
-    void Psyz_GteRtv0(void);
-    void Psyz_GteStsv(void* out);
-    void Psyz_GteStlvnl(void* out);
+    void PsxBackend_GteLdv0(void* v);
+    void PsxBackend_GteRtv0(void);
+    void PsxBackend_GteStsv(void* out);
+    void PsxBackend_GteStlvnl(void* out);
+    std::intptr_t VSyncCallbacks(int ch, void (*f)());
+    long GetVideoMode(void);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -79,6 +87,27 @@ void ReportStubs()
     core::Log::Warn("game", "{} unimplemented SDK functions were called: {}", s_stub_count, calls);
 }
 
+bool IsPalVideoMode()
+{
+    return GetVideoMode() != 0;
+}
+
+void SetPadBuffer(int port, std::span<const char> buffer)
+{
+    static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));
+    PsxBackend_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
+}
+
+void SetVSyncHook(void (*callback)())
+{
+    PsxBackend_SetVSyncCb(callback);
+}
+
+void SetVSyncChannelCallback(int channel, void (*callback)())
+{
+    VSyncCallbacks(channel, callback);
+}
+
 }
 
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
@@ -97,15 +126,60 @@ extern "C"
 
     void SetInitPadFlag(void) {}
 
+    int PsxBackend_QuitRequested(void)
+    {
+        return 0;
+    }
+
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 5, 6)))
+#endif
+    // NOLINTNEXTLINE(cert-dcl50-cpp)
+    void
+    PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
+                   const char* fmt, ...)
+    {
+        core::LogLevel mapped = core::LogLevel::Error;
+        if (level == 0U)
+        {
+            mapped = core::LogLevel::Debug;
+        }
+        else if (level == 1U)
+        {
+            mapped = core::LogLevel::Info;
+        }
+        else if (level == 2U)
+        {
+            mapped = core::LogLevel::Warn;
+        }
+        if (mapped > core::Log::GetLevel())
+        {
+            return;
+        }
+        constexpr std::size_t kLogBufSize = 1024U;
+        std::array<char, kLogBufSize> buf{};
+        va_list args;
+        va_start(args, fmt);
+        const int n = std::vsnprintf(buf.data(), buf.size(), fmt, args);
+        va_end(args);
+        if (n < 0)
+        {
+            buf[0] = '\0';
+        }
+        const char* safe_file = file != nullptr ? file : "";
+        const char* safe_func = func != nullptr ? func : "";
+        core::Log::Print(mapped, "psyz", "[{}:{}][{}] {}", safe_file, line, safe_func, buf.data());
+    }
+
     MATRIX* MulMatrix2(MATRIX* m0, MATRIX* m1)
     {
         SetRotMatrix(m0);
         for (int j = 0; j < kMatrixDim; ++j)
         {
             SVECTOR column = {m1->m[0][j], m1->m[1][j], m1->m[2][j], 0};
-            Psyz_GteLdv0(&column);
-            Psyz_GteRtv0();
-            Psyz_GteStsv(&column);
+            PsxBackend_GteLdv0(&column);
+            PsxBackend_GteRtv0();
+            PsxBackend_GteStsv(&column);
             m1->m[0][j] = column.vx;
             m1->m[1][j] = column.vy;
             m1->m[2][j] = column.vz;
@@ -116,26 +190,26 @@ extern "C"
     VECTOR* ApplyMatrix(MATRIX* m, SVECTOR* v0, VECTOR* v1)
     {
         SetRotMatrix(m);
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStlvnl(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStlvnl(v1);
         return v1;
     }
 
     VECTOR* ApplyRotMatrix(SVECTOR* v0, VECTOR* v1)
     {
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStlvnl(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStlvnl(v1);
         return v1;
     }
 
     SVECTOR* ApplyMatrixSV(MATRIX* m, SVECTOR* v0, SVECTOR* v1)
     {
         SetRotMatrix(m);
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStsv(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStsv(v1);
         return v1;
     }
 

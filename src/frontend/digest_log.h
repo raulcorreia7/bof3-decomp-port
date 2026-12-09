@@ -1,0 +1,71 @@
+#pragma once
+
+#include "core/hash.h"
+#include "core/raii.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace frontend
+{
+
+struct VBlankDigests
+{
+    std::uint64_t vblank = 0;
+    std::uint64_t ram = 0;
+    std::uint64_t scratchpad = 0;
+    std::uint64_t vram = 0;
+    std::uint64_t spu_ram = 0;
+    std::uint64_t audio_pcm = 0;
+};
+
+[[nodiscard]] inline VBlankDigests
+ComputeVBlankDigests(std::uint64_t vblank, std::span<const std::uint8_t> ram,
+                     std::span<const std::uint8_t> scratchpad, std::span<const std::uint8_t> vram,
+                     std::span<const std::uint8_t> spu_ram,
+                     std::span<const std::int16_t> audio_pcm) noexcept
+{
+    const auto hash_or_zero = [](std::span<const std::uint8_t> data) noexcept -> std::uint64_t
+    { return data.empty() ? 0ULL : core::Fnv1a64(data); };
+    return VBlankDigests{
+        .vblank = vblank,
+        .ram = hash_or_zero(ram),
+        .scratchpad = hash_or_zero(scratchpad),
+        .vram = hash_or_zero(vram),
+        .spu_ram = hash_or_zero(spu_ram),
+        .audio_pcm = core::Fnv1a64Le16(audio_pcm),
+    };
+}
+
+[[nodiscard]] inline std::string FormatDigestLine(const VBlankDigests& digests)
+{
+    return std::format("{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\n", digests.vblank,
+                       digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
+                       digests.audio_pcm);
+}
+
+class DigestLogger
+{
+public:
+    DigestLogger() = default;
+    ~DigestLogger();
+
+    DigestLogger(const DigestLogger&) = delete;
+    DigestLogger& operator=(const DigestLogger&) = delete;
+
+    bool Open(const std::filesystem::path& file);
+    void RecordVBlank(std::uint64_t vblank, std::span<const std::int16_t> audio_pcm = {});
+    void Close();
+
+    [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_log); }
+
+private:
+    core::UniqueFile m_log;
+    std::vector<std::uint8_t> m_vram_buf;
+};
+
+} // namespace frontend

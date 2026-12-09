@@ -1,0 +1,3 @@
+# New game route with the sound output checked for silence.
+include new-game
+digest audio

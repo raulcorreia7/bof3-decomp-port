@@ -34,8 +34,8 @@ constexpr std::uint32_t kThreadIdBase = 0xFF000000U;
 constexpr std::int32_t kInvalidThreadId = -1;
 constexpr std::uint32_t kThreadIndexMask = 0xFFFFU;
 constexpr int kMaxThreads = 8;
-constexpr std::size_t kStackSize = std::size_t{512U} * 1024U;
-constexpr std::size_t kMainStackSize = std::size_t{8U} * 1024U * 1024U;
+constexpr std::size_t kStackSize = std::size_t{128U} * 1024U;
+constexpr std::size_t kMainStackSize = std::size_t{1024U} * 1024U;
 
 using ThreadEntryFn = std::int32_t (*)();
 
@@ -274,6 +274,15 @@ void YieldAtVSync()
 {
     s_kernel.at_vsync = true;
     YieldCurrentFiber();
+}
+
+bool IsInGameFiber() noexcept
+{
+#if PSX_KERNEL_USE_UCONTEXT
+    return s_kernel.active_fiber != nullptr;
+#else
+    return mco_running() != nullptr;
+#endif
 }
 
 int ActiveThreadIndex()

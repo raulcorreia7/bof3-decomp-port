@@ -1,5 +1,6 @@
 //! `digest`: runs a PS1 disc in `psx-machine` and writes per-VBlank 64-bit FNV-1a state digests
-//! (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as tab-separated lines matching `bof3 --digest-log`.
+//! (RAM, scratchpad, VRAM, SPU RAM, audio PCM) and the display-enable bit as tab-separated lines
+//! matching `bof3 --digest-log`.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -48,6 +49,43 @@ fn parse_press(spec: &str) -> Result<(u16, u64, u64), String> {
     Ok((mask, from, until))
 }
 
+const BUTTONS: [(&str, u16); 16] = [
+    ("select", 0x0001),
+    ("l3", 0x0002),
+    ("r3", 0x0004),
+    ("start", 0x0008),
+    ("up", 0x0010),
+    ("right", 0x0020),
+    ("down", 0x0040),
+    ("left", 0x0080),
+    ("l2", 0x0100),
+    ("r2", 0x0200),
+    ("l1", 0x0400),
+    ("r1", 0x0800),
+    ("triangle", 0x1000),
+    ("circle", 0x2000),
+    ("cross", 0x4000),
+    ("square", 0x8000),
+];
+
+fn parse_hold(line: &str) -> Result<(u16, u64, u64), String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_at, from, _hold, buttons @ .., _for, len] = words.as_slice() else {
+        return Err(format!("expected \"at N hold BUTTONS for N\": {line}"));
+    };
+    let mut mask = 0;
+    for name in buttons {
+        mask |= BUTTONS
+            .iter()
+            .find(|(button, _)| button == name)
+            .ok_or_else(|| format!("unknown button {name}"))?
+            .1;
+    }
+    let from = from.parse::<u64>().map_err(|e| format!("bad frame {from}: {e}"))?;
+    let len = len.parse::<u64>().map_err(|e| format!("bad length {len}: {e}"))?;
+    Ok((mask, from, from + len))
+}
+
 struct Config {
     disc: String,
     frames: u64,
@@ -86,9 +124,9 @@ fn parse_args() -> Result<Config, String> {
                 let text = std::fs::read_to_string(&args[i + 1])
                     .map_err(|e| format!("cannot read input script: {e}"))?;
                 for line in text.lines() {
-                    let code = line.split('#').next().unwrap_or("");
-                    for word in code.split_whitespace() {
-                        presses.push(parse_press(word)?);
+                    let code = line.split('#').next().unwrap_or("").trim();
+                    if !code.is_empty() {
+                        presses.push(parse_hold(code)?);
                     }
                 }
                 i += 2;
@@ -120,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         machine.load_memcard(0, mcr)?;
     }
     let mut out = BufWriter::new(File::create(&cfg.out_path)?);
-    writeln!(out, "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm")?;
+    writeln!(out, "vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay")?;
 
     while machine.frame() < cfg.frames {
         let frame = machine.frame();
@@ -141,13 +179,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pcm_hash = fnv1a_64_i16_le(machine.last_vblank_pcm());
         writeln!(
             out,
-            "{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}",
+            "{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{}",
             machine.frame(),
             ram_hash,
             sp_hash,
             vram_hash,
             spu_hash,
-            pcm_hash
+            pcm_hash,
+            u8::from(machine.bus().gpu.status() & (1 << 23) == 0)
         )?;
     }
     out.flush()?;

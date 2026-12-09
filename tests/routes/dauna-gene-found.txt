@@ -1,0 +1,61 @@
+# Regression for crash-SIGSEGV-f1158-v2200: logo R2 hold and name-entry d-pad inputs into Dauna Mine do not fault.
+step "Boot with R2 on logo"
+wait image exe/slus_004_22
+wait vblanks 25
+hold start for 7
+wait vblanks 71
+hold start for 10
+wait vblanks 26
+hold r2 for 20
+
+step "Title and New Game"
+wait image emi/etc/game/01 timeout 658
+wait vblanks 650
+hold start for 10
+wait vblanks 38
+hold cross for 12
+wait vblanks 36
+hold start for 10
+wait vblanks 23
+hold start for 9
+
+step "Name entry d-pad navigation"
+wait image emi/etc/start/09 timeout 600
+wait vblanks 95
+hold cross for 11
+wait vblanks 64
+hold left for 6
+wait vblanks 10
+hold up for 6
+wait vblanks 7
+hold cross for 9
+wait vblanks 135
+hold left for 14
+hold up left for 3
+wait vblanks 60
+hold up for 10
+wait vblanks 32
+hold up for 6
+wait vblanks 4
+hold up for 6
+wait vblanks 3
+hold up for 5
+wait vblanks 4
+tap up
+wait vblanks 1
+hold up for 9
+wait vblanks 15
+hold up for 9
+wait vblanks 37
+hold up for 7
+wait vblanks 10
+hold down for 6
+wait vblanks 17
+hold cross for 9
+
+step "Dauna Mine intro"
+wait image emi/world00/area024/14 timeout 600
+wait vblanks 200
+shot dauna_intro
+expect image emi/world00/area024/14 loaded
+expect no crash

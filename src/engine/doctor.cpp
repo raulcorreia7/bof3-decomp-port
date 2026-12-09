@@ -1,12 +1,14 @@
 #include "engine/doctor.h"
 
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/memcard.h"
 
-#include "core/platform.h"
-#include "engine/game.h"
+#include "engine/build_info.h"
+#include "engine/crash.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "machine/game.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_init.h>
@@ -50,15 +52,6 @@ const char* ArchName()
 #endif
 }
 
-const char* BuildTypeName()
-{
-#if defined(NDEBUG)
-    return "Release";
-#else
-    return "Debug";
-#endif
-}
-
 std::string ProbeGpuDrivers()
 {
     const int count = SDL_GetNumGPUDrivers();
@@ -99,7 +92,7 @@ std::string ProbeAudioDevice()
 }
 
 void PrintDiscStatus(const Options& options, const Settings& settings,
-                     const std::filesystem::path& exe_dir, const Game& game)
+                     const std::filesystem::path& exe_dir, const machine::Game& game)
 {
     std::error_code cwd_ec;
     const auto candidates =
@@ -110,30 +103,29 @@ void PrintDiscStatus(const Options& options, const Settings& settings,
         std::printf("Disc:          not found (pass --disc <path> to verify)\n");
         return;
     }
-    const auto sys = disc->ReadFile("SYSTEM.CNF");
-    const auto serial =
-        sys ? SerialInSystemCnf({reinterpret_cast<const char*>(sys->data()), sys->size()})
-            : std::nullopt;
-    const bool ok = (serial == game.serial) && disc->Find(game.boot_exe).has_value();
+    const psx::DiscVerifyResult res = psx::VerifyDisc(*disc, game.serial, game.boot_exe);
     std::printf("Disc:          %s [%s, serial %s]\n", disc->Describe().c_str(),
-                ok ? "OK" : "MISMATCH", serial ? serial->c_str() : "unknown");
+                res.ok ? "OK" : "MISMATCH",
+                res.found_serial ? res.found_serial->c_str() : "unknown");
 }
 
-std::filesystem::path ResolveConfigPath(const Options& options,
-                                        const std::filesystem::path& settings_dir,
-                                        std::string_view config_name)
+std::filesystem::path ResolveDoctorCrashDir(const Options& options,
+                                            const std::filesystem::path& settings_dir)
 {
-    if (!options.config.empty())
+    if (!options.crash_dir.empty())
     {
-        return options.config;
+        return options.crash_dir;
     }
-    return settings_dir.empty() ? std::filesystem::path{}
-                                : settings_dir / std::format("{}.toml", config_name);
+    if (!settings_dir.empty())
+    {
+        return settings_dir / "crashes";
+    }
+    return {"crashes"};
 }
 
 } // namespace
 
-int RunDoctor(const Options& options, const Game& game)
+int RunDoctor(const Options& options, const machine::Game& game)
 {
     const std::filesystem::path exe_dir = ExecutableDir();
     const bool portable = IsPortableMode();
@@ -142,10 +134,18 @@ int RunDoctor(const Options& options, const Game& game)
         ResolveConfigPath(options, settings_dir, game.config_name);
     const Settings settings = ReadSettings(config_path);
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
+    const BuildInfo& build = GetBuildInfo();
+    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
                 static_cast<int>(game.serial.size()), game.serial.data());
-    std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), BuildTypeName());
+    std::printf("Build:         commit %s (%s, %s)\n", build.git_commit, build.build_type,
+                build.compiler);
+    if (!bin_info.build_id.empty())
+    {
+        std::printf("Build ID:      %s\n", bin_info.build_id.c_str());
+    }
+    std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), build.build_type);
     std::printf("SDL3 GPU:      %s\n", ProbeGpuDrivers().c_str());
     std::printf("Audio:         %s\n", ProbeAudioDevice().c_str());
     std::printf("Portable mode: %s\n", portable ? "enabled (portable.txt)" : "disabled");
@@ -154,6 +154,17 @@ int RunDoctor(const Options& options, const Game& game)
     std::printf("Save dir:      %s\n",
                 save_dir.empty() ? "(in-memory)" : save_dir.string().c_str());
     PrintDiscStatus(options, settings, exe_dir, game);
+    const std::filesystem::path crash_dir = ResolveDoctorCrashDir(options, settings_dir);
+    if (!bin_info.build_id.empty())
+    {
+        const std::size_t decoded = SymbolizePendingCrashBundles(
+            crash_dir, bin_info.build_id, std::filesystem::path(bin_info.executable_path));
+        if (decoded > 0U)
+        {
+            std::printf("Crash bundles: decoded %zu pending bundle(s) in %s\n", decoded,
+                        crash_dir.string().c_str());
+        }
+    }
     return 0;
 }
 

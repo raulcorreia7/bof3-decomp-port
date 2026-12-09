@@ -41,6 +41,7 @@ struct Console
     MemoryArenas arenas{};
 };
 
+[[nodiscard]] bool HasActiveConsole() noexcept;
 [[nodiscard]] Console* ActiveConsole();
 Console* SetActiveConsole(Console* console) noexcept;
 

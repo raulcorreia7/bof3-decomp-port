@@ -9,14 +9,13 @@ target_include_directories(
 set(_psx_sources
     address_space.cpp
     arena.cpp
-    audio_resampler.cpp
+    resampler.cpp
     cd.cpp
     cd_xa.cpp
     console.cpp
-    cue_image.cpp
-    disc_path.cpp
-    disc_source.cpp
-    extracted_tree.cpp
+    disc.cpp
+    disc_cue.cpp
+    disc_tree.cpp
     memcard.cpp
     snapshot.cpp
     spu.cpp
@@ -25,11 +24,11 @@ set(_psx_sources
 set(_psx_headers
     address_space.h
     arena.h
-    audio_resampler.h
+    resampler.h
     cd.h
     cd_xa.h
     console.h
-    disc_source.h
+    disc.h
     memcard.h
     pad_bits.h
     snapshot.h
@@ -40,15 +39,10 @@ set(_psx_headers
 if(BOF3_HAS_SDL)
     list(
         APPEND _psx_sources
-        audio_stream.cpp
+        audio.cpp
         events.cpp
         gpu.cpp
         gpu_primitives.cpp
-        gpu_sdl3_device.cpp
-        gpu_sdl3_draw.cpp
-        gpu_sdl3_present.cpp
-        gpu_sdl3_vram.cpp
-        host_platform.cpp
         kernel.cpp
         movie.cpp
         psyq_ext.cpp
@@ -57,7 +51,6 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_headers
         audio.h
-        host_platform.h
         kernel.h
         movie.h
         psyq_ext.h
@@ -76,14 +69,13 @@ target_sources(
 target_link_libraries(
     bof3_psx
     PUBLIC bof3_core
-    PRIVATE bof3_warnings bof3_lz4
+    PRIVATE bof3_warnings
 )
 if(BOF3_HAS_SDL)
     target_link_libraries(
         bof3_psx
         PRIVATE
             bof3_psx_backend_headers
-            SDL3::SDL3-static
             bof3_minicoro
     )
 endif()

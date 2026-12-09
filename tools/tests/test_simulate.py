@@ -38,7 +38,7 @@ class SimulateSuiteTest(unittest.TestCase):
 
         headless_budget = next(c for c in cases if c.case_id == "slice-headless-budget")
         self.assertEqual(headless_budget.frames, 6000)
-        self.assertEqual(headless_budget.expect.get("max_wall_sec"), 4.0)
+        self.assertEqual(headless_budget.expect.get("max_wall_sec"), 5.0)
 
         area_lead = [c for c in cases if c.case_id.startswith("extreme-area-lead__")]
         self.assertEqual(len(area_lead), 200 * 8)

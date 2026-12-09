@@ -417,16 +417,20 @@ bool WriteSymbolizedBacktrace(const std::filesystem::path& bt_path, std::string 
 bool CanAutoSymbolizePending(const std::filesystem::path& bt_path,
                              std::string_view expected_build_id)
 {
-    std::ifstream in(bt_path, std::ios::binary);
-    if (!in.is_open())
+    const std::optional<std::vector<std::uint8_t>> bytes = core::ReadFileBytes(bt_path);
+    if (!bytes)
     {
         return false;
     }
-    std::string line;
+    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     bool build_id_matches = false;
-    while (std::getline(in, line))
+    std::size_t pos = 0U;
+    while (pos < text.size())
     {
-        const std::string_view sv = TrimLineEnd(line);
+        const std::size_t nl = text.find('\n', pos);
+        const std::size_t end = (nl == std::string_view::npos) ? text.size() : nl;
+        const std::string_view sv = TrimLineEnd(text.substr(pos, end - pos));
+        pos = end + 1U;
         if (sv == "Symbols:")
         {
             return false;

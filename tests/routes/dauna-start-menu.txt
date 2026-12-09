@@ -1,0 +1,56 @@
+# Regression for crash-SIGSEGV-f3021-v5997: idle name entry into Dauna Mine and opening the field menu with Start does not fault.
+step "Boot"
+wait image exe/slus_004_22
+wait vblanks 32
+hold start for 5
+
+step "Title and New Game"
+wait image emi/etc/game/01 timeout 658
+wait vblanks 565
+hold cross for 11
+wait vblanks 20
+hold circle for 3
+tap circle cross
+hold up circle cross for 3
+hold up cross for 2
+hold up cross square for 2
+hold up square for 4
+wait vblanks 3
+hold start for 11
+wait vblanks 82
+hold cross for 12
+wait vblanks 11
+hold start for 11
+wait vblanks 7
+hold start for 9
+
+step "Name entry after long idle"
+wait image emi/etc/start/09 timeout 600
+wait vblanks 1892
+hold cross for 10
+wait vblanks 1136
+hold left for 3
+hold down left for 3
+wait vblanks 30
+hold down for 6
+wait vblanks 7
+hold down for 5
+wait vblanks 3
+hold down for 5
+wait vblanks 4
+hold down for 6
+wait vblanks 3
+hold down for 9
+wait vblanks 752
+tap cross
+wait vblanks 87
+hold cross for 7
+
+step "Dauna Mine start menu"
+wait image emi/world00/area024/14 timeout 600
+wait vblanks 554
+hold start for 12
+wait vblanks 30
+shot dauna_start_menu
+expect image emi/world00/area024/14 loaded
+expect no crash

@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import route as routes
+import route_legacy
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1185,7 +1186,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--suite",
         default="frontier",
-        help="Comma-separated suite tags (frontier,slice,video,soak,extreme,all)",
+        help="Comma-separated suite tags (frontier,slice,regress,video,soak,extreme,all)",
     )
     p.add_argument(
         "--case", action="append", default=None, help="Specific case ID or glob (repeatable)"
@@ -1248,32 +1249,159 @@ def result_line(res: CaseResult) -> str:
     return f"{head}\n    {res.error}" if res.error else head
 
 
+def _parse_bundle_metadata(backtrace_path: Path) -> tuple[int, bool]:
+    if not backtrace_path.is_file():
+        return 0, False
+    vsync = 0
+    fast_cd = False
+    for line in backtrace_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("vsync:"):
+            tail = line.split(":", 1)[1].strip()
+            if tail.isdigit():
+                vsync = int(tail)
+        elif line.startswith("fast_cd_load:"):
+            fast_cd = line.split(":", 1)[1].strip().lower() == "true"
+    return vsync, fast_cd
+
+
+def _resolve_bundle(target: Path) -> tuple[Path, Path | None, int, bool]:
+    bundle_dir = target if target.is_dir() else target.parent
+    input_file = target / "input.txt" if target.is_dir() else target
+    if not input_file.is_file():
+        raise FileNotFoundError(f"recording not found: {input_file}")
+    snap = bundle_dir / "snapshot.bin"
+    bt_vsync, fast_cd = _parse_bundle_metadata(bundle_dir / "backtrace.txt")
+    return input_file, (snap if snap.is_file() else None), bt_vsync, fast_cd
+
+
+def _run_bundle(
+    at_text: str,
+    *,
+    binary: Path,
+    disc: Path,
+    work: Path,
+    frames: int,
+    snapshot: Path | None,
+    game_args: list[str],
+) -> tuple[subprocess.CompletedProcess[str], Path, str, str]:
+    obs_dir = work / "obs"
+    obs_dir.mkdir(parents=True, exist_ok=True)
+    input_path = work / "input.txt"
+    input_path.write_text(at_text, encoding="utf-8")
+    report = work / "report.json"
+    cmd = [str(binary), "--disc", str(disc), "--vanilla", *game_args]
+    if snapshot is not None:
+        cmd.extend(["--load-snapshot", str(snapshot)])
+    cmd += [
+        "--headless",
+        "--mute-audio",
+        "--frames",
+        str(frames),
+        "--input",
+        str(input_path),
+        "--out",
+        str(obs_dir),
+        "--report",
+        str(report),
+        "--crash-dir",
+        str(work / "crashes"),
+    ]
+    env = build_isolated_env(work, watch=False)
+    replay = format_replay_cmd(cmd, work / "xdg", watch=False)
+    proc = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    game_log = obs_dir / "log.txt"
+    if game_log.is_file():
+        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
+    (work / "run.log").write_text(combined, encoding="utf-8")
+    return proc, report, combined, replay
+
+
 def route_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="simulate.py route")
-    parser.add_argument("action", choices=("explain",))
-    parser.add_argument("file", type=Path, help="a recording such as a crash bundle input.txt")
+    parser.add_argument("action", choices=("explain", "replay"))
+    parser.add_argument("file", type=Path, help="a crash bundle directory or recording input.txt")
     parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
     parser.add_argument("--disc", type=Path, default=None)
     parser.add_argument("--report", type=Path, default=None, help="reuse a report.json of a replay")
+    parser.add_argument("--out", type=Path, default=None, help="output directory for route replay")
+    parser.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="start route replay from bundle snapshot.bin when present",
+    )
     parser.add_argument("game_args", nargs="*", help="extra game flags such as --fast-cd-load")
     args = parser.parse_args(argv)
-    text = args.file.read_text(encoding="utf-8")
+    try:
+        input_file, snap_path, bt_vsync, fast_cd = _resolve_bundle(args.file)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    at_text = route_legacy.to_at_script(input_file.read_text(encoding="utf-8"))
+    extra = list(args.game_args)
+    if fast_cd and "--fast-cd-load" not in extra:
+        extra.append("--fast-cd-load")
     report = args.report
     if report is None:
+        if not args.binary.is_file():
+            print(f"error: binary not found: {args.binary}", file=sys.stderr)
+            return 2
         disc = args.disc or auto_detect_disc(args.binary)
         if disc is None:
             print("error: replaying needs --disc or BOF3_DISC (or pass --report)", file=sys.stderr)
             return 2
-        last = max((s + n for _, s, n in routes.parse_recording(text)), default=0)
-        work = Path(tempfile.mkdtemp(prefix="bof3-explain-"))
-        report = work / "report.json"
-        cmd = [str(args.binary), "--disc", str(disc), "--vanilla", *args.game_args]
-        cmd += ["--headless", "--mute-audio", "--frames", str(last + 30), "--input", str(args.file)]
-        cmd += ["--out", str(work), "--report", str(report)]
-        subprocess.run(cmd, check=False, capture_output=True, env=build_isolated_env(work, False))
-    images = read_report(report).get("images", [])
-    print(routes.explain(text, [(i["vblank"], i["image"]) for i in images]), end="")
-    return 0
+        last = max(
+            [s + n for _, s, n in routes.parse_recording(at_text)]
+            + ([bt_vsync] if bt_vsync > 0 else []),
+            default=0,
+        )
+        work = (
+            args.out.resolve()
+            if args.out is not None
+            else Path(tempfile.mkdtemp(prefix=f"bof3-{args.action}-"))
+        )
+        work.mkdir(parents=True, exist_ok=True)
+        t0 = time.monotonic()
+        proc, report, combined, replay_cmd = _run_bundle(
+            at_text,
+            binary=args.binary.resolve(),
+            disc=disc.resolve(),
+            work=work,
+            frames=last + 60,
+            snapshot=snap_path if (args.action == "replay" and args.snapshot) else None,
+            game_args=extra,
+        )
+        elapsed = round(time.monotonic() - t0, 3)
+    else:
+        proc = None
+        combined = ""
+        replay_cmd = ""
+        work = report.parent
+        elapsed = 0.0
+
+    rep_data = read_report(report)
+    if args.action == "explain":
+        images = rep_data.get("images", [])
+        print(routes.explain(at_text, [(i["vblank"], i["image"]) for i in images]), end="")
+        return 0
+
+    crashes = sorted((work / "crashes").glob("crash-*")) if (work / "crashes").is_dir() else []
+    errors: list[str] = []
+    if proc is not None and proc.returncode != 0:
+        errors.append(f"exit code {proc.returncode}")
+    if any(marker in combined for marker in SANITIZER_MARKERS):
+        errors.append("sanitizer report printed")
+    if crashes:
+        errors.append(f"crash bundle {crashes[0]}")
+    if rep_data.get("status", 0) != 0:
+        errors.append(f"report status {rep_data.get('status')}: {rep_data.get('reason', '')}")
+    status = "PASS" if not errors else "FAIL"
+    print(f"[{status}] {args.file} ({elapsed:.2f}s) vblanks={rep_data.get('vblanks', '?')}")
+    for err in errors:
+        print(f"    {err}")
+    print(f"    log: {work / 'run.log'}")
+    print(f"    replay: {replay_cmd}")
+    return 0 if not errors else 1
 
 
 def main(argv: list[str] | None = None) -> int:

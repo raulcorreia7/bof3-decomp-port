@@ -48,9 +48,25 @@ def spans(text: str) -> list[route.Span]:
     return out
 
 
+def is_legacy(text: str) -> bool:
+    """Return True if any non-comment line uses MASK@FROM-UNTIL syntax."""
+    for raw in text.splitlines():
+        for word in route.split_words(raw):
+            return "@" in word
+    return False
+
+
+def to_at_script(text: str) -> str:
+    """Normalize a recording to 'at N hold ...' lines, converting legacy MASK@FROM-UNTIL."""
+    if not is_legacy(text):
+        return text
+    lines = route.emit(spans(text))
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
 def main(argv: list[str]) -> int:
     for name in argv:
-        print("\n".join(route.emit(spans(Path(name).read_text(encoding="utf-8")))))
+        print(to_at_script(Path(name).read_text(encoding="utf-8")), end="")
     return 0
 
 

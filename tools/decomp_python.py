@@ -3,9 +3,10 @@
 
 Usage: decomp_python.py --cache DIR SCRIPT [ARGS...]
 
-The decomp runs `native.py emit` on every configure. Its output depends only on the decomp
-checkout and the emitted image headers, so it is kept in DIR under a key of those inputs and
-copied into the requested output folder. Every other command runs unchanged.
+The decomp skips an unchanged `native.py emit` only within one output folder. Its output depends
+only on the decomp checkout and the emitted image headers, and `sources.tsv` names files relative
+to that folder, so it is kept in DIR under a key of those inputs and copied into the requested
+output folder of every build. Every other command runs unchanged.
 """
 
 from __future__ import annotations
@@ -51,11 +52,6 @@ def emit_key(root: Path, args: list[str], images: Path | None) -> str | None:
     return digest.hexdigest()
 
 
-def relocate(text: str, base: Path, target: Path) -> str:
-    rows = [line.split("\t", 1) for line in text.splitlines()]
-    return "".join(f"{target / Path(path).relative_to(base)}\t{rest}\n" for path, rest in rows)
-
-
 def produce(cache: Path, key: str, args: list[str]) -> Path | None:
     entry = cache / key
     if entry.is_dir():
@@ -67,10 +63,6 @@ def produce(cache: Path, key: str, args: list[str]) -> Path | None:
     if subprocess.run([sys.executable, *command]).returncode != 0:
         shutil.rmtree(staging, ignore_errors=True)
         return None
-    sources = staging / SOURCES
-    sources.write_text(
-        relocate(sources.read_text(encoding="utf-8"), staging, Path()), encoding="utf-8"
-    )
     try:
         staging.rename(entry)
     except OSError:
@@ -89,8 +81,6 @@ def install(entry: Path, out: Path) -> None:
             continue
         target = out / source.relative_to(entry)
         data = source.read_bytes()
-        if source == entry / SOURCES:
-            data = relocate(data.decode("utf-8"), Path(), out).encode("utf-8")
         if not target.is_file() or target.read_bytes() != data:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)

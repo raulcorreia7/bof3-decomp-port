@@ -40,8 +40,7 @@ if(BOF3_HAS_SDL)
         observe.cpp
         run.cpp
         spu_log.cpp
-        ui/backend_imgui.cpp
-        ui/backend_native.cpp
+        ui/backend.cpp
         ui/boot.cpp
         ui/canvas.cpp
         ui/console.cpp
@@ -89,7 +88,7 @@ set_source_files_properties(
             "BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
 )
 if(BOF3_HAS_SDL)
-    target_link_libraries(bof3_engine PUBLIC bof3_frontend PRIVATE SDL3::SDL3-static bof3_imgui bof3_stb)
+    target_link_libraries(bof3_engine PUBLIC bof3_frontend PRIVATE SDL3::SDL3-static bof3_stb)
 endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(

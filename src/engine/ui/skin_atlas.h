@@ -25,13 +25,13 @@ public:
     SkinAtlas& operator=(const SkinAtlas&) = delete;
 
     // Lazy load: decodes/reads cache only on first call when enabled; returns true if skin ready.
-    bool EnsureLoaded(IBackend* backend, psx::IDiscSource* disc, const IUiSkinProvider* provider,
+    bool EnsureLoaded(Backend* backend, psx::IDiscSource* disc, const IUiSkinProvider* provider,
                       const std::filesystem::path& cache_dir);
 
     // Load directly from an already-baked skin (used by tests without a real disc).
-    bool LoadFromBaked(IBackend* backend, const BakedUiSkin& baked);
+    bool LoadFromBaked(Backend* backend, const BakedUiSkin& baked);
 
-    void Release(IBackend* backend);
+    void Release(Backend* backend);
 
     [[nodiscard]] bool Loaded() const noexcept { return m_texture != kInvalidTexture; }
 

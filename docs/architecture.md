@@ -32,7 +32,7 @@ diagram in [README.md](../README.md#four-layer-architecture)).
   coroutine by exactly one VBlank. `Snapshot()` and `Restore()` serialize PS1 RAM, scratchpad, GPU,
   SPU, CD, and coroutine state for save states (`slot_1.b3s` to `slot_10.b3s`) and rewind (`F4`).
 - **Three-thread runtime budget.**
-  1. Main thread: window events, SDL3 GPU presentation, ImGui overlay, input routing, and the
+  1. Main thread: window events, SDL3 GPU presentation, native UI overlay, input routing, and the
      `FrameClock`-paced game coroutine.
   1. Audio callback thread: SDL3 pull callback reading from the lock-free SPU/XA ring buffer with
      Hermite resampling and configurable latency target (`25 ms`, `35 ms`, or `50 ms`).

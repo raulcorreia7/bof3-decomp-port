@@ -53,7 +53,6 @@ struct Options
     bool dev_mode = false;
     unsigned turbo = 0;
     int hud_mode = -1;
-    int ui_backend = -1;
     int ui_theme = -1;
     std::string ui_open;
     std::int64_t frames = 0;
@@ -101,7 +100,6 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    int ui_backend = 1;
     int ui_theme = 0;
 
     float volume = 1.0F;

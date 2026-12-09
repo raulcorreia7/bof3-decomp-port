@@ -214,7 +214,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     return true;
 }
 
-bool SkinAtlas::LoadFromBaked(IBackend* backend, const BakedUiSkin& baked)
+bool SkinAtlas::LoadFromBaked(Backend* backend, const BakedUiSkin& baked)
 {
     Release(backend);
     m_attempted = true;
@@ -236,7 +236,7 @@ bool SkinAtlas::LoadFromBaked(IBackend* backend, const BakedUiSkin& baked)
     return true;
 }
 
-bool SkinAtlas::EnsureLoaded(IBackend* backend, psx::IDiscSource* disc,
+bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
                              const IUiSkinProvider* provider,
                              const std::filesystem::path& cache_dir)
 {
@@ -275,7 +275,7 @@ bool SkinAtlas::EnsureLoaded(IBackend* backend, psx::IDiscSource* disc,
     return LoadFromBaked(backend, baked);
 }
 
-void SkinAtlas::Release(IBackend* backend)
+void SkinAtlas::Release(Backend* backend)
 {
     if (backend != nullptr && m_texture != kInvalidTexture)
     {

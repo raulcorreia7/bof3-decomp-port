@@ -243,11 +243,6 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_right", "Bottom Right", 3},
 }};
 
-constexpr std::array<ChoiceOption, 2> kUiBackendChoices = {{
-    {"imgui", "ImGui", 0},
-    {"native", "Native", 1},
-}};
-
 constexpr std::array<ChoiceOption, 2> kUiThemeChoices = {{
     {"game", "Game", 0},
     {"neutral", "Neutral", 1},
@@ -603,24 +598,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_bool = &SetBoolField<&Settings::debug_vram>,
     },
     {
-        .id = "video.ui_backend",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "ui_backend",
-        .cli_flag = "--ui-backend",
-        .cli_usage = "--ui-backend NAME",
-        .cli_group = "Developer",
-        .menu_page = SettingPage::Developer,
-        .menu_tier = SettingTier::Basic,
-        .label = "Overlay Backend",
-        .apply_mode = ApplyMode::Restart,
-        .help = "Overlay draw backend (imgui or native)",
-        .default_int = 1,
-        .choices = kUiBackendChoices,
-        .get_int = &GetIntField<&Settings::ui_backend>,
-        .set_int = &SetIntField<&Settings::ui_backend>,
-    },
-    {
         .id = "video.ui_theme",
         .type = SettingType::Choice,
         .section = "video",
@@ -962,7 +939,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .section = "gameplay",
         .key = "fast_story",
         .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Fast Story",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,

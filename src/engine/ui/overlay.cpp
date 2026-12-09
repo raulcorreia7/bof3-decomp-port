@@ -81,6 +81,10 @@ void ApplyOverlayRuntimeSettings()
     ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
     overlay_detail::SyncEffectiveAudio();
     SyncEffectiveFastCdLoad();
+    if (ov.cfg.on_settings_changed)
+    {
+        ov.cfg.on_settings_changed();
+    }
 }
 
 void FlushPendingSettingsSave(bool force, std::uint64_t now_ns)
@@ -222,15 +226,6 @@ void InitWindowSize(SDL_Window* window, OverlayState& ov)
     }
 }
 
-ui::BackendKind SelectedBackendKind(const OverlayState& ov) noexcept
-{
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_backend == 0)
-    {
-        return ui::BackendKind::ImGui;
-    }
-    return ui::BackendKind::Native;
-}
-
 bool NeedsOverlayUi(const OverlayState& ov) noexcept
 {
     if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
@@ -249,12 +244,11 @@ bool EnsureOverlayBackend(OverlayState& ov)
     {
         return true;
     }
-    const ui::BackendKind kind = SelectedBackendKind(ov);
-    if (ov.device == nullptr || (kind == ui::BackendKind::ImGui && ov.window == nullptr))
+    if (ov.device == nullptr)
     {
         return false;
     }
-    ov.backend = ui::CreateBackend(kind);
+    ov.backend = std::make_unique<ui::Backend>();
     ov.active_backend = ov.backend.get();
     if (ov.backend && ov.backend->InitGpu(ov.window, ov.device, ov.target_format))
     {

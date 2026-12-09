@@ -606,17 +606,17 @@ float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, flo
 void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float f, float pad)
 {
     RewindBarViewData& d = *s.rewind;
-    c.Fill(r, ui::Color(theme::kRail, kRewindBgAlpha), f * kCardRadiusEm);
-    c.Border(r, ui::Color(theme::kAccent), 1.0F, f * kCardRadiusEm);
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    ui::DrawThemedPanel(c, r, ui_theme, kRewindBgAlpha, f * kCardRadiusEm);
     c.Note(ui::ProbeKind::Region, "rewind", r);
     const std::string title = "Rewind";
-    c.Text(ui::Vec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kAccent), title, true);
+    c.Text(ui::Vec2(r.x0 + pad, r.y0 + pad), f, ui::Color(ui_theme.accent), title, true);
     c.Note(ui::ProbeKind::Label, "rewind-title",
            Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure(title, f, true).x, r.y0 + pad + f});
     const std::string meta =
         std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
     const float mw = c.Measure(meta, f).x;
-    c.Text(ui::Vec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(theme::kTextPrimary), meta);
+    c.Text(ui::Vec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(ui_theme.text_primary), meta);
     c.Note(ui::ProbeKind::Value, "rewind-meta",
            Rect{r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
     const float ty = r.y0 + pad + (f * kRewindTrackYEm);
@@ -627,7 +627,8 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
     const float bx =
         DrawRewindButtons(c, d, r.x0 + pad, by, f, in.mouse_left_clicked, in.mouse_pos);
     const Rect hints{bx + f, by, r.x1 - pad, by + (f * kDouble)};
-    ui::DrawHints(c, hints, f * kHintFontEm, ui::kRewindHints, *s.bindings, s.device);
+    ui::DrawHints(c, hints, f * kHintFontEm, ui::kRewindHints, *s.bindings, s.device, true,
+                  &ui_theme);
 }
 
 ui::Anchor HudCornerAnchor(int corner)
@@ -766,14 +767,15 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         return;
     }
-    c.Fill(r, ui::Color(theme::kRail, kInputBgAlpha), fs * kHalf);
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    ui::DrawThemedPanel(c, r, ui_theme, kInputBgAlpha, fs * kHalf);
     c.Note(ui::ProbeKind::Region, "input", r);
     float x = r.x0 + pad;
     for (const InputChip& chip : kInputChips)
     {
         const float cw = c.Measure(chip.label, fs).x;
         const bool on = (s.pad_mask & chip.bit) != 0U;
-        c.Text(ui::Vec2(x, r.y0 + pad), fs, ui::Color(on ? theme::kAccent : theme::kTextMuted),
+        c.Text(ui::Vec2(x, r.y0 + pad), fs, ui::Color(on ? ui_theme.accent : ui_theme.text_muted),
                chip.label);
         c.Note(ui::ProbeKind::Label, chip.label, Rect{x, r.y0 + pad, x + cw, r.y1 - pad});
         x += cw + gap;

@@ -83,8 +83,6 @@ constexpr std::array<OptionSpec, 51> kOptionSpecs = {{
     {"--dev", 0, SetFlag<&Options::dev_mode>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
-    {"--ui-backend", 1, [](Options& o, std::span<const char* const> a)
-     { o.ui_backend = core::LowerAscii(a[0]) == "imgui" ? 0 : 1; }},
     {"--ui-theme", 1, [](Options& o, std::span<const char* const> a)
      { o.ui_theme = core::LowerAscii(a[0]) == "neutral" ? 1 : 0; }},
     {"--ui-open", 1, [](Options& o, std::span<const char* const> a) { o.ui_open = a[0]; }},

@@ -1,4 +1,5 @@
 #include "engine/ui/backend.h"
+
 #include "engine/ui/font_atlas.h"
 #include "frontend/ui2d_sdl3.h"
 #include <SDL3/SDL_events.h>
@@ -657,13 +658,13 @@ void AppendNativeListToCapture(
     }
 }
 
-class CNativeBackend final : public IBackend
-{
-public:
-    ~CNativeBackend() override { Shutdown(); }
+} // namespace
 
-    bool InitGpu(SDL_Window* window, SDL_GPUDevice* device,
-                 SDL_GPUTextureFormat color_format) override
+struct Backend::Impl
+{
+    ~Impl() { Shutdown(); }
+
+    bool InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
     {
         Shutdown();
         if (!m_batcher.Init(device, color_format))
@@ -677,7 +678,7 @@ public:
         return true;
     }
 
-    bool InitHeadless() override
+    bool InitHeadless()
     {
         Shutdown();
         m_gpu_mode = false;
@@ -685,7 +686,7 @@ public:
         return true;
     }
 
-    void Shutdown() override
+    void Shutdown()
     {
         SetTextInputActive(false);
         for (auto& [handle, tex] : m_textures)
@@ -708,7 +709,7 @@ public:
         m_ready = false;
     }
 
-    void ProcessEvent(const SDL_Event& event) override
+    void ProcessEvent(const SDL_Event& event)
     {
         if (m_text_input_active)
         {
@@ -744,7 +745,7 @@ public:
         }
     }
 
-    void BeginFrame(Vec2 display_size) override
+    void BeginFrame(Vec2 display_size)
     {
         if (!m_ready)
         {
@@ -776,9 +777,9 @@ public:
         m_layer = Layer::Foreground;
     }
 
-    void EndFrame() override {}
+    void EndFrame() {}
 
-    void PrepareGpu(SDL_GPUCommandBuffer* cmd) override
+    void PrepareGpu(SDL_GPUCommandBuffer* cmd)
     {
         if (!m_ready || !m_gpu_mode || cmd == nullptr)
         {
@@ -796,7 +797,7 @@ public:
         m_batcher.Prepare(cmd, m_gpu_verts, m_gpu_indices);
     }
 
-    void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) override
+    void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     {
         if (!m_ready || !m_gpu_mode || cmd == nullptr || pass == nullptr)
         {
@@ -818,9 +819,9 @@ public:
         m_batcher.Render(cmd, pass, m_display_size.x, m_display_size.y, fb_w, fb_h, m_gpu_cmds);
     }
 
-    void SetLayer(Layer layer) override { m_layer = layer; }
+    void SetLayer(Layer layer) { m_layer = layer; }
 
-    [[nodiscard]] InputState Input() const override
+    [[nodiscard]] InputState Input() const
     {
         return InputState{
             .display_size = m_display_size,
@@ -832,7 +833,7 @@ public:
         };
     }
 
-    void SetTextInputActive(bool active) override
+    void SetTextInputActive(bool active)
     {
         if (m_text_input_active == active)
         {
@@ -856,12 +857,9 @@ public:
         }
     }
 
-    [[nodiscard]] TextInputEvent ConsumeTextInput() override
-    {
-        return std::exchange(m_text_input, {});
-    }
+    [[nodiscard]] TextInputEvent ConsumeTextInput() { return std::exchange(m_text_input, {}); }
 
-    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override
+    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const
     {
         if (text.empty() || size <= 0.0F || !EnsureAtlas())
         {
@@ -870,7 +868,7 @@ public:
         return m_atlas.MeasureText(text, size, bold);
     }
 
-    [[nodiscard]] DrawFrameData CaptureDrawData() override
+    [[nodiscard]] DrawFrameData CaptureDrawData()
     {
         DrawFrameData out;
         if (!m_ready)
@@ -887,7 +885,7 @@ public:
     }
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
-                                                   std::span<const std::uint8_t> rgba) override
+                                                   std::span<const std::uint8_t> rgba)
     {
         constexpr std::size_t kRgbaBytes = 4U;
         const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
@@ -905,7 +903,7 @@ public:
         return handle;
     }
 
-    void DestroyTexture(TextureHandle handle) override
+    void DestroyTexture(TextureHandle handle)
     {
         const auto it = m_textures.find(handle);
         if (it == m_textures.end())
@@ -916,7 +914,7 @@ public:
         m_textures.erase(it);
     }
 
-    void AddRectFilled(const Rect& r, Color32 col, float rounding) override
+    void AddRectFilled(const Rect& r, Color32 col, float rounding)
     {
         if (IsTransparent(col) || r.Empty())
         {
@@ -932,7 +930,7 @@ public:
         dl.FillConvexPoly(m_tmp_path, col);
     }
 
-    void AddRect(const Rect& r, Color32 col, float thickness, float rounding) override
+    void AddRect(const Rect& r, Color32 col, float thickness, float rounding)
     {
         if (IsTransparent(col))
         {
@@ -943,8 +941,7 @@ public:
         ActiveList().StrokePolyline(m_tmp_path, col, thickness, true);
     }
 
-    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
-                                 Color32 bl) override
+    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl)
     {
         if (IsTransparent(tl | tr | br | bl))
         {
@@ -954,13 +951,13 @@ public:
         dl.PushQuad(r.Min(), r.Max(), dl.white_uv, dl.white_uv, tl, tr, br, bl);
     }
 
-    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) override
+    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness)
     {
         const std::array<Vec2, 2> pts = {{{a.x + kHalf, a.y + kHalf}, {b.x + kHalf, b.y + kHalf}}};
         ActiveList().StrokePolyline(pts, col, thickness, false);
     }
 
-    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) override
+    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col)
     {
         std::array<Vec2, kTriVerts> pts = {{a, b, c}};
         if (Cross2(a, b, c) < 0.0F)
@@ -970,7 +967,7 @@ public:
         ActiveList().FillConvexPoly(pts, col);
     }
 
-    void AddCircleFilled(Vec2 center, float radius, Color32 col) override
+    void AddCircleFilled(Vec2 center, float radius, Color32 col)
     {
         if (IsTransparent(col) || radius < kMinRounding)
         {
@@ -985,7 +982,7 @@ public:
         ActiveList().FillConvexPoly(m_tmp_path, col);
     }
 
-    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col) override
+    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col)
     {
         if (pts.size() < kTriVerts || IsTransparent(col))
         {
@@ -1000,12 +997,12 @@ public:
         ActiveList().AddFringePoly(m_tmp_path, m_tmp_tris, col);
     }
 
-    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) override
+    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed)
     {
         ActiveList().StrokePolyline(pts, col, thickness, closed);
     }
 
-    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) override
+    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold)
     {
         if (!m_ready || IsTransparent(col) || size <= 0.0F || text.empty() || !EnsureAtlas())
         {
@@ -1035,8 +1032,7 @@ public:
         }
     }
 
-    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
-                  Color32 tint) override
+    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
     {
         if (texture == nullptr || IsTransparent(tint) || dst.Empty())
         {
@@ -1045,8 +1041,7 @@ public:
         ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, texture);
     }
 
-    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
-                        Color32 tint) override
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
     {
         if (handle == kInvalidTexture || IsTransparent(tint) || dst.Empty())
         {
@@ -1056,7 +1051,7 @@ public:
                               handle);
     }
 
-    void PushClipRect(const Rect& r, bool intersect) override
+    void PushClipRect(const Rect& r, bool intersect)
     {
         NativeDrawList& dl = ActiveList();
         Rect next = r;
@@ -1069,7 +1064,7 @@ public:
         dl.clip_stack.push_back(next);
     }
 
-    void PopClipRect() override
+    void PopClipRect()
     {
         NativeDrawList& dl = ActiveList();
         if (dl.clip_stack.size() > 1U)
@@ -1216,11 +1211,154 @@ private:
     std::vector<frontend::Ui2dDrawCmd> m_gpu_cmds;
 };
 
-} // namespace
+Backend::Backend() : m_impl(std::make_unique<Impl>()) {}
 
-std::unique_ptr<IBackend> CreateNativeBackend()
+Backend::~Backend() = default;
+
+bool Backend::InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
 {
-    return std::make_unique<CNativeBackend>();
+    return m_impl->InitGpu(window, device, color_format);
+}
+
+bool Backend::InitHeadless()
+{
+    return m_impl->InitHeadless();
+}
+
+void Backend::Shutdown()
+{
+    m_impl->Shutdown();
+}
+
+void Backend::ProcessEvent(const SDL_Event& event)
+{
+    m_impl->ProcessEvent(event);
+}
+
+void Backend::BeginFrame(Vec2 display_size)
+{
+    m_impl->BeginFrame(display_size);
+}
+
+void Backend::EndFrame()
+{
+    m_impl->EndFrame();
+}
+
+void Backend::PrepareGpu(SDL_GPUCommandBuffer* cmd)
+{
+    m_impl->PrepareGpu(cmd);
+}
+
+void Backend::RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+{
+    m_impl->RenderGpu(cmd, pass);
+}
+
+void Backend::SetLayer(Layer layer)
+{
+    m_impl->SetLayer(layer);
+}
+
+InputState Backend::Input() const
+{
+    return m_impl->Input();
+}
+
+void Backend::SetTextInputActive(bool active)
+{
+    m_impl->SetTextInputActive(active);
+}
+
+TextInputEvent Backend::ConsumeTextInput()
+{
+    return m_impl->ConsumeTextInput();
+}
+
+Vec2 Backend::MeasureText(std::string_view text, float size, bool bold) const
+{
+    return m_impl->MeasureText(text, size, bold);
+}
+
+DrawFrameData Backend::CaptureDrawData()
+{
+    return m_impl->CaptureDrawData();
+}
+
+TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba)
+{
+    return m_impl->CreateTextureRgba8(width, height, rgba);
+}
+
+void Backend::DestroyTexture(TextureHandle handle)
+{
+    m_impl->DestroyTexture(handle);
+}
+
+void Backend::AddRectFilled(const Rect& r, Color32 col, float rounding)
+{
+    m_impl->AddRectFilled(r, col, rounding);
+}
+
+void Backend::AddRect(const Rect& r, Color32 col, float thickness, float rounding)
+{
+    m_impl->AddRect(r, col, thickness, rounding);
+}
+
+void Backend::AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl)
+{
+    m_impl->AddRectFilledMultiColor(r, tl, tr, br, bl);
+}
+
+void Backend::AddLine(Vec2 a, Vec2 b, Color32 col, float thickness)
+{
+    m_impl->AddLine(a, b, col, thickness);
+}
+
+void Backend::AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col)
+{
+    m_impl->AddTriangleFilled(a, b, c, col);
+}
+
+void Backend::AddCircleFilled(Vec2 center, float radius, Color32 col)
+{
+    m_impl->AddCircleFilled(center, radius, col);
+}
+
+void Backend::AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col)
+{
+    m_impl->AddConcavePolyFilled(pts, col);
+}
+
+void Backend::AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed)
+{
+    m_impl->AddPolyline(pts, col, thickness, closed);
+}
+
+void Backend::AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold)
+{
+    m_impl->AddText(pos, size, col, text, bold);
+}
+
+void Backend::AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
+{
+    m_impl->AddImage(texture, dst, uv0, uv1, tint);
+}
+
+void Backend::AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                             Color32 tint)
+{
+    m_impl->AddTextureQuad(handle, dst, uv0, uv1, tint);
+}
+
+void Backend::PushClipRect(const Rect& r, bool intersect)
+{
+    m_impl->PushClipRect(r, intersect);
+}
+
+void Backend::PopClipRect()
+{
+    m_impl->PopClipRect();
 }
 
 } // namespace engine::ui

@@ -77,8 +77,8 @@ struct OverlayState
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    std::unique_ptr<ui::IBackend> backend;
-    ui::IBackend* active_backend = nullptr;
+    std::unique_ptr<ui::Backend> backend;
+    ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
     ui::ConsoleState console;
 

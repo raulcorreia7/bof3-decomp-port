@@ -243,9 +243,8 @@ void HandleToggleShortCmds(ConsoleState& st, const std::vector<std::string>& arg
 void HandleStatusCmd(ConsoleState& st, const OverlayState& ov)
 {
     const Settings* s = ov.cfg.settings;
-    const char* backend = (s != nullptr && s->ui_backend == 0) ? "imgui" : "native";
     const char* theme = (s != nullptr && s->ui_theme != 0) ? "neutral" : "game";
-    PushOutput(st, std::format("backend={} theme={} skin={} slot={} hud={}", backend, theme,
+    PushOutput(st, std::format("theme={} skin={} slot={} hud={}", theme,
                                ov.skin_atlas.Loaded() ? "loaded" : "none", ov.active_slot,
                                s != nullptr ? s->metrics_hud_mode : 0));
 }

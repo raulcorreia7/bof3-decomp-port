@@ -13,7 +13,7 @@ On Linux, install the SDL3 development headers for X11/Wayland and ALSA/PipeWire
 From a clean clone:
 
 ```sh
-make setup                        # fetch PsyZ, SDL3, toml++, minicoro, ImGui, and bof3-decomp submodules
+make setup                        # fetch PsyZ, SDL3, toml++, minicoro, and bof3-decomp submodules
 make build                        # build build/linux-x64/bof3 (playable Debug, -Og -g3)
 make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
 make package                      # package a standalone release archive under build/linux-x64-release/dist/

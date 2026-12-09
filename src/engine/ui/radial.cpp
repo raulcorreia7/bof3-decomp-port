@@ -34,7 +34,7 @@ constexpr float kRadialStickThreshold = 0.35F;
 constexpr int kArcSegments = 18;
 
 constexpr std::array<const char*, kRadialCount> kRadialLabels = {
-    "Save State", "Load State", "Rewind", "Fast-Forward", "Screenshot", "Menu",
+    "Save State", "Load State", "Rewind", "Fast-Forward", "Fast Story", "Menu",
 };
 
 bool ActionHit(std::uint32_t mask, InputAction action)
@@ -61,20 +61,33 @@ void ToggleFastForward()
               ActiveTheme().accent);
 }
 
+void ToggleFastStory()
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.settings == nullptr || ov.cfg.vanilla)
+    {
+        return;
+    }
+    ov.cfg.settings->fast_story = !ov.cfg.settings->fast_story;
+    SaveCurrentSettings();
+    PushToast(ov.cfg.settings->fast_story ? "Fast Story ON" : "Fast Story OFF",
+              ActiveTheme().accent);
+}
+
 enum class RadialItem : std::uint8_t
 {
     Save = 0,
     Load = 1,
     Rewind = 2,
     FastForward = 3,
-    Screenshot = 4,
+    FastStory = 4,
     Settings = 5,
 };
 
 bool RadialItemDisabledInVanilla(int index) noexcept
 {
     const auto item = static_cast<RadialItem>(index);
-    return item != RadialItem::Screenshot && item != RadialItem::Settings;
+    return item != RadialItem::Settings;
 }
 
 void ExecuteRadialSelection(int index)
@@ -103,8 +116,8 @@ void ExecuteRadialSelection(int index)
     case RadialItem::FastForward:
         ToggleFastForward();
         break;
-    case RadialItem::Screenshot:
-        ov.pending_screenshot = true;
+    case RadialItem::FastStory:
+        ToggleFastStory();
         break;
     case RadialItem::Settings:
         OpenMenuOnTab(OverlayTab::Game);
@@ -316,24 +329,36 @@ constexpr float kRadialHubWidthRatio = 1.6F;
 constexpr float kRadialHintGapPx = 6.0F;
 constexpr float kRadialHalf = 0.5F;
 
+std::string FastForwardBadge(const OverlayState& ov)
+{
+    if (!ov.fast_forward_active)
+    {
+        return {};
+    }
+    const unsigned spd = ov.cfg.settings != nullptr ? ov.cfg.settings->fast_forward_speed : 4U;
+    return spd == kUncappedFastForwardSpeed ? "ON Max" : std::format("ON {}x", spd);
+}
+
 std::string RadialBadgeText(const OverlayState& ov, int index)
 {
-    const auto item = static_cast<RadialItem>(index);
-    if (item == RadialItem::Save || item == RadialItem::Load)
+    switch (static_cast<RadialItem>(index))
+    {
+    case RadialItem::Save:
+    case RadialItem::Load:
     {
         const bool occ = ov.slots[static_cast<std::size_t>(ov.active_slot - 1)].summary.occupied;
         return occ ? std::format("Slot {}", ov.active_slot) : "Empty";
     }
-    if (item == RadialItem::FastForward && ov.fast_forward_active)
-    {
-        const unsigned spd = ov.cfg.settings != nullptr ? ov.cfg.settings->fast_forward_speed : 4U;
-        return spd == kUncappedFastForwardSpeed ? "ON Max" : std::format("ON {}x", spd);
+    case RadialItem::FastForward:
+        return FastForwardBadge(ov);
+    case RadialItem::FastStory:
+        return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
+    case RadialItem::Rewind:
+        return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
+                                                : "";
+    default:
+        return {};
     }
-    if (item == RadialItem::Rewind && ov.metrics.rewind_seconds > 0.0F)
-    {
-        return std::format("{:.0f}s", ov.metrics.rewind_seconds);
-    }
-    return {};
 }
 
 void StepRadialSlotCycle(OverlayState& ov)
@@ -499,6 +524,34 @@ void NotifyFastForwardChange(const OverlayState& ov, bool toggle_mode)
     }
 }
 
+void DrawRadialLegend(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float outer,
+                      float hint_y, float hint_h, float font_px, const theme::UiTheme& ui_theme)
+{
+    const float hint_f = font_px * kRadialHubFontRatio;
+    const float max_w = std::max(outer * 2.0F, c.Frame().size.x - (c.Px(kRadialMarginXPx) * 2.0F));
+    const ui::Rect measure_area{0.0F, hint_y, max_w, hint_y + hint_h};
+    const ui::Rect measured = ui::DrawHints(c, measure_area, hint_f, ui::kRadialHints, ov.bindings,
+                                            ActiveDevice(), false, &ui_theme);
+    if (measured.Empty())
+    {
+        return;
+    }
+    constexpr float kLegendPadXEm = 0.85F;
+    constexpr float kLegendPadYEm = 0.35F;
+    constexpr float kLegendAlpha = 0.92F;
+    const float pad_x = hint_f * kLegendPadXEm;
+    const float pad_y = hint_f * kLegendPadYEm;
+    const float plate_w = measured.W() + (pad_x * 2.0F);
+    const float plate_h = measured.H() + (pad_y * 2.0F);
+    const ui::Rect plate{center.x - (plate_w * kRadialHalf), hint_y,
+                         center.x + (plate_w * kRadialHalf), hint_y + plate_h};
+    ui::DrawThemedPanel(c, plate, ui_theme, kLegendAlpha, hint_f * kRadialHalf);
+    c.Note(ui::ProbeKind::Region, "radial-legend", plate);
+    const ui::Rect inner{plate.x0 + pad_x, plate.y0 + pad_y, plate.x1 - pad_x + 1.0F,
+                         plate.y1 - pad_y};
+    ui::DrawHints(c, inner, hint_f, ui::kRadialHints, ov.bindings, ActiveDevice(), true, &ui_theme);
+}
+
 } // namespace
 
 void DrawRadialMode()
@@ -531,9 +584,7 @@ void DrawRadialMode()
     }
     DrawRadialHub(c, ov, center, inner, ov.radial.hovered, f, ui_theme);
     const float hint_y = center.y + outer + c.Px(kRadialHintGapPx);
-    const ui::Rect area{center.x - outer, hint_y, center.x + outer, hint_y + hint_h};
-    ui::DrawHints(c, area, f * kRadialHubFontRatio, ui::kRadialHints, ov.bindings, ActiveDevice(),
-                  true, &ui_theme);
+    DrawRadialLegend(c, ov, center, outer, hint_y, hint_h, f, ui_theme);
     if (in.mouse_left_clicked && ov.radial.hovered >= 0)
     {
         ExecuteRadialSelection(ov.radial.hovered);

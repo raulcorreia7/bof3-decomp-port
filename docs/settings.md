@@ -48,6 +48,7 @@ rewind_enabled = true  # Record periodic snapshots for live rewind
 suspend_on_quit = false  # Save a suspend state on exit and resume on next launch
 crash_backup_minutes = 5  # Rolling crash-recovery backup interval in minutes (0 disables, default 5)
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
+fast_story = false  # Display message text instantly and advance non-choice dialogue waits
 intro_fade = true  # Smoothly fade in the first frame on launch
 glyph_style = "auto"  # Controller button icon style
 turbo_confirm = false  # Rapid-fire confirm button while held

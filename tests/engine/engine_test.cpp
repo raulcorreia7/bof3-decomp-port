@@ -1441,6 +1441,57 @@ void CheckFeatureRegistryAndCheats()
     reg.DisableAll();
 }
 
+void CheckFastStoryFeature()
+{
+    static int s_true_calls = 0;
+    static int s_false_calls = 0;
+    s_true_calls = 0;
+    s_false_calls = 0;
+    const GameCheats hooks{
+        .apply_fast_story =
+            [](bool on)
+        {
+            if (on)
+            {
+                ++s_true_calls;
+            }
+            else
+            {
+                ++s_false_calls;
+            }
+        },
+    };
+    CFastStoryFeature fast_story(&hooks);
+    CFeatureRegistry reg;
+    reg.Register(fast_story);
+    CHECK(fast_story.Name() == "fast_story");
+    CHECK(fast_story.VanillaDisabled());
+    CHECK(!fast_story.IsEnabled());
+    CHECK(fast_story.HeapBytes() == 0U);
+
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = true});
+    CHECK(s_true_calls == 0 && s_false_calls == 0);
+
+    Settings s{};
+    s.fast_story = true;
+    reg.OnSettingsAll(s, false);
+    CHECK(fast_story.IsEnabled());
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = false});
+    CHECK(s_true_calls == 0 && s_false_calls == 0);
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
+    CHECK(s_true_calls == 1 && s_false_calls == 0);
+
+    reg.OnSettingsAll(s, true);
+    CHECK(!fast_story.IsEnabled());
+    CHECK(s_false_calls == 1);
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 4, .vsync = 4U, .presented = true, .before_step = true});
+    CHECK(s_true_calls == 1 && s_false_calls == 1);
+}
+
 }
 
 void TestOptions()
@@ -1463,6 +1514,7 @@ void TestOptions()
     CheckTurboConfirmAndDefaults();
     CheckPresentLayout();
     CheckFeatureRegistryAndCheats();
+    CheckFastStoryFeature();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
 }

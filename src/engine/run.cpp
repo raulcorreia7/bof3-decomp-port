@@ -282,6 +282,7 @@ struct Session
     std::filesystem::path data_dir;
     std::vector<bool> dumped;
     CCheats cheats;
+    CFastStoryFeature fast_story;
     CDigestLogFeature digest_log;
     CAsyncCardStore async_card_store;
     InputScript script;
@@ -864,10 +865,14 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
 
 void RegisterAndEnableFeatures(Session& app)
 {
-    app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
-    for (IFeature* f : std::array<IFeature*, 10>{
-             &app.cheats, &app.rewind, &app.fast_forward, &app.hud, &app.flight, &app.input_display,
-             &app.digest_log, &app.screenshot, &app.widescreen, &app.crash_backup})
+    const GameCheats* hooks =
+        app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
+    app.cheats.BindHooks(hooks);
+    app.fast_story.BindHooks(hooks);
+    for (IFeature* f :
+         std::array<IFeature*, 11>{&app.cheats, &app.fast_story, &app.rewind, &app.fast_forward,
+                                   &app.hud, &app.flight, &app.input_display, &app.digest_log,
+                                   &app.screenshot, &app.widescreen, &app.crash_backup})
     {
         app.features.Register(*f);
     }

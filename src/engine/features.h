@@ -14,6 +14,7 @@
 namespace engine
 {
 
+struct GameCheats;
 struct Settings;
 class IFileWorker;
 
@@ -304,6 +305,32 @@ private:
     bool m_has_captured = false;
     bool m_pending_image_capture = false;
     bool m_pending_prompt = false;
+};
+
+class CFastStoryFeature final : public IFeature
+{
+public:
+    explicit CFastStoryFeature(const GameCheats* hooks = nullptr) noexcept : m_hooks(hooks) {}
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "fast_story"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override;
+
+    void OnVBlank(const FeatureVBlankContext& ctx) override;
+
+    void OnSettings(const Settings& settings) override;
+
+private:
+    const GameCheats* m_hooks = nullptr;
+    bool m_enabled = false;
 };
 
 }

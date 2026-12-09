@@ -2,6 +2,7 @@
 
 #include "core/fs.h"
 #include "core/rewind.h"
+#include "engine/cheats.h"
 #include "engine/crash.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -368,6 +369,38 @@ bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync
         m_seen_image_count = image_count;
     }
     return ok;
+}
+
+void CFastStoryFeature::Disable()
+{
+    const bool was_enabled = m_enabled;
+    m_enabled = false;
+    if (was_enabled && m_hooks != nullptr && m_hooks->apply_fast_story != nullptr)
+    {
+        m_hooks->apply_fast_story(false);
+    }
+}
+
+void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (!m_enabled || !ctx.before_step || m_hooks == nullptr ||
+        m_hooks->apply_fast_story == nullptr)
+    {
+        return;
+    }
+    m_hooks->apply_fast_story(true);
+}
+
+void CFastStoryFeature::OnSettings(const Settings& settings)
+{
+    if (settings.fast_story)
+    {
+        Enable();
+    }
+    else
+    {
+        Disable();
+    }
 }
 
 }

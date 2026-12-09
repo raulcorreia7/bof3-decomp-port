@@ -1,5 +1,8 @@
 # Port build, check and run targets driven by CMakePresets.json.
 PRESET ?= linux-x64
+RELEASE_PRESET ?= linux-x64-release
+PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
+PACKAGE_DIR := build/$(PACKAGE_PRESET)
 BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
@@ -23,7 +26,7 @@ help:
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
-	@echo "  package  Package the standalone bof3 release archive via CPack."
+	@echo "  package  Package the standalone bof3 release archive via CPack (default $(RELEASE_PRESET))."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
@@ -44,6 +47,7 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  PRESET=$(PRESET) (native 64-bit playable default)"
+	@echo "  RELEASE_PRESET=$(RELEASE_PRESET) (default CPack release preset)"
 	@echo "  BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR)"
 	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=..."
 
@@ -84,8 +88,9 @@ build: $(BUILD_DIR)/build.ninja
 	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
 
-package: build
-	cpack --config $(BUILD_DIR)/CPackConfig.cmake -B $(BUILD_DIR)/dist
+package:
+	$(MAKE) build PRESET=$(PACKAGE_PRESET)
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIR)/dist
 
 # ------------------------------------------------------------------------------
 # Run & Test

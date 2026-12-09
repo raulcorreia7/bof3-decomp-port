@@ -125,11 +125,14 @@ void TestEmiSkinBaker()
     CHECK(skin.cursor.Valid());
     CHECK(skin.ps_buttons[0].Valid());
     CHECK(skin.source_hash != 0U);
-    // Corrupt tag must fail cleanly.
     std::vector<std::uint8_t> bad = emi;
-    bad[8] = 'X';
-    engine::BakedUiSkin bad_skin;
-    CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
+    CHECK(bad.size() > 8U);
+    if (bad.size() > 8U)
+    {
+        bad[8] = 'X';
+        engine::BakedUiSkin bad_skin;
+        CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
+    }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
     {
         auto disc = psx::OpenCueImage(disc_env);
@@ -139,11 +142,9 @@ void TestEmiSkinBaker()
             engine::BakedUiSkin real_skin;
             CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
             CHECK(real_skin.Valid());
-            // Frame border pixels (top bevel row y=3, x=6) must be non-empty opaque pixels.
             const std::size_t border_px =
                 ((3U * static_cast<std::size_t>(real_skin.width)) + 6U) * 4U;
             CHECK(real_skin.rgba[border_px + 3U] == 255U);
-            // Frame center (y=12, x=14) must remain transparent so panel_tile shows through.
             const std::size_t center_px =
                 ((12U * static_cast<std::size_t>(real_skin.width)) + 14U) * 4U;
             CHECK(real_skin.rgba[center_px + 3U] == 0U);

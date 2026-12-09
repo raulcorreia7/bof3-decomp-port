@@ -878,36 +878,38 @@ std::optional<std::int64_t> TitleAt500(std::string_view event)
     return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
 }
 
+struct RouteRow
+{
+    const char* text;
+    std::int64_t vblank;
+    std::uint16_t mask;
+};
+
+constexpr std::uint16_t kRouteStart = 0x0008U;
+constexpr std::uint16_t kRouteCross = 0x4000U;
+constexpr std::array<RouteRow, 17> kRouteRows = {{
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 100, kRouteStart},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 104, 0U},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 207, kRouteCross},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 208, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 509, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 510, kRouteStart},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 512, 0U},
+    {"step \"Hold\"\npress start\nwait vblanks 5\nrelease all\n", 4, kRouteStart},
+    {"press start\nwait vblanks 5\nrelease all\n", 5, 0U},
+    {"press cross every 20 for 50\n", 0, kRouteCross},
+    {"press cross every 20 for 50\n", 8, 0U},
+    {"press cross every 20 for 50\n", 40, kRouteCross},
+    {"press cross every 20 for 50\n", 60, 0U},
+    {"press cross every 20 until image etc/title\n", 20, kRouteCross},
+    {"press cross every 20 until image etc/title\n", 500, 0U},
+    {"press cross every 20 until image etc/title\nhold start for 3\n", 500, kRouteStart},
+    {"wait until display 2 timeout 9\npress start\n", 700, 0U},
+}};
+
 void CheckRouteAnchorsAndNeutrality()
 {
-    struct Row
-    {
-        const char* text;
-        std::int64_t vblank;
-        std::uint16_t mask;
-    };
-    constexpr std::uint16_t kStart = 0x0008U;
-    constexpr std::uint16_t kCross = 0x4000U;
-    constexpr std::array<Row, 17> kRows = {{
-        {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 100, kStart},
-        {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 104, 0U},
-        {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 207, kCross},
-        {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 208, 0U},
-        {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 509, 0U},
-        {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 510, kStart},
-        {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 512, 0U},
-        {"step \"Hold\"\npress start\nwait vblanks 5\nrelease all\n", 4, kStart},
-        {"press start\nwait vblanks 5\nrelease all\n", 5, 0U},
-        {"press cross every 20 for 50\n", 0, kCross},
-        {"press cross every 20 for 50\n", 8, 0U},
-        {"press cross every 20 for 50\n", 40, kCross},
-        {"press cross every 20 for 50\n", 60, 0U},
-        {"press cross every 20 until image etc/title\n", 20, kCross},
-        {"press cross every 20 until image etc/title\n", 500, 0U},
-        {"press cross every 20 until image etc/title\nhold start for 3\n", 500, kStart},
-        {"wait until display 2 timeout 9\npress start\n", 700, 0U},
-    }};
-    for (const Row& row : kRows)
+    for (const RouteRow& row : kRouteRows)
     {
         InputScript script;
         std::string error;

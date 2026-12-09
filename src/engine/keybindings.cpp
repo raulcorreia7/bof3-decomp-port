@@ -13,8 +13,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -472,6 +474,8 @@ std::size_t EventLength(std::string_view text)
     return plus == std::string_view::npos ? text.size() : plus;
 }
 
+constexpr std::uint16_t kAllButtons = std::numeric_limits<std::uint16_t>::max();
+
 using Words = std::span<const std::string>;
 
 struct RouteParser
@@ -500,7 +504,7 @@ struct RouteParser
         while (!words.empty())
         {
             const std::string_view word = words.front();
-            std::uint16_t bit = word == "all" ? std::uint16_t{0xFFFF} : std::uint16_t{0};
+            std::uint16_t bit = word == "all" ? kAllButtons : std::uint16_t{0};
             for (std::size_t i = 0; i < kPadButtonCount && bit == 0; ++i)
             {
                 const auto button = static_cast<PadButton>(i);
@@ -528,7 +532,7 @@ struct RouteParser
         return true;
     }
 
-    bool Keyword(Words& words, std::string_view keyword)
+    static bool Keyword(Words& words, std::string_view keyword)
     {
         if (words.empty() || words.front() != keyword)
         {
@@ -560,10 +564,7 @@ struct RouteParser
         return !Keyword(words, "timeout") || Number(words, out.timeout);
     }
 
-    bool End(Words words)
-    {
-        return words.empty() || Fail("unexpected \"" + words.front() + "\"");
-    }
+    bool End(Words words) { return words.empty() || Fail("unexpected \"" + words.front() + "\""); }
 
     bool ParseWait(Words words)
     {
@@ -599,7 +600,7 @@ struct RouteParser
         }
         if (!Keyword(words, "until"))
         {
-            return Fail("expected \"for N\" or \"until image NAME\"");
+            return Fail(R"(expected "for N" or "until image NAME")");
         }
         return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
     }
@@ -968,7 +969,7 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         {
             continue;
         }
-        const auto verb = std::ranges::find(kRouteVerbs, words.front(), &RouteVerb::word);
+        const auto* const verb = std::ranges::find(kRouteVerbs, words.front(), &RouteVerb::word);
         const bool ok = verb != kRouteVerbs.end()
                             ? (parser.*verb->parse)(Words(words).subspan(1))
                             : parser.Fail("unknown statement \"" + words.front() + "\"");
@@ -994,6 +995,13 @@ bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
 
 namespace
 {
+struct RouteCursor
+{
+    std::uint16_t held = 0;
+    std::int64_t now = 0;
+    std::optional<std::uint16_t> result;
+};
+
 void FailRoute(const InputScript& script, const RouteStatement& s, std::string_view what)
 {
     if (!script.failed)
@@ -1003,99 +1011,138 @@ void FailRoute(const InputScript& script, const RouteStatement& s, std::string_v
                          script.steps[s.step], what);
     }
 }
+
+std::uint16_t WithMask(const RouteCursor& cursor, const RouteStatement& s)
+{
+    return static_cast<std::uint16_t>(cursor.held | s.mask);
+}
+
+void StepHold(RouteCursor& cursor, const RouteStatement& s, std::int64_t vblank)
+{
+    if (vblank < cursor.now + s.amount)
+    {
+        cursor.result = WithMask(cursor, s);
+        return;
+    }
+    cursor.now += s.amount;
+}
+
+void StepWaitEvent(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+                   std::int64_t vblank, std::optional<std::int64_t> at)
+{
+    const std::int64_t limit = cursor.now + s.timeout;
+    const bool expired = s.timeout > 0 && vblank > limit;
+    if (!at && !expired)
+    {
+        cursor.result = cursor.held;
+        return;
+    }
+    if (!at || (s.timeout > 0 && *at > limit))
+    {
+        FailRoute(script, s, std::format("the event did not happen within {} VBlanks", s.timeout));
+        cursor.result = cursor.held;
+        return;
+    }
+    cursor.now = std::max(cursor.now, *at);
+}
+
+void StepEveryFor(RouteCursor& cursor, const RouteStatement& s, std::int64_t vblank)
+{
+    const std::int64_t taps =
+        s.amount < kTapVBlanks ? 0 : ((s.amount - kTapVBlanks) / s.period) + 1;
+    const std::int64_t k = std::min(taps - 1, (vblank - cursor.now) / s.period);
+    if (k >= 0 && vblank < cursor.now + k * s.period + kTapVBlanks)
+    {
+        cursor.result = WithMask(cursor, s);
+        return;
+    }
+    cursor.now += s.amount;
+}
+
+void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+                    std::int64_t vblank, std::optional<std::int64_t> at)
+{
+    for (std::int64_t tick = cursor.now; tick <= vblank; tick += s.period)
+    {
+        if (at && *at <= tick)
+        {
+            cursor.now = tick;
+            return;
+        }
+        if (s.timeout > 0 && tick - cursor.now >= s.timeout)
+        {
+            FailRoute(script, s,
+                      std::format("the event did not happen within {} VBlanks", s.timeout));
+            break;
+        }
+        if (vblank < tick + kTapVBlanks)
+        {
+            cursor.result = WithMask(cursor, s);
+            return;
+        }
+    }
+    cursor.result = cursor.held;
+}
+
+void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+          std::int64_t vblank, EventVBlankFn event_vblank)
+{
+    std::optional<std::int64_t> at;
+    if (s.event != 0)
+    {
+        at = event_vblank(script.events[s.event - 1]);
+    }
+    switch (s.op)
+    {
+    case RouteOp::Press:
+        cursor.held = static_cast<std::uint16_t>(cursor.held | s.mask);
+        break;
+    case RouteOp::Release:
+        cursor.held = static_cast<std::uint16_t>(cursor.held & ~s.mask);
+        break;
+    case RouteOp::Hold:
+        StepHold(cursor, s, vblank);
+        break;
+    case RouteOp::WaitVBlanks:
+        cursor.now += s.amount;
+        break;
+    case RouteOp::WaitAt:
+        cursor.now = s.amount;
+        break;
+    case RouteOp::WaitEvent:
+        StepWaitEvent(script, cursor, s, vblank, at);
+        break;
+    case RouteOp::Every:
+        if (s.event == 0)
+        {
+            StepEveryFor(cursor, s, vblank);
+        }
+        else
+        {
+            StepEveryUntil(script, cursor, s, vblank, at);
+        }
+        break;
+    }
+}
 }
 
 std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
                                 EventVBlankFn event_vblank)
 {
-    std::uint16_t held = 0;
-    std::int64_t now = 0;
+    RouteCursor cursor;
     for (const RouteStatement& s : script.statements)
     {
-        if (now > vblank)
+        if (cursor.now > vblank)
         {
             break;
         }
-        const auto mask = s.mask;
-        std::optional<std::int64_t> at;
-        if (s.event != 0)
+        Step(script, cursor, s, vblank, event_vblank);
+        if (cursor.result)
         {
-            at = event_vblank(script.events[s.event - 1]);
-        }
-        switch (s.op)
-        {
-        case RouteOp::Press:
-            held = static_cast<std::uint16_t>(held | mask);
-            break;
-        case RouteOp::Release:
-            held = static_cast<std::uint16_t>(held & ~mask);
-            break;
-        case RouteOp::Hold:
-            if (vblank < now + s.amount)
-            {
-                return static_cast<std::uint16_t>(held | mask);
-            }
-            now += s.amount;
-            break;
-        case RouteOp::WaitVBlanks:
-            now += s.amount;
-            break;
-        case RouteOp::WaitAt:
-            now = s.amount;
-            break;
-        case RouteOp::WaitEvent:
-            if (!at && s.timeout > 0 && vblank > now + s.timeout)
-            {
-                FailRoute(script, s, "the event did not happen within " + std::to_string(s.timeout) + " VBlanks");
-            }
-            if (!at)
-            {
-                return held;
-            }
-            if (s.timeout > 0 && *at > now + s.timeout)
-            {
-                FailRoute(script, s, "the event came after " + std::to_string(s.timeout) + " VBlanks");
-                return held;
-            }
-            now = std::max(now, *at);
-            break;
-        case RouteOp::Every:
-            if (s.event == 0)
-            {
-                const std::int64_t taps = s.amount < kTapVBlanks ? 0 : (s.amount - kTapVBlanks) / s.period + 1;
-                const std::int64_t k = std::min(taps - 1, (vblank - now) / s.period);
-                if (k >= 0 && vblank < now + k * s.period + kTapVBlanks)
-                {
-                    return static_cast<std::uint16_t>(held | mask);
-                }
-                now += s.amount;
-                break;
-            }
-            for (std::int64_t tick = now;; tick += s.period)
-            {
-                if (tick > vblank)
-                {
-                    return held;
-                }
-                if (at && *at <= tick)
-                {
-                    now = tick;
-                    break;
-                }
-                if (s.timeout > 0 && tick - now >= s.timeout)
-                {
-                    FailRoute(script, s, "the event did not happen within " + std::to_string(s.timeout) + " VBlanks");
-                    return held;
-                }
-                if (vblank < tick + kTapVBlanks)
-                {
-                    return static_cast<std::uint16_t>(held | mask);
-                }
-            }
-            break;
+            return *cursor.result;
         }
     }
-    return held;
+    return cursor.held;
 }
 
 }

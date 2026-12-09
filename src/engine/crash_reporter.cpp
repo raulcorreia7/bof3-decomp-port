@@ -1,9 +1,10 @@
 #include "engine/crash_reporter.h"
 
+#include "psx/pad_bits.h"
+
 #include "core/log.h"
 #include "engine/keybindings.h"
 #include "platform/platform.h"
-#include "psx/pad_bits.h"
 
 #include <algorithm>
 #include <array>

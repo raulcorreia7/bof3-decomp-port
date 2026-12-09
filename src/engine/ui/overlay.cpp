@@ -24,6 +24,7 @@
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/machine.h"
+#include "machine/ui_skin.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keyboard.h>
@@ -47,6 +48,7 @@ namespace engine
 namespace
 {
 constexpr float kFadeSpeedPerSec = 9.0F;
+constexpr float kGameWindowStepSpeedPerSec = 12.0F;
 constexpr float kToastDurationSec = 2.55F;
 constexpr std::size_t kMaxToasts = 3U;
 constexpr unsigned kUncappedFastForwardSubsteps = 4U;
@@ -386,8 +388,11 @@ void OnSDLEvent(const SDL_Event& event)
 void TickTimersAndToasts(float dt_sec)
 {
     OverlayState& ov = overlay_detail::Ov();
+    ov.ui_anim_sec += dt_sec;
+    const bool game_style = ov.cfg.settings == nullptr || ov.cfg.settings->ui_style == 0;
     const float target_alpha = (ov.mode == OverlayMode::MainMenu) ? 1.0F : 0.0F;
-    const float step = kFadeSpeedPerSec * dt_sec;
+    const float speed = game_style ? kGameWindowStepSpeedPerSec : kFadeSpeedPerSec;
+    const float step = speed * dt_sec;
     if (ov.menu_alpha < target_alpha)
     {
         ov.menu_alpha = std::min(target_alpha, ov.menu_alpha + step);
@@ -409,6 +414,7 @@ void TickTimersAndToasts(float dt_sec)
         toast.remaining_sec -= dt_sec;
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
+    overlay_detail::TickSkinIdleEviction(dt_sec);
 }
 
 void DrawIntroFade()
@@ -571,6 +577,10 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     if (s == "saves")
     {
         ov.menu.sub_view = ui::SubViewKind::SaveStates;
+    }
+    else if (s == "boosters")
+    {
+        ov.menu.sub_view = ui::SubViewKind::Boosters;
     }
     else if (s == "memcards")
     {
@@ -943,6 +953,7 @@ void SaveCurrentKeybindings()
 void SetMode(OverlayMode next)
 {
     OverlayState& ov = Ov();
+    const OverlayMode prev = ov.mode;
     ov.mode = next;
     ov.radial.open = (next == OverlayMode::Radial);
     if (next == OverlayMode::Radial)
@@ -965,6 +976,15 @@ void SetMode(OverlayMode next)
         ov.cfg.input->SetLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
     }
     SyncEffectiveAudio();
+    if (prev == OverlayMode::Hidden && next != OverlayMode::Hidden)
+    {
+        EnsureSkinAtlasLoaded();
+        PlayUiSfx(machine::SkinSfxId::Open);
+    }
+    else if (prev != OverlayMode::Hidden && next == OverlayMode::Hidden)
+    {
+        PlayUiSfx(machine::SkinSfxId::Cancel);
+    }
 }
 
 void OpenMenuOnTab(OverlayTab tab)
@@ -1012,6 +1032,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.menu.focus.fill(0);
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
+    ov.ui_anim_sec = 0.0F;
+    ov.skin_idle_sec = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
     ov.intro_fade_active =
         !config.offscreen && (config.settings == nullptr || config.settings->intro_fade);

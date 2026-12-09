@@ -65,6 +65,9 @@ struct EmiTocEntry
                                std::vector<EmiTocEntry>& out_entries);
 [[nodiscard]] bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi,
                                     machine::BakedUiSkin& out);
+[[nodiscard]] bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
+                                  std::span<const std::uint8_t> start_emi,
+                                  machine::BakedUiSkin& out);
 [[nodiscard]] const machine::IUiSkinProvider& Bof3UiSkinProvider();
 
 } // namespace bof3

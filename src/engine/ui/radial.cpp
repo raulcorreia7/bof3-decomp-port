@@ -12,6 +12,7 @@
 #include "engine/ui/views.h"
 #include "engine/ui/widgets.h"
 #include "frontend/host.h"
+#include "machine/ui_skin.h"
 
 #include <algorithm>
 #include <array>
@@ -496,10 +497,12 @@ void StepRadialSlotCycle(OverlayState& ov)
     if ((ov.nav_fired & ui::Bit(ui::NavKey::TabPrev)) != 0U)
     {
         ov.active_slot = (ov.active_slot <= 1) ? kSaveStateSlotCount : (ov.active_slot - 1);
+        PlayUiSfx(machine::SkinSfxId::Toggle);
     }
     else if ((ov.nav_fired & ui::Bit(ui::NavKey::TabNext)) != 0U)
     {
         ov.active_slot = (ov.active_slot >= kSaveStateSlotCount) ? 1 : (ov.active_slot + 1);
+        PlayUiSfx(machine::SkinSfxId::Toggle);
     }
 }
 
@@ -510,14 +513,146 @@ bool StepRadialDirection(OverlayState& ov)
         ov.radial.hovered = ov.radial.hovered < 0
                                 ? (kRadialCount - 1)
                                 : ((ov.radial.hovered + kRadialCount - 1) % kRadialCount);
+        PlayUiSfx(machine::SkinSfxId::Move);
         return true;
     }
     if ((ov.nav_fired & ui::Bit(ui::NavKey::Right)) != 0U)
     {
         ov.radial.hovered = ov.radial.hovered < 0 ? 0 : ((ov.radial.hovered + 1) % kRadialCount);
+        PlayUiSfx(machine::SkinSfxId::Move);
         return true;
     }
     return false;
+}
+
+std::size_t RadialCommandIcon16(OverlayCommand cmd) noexcept
+{
+    constexpr std::size_t kIconSave = 12U;
+    constexpr std::size_t kIconLoad = 13U;
+    constexpr std::size_t kIconRewind = 6U;
+    constexpr std::size_t kIconFastForward = 4U;
+    constexpr std::size_t kIconFastStory = 14U;
+    constexpr std::size_t kIconMenu = 10U;
+    constexpr std::size_t kIconShot = 15U;
+    constexpr std::size_t kIconHeal = 8U;
+    constexpr std::size_t kIconZenny = 16U;
+    constexpr std::size_t kIconDefault = 9U;
+    switch (cmd)
+    {
+    case OverlayCommand::SaveActiveSlot:
+        return kIconSave;
+    case OverlayCommand::LoadActiveSlot:
+        return kIconLoad;
+    case OverlayCommand::OpenRewind:
+        return kIconRewind;
+    case OverlayCommand::ToggleFastForward:
+        return kIconFastForward;
+    case OverlayCommand::ToggleFastStory:
+        return kIconFastStory;
+    case OverlayCommand::OpenMenu:
+        return kIconMenu;
+    case OverlayCommand::TakeScreenshot:
+        return kIconShot;
+    case OverlayCommand::RestoreParty:
+        return kIconHeal;
+    case OverlayCommand::GrantMaxZenny:
+        return kIconZenny;
+    default:
+        return kIconDefault;
+    }
+}
+
+ui::Color4 RadialLabelColor(const theme::UiTheme& ui_theme, bool disabled, bool lit)
+{
+    if (disabled)
+    {
+        return ui_theme.text_muted;
+    }
+    return lit ? ui_theme.accent : ui_theme.text_primary;
+}
+
+void DrawGameRadialCard(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float radius,
+                        int index, bool hot, const theme::UiTheme& ui_theme)
+{
+    constexpr float kSpokeAlpha = 0.55F;
+    constexpr float kCardAlpha = 0.96F;
+    constexpr float kDisabledIconAlpha = 0.45F;
+    constexpr float kCursorPadPx = 2.0F;
+    const OverlayCommandInfo& wedge = ResolveRadialSlot(ov, index);
+    const bool disabled = ov.cfg.vanilla && CommandDisabledInVanilla(wedge.id);
+    const bool lit = hot && !disabled;
+    const int px = ui::GamePixelScale(c);
+    const auto sf = static_cast<float>(px);
+    const float font_px = 12.0F * sf;
+    const float sector = kTwoPi / static_cast<float>(kRadialCount);
+    const float angle = -kHalfPi + (static_cast<float>(index) * sector);
+    const float card_w = std::clamp(radius * 0.90F, 92.0F * sf, 148.0F * sf);
+    const float card_h = std::clamp(radius * 0.36F, 40.0F * sf, 56.0F * sf);
+    const float ring_r = radius * 0.80F;
+    const float mx = std::floor(center.x + (std::cos(angle) * ring_r));
+    const float my = std::floor(center.y + (std::sin(angle) * ring_r));
+    c.Line(center, {mx, my}, ui::Color(lit ? ui_theme.accent : ui_theme.border, kSpokeAlpha), sf);
+    const ui::Rect card{mx - (card_w * kRadialHalf), my - (card_h * kRadialHalf),
+                        mx + (card_w * kRadialHalf), my + (card_h * kRadialHalf)};
+    ui::DrawGameSubBox(c, card, ui_theme, kCardAlpha, lit, false);
+    const float icon_x = card.x0 + (6.0F * sf);
+    const float icon_y = card.y0 + ((card.H() - (16.0F * sf)) * kRadialHalf);
+    ui::DrawGameIcon16(c, {icon_x, icon_y}, RadialCommandIcon16(wedge.id), px, ui_theme,
+                       disabled ? kDisabledIconAlpha : 1.0F);
+    const float tx = icon_x + (20.0F * sf);
+    const float avail_w = std::max(1.0F, card.x1 - tx - (5.0F * sf));
+    const std::string label = ui::FitUiText(c, wedge.label, font_px, avail_w, ui_theme, true);
+    const std::string badge = disabled ? std::string{} : RadialBadgeText(ov, index);
+    const ui::Vec2 lt = ui::MeasureUiText(c, label, font_px, ui_theme, true);
+    const float sub_f =
+        card.H() >= font_px * 3.0F ? font_px : (static_cast<float>(std::max(1, px - 1)) * 12.0F);
+    const float ty = badge.empty() ? (card.y0 + ((card.H() - lt.y) * kRadialHalf))
+                                   : (card.y0 + ((card.H() - lt.y - sub_f) * kRadialHalf));
+    ui::DrawUiText(c, {tx, ty}, font_px, RadialLabelColor(ui_theme, disabled, lit), 1.0F, label,
+                   ui_theme, true, lit);
+    if (!badge.empty())
+    {
+        const std::string fit_b = ui::FitUiText(c, badge, sub_f, avail_w, ui_theme);
+        ui::DrawUiText(c, {tx, ty + lt.y}, sub_f,
+                       badge.starts_with("ON") ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
+                       fit_b, ui_theme);
+    }
+    if (lit)
+    {
+        ui::DrawCursorSprite(c, {card.x0 + (kCursorPadPx * sf), my}, font_px, ui_theme, 1.0F);
+        c.Note(ui::ProbeKind::Region, "focus", card);
+    }
+    c.Note(ui::ProbeKind::Label, label, ui::Rect{tx, ty, tx + lt.x, ty + lt.y});
+}
+
+void DrawGameRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float inner,
+                       int hovered, const theme::UiTheme& ui_theme)
+{
+    constexpr float kHubAlpha = 0.98F;
+    constexpr float kHubGapPx = 2.0F;
+    const int px = ui::GamePixelScale(c);
+    const auto sf = static_cast<float>(px);
+    const float font_px = 12.0F * sf;
+    const float hw = std::max(inner * 0.92F, 52.0F * sf);
+    const float hh = std::max(inner * 0.56F, 28.0F * sf);
+    const ui::Rect hub_r{std::floor(center.x - hw), std::floor(center.y - hh),
+                         std::floor(center.x + hw), std::floor(center.y + hh)};
+    ui::DrawGameSubBox(c, hub_r, ui_theme, kHubAlpha, false, true);
+    const std::string hub =
+        hovered >= 0 ? std::string(ResolveRadialSlot(ov, hovered).label) : std::string("Cancel");
+    const std::string fit =
+        ui::FitUiText(c, hub, font_px, std::max(1.0F, hub_r.W() - (12.0F * sf)), ui_theme, true);
+    const ui::Vec2 ht = ui::MeasureUiText(c, fit, font_px, ui_theme, true);
+    const std::string sub = ov.cfg.vanilla ? "Vanilla" : std::format("Slot {}", ov.active_slot);
+    const float sub_f =
+        hub_r.H() >= font_px * 3.0F ? font_px : (static_cast<float>(std::max(1, px - 1)) * 12.0F);
+    const ui::Vec2 st = ui::MeasureUiText(c, sub, sub_f, ui_theme);
+    const float total_h = ht.y + st.y + (kHubGapPx * sf);
+    const float y0 = hub_r.y0 + ((hub_r.H() - total_h) * kRadialHalf);
+    ui::DrawUiText(c, {center.x - (ht.x * kRadialHalf), y0}, font_px, ui_theme.accent, 1.0F, fit,
+                   ui_theme, true);
+    ui::DrawUiText(c, {center.x - (st.x * kRadialHalf), y0 + ht.y + (kHubGapPx * sf)}, sub_f,
+                   ui_theme.text_secondary, 1.0F, sub, ui_theme);
 }
 
 void StepRadialInput(OverlayState& ov, ui::Vec2 center, float inner, float outer,
@@ -542,15 +677,6 @@ void StepRadialInput(OverlayState& ov, ui::Vec2 center, float inner, float outer
     {
         ov.radial.hovered = PickRadial(center, inner, outer, stick, in.mouse_pos, moved);
     }
-}
-
-ui::Color4 RadialLabelColor(const theme::UiTheme& ui_theme, bool disabled, bool lit)
-{
-    if (disabled)
-    {
-        return ui_theme.text_muted;
-    }
-    return lit ? ui_theme.accent : ui_theme.text_primary;
 }
 
 void DrawRadialBadge(const ui::Canvas& c, std::string_view badge, ui::Vec2 center, float mid,
@@ -705,11 +831,22 @@ void DrawRadialMode()
     c.Fill(frame.Window(), ui::Color(ui_theme.backdrop, kRadialBackdropAlpha));
     c.Note(ui::ProbeKind::Region, "radial",
            ui::Rect{center.x - outer, center.y - outer, center.x + outer, center.y + outer});
-    for (int i = 0; i < kRadialCount; ++i)
+    if (ui_theme.HasGameStyle())
     {
-        DrawRadialSector(c, ov, center, inner, outer, i, ov.radial.hovered == i, f, ui_theme);
+        for (int i = 0; i < kRadialCount; ++i)
+        {
+            DrawGameRadialCard(c, ov, center, outer, i, ov.radial.hovered == i, ui_theme);
+        }
+        DrawGameRadialHub(c, ov, center, inner, ov.radial.hovered, ui_theme);
     }
-    DrawRadialHub(c, ov, center, inner, ov.radial.hovered, f, ui_theme);
+    else
+    {
+        for (int i = 0; i < kRadialCount; ++i)
+        {
+            DrawRadialSector(c, ov, center, inner, outer, i, ov.radial.hovered == i, f, ui_theme);
+        }
+        DrawRadialHub(c, ov, center, inner, ov.radial.hovered, f, ui_theme);
+    }
     const float hint_y = center.y + outer + c.Px(kRadialHintGapPx);
     DrawRadialLegend(c, ov, center, outer, hint_y, hint_h, f, ui_theme);
     if (in.mouse_left_clicked && ov.radial.hovered >= 0)

@@ -5,6 +5,7 @@
 
 #include "core/endian.h"
 #include "core/fs.h"
+#include "engine/worker.h"
 #include "platform/platform.h"
 
 #include <algorithm>
@@ -19,6 +20,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace engine
@@ -26,8 +28,6 @@ namespace engine
 namespace
 {
 constexpr std::size_t kRgbBytesPerPixel = 3U;
-constexpr std::size_t kMetaMinBytes = 16U;
-constexpr std::size_t kMetaFrameOffset = 12U;
 constexpr std::size_t kSlotChunkHeaderBytes = 20U;
 constexpr std::size_t kSlotTimestampOffset = 4U;
 constexpr std::size_t kSlotThumbWidthOffset = 12U;
@@ -65,16 +65,6 @@ bool ExtractSlotChunkIntoSummary(std::span<const std::uint8_t> data, SaveSlotSum
     return true;
 }
 
-bool ExtractMetaIntoSummary(std::span<const std::uint8_t> data, SaveSlotSummary& out)
-{
-    if (data.size() != kMetaMinBytes)
-    {
-        return false;
-    }
-    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
-    return true;
-}
-
 bool EncodeSlotChunk(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
 {
     if (meta.thumb_w > kMaxThumbWidth || meta.thumb_h > kMaxThumbHeight)
@@ -103,8 +93,14 @@ bool ExtractSummaryFromReader(const psx::SnapshotReader& reader, SaveSlotSummary
     {
         return ExtractSlotChunkIntoSummary(slot_chunk->data, out);
     }
-    const auto meta = reader.FindChunk(psx::kChunkMeta);
-    return meta && ExtractMetaIntoSummary(meta->data, out);
+    psx::SnapshotMeta decoded{};
+    if (const auto meta = reader.FindChunk(psx::kChunkMeta);
+        meta && psx::DecodeSnapshotMeta(meta->data, decoded))
+    {
+        out.frame = decoded.frame;
+        return true;
+    }
+    return false;
 }
 
 struct SnapshotBytes
@@ -286,6 +282,32 @@ bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes, psx::I
     return video.RestoreSnapshot(vram->data, gpu->data);
 }
 
+bool WriteSnapshotBytes(const std::filesystem::path& path, std::vector<std::uint8_t> bytes,
+                        IFileWorker* worker, std::string* error_out)
+{
+    if (path.empty() || bytes.empty())
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = "empty snapshot path or payload";
+        }
+        return false;
+    }
+    if (worker != nullptr)
+    {
+        if (!worker->EnqueueAtomicWrite(path, std::move(bytes)))
+        {
+            if (error_out != nullptr)
+            {
+                *error_out = "disk queue full";
+            }
+            return false;
+        }
+        return true;
+    }
+    return core::WriteFileAtomic(path, bytes, error_out);
+}
+
 psx::SnapshotError WriteSaveSlotArchive(const std::filesystem::path& path,
                                         const psx::SnapshotArchive& archive, std::string& error_out)
 {
@@ -301,7 +323,7 @@ psx::SnapshotError WriteSaveSlotArchive(const std::filesystem::path& path,
         error_out = std::string(SnapshotErrorString(err));
         return err;
     }
-    if (!core::WriteFileAtomic(path, bytes, &error_out))
+    if (!WriteSnapshotBytes(path, std::move(bytes), nullptr, &error_out))
     {
         return psx::SnapshotError::InvalidPayload;
     }

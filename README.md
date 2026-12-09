@@ -7,7 +7,7 @@ disc files are included.
 
 1. Supply your own copy of *Breath of Fire III* (USA): a `.cue`/`.bin` image, an `.iso`, or a folder
    of extracted disc files.
-2. Put the disc image or folder beside `bof3`, or start `bof3` and pick or drop the disc in the
+1. Put the disc image or folder beside `bof3`, or start `bof3` and pick or drop the disc in the
    opening prompt. You can also pass a disc on the command line:
 
 ```sh

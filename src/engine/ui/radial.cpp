@@ -33,9 +33,20 @@ constexpr float kHalfPi = 0.5F * std::numbers::pi_v<float>;
 constexpr float kRadialStickThreshold = 0.35F;
 constexpr int kArcSegments = 18;
 
-constexpr std::array<const char*, kRadialCount> kRadialLabels = {
-    "Save State", "Load State", "Rewind", "Fast-Forward", "Fast Story", "Menu",
+struct RadialWedge
+{
+    const char* label;
+    OverlayCommand cmd;
 };
+
+constexpr std::array<RadialWedge, kRadialCount> kRadialWedges = {{
+    {"Save State", OverlayCommand::SaveActiveSlot},
+    {"Load State", OverlayCommand::LoadActiveSlot},
+    {"Rewind", OverlayCommand::OpenRewind},
+    {"Fast-Forward", OverlayCommand::ToggleFastForward},
+    {"Fast Story", OverlayCommand::ToggleFastStory},
+    {"Menu", OverlayCommand::OpenMenu},
+}};
 
 bool ActionHit(std::uint32_t mask, InputAction action)
 {
@@ -64,7 +75,7 @@ void ToggleFastForward()
 void ToggleFastStory()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.settings == nullptr || ov.cfg.vanilla)
+    if (ov.cfg.settings == nullptr)
     {
         return;
     }
@@ -74,135 +85,61 @@ void ToggleFastStory()
               ActiveTheme().accent);
 }
 
-enum class RadialItem : std::uint8_t
-{
-    Save = 0,
-    Load = 1,
-    Rewind = 2,
-    FastForward = 3,
-    FastStory = 4,
-    Settings = 5,
-};
-
-bool RadialItemDisabledInVanilla(int index) noexcept
-{
-    const auto item = static_cast<RadialItem>(index);
-    return item != RadialItem::Settings;
-}
-
-void ExecuteRadialSelection(int index)
+void ToggleMenuCommand()
 {
     OverlayState& ov = Ov();
-    CloseAllMenus();
-    if (index < 0 || index >= kRadialCount)
+    if (ov.mode == OverlayMode::RewindBar)
     {
-        return;
+        CancelRewindBar();
     }
-    if (ov.cfg.vanilla && RadialItemDisabledInVanilla(index))
+    else if (ov.mode == OverlayMode::MainMenu && !ov.menu.dialog)
     {
-        return;
+        CloseAllMenus();
     }
-    switch (static_cast<RadialItem>(index))
+    else if (ov.mode != OverlayMode::MainMenu)
     {
-    case RadialItem::Save:
-        DoSaveSlot(ov.active_slot);
-        break;
-    case RadialItem::Load:
-        DoLoadSlot(ov.active_slot);
-        break;
-    case RadialItem::Rewind:
-        OpenRewindBar();
-        break;
-    case RadialItem::FastForward:
-        ToggleFastForward();
-        break;
-    case RadialItem::FastStory:
-        ToggleFastStory();
-        break;
-    case RadialItem::Settings:
         OpenMenuOnTab(OverlayTab::Game);
-        break;
-    default:
-        break;
     }
 }
 
-bool HandleMenuAndHelpHotkeys(std::uint32_t trig)
+void ToggleHelpCommand()
 {
     OverlayState& ov = Ov();
-    if (ActionHit(trig, InputAction::Menu))
+    if (ov.mode == OverlayMode::MainMenu && ov.menu.tab == static_cast<int>(OverlayTab::Controls))
     {
-        if (ov.mode == OverlayMode::RewindBar)
-        {
-            CancelRewindBar();
-        }
-        else if (ov.mode == OverlayMode::MainMenu && !ov.menu.dialog)
-        {
-            CloseAllMenus();
-        }
-        else if (ov.mode != OverlayMode::MainMenu)
-        {
-            OpenMenuOnTab(OverlayTab::Game);
-        }
-        return true;
+        CloseAllMenus();
     }
-    if (ActionHit(trig, InputAction::Help))
+    else
     {
-        if (ov.mode == OverlayMode::MainMenu &&
-            ov.menu.tab == static_cast<int>(OverlayTab::Controls))
-        {
-            CloseAllMenus();
-        }
-        else
-        {
-            OpenMenuOnTab(OverlayTab::Controls);
-        }
-        return true;
+        OpenMenuOnTab(OverlayTab::Controls);
     }
-    return false;
 }
 
-void HandleSlotAndCaptureHotkeys(std::uint32_t trig)
+void ToggleQuickPauseCommand()
 {
     OverlayState& ov = Ov();
-    if (ActionHit(trig, InputAction::Fullscreen) && ov.cfg.settings != nullptr)
+    if (ov.mode == OverlayMode::QuickPause)
     {
-        ov.cfg.settings->fullscreen = !psx::IsFullscreen();
-        SaveCurrentSettings();
+        CloseAllMenus();
     }
-    if (ActionHit(trig, InputAction::Screenshot))
+    else if (ov.mode == OverlayMode::Hidden)
     {
-        ov.pending_screenshot = true;
+        SetMode(OverlayMode::QuickPause);
     }
-    if (ov.cfg.vanilla)
-    {
-        return;
-    }
-    if (ActionHit(trig, InputAction::PrevSlot))
-    {
-        ov.active_slot = (ov.active_slot <= 1) ? kSaveStateSlotCount : (ov.active_slot - 1);
-        PushToast(std::format("Quick Slot {}", ov.active_slot), ActiveTheme().accent);
-    }
-    if (ActionHit(trig, InputAction::NextSlot))
-    {
-        ov.active_slot = (ov.active_slot >= kSaveStateSlotCount) ? 1 : (ov.active_slot + 1);
-        PushToast(std::format("Quick Slot {}", ov.active_slot), ActiveTheme().accent);
-    }
-    if (ActionHit(trig, InputAction::QuickSave))
-    {
-        DoSaveSlot(ov.active_slot);
-    }
-    if (ActionHit(trig, InputAction::QuickLoad))
-    {
-        DoLoadSlot(ov.active_slot);
-    }
+}
+
+void StepActiveSlot(int delta)
+{
+    OverlayState& ov = Ov();
+    ov.active_slot = ((ov.active_slot - 1 + delta + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+    PushToast(std::format("Quick Slot {}", ov.active_slot), ActiveTheme().accent);
 }
 
 void CycleFastForwardSpeed()
 {
     OverlayState& ov = Ov();
     const SettingSpec* spec = FindSetting("gameplay.fast_forward_speed");
-    if (ov.cfg.settings == nullptr || ov.cfg.vanilla || spec == nullptr || spec->choices.empty())
+    if (ov.cfg.settings == nullptr || spec == nullptr || spec->choices.empty())
     {
         return;
     }
@@ -232,43 +169,102 @@ void CycleMetricsHudMode()
               ActiveTheme().accent);
 }
 
-void HandleSessionHotkeys(std::uint32_t trig)
+struct CommandSpec
 {
-    OverlayState& ov = Ov();
-    if (!ov.cfg.vanilla && ActionHit(trig, InputAction::Rewind))
+    OverlayCommand id;
+    bool vanilla_disabled;
+    void (*run)();
+};
+
+constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count)> kCommandTable = {
     {
-        if (ov.mode == OverlayMode::RewindBar)
-        {
-            CancelRewindBar();
-        }
-        else
-        {
-            OpenRewindBar();
-        }
-    }
-    if (ActionHit(trig, InputAction::Pause))
+        {OverlayCommand::Resume, false, [] { CloseAllMenus(); }},
+        {OverlayCommand::OpenMenu, false, [] { OpenMenuOnTab(OverlayTab::Game); }},
+        {OverlayCommand::ToggleMenu, false, ToggleMenuCommand},
+        {OverlayCommand::ToggleHelp, false, ToggleHelpCommand},
+        {OverlayCommand::ToggleQuickPause, false, ToggleQuickPauseCommand},
+        {OverlayCommand::SaveActiveSlot, true, [] { DoSaveSlot(Ov().active_slot); }},
+        {OverlayCommand::LoadActiveSlot, true, [] { DoLoadSlot(Ov().active_slot); }},
+        {OverlayCommand::PrevSlot, true, [] { StepActiveSlot(-1); }},
+        {OverlayCommand::NextSlot, true, [] { StepActiveSlot(1); }},
+        {OverlayCommand::OpenRewind, true,
+         []
+         {
+             CloseAllMenus();
+             OpenRewindBar();
+         }},
+        {OverlayCommand::ToggleRewind, true,
+         []
+         {
+             if (Ov().mode == OverlayMode::RewindBar)
+             {
+                 CancelRewindBar();
+             }
+             else
+             {
+                 OpenRewindBar();
+             }
+         }},
+        {OverlayCommand::ToggleFastForward, true, ToggleFastForward},
+        {OverlayCommand::CycleFastForwardSpeed, true, CycleFastForwardSpeed},
+        {OverlayCommand::ToggleFastStory, true, ToggleFastStory},
+        {OverlayCommand::ToggleFullscreen, false,
+         []
+         {
+             if (OverlayState& ov = Ov(); ov.cfg.settings != nullptr)
+             {
+                 ov.cfg.settings->fullscreen = !psx::IsFullscreen();
+                 SaveCurrentSettings();
+             }
+         }},
+        {OverlayCommand::TakeScreenshot, false,
+         []
+         {
+             OverlayState& ov = Ov();
+             if (ov.mode != OverlayMode::Hidden)
+             {
+                 CloseAllMenus();
+             }
+             ov.pending_screenshot = true;
+         }},
+        {OverlayCommand::CycleMetricsHud, false, CycleMetricsHudMode},
+        {OverlayCommand::PromptSoftReset, false, OpenSoftResetDialog},
+        {OverlayCommand::SoftReset, false, ExecuteSoftReset},
+        {OverlayCommand::OpenConsole, false, OpenConsole},
+        {OverlayCommand::ExitGame, false, [] { psx::RequestQuit(); }},
+    }};
+
+struct HotkeyCommand
+{
+    InputAction action;
+    OverlayCommand cmd;
+    bool exclusive;
+};
+
+constexpr std::array<HotkeyCommand, 13> kHotkeyCommands = {{
+    {InputAction::Menu, OverlayCommand::ToggleMenu, true},
+    {InputAction::Help, OverlayCommand::ToggleHelp, true},
+    {InputAction::Fullscreen, OverlayCommand::ToggleFullscreen, false},
+    {InputAction::Screenshot, OverlayCommand::TakeScreenshot, false},
+    {InputAction::PrevSlot, OverlayCommand::PrevSlot, false},
+    {InputAction::NextSlot, OverlayCommand::NextSlot, false},
+    {InputAction::QuickSave, OverlayCommand::SaveActiveSlot, false},
+    {InputAction::QuickLoad, OverlayCommand::LoadActiveSlot, false},
+    {InputAction::Rewind, OverlayCommand::ToggleRewind, false},
+    {InputAction::Pause, OverlayCommand::ToggleQuickPause, false},
+    {InputAction::SoftReset, OverlayCommand::PromptSoftReset, false},
+    {InputAction::FastForwardCycle, OverlayCommand::CycleFastForwardSpeed, false},
+    {InputAction::MetricsHud, OverlayCommand::CycleMetricsHud, false},
+}};
+
+void ExecuteRadialSelection(int index)
+{
+    CloseAllMenus();
+    if (index < 0 || index >= kRadialCount)
     {
-        if (ov.mode == OverlayMode::QuickPause)
-        {
-            CloseAllMenus();
-        }
-        else if (ov.mode == OverlayMode::Hidden)
-        {
-            SetMode(OverlayMode::QuickPause);
-        }
+        return;
     }
-    if (ActionHit(trig, InputAction::SoftReset))
-    {
-        OpenSoftResetDialog();
-    }
-    if (ActionHit(trig, InputAction::FastForwardCycle))
-    {
-        CycleFastForwardSpeed();
-    }
-    if (ActionHit(trig, InputAction::MetricsHud))
-    {
-        CycleMetricsHudMode();
-    }
+    DispatchCommand(kRadialWedges[static_cast<std::size_t>(index)].cmd);
 }
 
 int PickRadial(ui::Vec2 center, float inner_r, float outer_r, ui::Vec2 stick, const ui::Vec2& mouse,
@@ -341,19 +337,19 @@ std::string FastForwardBadge(const OverlayState& ov)
 
 std::string RadialBadgeText(const OverlayState& ov, int index)
 {
-    switch (static_cast<RadialItem>(index))
+    switch (kRadialWedges[static_cast<std::size_t>(index)].cmd)
     {
-    case RadialItem::Save:
-    case RadialItem::Load:
+    case OverlayCommand::SaveActiveSlot:
+    case OverlayCommand::LoadActiveSlot:
     {
         const bool occ = ov.slots[static_cast<std::size_t>(ov.active_slot - 1)].summary.occupied;
         return occ ? std::format("Slot {}", ov.active_slot) : "Empty";
     }
-    case RadialItem::FastForward:
+    case OverlayCommand::ToggleFastForward:
         return FastForwardBadge(ov);
-    case RadialItem::FastStory:
+    case OverlayCommand::ToggleFastStory:
         return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
-    case RadialItem::Rewind:
+    case OverlayCommand::OpenRewind:
         return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
                                                 : "";
     default:
@@ -454,7 +450,8 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
                       float outer, int index, bool hot, float font_px,
                       const theme::UiTheme& ui_theme)
 {
-    const bool disabled = ov.cfg.vanilla && RadialItemDisabledInVanilla(index);
+    const RadialWedge& wedge = kRadialWedges[static_cast<std::size_t>(index)];
+    const bool disabled = ov.cfg.vanilla && CommandDisabledInVanilla(wedge.cmd);
     const float sector = kTwoPi / static_cast<float>(kRadialCount);
     const float a0 = -kHalfPi - (sector * kRadialHalf) + (static_cast<float>(index) * sector);
     constexpr std::size_t kPolyVerts = (static_cast<std::size_t>(kArcSegments) + 1U) * 2U;
@@ -474,8 +471,8 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
                lit ? c.Px(kRadialHotBorderPx) : 1.0F, true);
     const float mid = a0 + (sector * kRadialHalf);
     const float lr = (inner + outer) * kRadialHalf;
-    const std::string label = c.Fit(kRadialLabels[static_cast<std::size_t>(index)], font_px,
-                                    (outer - inner) * kRadialLabelWidthRatio, true);
+    const std::string label =
+        c.Fit(wedge.label, font_px, (outer - inner) * kRadialLabelWidthRatio, true);
     const ui::Vec2 t = c.Measure(label, font_px, true);
     const std::string badge = disabled ? std::string{} : RadialBadgeText(ov, index);
     const float sub_f = font_px * kRadialSubFontRatio;
@@ -497,7 +494,7 @@ void DrawRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center,
 {
     c.CircleFilled(center, inner - c.Px(kRadialHubInsetPx), ui::Color(ui_theme.rail));
     const std::string hub =
-        hovered >= 0 ? kRadialLabels[static_cast<std::size_t>(hovered)] : "Cancel";
+        hovered >= 0 ? kRadialWedges[static_cast<std::size_t>(hovered)].label : "Cancel";
     const float hub_font = font_px * kRadialHubFontRatio;
     const std::string fit = c.Fit(hub, hub_font, inner * kRadialHubWidthRatio, true);
     const ui::Vec2 ht = c.Measure(fit, hub_font, true);
@@ -591,14 +588,44 @@ void DrawRadialMode()
     }
 }
 
-void HandleHotkeys(const RouterOutput& router)
+bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept
 {
-    if (Ov().rebind.active || HandleMenuAndHelpHotkeys(router.shell_triggers))
+    const auto idx = static_cast<std::size_t>(cmd);
+    return idx < kCommandTable.size() && kCommandTable[idx].vanilla_disabled;
+}
+
+void DispatchCommand(OverlayCommand cmd)
+{
+    const auto idx = static_cast<std::size_t>(cmd);
+    if (idx >= kCommandTable.size())
     {
         return;
     }
-    HandleSlotAndCaptureHotkeys(router.shell_triggers);
-    HandleSessionHotkeys(router.shell_triggers);
+    const CommandSpec& spec = kCommandTable[idx];
+    if (Ov().cfg.vanilla && spec.vanilla_disabled)
+    {
+        return;
+    }
+    spec.run();
+}
+
+void HandleHotkeys(const RouterOutput& router)
+{
+    if (Ov().rebind.active)
+    {
+        return;
+    }
+    for (const HotkeyCommand& hk : kHotkeyCommands)
+    {
+        if (ActionHit(router.shell_triggers, hk.action))
+        {
+            DispatchCommand(hk.cmd);
+            if (hk.exclusive)
+            {
+                return;
+            }
+        }
+    }
 }
 
 void UpdateFastForward(const RouterOutput& router)

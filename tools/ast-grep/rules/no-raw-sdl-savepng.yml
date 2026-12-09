@@ -1,0 +1,15 @@
+id: no-raw-sdl-savepng
+language: cpp
+severity: error
+message: Use psx::SaveRgb24Png / psx::SaveRgba32Png from frontend/host.h instead of calling SDL_SavePNG directly.
+files:
+  - "src/**"
+  - "tests/**"
+ignores:
+  - "src/frontend/host.cpp"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: identifier
+    regex: '^SDL_SavePNG$'

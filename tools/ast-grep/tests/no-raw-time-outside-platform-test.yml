@@ -1,0 +1,8 @@
+id: no-raw-time-outside-platform
+valid:
+  - 'const auto now = core::WallClockSecondsPlatform();'
+  - '(void)core::LocalTimePlatform(now, tm_val);'
+invalid:
+  - 'const auto now = std::time(nullptr);'
+  - 'std::tm* tm_val = std::localtime(&now);'
+  - 'localtime_r(&now, &tm_val);'

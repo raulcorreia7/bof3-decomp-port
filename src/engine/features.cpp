@@ -257,25 +257,28 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
 
 void CVideoFiltersFeature::Disable()
 {
-    m_texture_filter = 0;
-    m_output_filter = 0;
-    m_post_filter = 0;
-    m_linear_filter = false;
+    m_state = VideoFilterState{};
     if (m_apply != nullptr)
     {
-        m_apply(0, 0, 0, false);
+        m_apply(m_state);
     }
 }
 
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
-    m_texture_filter = settings.tex_3d_filter;
-    m_output_filter = settings.present_shader;
-    m_post_filter = settings.post_filter;
-    m_linear_filter = settings.linear_filter;
+    m_state = VideoFilterState{
+        .texture_filter = settings.tex_3d_filter,
+        .output_filter = settings.present_shader,
+        .post_filter = settings.post_filter,
+        .aa_mode = settings.aa_mode,
+        .dither_mode = settings.dither_mode,
+        .color_24bit = settings.color_24bit,
+        .chroma_smooth = settings.chroma_smooth,
+        .linear_filter = settings.linear_filter,
+    };
     if (m_apply != nullptr)
     {
-        m_apply(m_texture_filter, m_output_filter, m_post_filter, m_linear_filter);
+        m_apply(m_state);
     }
 }
 
@@ -293,18 +296,20 @@ int CTextureScaleFeature::NormalizeScale(int scale) noexcept
 void CTextureScaleFeature::Disable()
 {
     m_scale = 0;
+    m_algo = 0;
     if (m_apply != nullptr)
     {
-        m_apply(0);
+        m_apply(0, 0);
     }
 }
 
 void CTextureScaleFeature::OnSettings(const Settings& settings)
 {
     m_scale = NormalizeScale(settings.texture_scale);
+    m_algo = settings.texture_scale_algo;
     if (m_apply != nullptr)
     {
-        m_apply(m_scale);
+        m_apply(m_scale, m_algo);
     }
 }
 
@@ -517,7 +522,7 @@ void CBattleFastForwardFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.battle_fast_forward);
 }
 
-void CBattleFastForwardFeature::OnImagesChanged(const OverlayRegistry& registry)
+void CBattleFastForwardFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     if (!IsEnabled())
     {
@@ -525,7 +530,7 @@ void CBattleFastForwardFeature::OnImagesChanged(const OverlayRegistry& registry)
         return;
     }
     bool found = false;
-    for (const ProgramImage* img : registry.Installed())
+    for (const machine::ProgramImage* img : registry.Installed())
     {
         if (img == nullptr || img->name == nullptr)
         {
@@ -560,7 +565,7 @@ bool CBattleFastForwardFeature::IsUncapped() const noexcept
     return IsBattleActive() && m_speed == kUncappedFastForwardSpeed;
 }
 
-void CLogoSkipFeature::BindMachine(Machine* machine) noexcept
+void CLogoSkipFeature::BindMachine(machine::Machine* machine) noexcept
 {
     m_machine = machine;
     if (m_machine != nullptr)
@@ -618,14 +623,14 @@ std::size_t CAutoSaveAreaFeature::HeapBytes() const noexcept
     return m_writer.HeapBytes();
 }
 
-void CAutoSaveAreaFeature::OnImagesChanged(const OverlayRegistry& registry)
+void CAutoSaveAreaFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     if (!IsEnabled() || m_area_prefix.empty())
     {
         return;
     }
     std::string_view area;
-    for (const ProgramImage* img : registry.Installed())
+    for (const machine::ProgramImage* img : registry.Installed())
     {
         if (img != nullptr && img->name != nullptr &&
             std::string_view(img->name).starts_with(m_area_prefix))

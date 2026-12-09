@@ -98,10 +98,10 @@ void SubmitRawGp0(std::uint32_t word)
 void BeginCanvas(std::uint32_t scale, bool dither = false)
 {
     s_prim_pool_used = 0U;
-    psx::SetInternalResolution(scale);
-    psx::SetDitherMode(0);
-    psx::PresentDisplay(true);
-    psx::ResetGpuForSoftReset();
+    frontend::SetInternalResolution(scale);
+    frontend::SetDitherMode(0);
+    frontend::PresentDisplay(true);
+    frontend::ResetGpuForSoftReset();
 
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, 0, kCanvasSize, kCanvasSize);
@@ -207,7 +207,7 @@ void CheckCapturedNoRedAndHasColor(int x0, int y0, int w, int h, int scale, bool
 {
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = psx::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -355,7 +355,7 @@ std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
     std::vector<int> columns;
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = psx::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1522,7 +1522,7 @@ DiffSummary CompareCapturedNx(const RefGpu& ref)
     DiffSummary diff{};
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = psx::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1612,7 +1612,7 @@ void TestLazyDstNxAllocation()
 {
     constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
     BeginCanvas(1U);
-    const std::uint64_t bytes_1x = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_1x = frontend::GetVideoStats().vram_used_bytes;
     CHECK(bytes_1x < 16ULL * kOneMiB);
 
     BeginCanvas(8U);
@@ -1621,7 +1621,7 @@ void TestLazyDstNxAllocation()
     setRGB0(opaque, 0x80, 0x40, 0x20);
     setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
     SubmitPrim(opaque);
-    const std::uint64_t bytes_8x_opaque = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_opaque = frontend::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
 
     auto* semi = AllocPrim<POLY_F4>();
@@ -1630,11 +1630,11 @@ void TestLazyDstNxAllocation()
     setRGB0(semi, 0x40, 0x40, 0x40);
     setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
     SubmitPrim(semi);
-    const std::uint64_t bytes_8x_semi = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_semi = frontend::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
 
     BeginCanvas(1U);
-    const std::uint64_t bytes_back_1x = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_back_1x = frontend::GetVideoStats().vram_used_bytes;
     CHECK(bytes_back_1x == bytes_1x);
 }
 
@@ -1653,17 +1653,17 @@ void TestLoadImageContentHashDedup()
     RECT upload_rect{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY),
                      static_cast<std::int16_t>(kUploadW), static_cast<std::int16_t>(kUploadH)};
 
-    const psx::VideoStats s0 = psx::GetVideoStats();
+    const frontend::VideoStats s0 = frontend::GetVideoStats();
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const psx::VideoStats s1 = psx::GetVideoStats();
+    const frontend::VideoStats s1 = frontend::GetVideoStats();
     CHECK(s1.vram_upload_total == s0.vram_upload_total + 1U);
     CHECK(s1.vram_upload_skips == s0.vram_upload_skips);
 
     // Repeat identical LoadImage at same rect -> skipped by content hash.
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const psx::VideoStats s2 = psx::GetVideoStats();
+    const frontend::VideoStats s2 = frontend::GetVideoStats();
     CHECK(s2.vram_upload_total == s1.vram_upload_total + 1U);
     CHECK(s2.vram_upload_skips == s1.vram_upload_skips + 1U);
     CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1674,7 +1674,7 @@ void TestLoadImageContentHashDedup()
     DrawSync(0);
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const psx::VideoStats s3 = psx::GetVideoStats();
+    const frontend::VideoStats s3 = frontend::GetVideoStats();
     CHECK(s3.vram_upload_total == s2.vram_upload_total + 1U);
     CHECK(s3.vram_upload_skips == s2.vram_upload_skips);
     CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1683,7 +1683,7 @@ void TestLoadImageContentHashDedup()
     pixels[17] = kPatB;
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const psx::VideoStats s4 = psx::GetVideoStats();
+    const frontend::VideoStats s4 = frontend::GetVideoStats();
     CHECK(s4.vram_upload_total == s3.vram_upload_total + 1U);
     CHECK(s4.vram_upload_skips == s3.vram_upload_skips);
     CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1693,7 +1693,7 @@ struct PresentBorderCase
 {
     int win_w;
     int win_h;
-    psx::AspectMode mode;
+    frontend::AspectMode mode;
     int dst_x;
     int dst_y;
     int dst_w;
@@ -1740,8 +1740,8 @@ void UploadBorderTestFrame()
 
 void CheckPresentBorderCase(const PresentBorderCase& c)
 {
-    psx::SetAspectMode(static_cast<int>(c.mode));
-    unsigned char* rgb = psx::AllocCapturedPresentFrame(c.win_w, c.win_h);
+    frontend::SetAspectMode(static_cast<int>(c.mode));
+    unsigned char* rgb = frontend::AllocCapturedPresentFrame(c.win_w, c.win_h);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1774,30 +1774,30 @@ void CheckPresentBorderCase(const PresentBorderCase& c)
 
 void TestPresentAspectModes()
 {
-    psx::SetInternalResolution(1U);
-    psx::SetPresentShader(1);
+    frontend::SetInternalResolution(1U);
+    frontend::SetPresentShader(1);
     UploadBorderTestFrame();
     constexpr std::array<PresentBorderCase, 8> kCases = {{
-        {640, 360, psx::AspectMode::FourThree, 80, 0, 480, 360, false},
-        {640, 360, psx::AspectMode::Integer, 160, 60, 320, 240, false},
-        {640, 360, psx::AspectMode::Stretch, 0, 0, 640, 360, false},
-        {640, 360, psx::AspectMode::Crop16x9, 0, 0, 640, 360, true},
-        {1280, 720, psx::AspectMode::FourThree, 160, 0, 960, 720, false},
-        {1280, 720, psx::AspectMode::Integer, 160, 0, 960, 720, false},
-        {1280, 720, psx::AspectMode::Stretch, 0, 0, 1280, 720, false},
-        {1280, 720, psx::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+        {640, 360, frontend::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, frontend::AspectMode::Integer, 160, 60, 320, 240, false},
+        {640, 360, frontend::AspectMode::Stretch, 0, 0, 640, 360, false},
+        {640, 360, frontend::AspectMode::Crop16x9, 0, 0, 640, 360, true},
+        {1280, 720, frontend::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {1280, 720, frontend::AspectMode::Integer, 160, 0, 960, 720, false},
+        {1280, 720, frontend::AspectMode::Stretch, 0, 0, 1280, 720, false},
+        {1280, 720, frontend::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
     }};
     for (const PresentBorderCase& c : kCases)
     {
         CheckPresentBorderCase(c);
     }
-    psx::SetAspectMode(0);
-    psx::SetPresentShader(0);
+    frontend::SetAspectMode(0);
+    frontend::SetPresentShader(0);
 }
 
 std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 {
-    unsigned char* raw = psx::AllocCapturedFrame(w, h);
+    unsigned char* raw = frontend::AllocCapturedFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -1811,7 +1811,7 @@ std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 
 std::vector<unsigned char> CapturePresentVec(int w, int h)
 {
-    unsigned char* raw = psx::AllocCapturedPresentFrame(w, h);
+    unsigned char* raw = frontend::AllocCapturedPresentFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -1876,12 +1876,12 @@ std::vector<std::uint16_t> BuildFilterTestTexture()
 }
 
 std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
-                                                psx::TextureFilter mode, int& cw, int& ch)
+                                                frontend::TextureFilter mode, int& cw, int& ch)
 {
     const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
     BeginCanvas(4U);
     UploadTexPage16(tex);
-    psx::SetTextureFilter(static_cast<int>(mode));
+    frontend::SetTextureFilter(static_cast<int>(mode));
 
     EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
 
@@ -1928,15 +1928,21 @@ void TestTextureFilterSelectors()
     const auto tex = BuildFilterTestTexture();
     int cw = 0;
     int ch = 0;
-    const auto nearest = RenderTexFilterScene(tex, psx::TextureFilter::Nearest, cw, ch);
-    const auto bilinear = RenderTexFilterScene(tex, psx::TextureFilter::Bilinear, cw, ch);
-    const auto sharp = RenderTexFilterScene(tex, psx::TextureFilter::SharpBilinear, cw, ch);
-    psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
+    const auto nearest = RenderTexFilterScene(tex, frontend::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, frontend::TextureFilter::Bilinear, cw, ch);
+    const auto sharp = RenderTexFilterScene(tex, frontend::TextureFilter::SharpBilinear, cw, ch);
+    const auto pixel_aa = RenderTexFilterScene(tex, frontend::TextureFilter::PixelArtAA, cw, ch);
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
 
     CheckTexFilterBand(nearest, cw, false);
     CheckTexFilterBand(bilinear, cw, true);
     CheckTexFilterBand(sharp, cw, true);
     CHECK(sharp != nearest && sharp != bilinear);
+    const auto aa_poly = AnalyzeGreenBand(pixel_aa, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto aa_sprt = AnalyzeGreenBand(pixel_aa, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto aa_edge = AnalyzeGreenBand(pixel_aa, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(aa_poly.red_leaks == 0 && aa_sprt.red_leaks == 0 && aa_edge.red_leaks == 0);
+    CHECK(aa_poly.mid_greens > 0 && aa_sprt.mid_greens == 0 && aa_edge.mid_greens == 0);
 }
 
 void UploadStripePatternFrame()
@@ -1967,8 +1973,8 @@ void UploadStripePatternFrame()
 void TestOutputFilterSelectors()
 {
     BeginCanvas(1U);
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
-    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
     UploadStripePatternFrame();
 
     int gw = 0;
@@ -1977,24 +1983,24 @@ void TestOutputFilterSelectors()
     constexpr int kOutW = 800;
     constexpr int kOutH = 600;
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
     const auto out_nearest = CapturePresentVec(kOutW, kOutH);
     const auto game_nearest = CaptureFrameVec(gw, gh);
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bilinear));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bilinear));
     const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
     const auto game_bilinear = CaptureFrameVec(gw, gh);
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
     const auto out_sharp = CapturePresentVec(kOutW, kOutH);
     const auto game_sharp = CaptureFrameVec(gw, gh);
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bicubic));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bicubic));
     const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
     const auto game_bicubic = CaptureFrameVec(gw, gh);
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
-    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 
     // Each output filter pass produces a distinct result.
     CHECK(out_nearest != out_bilinear);
@@ -2036,9 +2042,9 @@ void UploadDiagonalEdgeFrame()
 void TestPostFilterChainAndLazyMemory()
 {
     BeginCanvas(1U);
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
-    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
     UploadDiagonalEdgeFrame();
 
     constexpr int kOutW = 640;
@@ -2047,36 +2053,36 @@ void TestPostFilterChainAndLazyMemory()
     int gh = 0;
     const auto base_game = CaptureFrameVec(gw, gh);
     const auto out_none = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
 
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Fxaa));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Fxaa));
     const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_fxaa = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_fxaa = frontend::GetVideoStats().vram_used_bytes;
     CHECK(out_fxaa != out_none);
     CHECK(bytes_fxaa > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Crt));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Crt));
     const auto out_crt = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_crt = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_crt = frontend::GetVideoStats().vram_used_bytes;
     CHECK(out_crt != out_none && out_crt != out_fxaa);
     CHECK(bytes_crt > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::FxaaCrt));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::FxaaCrt));
     const auto out_both = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_both = psx::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_both = frontend::GetVideoStats().vram_used_bytes;
     CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
     CHECK(bytes_both > bytes_crt);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
     // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
-    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
     CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
 
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
-    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
 void EmitWidescreenTestScene()
@@ -2146,8 +2152,8 @@ void TestWidescreenWideTargetAndSnapshot()
     constexpr std::size_t kSentinelPixels = std::size_t{16U} * std::size_t{16U};
 
     BeginCanvas(1U);
-    psx::SetWidescreenExtraCols(0);
-    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+    frontend::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
 
     std::vector<std::uint16_t> sentinel(kSentinelPixels, Rgb5551(31U, 0U, 31U));
     RECT tex_r{320, 0, 16, 16};
@@ -2156,13 +2162,13 @@ void TestWidescreenWideTargetAndSnapshot()
 
     std::vector<std::uint8_t> vram_43;
     std::vector<std::uint8_t> gpu_43;
-    CHECK(psx::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
-    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
 
-    psx::SetWidescreenExtraCols(kExtra16x9);
-    CHECK(psx::GetWidescreenExtraCols() == kExtra16x9);
+    frontend::SetWidescreenExtraCols(kExtra16x9);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
     EmitWidescreenTestScene();
-    CHECK(psx::GetVideoStats().vram_used_bytes > bytes_off);
+    CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
 
     int cw = 0;
     int ch = 0;
@@ -2172,13 +2178,13 @@ void TestWidescreenWideTargetAndSnapshot()
 
     std::vector<std::uint8_t> vram_wide;
     std::vector<std::uint8_t> gpu_wide;
-    CHECK(psx::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
     CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
-    CHECK(psx::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(frontend::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
 
-    psx::SetWidescreenExtraCols(0);
-    CHECK(psx::GetWidescreenExtraCols() == 0);
-    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    frontend::SetWidescreenExtraCols(0);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
 void TestTexUpscaleAlgorithm()
@@ -2197,18 +2203,18 @@ void TestTexUpscaleAlgorithm()
             src[idx] = (x >= y) ? kRedStp : 0U;
         }
     }
-    const psx::TexWindowParams no_win{};
+    const frontend::TexWindowParams no_win{};
     const auto wu = static_cast<std::size_t>(kW);
     const auto hu = static_cast<std::size_t>(kH);
     std::vector<std::uint32_t> out2(wu * 2U * hu * 2U, 0U);
-    psx::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
+    frontend::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
     for (std::uint32_t px : out2)
     {
         CHECK(px == 0U || px == kRedStp);
     }
 
     std::vector<std::uint32_t> out4(wu * 4U * hu * 4U, 0U);
-    psx::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
+    frontend::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
     for (std::uint32_t px : out4)
     {
         CHECK(px == 0U || px == kRedStp);
@@ -2224,11 +2230,11 @@ void TestTexUpscaleAlgorithm()
     win_src[wu] = kRedStp; // (0, 1)
     win_src[(2U * wu) + 1U] = kRedStp; // (1, 2)
     win_src[((hu - 1U) * wu) + 6U] = kRedStp; // (6, 7)
-    const psx::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
+    const frontend::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
     std::vector<std::uint32_t> clamp_out(wu * 2U * hu * 2U, 0U);
     std::vector<std::uint32_t> win_out(wu * 2U * hu * 2U, 0U);
-    psx::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
-    psx::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
+    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
+    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
     const std::size_t bl_at_origin = wu * 2U; // (x=0, y=1) in 2x
     CHECK(clamp_out[bl_at_origin] == kBlueOpaque);
     CHECK(win_out[bl_at_origin] != kBlueOpaque);
@@ -2294,25 +2300,25 @@ void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
 
 void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
 {
-    const std::uint64_t saved_budget = psx::GetTextureScaleCacheBudgetBytes();
+    const std::uint64_t saved_budget = frontend::GetTextureScaleCacheBudgetBytes();
     constexpr std::uint64_t kTinyBudget = 256ULL * 1024ULL;
-    psx::SetTextureScaleCacheBudgetBytes(kTinyBudget);
-    psx::SetTextureScale(4);
+    frontend::SetTextureScaleCacheBudgetBytes(kTinyBudget);
+    frontend::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
     EmitTexScaleDiagSprite(clut_b);
-    const psx::VideoStats st = psx::GetVideoStats();
+    const frontend::VideoStats st = frontend::GetVideoStats();
     CHECK(st.tex_scale_evictions >= 1U);
     CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
-    psx::SetTextureScale(0);
-    psx::SetTextureScaleCacheBudgetBytes(saved_budget);
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleCacheBudgetBytes(saved_budget);
 }
 
 void TestTextureScalingCacheAndInvariance()
 {
     BeginCanvas(4U);
-    psx::SetTextureScale(0);
-    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
-    CHECK(psx::GetVideoStats().tex_scale_cache_bytes == 0U);
+    frontend::SetTextureScale(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
 
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
@@ -2321,20 +2327,20 @@ void TestTextureScalingCacheAndInvariance()
     EmitTexScaleDiagSprite(clut_a);
     std::vector<std::uint8_t> vram_off;
     std::vector<std::uint8_t> gpu_off;
-    CHECK(psx::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
     int w_off = 0;
     int h_off = 0;
     const auto rgb_off = CaptureFrameVec(w_off, h_off);
 
-    psx::SetTextureScale(4);
+    frontend::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
-    const psx::VideoStats st1 = psx::GetVideoStats();
+    const frontend::VideoStats st1 = frontend::GetVideoStats();
     CHECK(st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U);
     CHECK(st1.vram_used_bytes > bytes_off);
 
     std::vector<std::uint8_t> vram_4x;
     std::vector<std::uint8_t> gpu_4x;
-    CHECK(psx::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
     CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
     int w_4x = 0;
     int h_4x = 0;
@@ -2342,15 +2348,367 @@ void TestTextureScalingCacheAndInvariance()
     CHECK(w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off);
 
     EmitTexScaleDiagSprite(clut_a);
-    const psx::VideoStats st2 = psx::GetVideoStats();
+    const frontend::VideoStats st2 = frontend::GetVideoStats();
     CHECK(st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits);
 
     EmitTexScaleDiagSprite(clut_b);
-    CHECK(psx::GetVideoStats().tex_scale_cache_misses == 2U);
+    CHECK(frontend::GetVideoStats().tex_scale_cache_misses == 2U);
 
     TestTexScaleEviction(clut_a, clut_b);
-    CHECK(psx::GetVideoStats().tex_scale_cache_bytes == 0U);
-    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void TestExtendedTexScaleAlgorithms()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW) * kH, 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x == y)
+            {
+                src[GridIdx(x, y, kW)] = 0xFF20E040U;
+            }
+            else if (x > y)
+            {
+                src[GridIdx(x, y, kW)] = 0x00E04020U;
+            }
+        }
+    }
+    const frontend::TexWindowParams no_twin{};
+    std::array<std::vector<std::uint32_t>, 4> out2{};
+    std::array<std::vector<std::uint32_t>, 4> out4{};
+    for (int a = 0; a < 4; ++a)
+    {
+        const auto algo = static_cast<frontend::TextureScaleAlgo>(a);
+        const auto w2 = static_cast<std::size_t>(kW) * 2U;
+        const auto h2 = static_cast<std::size_t>(kH) * 2U;
+        const auto w4 = static_cast<std::size_t>(kW) * 4U;
+        const auto h4 = static_cast<std::size_t>(kH) * 4U;
+        out2[static_cast<std::size_t>(a)].assign(w2 * h2, 0U);
+        out4[static_cast<std::size_t>(a)].assign(w4 * h4, 0U);
+        frontend::UpscaleTextureRgba(src, kW, kH, 2, no_twin, out2[static_cast<std::size_t>(a)],
+                                     algo);
+        frontend::UpscaleTextureRgba(src, kW, kH, 4, no_twin, out4[static_cast<std::size_t>(a)],
+                                     algo);
+        CHECK(out2[static_cast<std::size_t>(a)][GridIdx(0, (kH * 2) - 1, kW * 2)] == 0U);
+        CHECK(out4[static_cast<std::size_t>(a)][GridIdx(0, (kH * 4) - 1, kW * 4)] == 0U);
+    }
+    CHECK(out2[0] != out2[1] && out2[1] != out2[2] && out2[1] != out2[3]);
+    CHECK(out4[0] != out4[1] && out4[1] != out4[2] && out4[2] != out4[3]);
+}
+
+void TestExtendedOutputAndPostMethods()
+{
+    BeginCanvas(1U);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+    const auto base = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    for (const frontend::OutputFilter of :
+         {frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
+          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
+    {
+        frontend::SetOutputFilter(static_cast<int>(of));
+        CHECK(CapturePresentVec(kOutW, kOutH) != base);
+    }
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    for (const frontend::PostFilter pf :
+         {frontend::PostFilter::Smaa, frontend::PostFilter::CrtHeavy, frontend::PostFilter::Ntsc,
+          frontend::PostFilter::Lcd, frontend::PostFilter::SmaaCrt,
+          frontend::PostFilter::SmaaCrtHeavy})
+    {
+        frontend::SetPostFilter(static_cast<int>(pf));
+        const auto img = CapturePresentVec(kOutW, kOutH);
+        CHECK(img != base);
+        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+    }
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    (void)CapturePresentVec(kOutW, kOutH);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void EmitDiagGouraudPoly()
+{
+    constexpr std::int16_t kP4 = 4;
+    constexpr std::int16_t kP12 = 12;
+    constexpr std::int16_t kP16 = 16;
+    constexpr std::int16_t kP58 = 58;
+    constexpr std::uint8_t kHi = 240U;
+    constexpr std::uint8_t kLo = 40U;
+    auto* p = AllocPrim<POLY_G3>();
+    SetPolyG3(p);
+    p->x0 = kP4;
+    p->y0 = kP4;
+    p->r0 = kHi;
+    p->g0 = kLo;
+    p->b0 = kLo;
+    p->x1 = kP58;
+    p->y1 = kP12;
+    p->r1 = kLo;
+    p->g1 = kHi;
+    p->b1 = kLo;
+    p->x2 = kP16;
+    p->y2 = kP58;
+    p->r2 = kLo;
+    p->g2 = kLo;
+    p->b2 = kHi;
+    SubmitPrim(p);
+    DrawSync(0);
+}
+
+void TestAaAndCanonicalVramInvariance()
+{
+    BeginCanvas(1U);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    EmitDiagGouraudPoly();
+    std::vector<std::uint8_t> vram_base;
+    std::vector<std::uint8_t> gpu_base;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+
+    for (const frontend::AntiAliasMode aa :
+         {frontend::AntiAliasMode::Msaa2x, frontend::AntiAliasMode::Msaa4x,
+          frontend::AntiAliasMode::Ssaa2x})
+    {
+        BeginCanvas(1U);
+        frontend::SetAntiAliasMode(static_cast<int>(aa));
+        frontend::SetColor24Bit(true);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+        frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::PixelArtAA));
+        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+        frontend::SetTextureScale(2);
+        EmitDiagGouraudPoly();
+        std::vector<std::uint8_t> vram_cur;
+        std::vector<std::uint8_t> gpu_cur;
+        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_cur, gpu_cur));
+        CHECK(vram_cur == vram_base && gpu_cur == gpu_base);
+    }
+
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void UploadBorderedSpriteAtlas()
+{
+    constexpr int kTexX = 512;
+    constexpr int kTexY = 0;
+    constexpr int kAtlasW = 24;
+    constexpr int kAtlasH = 24;
+    constexpr int kSpriteSpan = 16;
+    constexpr int kInnerLo = 4;
+    constexpr int kInnerHi = 12;
+    constexpr std::uint16_t kBrightCyan = 0x7FE0U;
+    constexpr std::uint16_t kWarmOrange = 0x021FU;
+    std::vector<std::uint16_t> atlas(static_cast<std::size_t>(kAtlasW) * kAtlasH, kBrightCyan);
+    for (int y = 0; y < kSpriteSpan; ++y)
+    {
+        for (int x = 0; x < kSpriteSpan; ++x)
+        {
+            const bool inside = x >= kInnerLo && x < kInnerHi && y >= kInnerLo && y < kInnerHi;
+            atlas[GridIdx(x, y, kAtlasW)] = inside ? kWarmOrange : 0U;
+        }
+    }
+    RECT rc{kTexX, kTexY, kAtlasW, kAtlasH};
+    LoadImage(&rc, reinterpret_cast<std::uint32_t*>(atlas.data()));
+    DrawSync(0);
+}
+
+void TestSpriteMsaaNoEdgeBoxArtifact()
+{
+    constexpr unsigned kScale4 = 4U;
+    constexpr int kTexX = 512;
+    constexpr int kQuadX = 32;
+    constexpr int kQuadY = 32;
+    constexpr int kSpan = 16;
+    constexpr std::uint8_t kNeutral = 128U;
+    constexpr int kCyanBThresh = 120;
+    BeginCanvas(kScale4);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    UploadBorderedSpriteAtlas();
+    auto* q = AllocPrim<POLY_FT4>();
+    SetPolyFT4(q);
+    q->r0 = q->g0 = q->b0 = kNeutral;
+    q->tpage = GetTPage(2, 0, kTexX, 0);
+    q->x0 = q->x2 = kQuadX;
+    q->x1 = q->x3 = kQuadX + kSpan;
+    q->y0 = q->y1 = kQuadY;
+    q->y2 = q->y3 = kQuadY + kSpan;
+    q->u0 = q->u2 = 0;
+    q->u1 = q->u3 = kSpan;
+    q->v0 = q->v1 = 0;
+    q->v2 = q->v3 = kSpan;
+    SubmitPrim(q);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    int cyan_leaks = 0;
+    const int s = static_cast<int>(kScale4);
+    for (int y = (kQuadY - 1) * s; y <= (kQuadY + kSpan + 1) * s; ++y)
+    {
+        for (int x = (kQuadX - 1) * s; x <= (kQuadX + kSpan + 1) * s; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off + 2U] > kCyanBThresh)
+            {
+                ++cyan_leaks;
+            }
+        }
+    }
+    CHECK(cyan_leaks == 0);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+}
+
+void TestTexUpscaleTransparentAndEdgeRules()
+{
+    constexpr int kSize = 6;
+    constexpr std::size_t kOut2Pixels = static_cast<std::size_t>(kSize) * 2U * kSize * 2U;
+    constexpr std::uint32_t kBrown = 0x00284068U;
+    constexpr std::uint32_t kCyan = 0x00E0E020U;
+    constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+    const frontend::TexWindowParams no_twin{};
+
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kSize) * kSize, 0U);
+    src[GridIdx(3, 2, kSize)] = kBrown;
+    src[GridIdx(2, 3, kSize)] = kCyan;
+    src[GridIdx(3, 3, kSize)] = kBrown;
+    std::vector<std::uint32_t> dst(kOut2Pixels, 0U);
+    for (const frontend::TextureScaleAlgo algo :
+         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::ScaleFx})
+    {
+        frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst, algo);
+        CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
+    }
+
+    std::vector<std::uint32_t> edge(static_cast<std::size_t>(kSize) * kSize, kOpaqueBlack);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 3; x < kSize; ++x)
+        {
+            edge[GridIdx(x, y, kSize)] = kBrown;
+        }
+    }
+    frontend::UpscaleTextureRgba(edge, kSize, kSize, 2, no_twin, dst,
+                                 frontend::TextureScaleAlgo::Hqx);
+    CHECK(dst[GridIdx(5, 4, kSize * 2)] == kOpaqueBlack);
+    CHECK(dst[GridIdx(5, 5, kSize * 2)] == kOpaqueBlack);
+}
+
+void TestForcedDitherSkipsRects()
+{
+    constexpr std::uint8_t kMidColor = 132U;
+    constexpr int kRectX = 40;
+    constexpr int kRectY = 40;
+    constexpr int kRectSize = 16;
+    BeginCanvas(1U);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+    auto* tile = AllocPrim<TILE>();
+    SetTile(tile);
+    tile->r0 = tile->g0 = tile->b0 = kMidColor;
+    tile->x0 = kRectX;
+    tile->y0 = kRectY;
+    tile->w = kRectSize;
+    tile->h = kRectSize;
+    SubmitPrim(tile);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const std::size_t base_off =
+        (static_cast<std::size_t>(kRectY) * static_cast<std::size_t>(w) + kRectX) * 3U;
+    bool uniform_rect = true;
+    for (int y = kRectY; y < kRectY + kRectSize; ++y)
+    {
+        for (int x = kRectX; x < kRectX + kRectSize; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off] != rgb[base_off] || rgb[off + 1U] != rgb[base_off + 1U] ||
+                rgb[off + 2U] != rgb[base_off + 2U])
+            {
+                uniform_rect = false;
+            }
+        }
+    }
+    CHECK(uniform_rect);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+}
+
+void TestWidescreenDitherPhaseMatches4x3()
+{
+    constexpr int kWideExtraCols = 54;
+    constexpr int kDispW = 320;
+    constexpr int kDispH = 240;
+    auto setup_scene = []()
+    {
+        BeginCanvas(2U);
+        DRAWENV draw{};
+        SetDefDrawEnv(&draw, 0, 0, kDispW, kDispH);
+        draw.dtd = 1U;
+        draw.isbg = 1U;
+        PutDrawEnv(&draw);
+        DISPENV disp{};
+        SetDefDispEnv(&disp, 0, 0, kDispW, kDispH);
+        PutDispEnv(&disp);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+        EmitDiagGouraudPoly();
+    };
+    frontend::SetWidescreenExtraCols(0);
+    setup_scene();
+    int w43 = 0;
+    int h43 = 0;
+    const auto img43 = CaptureFrameVec(w43, h43);
+    frontend::SetWidescreenExtraCols(kWideExtraCols);
+    setup_scene();
+    int w169 = 0;
+    int h169 = 0;
+    const auto img169 = CaptureFrameVec(w169, h169);
+    const int x_pad = (w169 - w43) / 2;
+    bool center_match = (h169 == h43) && (x_pad > 0);
+    for (int y = 0; y < h43 && center_match; ++y)
+    {
+        const std::size_t row43 = static_cast<std::size_t>(y) * static_cast<std::size_t>(w43) * 3U;
+        const std::size_t row169 = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w169) +
+                                    static_cast<std::size_t>(x_pad)) *
+                                   3U;
+        center_match = std::memcmp(img43.data() + row43, img169.data() + row169,
+                                   static_cast<std::size_t>(w43) * 3U) == 0;
+    }
+    CHECK(center_match);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
 }
 
 }
@@ -2358,7 +2716,7 @@ void TestTextureScalingCacheAndInvariance()
 int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-    psx::SetHeadlessMode(true);
+    frontend::SetHeadlessMode(true);
     if (!InitPlatform())
     {
         std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
@@ -2382,7 +2740,14 @@ int RunGpuConformanceTest()
     TestWidescreenWideTargetAndSnapshot();
     TestTexUpscaleAlgorithm();
     TestTextureScalingCacheAndInvariance();
-    ShutdownPlatform();
+    TestExtendedTexScaleAlgorithms();
+    TestExtendedOutputAndPostMethods();
+    TestAaAndCanonicalVramInvariance();
+    TestSpriteMsaaNoEdgeBoxArtifact();
+    TestTexUpscaleTransparentAndEdgeRules();
+    TestForcedDitherSkipsRects();
+    TestWidescreenDitherPhaseMatches4x3();
+    frontend::ShutdownPlatform();
 
     if (s_failures != 0)
     {

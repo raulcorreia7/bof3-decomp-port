@@ -48,7 +48,6 @@ namespace engine
 {
 namespace
 {
-constexpr float kFadeSpeedPerSec = 9.0F;
 constexpr float kGameWindowStepSpeedPerSec = 12.0F;
 constexpr float kToastDurationSec = 2.55F;
 constexpr std::size_t kMaxToasts = 3U;
@@ -106,7 +105,6 @@ std::string_view CurrentActiveOverlayName(const OverlayState& ov)
 void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 {
     constexpr std::uint64_t kXrunHoldNs = 5000000000ULL;
-    constexpr float kSpikeMs = 25.0F;
     constexpr int kSpikesToWarn = 3;
     constexpr std::size_t kWindow = 120U;
     constexpr float kRewindWarnThreshold = 0.98F;
@@ -118,13 +116,14 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
     }
     ov.last_xruns = xruns;
     m.warn_audio = now_ns < ov.xrun_until_ns;
+    const float spike_ms = m.TargetFrameMs() * kFrameSpikeFactor;
     int spikes = 0;
     if (m.tracker != nullptr)
     {
         const std::size_t n = m.tracker->Count();
         for (std::size_t i = n > kWindow ? n - kWindow : 0U; i < n; ++i)
         {
-            spikes += m.tracker->SampleAt(i).total_ms > kSpikeMs ? 1 : 0;
+            spikes += m.tracker->SampleAt(i).total_ms > spike_ms ? 1 : 0;
         }
     }
     m.warn_frames = spikes >= kSpikesToWarn;
@@ -135,18 +134,11 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 
 void RefreshRewindMetrics(OverlayState& ov) noexcept
 {
-    const core::RewindBuffer* rb = overlay_detail::ActiveRewindBuffer(ov);
+    const core::RewindBuffer* rewind = overlay_detail::ActiveRewind(ov);
     ov.metrics.rewind_used_mb =
-        rb != nullptr ? static_cast<float>(rb->MemoryBytes()) / kBytesPerMb : 0.0F;
-    ov.metrics.rewind_frames = rb != nullptr ? rb->Size() : 0U;
-    ov.metrics.rewind_seconds = 0.0F;
-    if (rb != nullptr && rb->Size() > 1U)
-    {
-        const auto oldest = rb->VSyncAt(0U).value_or(0U);
-        const auto newest = rb->VSyncAt(rb->Size() - 1U).value_or(oldest);
-        ov.metrics.rewind_seconds = static_cast<float>(newest >= oldest ? newest - oldest : 0U) /
-                                    overlay_detail::kNtscVBlanksPerSec;
-    }
+        rewind != nullptr ? static_cast<float>(rewind->MemoryBytes()) / kBytesPerMb : 0.0F;
+    ov.metrics.rewind_frames = overlay_detail::RewindFrameCount(ov);
+    ov.metrics.rewind_seconds = overlay_detail::RewindBufferedSeconds(ov);
 }
 
 void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
@@ -159,8 +151,8 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
         return;
     }
     ov.last_metrics_refresh_ns = now_ns;
-    const psx::VideoStats vs = psx::GetVideoStats();
-    const psx::DisplayViewport vp = psx::GetDisplayViewport();
+    const frontend::VideoStats vs = frontend::GetVideoStats();
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
     const core::ProcessSystemStats sys = core::SampleProcessSystemStats();
     RuntimeMetrics& m = ov.metrics;
     m.audio = ov.cfg.audio != nullptr ? ov.cfg.audio->Stats() : psx::AudioStats{};
@@ -239,7 +231,7 @@ void OnGpuInit(OverlayState& ov, SDL_Window* window, SDL_GPUDevice* device)
     ov.target_format =
         fmt == SDL_GPU_TEXTUREFORMAT_INVALID ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : fmt;
     if (window != nullptr && ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
-        ov.cfg.settings->window_height > 0U && !psx::IsFullscreen())
+        ov.cfg.settings->window_height > 0U && !frontend::IsFullscreen())
     {
         SDL_SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
                           static_cast<int>(ov.cfg.settings->window_height));
@@ -262,7 +254,7 @@ void HandleWindowFocusOrScale(OverlayState& ov, const SDL_Event& event)
         overlay_detail::SyncEffectiveAudio(ov);
     }
     else if (event.type == SDL_EVENT_WINDOW_RESIZED && ov.cfg.settings != nullptr &&
-             !psx::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
+             !frontend::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
     {
         ov.cfg.settings->window_width = static_cast<unsigned>(event.window.data1);
         ov.cfg.settings->window_height = static_cast<unsigned>(event.window.data2);
@@ -340,9 +332,8 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
 void TickTimersAndToasts(OverlayState& ov, float dt_sec)
 {
     ov.ui_anim_sec += dt_sec;
-    const bool game_style = ov.cfg.settings == nullptr || ov.cfg.settings->ui_style == 0;
     const float target = ov.mode == OverlayMode::MainMenu ? 1.0F : 0.0F;
-    const float step = (game_style ? kGameWindowStepSpeedPerSec : kFadeSpeedPerSec) * dt_sec;
+    const float step = kGameWindowStepSpeedPerSec * dt_sec;
     ov.menu_alpha = ov.menu_alpha < target ? std::min(target, ov.menu_alpha + step)
                                            : std::max(target, ov.menu_alpha - step);
     if (ov.intro_fade_active)
@@ -381,13 +372,13 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Setti
     {
         return;
     }
-    const float flash_damp = psx::GetFlashDampAlpha();
+    const float flash_damp = frontend::GetFlashDampAlpha();
     if (flash_damp <= 0.0F)
     {
         return;
     }
     constexpr float kFlashDampScale = 0.55F;
-    const psx::DisplayViewport vp = psx::GetDisplayViewport();
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
     const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
     bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
                      static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
@@ -695,7 +686,7 @@ void ReleaseGpuResources(OverlayState& ov)
 
 }
 
-class COverlayBridge final : public psx::IOverlayHooks, public psx::IEventListener
+class COverlayBridge final : public frontend::IOverlayHooks, public frontend::IEventListener
 {
 public:
     explicit COverlayBridge(OverlayState& ov) noexcept : m_ov(ov) {}
@@ -739,11 +730,6 @@ private:
 
 namespace overlay_detail
 {
-
-core::RewindBuffer* ActiveRewindBuffer(const OverlayState& ov) noexcept
-{
-    return ov.cfg.rewind != nullptr ? ov.cfg.rewind->Buffer() : nullptr;
-}
 
 bool OverlayIsPaused(const OverlayState& ov) noexcept
 {
@@ -802,7 +788,7 @@ void SyncEffectiveVsync(const OverlayState& ov)
     }
     const bool uncapped_ff =
         ov.fast_forward_active && ov.cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
-    psx::SetVsyncMode(uncapped_ff ? psx::kVsyncLimitless : ov.cfg.settings->vsync_mode);
+    frontend::SetVsyncMode(uncapped_ff ? frontend::kVsyncLimitless : ov.cfg.settings->vsync_mode);
 }
 
 void SaveCurrentSettings(OverlayState& ov)
@@ -815,10 +801,6 @@ void SaveCurrentSettings(OverlayState& ov)
     SyncEffectiveVsync(ov);
     if (!ov.cfg.settings->rewind_enabled)
     {
-        if (core::RewindBuffer* rb = ActiveRewindBuffer(ov); rb != nullptr)
-        {
-            rb->Clear();
-        }
         ov.rewind_has_cancel = false;
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
@@ -863,11 +845,11 @@ void SetMode(OverlayState& ov, OverlayMode next)
     if (prev == OverlayMode::Hidden && next != OverlayMode::Hidden)
     {
         EnsureSkinAtlasLoaded(ov);
-        PlayUiSfx(ov, SkinSfxId::Open);
+        PlayUiSfx(ov, machine::SkinSfxId::Open);
     }
     else if (prev != OverlayMode::Hidden && next == OverlayMode::Hidden)
     {
-        PlayUiSfx(ov, SkinSfxId::Cancel);
+        PlayUiSfx(ov, machine::SkinSfxId::Cancel);
     }
 }
 
@@ -928,8 +910,8 @@ void OverlayController::Install(const OverlayConfig& config)
 
     RegisterOverlayDynamicChoices();
     m_bridge = std::make_unique<COverlayBridge>(ov);
-    psx::SetOverlayHooks(m_bridge.get());
-    psx::SetHostEventListener(psx::HostEventPriority::Overlay, m_bridge.get());
+    frontend::SetOverlayHooks(m_bridge.get());
+    frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, m_bridge.get());
     ApplyOverlayRuntimeSettings(ov);
 }
 
@@ -941,14 +923,10 @@ void OverlayController::Close()
     }
     OverlayState& ov = *m_state;
     FlushPendingSettingsSave(ov, true, 0U);
-    psx::SetOverlayHooks(nullptr);
-    psx::SetHostEventListener(psx::HostEventPriority::Overlay, nullptr);
+    frontend::SetOverlayHooks(nullptr);
+    frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, nullptr);
     m_bridge.reset();
     ReleaseGpuResources(ov);
-    if (core::RewindBuffer* rb = overlay_detail::ActiveRewindBuffer(ov); rb != nullptr)
-    {
-        rb->Clear();
-    }
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     ov.installed = false;
@@ -1000,7 +978,7 @@ void OverlayController::StepPaused()
     }
     if (overlay_detail::OverlayIsPaused(ov))
     {
-        psx::PresentPausedFrame();
+        frontend::PresentPausedFrame();
     }
 }
 
@@ -1038,12 +1016,12 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
         ov.pending_screenshot = false;
         overlay_detail::DoScreenshot(ov);
     }
+    if (ov.cfg.metrics != nullptr)
+    {
+        ov.cfg.metrics->PushSample(sample);
+    }
     if (presented)
     {
-        if (ov.cfg.metrics != nullptr)
-        {
-            ov.cfg.metrics->PushSample(sample);
-        }
         overlay_detail::MaybeCaptureRewindSnapshot(ov);
     }
 }
@@ -1052,13 +1030,13 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
 {
     constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
     const auto lat_idx = static_cast<std::size_t>(std::clamp(settings.audio_latency_mode, 0, 2));
-    psx::SetInternalResolution(settings.internal_res);
-    psx::SetFullscreen(settings.fullscreen);
-    psx::SetDitherMode(settings.dither_mode);
-    psx::SetColor24Bit(settings.color_24bit);
-    psx::SetFlashReduction(settings.flash_reduction);
-    psx::SetVsyncMode(settings.vsync_mode);
-    psx::SetDebugShowVram(settings.debug_vram);
+    frontend::SetInternalResolution(settings.internal_res);
+    frontend::SetFullscreen(settings.fullscreen);
+    frontend::SetDitherMode(settings.dither_mode);
+    frontend::SetColor24Bit(settings.color_24bit);
+    frontend::SetFlashReduction(settings.flash_reduction);
+    frontend::SetVsyncMode(settings.vsync_mode);
+    frontend::SetDebugShowVram(settings.debug_vram);
     psx::SetAudioMusicVolume(settings.music_volume);
     psx::SetAudioSfxVolume(settings.sfx_volume);
     if (audio != nullptr)

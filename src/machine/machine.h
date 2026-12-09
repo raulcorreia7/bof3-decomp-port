@@ -23,7 +23,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace engine
+namespace machine
 {
 
 struct Pads

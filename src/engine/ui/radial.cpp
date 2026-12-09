@@ -263,7 +263,7 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
          {
              if (ov.cfg.settings != nullptr)
              {
-                 ov.cfg.settings->fullscreen = !psx::IsFullscreen();
+                 ov.cfg.settings->fullscreen = !frontend::IsFullscreen();
                  SaveCurrentSettings(ov);
              }
          }},
@@ -301,7 +301,7 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
         {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
         {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
         {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false},
-         [](OverlayState&) { psx::RequestQuit(); }},
+         [](OverlayState&) { frontend::RequestQuit(); }},
     }};
 
 constexpr auto kCommandInfos = []()
@@ -438,8 +438,10 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
     case OverlayCommand::ToggleFastStory:
         return (s != nullptr && s->fast_story) ? "ON" : "";
     case OverlayCommand::OpenRewind:
-        return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
-                                                : "";
+    {
+        const float sec = RewindBufferedSeconds(ov);
+        return sec > 0.0F ? std::format("{:.0f}s", sec) : "";
+    }
     case OverlayCommand::ToggleNoEncounters:
         return (s != nullptr && s->cheats.no_random_encounters) ? "ON" : "";
     case OverlayCommand::CycleExpMultiplier:
@@ -581,7 +583,7 @@ bool StepRadialNavKeys(OverlayState& ov)
         const int dir = (ov.nav_fired & ui::Bit(ui::NavKey::TabPrev)) != 0U ? -1 : 1;
         ov.active_slot =
             ((ov.active_slot - 1 + dir + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
-        PlayUiSfx(ov, SkinSfxId::Toggle);
+        PlayUiSfx(ov, machine::SkinSfxId::Toggle);
     }
     if ((ov.nav_fired & (ui::Bit(ui::NavKey::Left) | ui::Bit(ui::NavKey::Right))) == 0U)
     {
@@ -591,7 +593,7 @@ bool StepRadialNavKeys(OverlayState& ov)
     const int fallback = left ? kRadialCount : -1;
     const int base = ov.radial.hovered < 0 ? fallback : ov.radial.hovered;
     ov.radial.hovered = (base + (left ? kRadialCount - 1 : 1)) % kRadialCount;
-    PlayUiSfx(ov, SkinSfxId::Move);
+    PlayUiSfx(ov, machine::SkinSfxId::Move);
     return true;
 }
 

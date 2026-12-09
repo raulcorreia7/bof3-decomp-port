@@ -13,14 +13,18 @@
 #include <string_view>
 #include <vector>
 
+namespace machine
+{
+struct GameCheats;
+class Machine;
+class OverlayRegistry;
+}
+
 namespace engine
 {
 
-struct GameCheats;
 struct Settings;
 class DiskWorker;
-class Machine;
-class OverlayRegistry;
 
 struct FeatureInputContext
 {
@@ -270,10 +274,22 @@ private:
     int m_widescreen_mode = 0;
 };
 
+struct VideoFilterState
+{
+    int texture_filter = 0;
+    int output_filter = 0;
+    int post_filter = 0;
+    int aa_mode = 0;
+    int dither_mode = 0;
+    bool color_24bit = false;
+    bool chroma_smooth = false;
+    bool linear_filter = false;
+};
+
 class CVideoFiltersFeature final : public IFeature
 {
 public:
-    using ApplyFn = void (*)(int texture_filter, int output_filter, int post_filter, bool linear);
+    using ApplyFn = void (*)(const VideoFilterState& state);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
@@ -281,31 +297,34 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
+        return m_state.texture_filter != 0 || m_state.output_filter != 0 ||
+               m_state.post_filter != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
+               m_state.color_24bit || m_state.chroma_smooth;
     }
 
     void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
-    [[nodiscard]] int TextureFilter() const noexcept { return m_texture_filter; }
+    [[nodiscard]] int TextureFilter() const noexcept { return m_state.texture_filter; }
 
-    [[nodiscard]] int OutputFilter() const noexcept { return m_output_filter; }
+    [[nodiscard]] int OutputFilter() const noexcept { return m_state.output_filter; }
 
-    [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
+    [[nodiscard]] int PostFilter() const noexcept { return m_state.post_filter; }
+
+    [[nodiscard]] int AntiAliasMode() const noexcept { return m_state.aa_mode; }
+
+    [[nodiscard]] bool ChromaSmooth() const noexcept { return m_state.chroma_smooth; }
 
 private:
     ApplyFn m_apply = nullptr;
-    int m_texture_filter = 0;
-    int m_output_filter = 0;
-    int m_post_filter = 0;
-    bool m_linear_filter = false;
+    VideoFilterState m_state{};
 };
 
 class CTextureScaleFeature final : public IFeature
 {
 public:
-    using ApplyFn = void (*)(int scale);
+    using ApplyFn = void (*)(int scale, int algo);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
@@ -319,11 +338,14 @@ public:
 
     [[nodiscard]] int Scale() const noexcept { return m_scale; }
 
+    [[nodiscard]] int Algo() const noexcept { return m_algo; }
+
     [[nodiscard]] static int NormalizeScale(int scale) noexcept;
 
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
+    int m_algo = 0;
 };
 
 class CAudioFiltersFeature final : public IFeature
@@ -427,11 +449,13 @@ private:
 class CFastStoryFeature final : public CFlagFeature
 {
 public:
-    explicit CFastStoryFeature(const GameCheats* hooks = nullptr) noexcept : m_hooks(hooks) {}
+    explicit CFastStoryFeature(const machine::GameCheats* hooks = nullptr) noexcept : m_hooks(hooks)
+    {
+    }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_story"; }
 
-    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+    void BindHooks(const machine::GameCheats* hooks) noexcept { m_hooks = hooks; }
 
     void Disable() override;
 
@@ -440,7 +464,7 @@ public:
     void OnSettings(const Settings& settings) override;
 
 private:
-    const GameCheats* m_hooks = nullptr;
+    const machine::GameCheats* m_hooks = nullptr;
 };
 
 class CBattleFastForwardFeature final : public CFlagFeature
@@ -454,7 +478,7 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
 
     [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
 
@@ -474,7 +498,7 @@ class CLogoSkipFeature final : public CFlagFeature
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
 
-    void BindMachine(Machine* machine) noexcept;
+    void BindMachine(machine::Machine* machine) noexcept;
 
     void Enable() override;
 
@@ -483,7 +507,7 @@ public:
     void OnSettings(const Settings& settings) override;
 
 private:
-    Machine* m_machine = nullptr;
+    machine::Machine* m_machine = nullptr;
 };
 
 class CAutoSaveAreaFeature final : public CFlagFeature
@@ -501,7 +525,7 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
 
     [[nodiscard]] const std::filesystem::path& SavePath() const noexcept { return m_save_path; }
 

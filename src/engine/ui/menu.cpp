@@ -239,7 +239,7 @@ int NavDelta(NavMask fired, NavKey neg, NavKey pos) noexcept
     return (HasNav(fired, pos) ? 1 : 0) - (HasNav(fired, neg) ? 1 : 0);
 }
 
-void EmitSfx(SkinSfxId* sfx_out, SkinSfxId id) noexcept
+void EmitSfx(machine::SkinSfxId* sfx_out, machine::SkinSfxId id) noexcept
 {
     if (sfx_out != nullptr)
     {
@@ -247,16 +247,17 @@ void EmitSfx(SkinSfxId* sfx_out, SkinSfxId id) noexcept
     }
 }
 
-void OpenDialog(MenuState& st, std::string text, std::function<void()> run, SkinSfxId* sfx_out)
+void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
+                machine::SkinSfxId* sfx_out)
 {
     st.dialog = true;
     st.dialog_btn = 0;
     st.dialog_text = std::move(text);
     st.dialog_run = std::move(run);
-    EmitSfx(sfx_out, SkinSfxId::Open);
+    EmitSfx(sfx_out, machine::SkinSfxId::Open);
 }
 
-Result ActivateRow(Row& r, MenuState& st, SkinSfxId* sfx_out)
+Result ActivateRow(Row& r, MenuState& st, machine::SkinSfxId* sfx_out)
 {
     if (r.kind == Row::Kind::Value)
     {
@@ -266,7 +267,7 @@ Result ActivateRow(Row& r, MenuState& st, SkinSfxId* sfx_out)
         }
         const int cur = r.get();
         r.set(cur >= r.max ? r.min : std::clamp(cur + r.step, r.min, r.max));
-        EmitSfx(sfx_out, SkinSfxId::Toggle);
+        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
         return Result::Changed;
     }
     if (!r.run)
@@ -279,11 +280,12 @@ Result ActivateRow(Row& r, MenuState& st, SkinSfxId* sfx_out)
         return Result::None;
     }
     r.run();
-    EmitSfx(sfx_out, r.kind == Row::Kind::SubView ? SkinSfxId::Open : SkinSfxId::Confirm);
+    EmitSfx(sfx_out,
+            r.kind == Row::Kind::SubView ? machine::SkinSfxId::Open : machine::SkinSfxId::Confirm);
     return Result::Changed;
 }
 
-Result AdjustRow(Row& r, int dir, SkinSfxId* sfx_out)
+Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out)
 {
     if (r.kind != Row::Kind::Value || !r.get || !r.set)
     {
@@ -293,11 +295,11 @@ Result AdjustRow(Row& r, int dir, SkinSfxId* sfx_out)
     const int next = std::clamp(cur + (dir * r.step), r.min, r.max);
     if (next == cur)
     {
-        EmitSfx(sfx_out, SkinSfxId::Error);
+        EmitSfx(sfx_out, machine::SkinSfxId::Error);
         return Result::None;
     }
     r.set(next);
-    EmitSfx(sfx_out, SkinSfxId::Toggle);
+    EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
     return Result::Changed;
 }
 
@@ -363,7 +365,7 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool
     }
 }
 
-Result NavigateDialog(MenuState& st, NavMask fired, SkinSfxId* sfx_out)
+Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     if (HasNav(fired, NavKey::Left) || HasNav(fired, NavKey::Right))
     {
@@ -371,13 +373,13 @@ Result NavigateDialog(MenuState& st, NavMask fired, SkinSfxId* sfx_out)
         if (next != st.dialog_btn)
         {
             st.dialog_btn = next;
-            EmitSfx(sfx_out, SkinSfxId::Move);
+            EmitSfx(sfx_out, machine::SkinSfxId::Move);
         }
     }
     if (HasNav(fired, NavKey::Back))
     {
         st.dialog = false;
-        EmitSfx(sfx_out, SkinSfxId::Cancel);
+        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
         return Result::None;
     }
     if (HasNav(fired, NavKey::Confirm))
@@ -386,15 +388,15 @@ Result NavigateDialog(MenuState& st, NavMask fired, SkinSfxId* sfx_out)
         if (st.dialog_btn == 1 && st.dialog_run)
         {
             st.dialog_run();
-            EmitSfx(sfx_out, SkinSfxId::Decide);
+            EmitSfx(sfx_out, machine::SkinSfxId::Decide);
             return Result::Changed;
         }
-        EmitSfx(sfx_out, SkinSfxId::Cancel);
+        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
     }
     return Result::None;
 }
 
-Result RunSaveGridAction(const Model& model, MenuState& st, SkinSfxId* sfx_out)
+Result RunSaveGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_out)
 {
     if (!model.save_grid_run)
     {
@@ -409,11 +411,12 @@ Result RunSaveGridAction(const Model& model, MenuState& st, SkinSfxId* sfx_out)
         return Result::None;
     }
     model.save_grid_run(slot, st.save_action);
-    EmitSfx(sfx_out, SkinSfxId::Decide);
+    EmitSfx(sfx_out, machine::SkinSfxId::Decide);
     return Result::Changed;
 }
 
-Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
+Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
+                        machine::SkinSfxId* sfx_out)
 {
     const int prev = st.sub_focus;
     const int cols = static_cast<int>(kSaveGridCols);
@@ -425,7 +428,7 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired, SkinSf
     st.sub_focus = (next_row * cols) + next_col;
     if (st.sub_focus != prev)
     {
-        EmitSfx(sfx_out, SkinSfxId::Move);
+        EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }
     if (const int act_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); act_dir != 0)
     {
@@ -434,21 +437,21 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired, SkinSf
         if (next_act != st.save_action)
         {
             st.save_action = next_act;
-            EmitSfx(sfx_out, SkinSfxId::Toggle);
+            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
         }
     }
     if (HasNav(fired, NavKey::Back))
     {
         st.sub_view = SubViewKind::None;
-        EmitSfx(sfx_out, SkinSfxId::Cancel);
+        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
         return Result::None;
     }
     return HasNav(fired, NavKey::Confirm) ? RunSaveGridAction(model, st, sfx_out) : Result::None;
 }
 
-Result HandleBackAction(MenuState& st, SkinSfxId* sfx_out) noexcept
+Result HandleBackAction(MenuState& st, machine::SkinSfxId* sfx_out) noexcept
 {
-    EmitSfx(sfx_out, SkinSfxId::Cancel);
+    EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
     if (st.sub_view != SubViewKind::None)
     {
         st.sub_view = SubViewKind::None;
@@ -457,7 +460,7 @@ Result HandleBackAction(MenuState& st, SkinSfxId* sfx_out) noexcept
     return Result::Close;
 }
 
-Result NavigateRowList(Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
+Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
     if (rows.empty())
@@ -470,7 +473,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, SkinSfxId* sf
         if (const int next = StepFocusable(rows, focus, v_dir); next != focus)
         {
             focus = next;
-            EmitSfx(sfx_out, SkinSfxId::Move);
+            EmitSfx(sfx_out, machine::SkinSfxId::Move);
         }
     }
     Row& row = rows[static_cast<std::size_t>(focus)];
@@ -483,7 +486,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, SkinSfxId* sf
     else if (h_dir < 0 && st.sub_view == SubViewKind::None)
     {
         st.in_tabs = true;
-        EmitSfx(sfx_out, SkinSfxId::Move);
+        EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }
     if (HasNav(fired, NavKey::Confirm))
     {
@@ -492,7 +495,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, SkinSfxId* sf
     return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : res;
 }
 
-Result Navigate(Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
+Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     if (st.dialog)
     {
@@ -508,7 +511,7 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
         {
             if (SwitchTab(st, model, st.tab + tab_dir))
             {
-                EmitSfx(sfx_out, SkinSfxId::Toggle);
+                EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
             }
             return Result::None;
         }
@@ -517,12 +520,12 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
             if (const int dir = NavDelta(fired, NavKey::Up, NavKey::Down);
                 dir != 0 && SwitchTab(st, model, st.tab + dir))
             {
-                EmitSfx(sfx_out, SkinSfxId::Move);
+                EmitSfx(sfx_out, machine::SkinSfxId::Move);
             }
             if (HasNav(fired, NavKey::Right) || HasNav(fired, NavKey::Confirm))
             {
                 st.in_tabs = false;
-                EmitSfx(sfx_out, SkinSfxId::Confirm);
+                EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
             }
             return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : Result::None;
         }
@@ -530,7 +533,7 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, SkinSfxId* sfx_out)
     return NavigateRowList(model, st, fired, sfx_out);
 }
 
-Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, SkinSfxId* sfx_out)
+Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::SkinSfxId* sfx_out)
 {
     if (row.kind == Row::Kind::Value)
     {
@@ -553,7 +556,7 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, SkinSfxId* s
                 return Result::None;
             }
             row.set(v);
-            EmitSfx(sfx_out, SkinSfxId::Toggle);
+            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
             return Result::Changed;
         }
     }
@@ -561,14 +564,14 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, SkinSfxId* s
 }
 
 Result HandleSaveGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
-                           bool moved, SkinSfxId* sfx_out)
+                           bool moved, machine::SkinSfxId* sfx_out)
 {
     for (std::size_t i = 0U; i < kSaveActionCount; ++i)
     {
         if (m.clicked && lay.save_action_btns[i].Contains(m.pos))
         {
             st.save_action = static_cast<int>(i);
-            EmitSfx(sfx_out, SkinSfxId::Toggle);
+            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
             return Result::None;
         }
     }
@@ -584,7 +587,7 @@ Result HandleSaveGridMouse(const Layout& lay, const Model& model, MenuState& st,
 }
 
 Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m, bool moved,
-                       SkinSfxId* sfx_out)
+                       machine::SkinSfxId* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
     for (const RowBox& b : lay.rows)
@@ -604,7 +607,7 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
 }
 
 Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
-                   SkinSfxId* sfx_out)
+                   machine::SkinSfxId* sfx_out)
 {
     const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
     st.last_mouse = m.pos;
@@ -635,7 +638,7 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
         {
             SwitchTab(st, model, i);
             st.in_tabs = false;
-            EmitSfx(sfx_out, SkinSfxId::Toggle);
+            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
             return Result::None;
         }
     }
@@ -937,7 +940,7 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
         const std::size_t sym = r.expanded ? kSymDown : kSymRight;
         if (gs && sym < ctx.theme.font_symbols.size() && ctx.theme.font_symbols[sym].Valid())
         {
-            const SkinUvRect& uv = ctx.theme.font_symbols[sym];
+            const machine::SkinUvRect& uv = ctx.theme.font_symbols[sym];
             const auto sf = static_cast<float>(GameFontScale(ctx.canvas, ctx.font));
             const float w = static_cast<float>(uv.width) * sf;
             const float h = static_cast<float>(uv.height) * sf;
@@ -1301,7 +1304,7 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
 }
 
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
-              const theme::UiTheme& ui_theme, SkinSfxId* sfx_out)
+              const theme::UiTheme& ui_theme, machine::SkinSfxId* sfx_out)
 {
     ClampFocus(st, model);
     const Layout lay = ComputeLayout(c, model, st, ui_theme);

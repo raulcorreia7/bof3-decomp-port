@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace engine
+namespace machine
 {
 
 struct ImageFunction
@@ -84,10 +84,11 @@ struct ProgramImage
     std::uint32_t first_word = 0;
     std::uint32_t code_begin = 0;
     std::uint32_t code_end = 0;
+    bool is_resident = false;
 
     [[nodiscard]] bool HasCodeRange() const { return code_end > code_begin; }
 
     [[nodiscard]] bool IsActivatable() const { return HasCodeRange() || !data_bindings.empty(); }
 };
 
-} // namespace engine
+} // namespace machine

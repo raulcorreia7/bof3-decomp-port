@@ -215,7 +215,8 @@ NavMask CancelOpposites(NavMask held) noexcept
     return held;
 }
 
-const SkinUvRect* FindSkinGlyph(std::span<const SkinUvRect> table, int idx) noexcept
+const machine::SkinUvRect* FindSkinGlyph(std::span<const machine::SkinUvRect> table,
+                                         int idx) noexcept
 {
     if (idx >= 0 && std::cmp_less(idx, table.size()) &&
         table[static_cast<std::size_t>(idx)].Valid())
@@ -234,13 +235,14 @@ std::string_view GameChipLabel(const Chip& chip) noexcept
 float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UiTheme& theme)
 {
     const auto sf = static_cast<float>(GameFontScale(c, size));
-    if (const SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index); uv != nullptr)
+    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index);
+        uv != nullptr)
     {
         return static_cast<float>(uv->width) * sf;
     }
     const float pad = sf * kGameChipPadPx;
     const float min_w = sf * kGameChipMinPx;
-    if (const SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
         uv != nullptr)
     {
         return std::max((static_cast<float>(uv->width) * sf) + pad, min_w);
@@ -253,7 +255,8 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
 {
     const auto sf = static_cast<float>(GameFontScale(c, size));
     const float w = GameChipWidth(c, chip, size, theme);
-    if (const SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index); uv != nullptr)
+    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index);
+        uv != nullptr)
     {
         const float gw = static_cast<float>(uv->width) * sf;
         const float gh = static_cast<float>(uv->height) * sf;
@@ -265,7 +268,7 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
     const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
                  std::floor(pos.y + chip_h)};
     DrawGameSubBox(c, r, theme, 1.0F, false, false);
-    if (const SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
         uv != nullptr)
     {
         const float gw = static_cast<float>(uv->width) * sf;
@@ -300,7 +303,7 @@ float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const 
     }
     if (ui_theme != nullptr && ui_theme->HasSkin())
     {
-        if (const SkinUvRect* uv = FindSkinGlyph(ui_theme->ps_buttons, chip.ps_skin_index);
+        if (const machine::SkinUvRect* uv = FindSkinGlyph(ui_theme->ps_buttons, chip.ps_skin_index);
             uv != nullptr)
         {
             const float gw = size * static_cast<float>(uv->width) / static_cast<float>(uv->height);

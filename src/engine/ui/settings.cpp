@@ -47,54 +47,6 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
-constexpr int kPresetCount = 4;
-
-struct LookPresetSpec
-{
-    unsigned internal_res;
-    bool linear_filter;
-    int present_shader;
-    int post_filter;
-    int tex_3d_filter;
-    int dither_mode;
-    bool color_24bit;
-};
-
-constexpr std::array<LookPresetSpec, kPresetCount> kLookPresets = {{
-    {1U, false, 0, 0, 0, 0, false},
-    {4U, false, 0, 0, 0, 1, true},
-    {4U, true, 2, 1, 1, 1, true},
-    {2U, true, 0, 2, 0, 0, false},
-}};
-
-void ApplyPreset(Settings& s, int preset) noexcept
-{
-    const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(preset)];
-    s.aspect_mode = 0;
-    s.internal_res = p.internal_res;
-    s.linear_filter = p.linear_filter;
-    s.present_shader = p.present_shader;
-    s.post_filter = p.post_filter;
-    s.tex_3d_filter = p.tex_3d_filter;
-    s.dither_mode = p.dither_mode;
-    s.color_24bit = p.color_24bit;
-}
-
-int PresetOf(const Settings& s) noexcept
-{
-    for (int i = 0; i < kPresetCount; ++i)
-    {
-        const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(i)];
-        if (s.aspect_mode == 0 && s.internal_res == p.internal_res &&
-            s.linear_filter == p.linear_filter && s.present_shader == p.present_shader &&
-            s.post_filter == p.post_filter && s.tex_3d_filter == p.tex_3d_filter &&
-            s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit)
-        {
-            return i;
-        }
-    }
-    return kPresetCount;
-}
 
 void ResetBindings(OverlayState& ov)
 {
@@ -139,19 +91,25 @@ std::string BadgeForApplyMode(ApplyMode mode)
     return mode == ApplyMode::OnQuit ? std::string("On quit") : std::string{};
 }
 
-ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st)
+std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st)
 {
-    std::vector<DynamicChoice> choices = ResolveDynamicChoices(*p);
+    std::vector<DynamicChoice> choices = ResolveDynamicChoices(spec);
     if (choices.empty())
     {
         choices.push_back({"", "Default"});
     }
-    const std::string cur = p->get_string != nullptr ? p->get_string(st) : std::string{};
+    const std::string cur = spec.get_string != nullptr ? spec.get_string(st) : std::string{};
     if (!cur.empty() &&
         std::ranges::none_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; }))
     {
         choices.push_back({cur, cur + " (unavailable)"});
     }
+    return choices;
+}
+
+ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st)
+{
+    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st);
     std::vector<std::string> labels;
     labels.reserve(choices.size());
     for (const DynamicChoice& c : choices)
@@ -175,6 +133,19 @@ ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st)
             }
         },
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
+}
+
+bool HasRealChoice(const SettingSpec& spec, const Settings& st)
+{
+    if (spec.type == SettingType::Choice)
+    {
+        return spec.choices.size() > 1U;
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return EffectiveDynamicChoices(spec, st).size() > 1U;
+    }
+    return true;
 }
 
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
@@ -266,7 +237,7 @@ void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage pag
     for (const SettingSpec& spec : SettingsTable())
     {
         if (spec.menu_page == page && spec.menu_tier == tier && !(vanilla && spec.vanilla_off) &&
-            !(skip_cheats && spec.section == "cheats"))
+            !(skip_cheats && spec.section == "cheats") && HasRealChoice(spec, st))
         {
             rows.push_back(RowForSetting(spec, st));
         }
@@ -277,7 +248,7 @@ void AppendSectionRows(std::vector<ui::Row>& rows, Settings& st, std::string_vie
 {
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == section)
+        if (spec.section == section && HasRealChoice(spec, st))
         {
             rows.push_back(RowForSetting(spec, st));
         }
@@ -385,24 +356,9 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
 
 void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    if (!ov.cfg.vanilla)
-    {
-        t.rows.push_back(ui::Choice(
-            "Look Preset", {"Faithful", "Sharp", "Smooth", "CRT", "Custom"},
-            [&st] { return PresetOf(st); },
-            [&st](int p)
-            {
-                if (p < kPresetCount)
-                {
-                    ApplyPreset(st, p);
-                }
-            },
-            "Choose a curated visual preset or customize under Advanced."));
-    }
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, ov.cfg.vanilla);
-    t.rows.push_back(
-        MakeExpanderRow(ov, OverlayTab::Display,
-                        "Fine-tune shaders, filtering, dithering, VSync, style, and HUD."));
+    t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Display,
+                                     "Fine-tune shaders, filtering, dithering, VSync, and HUD."));
     if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Display)])
     {
         AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, ov.cfg.vanilla);
@@ -811,21 +767,14 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 
 void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        if (ov.skin_atlas.Loaded())
-        {
-            ov.skin_atlas.Release(ov.active_backend);
-        }
-        return;
-    }
     ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
         return;
     }
     const std::filesystem::path base = !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.data_dir;
-    const IUiSkinProvider* provider = ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
+    const machine::IUiSkinProvider* provider =
+        ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider,
                                      base.empty() ? std::filesystem::path{} : (base / "cache"));
 }
@@ -839,11 +788,10 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    const bool release_style = st != nullptr && st->ui_style != 0;
     const bool busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
                       !ov.cfg.initial_surface.empty() ||
                       (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display));
-    if (release_style || (!busy && (ov.skin_idle_sec += dt_sec) >= kSkinIdleReleaseSec))
+    if (!busy && (ov.skin_idle_sec += dt_sec) >= kSkinIdleReleaseSec)
     {
         ov.skin_atlas.Release(ov.active_backend);
         ov.skin_idle_sec = 0.0F;
@@ -854,11 +802,11 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
     }
 }
 
-void PlayUiSfx(OverlayState& ov, SkinSfxId id)
+void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
 {
     const Settings* st = ov.cfg.settings;
     if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen ||
-        (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output)))
+        (st != nullptr && (st->muted || st->mute_output)))
     {
         return;
     }
@@ -868,10 +816,6 @@ void PlayUiSfx(OverlayState& ov, SkinSfxId id)
 
 theme::UiTheme ActiveTheme(const OverlayState& ov)
 {
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        return theme::MakeNeutralTheme();
-    }
     return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 
@@ -951,19 +895,20 @@ void ExecuteSoftReset(OverlayState& ov)
     {
         return;
     }
-    if (Machine* next = ov.cfg.reset_machine(); next != nullptr)
+    if (machine::Machine* next = ov.cfg.reset_machine(); next != nullptr)
     {
         ov.cfg.machine = next;
         if (ov.cfg.audio != nullptr)
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
-        if (core::RewindBuffer* rb = ActiveRewindBuffer(ov); rb != nullptr)
+        if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
         {
-            rb->Clear();
+            rewind->Clear();
         }
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
         CloseAllMenus(ov);
         PushToast(ov, "Game Soft Reset", ActiveTheme(ov).accent);
         return;
@@ -1023,10 +968,10 @@ void DrawMainMenuShell(OverlayState& ov)
         const ui::InputState in = canvas.Input();
         const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                               in.mouse_wheel};
-        SkinSfxId sfx = SkinSfxId::Count;
+        machine::SkinSfxId sfx = machine::SkinSfxId::Count;
         const ui::Result res =
             ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
-        if (sfx != SkinSfxId::Count)
+        if (sfx != machine::SkinSfxId::Count)
         {
             PlayUiSfx(ov, sfx);
         }

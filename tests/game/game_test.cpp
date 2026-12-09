@@ -1,10 +1,10 @@
 #include "game/emi.h"
-#include "psx/address_space.h"
+#include "game/native_runtime.h"
 #include "psx/disc.h"
 
 #include "core/endian.h"
-#include "machine/game.h"
 #include "machine/images.h"
+#include "machine/overlay_registry.h"
 #include "machine/ui_skin.h"
 
 #include <cstddef>
@@ -21,35 +21,42 @@
 extern "C"
 {
     extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
-    std::uint32_t g_EmiStep = 0;
-    std::uint8_t bof3_psx_arenas[1]{};
-    std::uint8_t bof3_psx_scratchpad[1]{};
-    std::uint8_t bof3_slus_bss_1[0x9C00]{};
-    std::uint8_t bof3_slus_bss_2[0x11C88]{};
-    std::uint8_t bof3_game_bss[0x38C00]{};
-    std::uint8_t bof3_overlay_bss[0x30C00]{};
-    extern const engine::StateRegion bof3_resident_bss_regions[1] = {
-        {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
-    };
-    extern const std::size_t bof3_resident_bss_region_count = 1;
-    extern const engine::StatePointerSpan bof3_resident_pointer_spans[1] = {
-        {0U, 0U, 0U, 0U},
-    };
-    extern const std::size_t bof3_resident_pointer_span_count = 0;
-
-    void bof3_zero_resident_bss(void) {}
-
-    void bof3_fixup_overlay_entries(void) {}
 
     void SYS_Main(void) {}
 }
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3::generated
+namespace bof3
 {
-extern const std::span<const engine::ProgramImage> kProgramImages{};
+std::span<const machine::ProgramImage> NativeProgramImages()
+{
+    return {};
 }
+
+std::span<const machine::StateRegion> NativeStateRegions()
+{
+    return {};
+}
+
+std::span<const machine::StatePointerSpan> NativePointerSpans()
+{
+    return {};
+}
+
+machine::OverlayRegistry::SlotHooks NativeSlotHooks()
+{
+    return {};
+}
+
+std::uint32_t* NativeEmiStepPtr()
+{
+    static std::uint32_t s_step = 0U;
+    return &s_step;
+}
+
+void NativeResetAll() {}
+} // namespace bof3
 
 namespace bof3::test
 {
@@ -103,7 +110,7 @@ void CheckRealDiscSkin(const char* disc_env)
     {
         return;
     }
-    engine::BakedUiSkin real_skin;
+    machine::BakedUiSkin real_skin;
     CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
     CHECK(real_skin.Valid());
     CHECK(real_skin.window_frame.Valid());
@@ -112,10 +119,12 @@ void CheckRealDiscSkin(const char* disc_env)
     CHECK(real_skin.icons8[0].Valid());
     CHECK(real_skin.icons16[0].Valid());
     CHECK(real_skin.font_symbols[0].Valid());
-    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - engine::kSkinAsciiStart].ink_w > 0U);
-    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - engine::kSkinAsciiStart].ink_w > 0U);
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - machine::kSkinAsciiStart].ink_w >
+          0U);
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - machine::kSkinAsciiStart].ink_w >
+          0U);
     CHECK(real_skin.SfxBytes() > 0U);
-    for (const engine::SkinSfxClip& clip : real_skin.sfx)
+    for (const machine::SkinSfxClip& clip : real_skin.sfx)
     {
         CHECK(clip.Valid());
     }
@@ -131,7 +140,7 @@ void TestEmiSkinBaker()
     std::vector<bof3::EmiTocEntry> entries;
     CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK(entries.size() == 4U);
-    engine::BakedUiSkin skin;
+    machine::BakedUiSkin skin;
     CHECK(bof3::BakeFirstEmiSkin(emi, skin));
     CHECK(skin.Valid());
     CHECK(skin.panel_tile.Valid());
@@ -143,7 +152,7 @@ void TestEmiSkinBaker()
     if (bad.size() > 8U)
     {
         bad[8] = 'X';
-        engine::BakedUiSkin bad_skin;
+        machine::BakedUiSkin bad_skin;
         CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
     }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
@@ -152,20 +161,10 @@ void TestEmiSkinBaker()
     }
 }
 
-void TestBssSlabHostPointerMapping()
-{
-    psx::ClearBssSlabs();
-    psx::RegisterBssSlab(0x80140000U, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
-    CHECK(psx::HostPointer(0x80144F5AU) == bof3_slus_bss_1 + 0x4F5AU);
-    CHECK(psx::GuestAddress(bof3_slus_bss_1 + 0x4F5AU) == 0x80144F5AU);
-    psx::ClearBssSlabs();
-}
-
 } // namespace bof3::test
 
 int main()
 {
-    bof3::test::TestBssSlabHostPointerMapping();
     bof3::test::TestEmiSkinBaker();
     if (bof3::test::g_failures != 0)
     {

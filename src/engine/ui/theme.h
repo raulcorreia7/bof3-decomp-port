@@ -65,17 +65,17 @@ struct UiTheme
 
     ui::TextureHandle skin_tex = ui::kInvalidTexture;
     ui::NineSlice frame{};
-    SkinWindowFrame window_frame{};
-    SkinUvRect scrollbar_thumb{};
-    SkinUvRect panel_tile{};
-    std::array<SkinUvRect, kSkinWindowStyleCount> panel_tiles{};
-    SkinUvRect cursor{};
-    SkinUvRect cursor_alt{};
-    std::array<SkinUvRect, kSkinPsButtonCount> ps_buttons{};
-    std::array<SkinGlyph, kSkinAsciiCount> font_ascii{};
-    std::array<SkinUvRect, kSkinSymbolCount> font_symbols{};
-    std::array<SkinUvRect, kSkinIcon8Count> icons8{};
-    std::array<SkinUvRect, kSkinIcon16Count> icons16{};
+    machine::SkinWindowFrame window_frame{};
+    machine::SkinUvRect scrollbar_thumb{};
+    machine::SkinUvRect panel_tile{};
+    std::array<machine::SkinUvRect, machine::kSkinWindowStyleCount> panel_tiles{};
+    machine::SkinUvRect cursor{};
+    machine::SkinUvRect cursor_alt{};
+    std::array<machine::SkinUvRect, machine::kSkinPsButtonCount> ps_buttons{};
+    std::array<machine::SkinGlyph, machine::kSkinAsciiCount> font_ascii{};
+    std::array<machine::SkinUvRect, machine::kSkinSymbolCount> font_symbols{};
+    std::array<machine::SkinUvRect, machine::kSkinIcon8Count> icons8{};
+    std::array<machine::SkinUvRect, machine::kSkinIcon16Count> icons16{};
 
     [[nodiscard]] bool HasSkin() const noexcept
     {
@@ -87,7 +87,7 @@ struct UiTheme
     [[nodiscard]] bool HasGameFont() const noexcept
     {
         return HasGameStyle() &&
-               font_ascii[static_cast<std::size_t>('A') - kSkinAsciiStart].Valid();
+               font_ascii[static_cast<std::size_t>('A') - machine::kSkinAsciiStart].Valid();
     }
 };
 

@@ -69,7 +69,7 @@ void DrawChamferedOutline(const Canvas& c, const Rect& r, float cut, Color32 col
     c.Polyline(pts, col, thickness, false);
 }
 
-void DrawTiledTile(const Canvas& c, const Rect& inner, const SkinUvRect& tile, float scale,
+void DrawTiledTile(const Canvas& c, const Rect& inner, const machine::SkinUvRect& tile, float scale,
                    Color32 tint, TextureHandle tex)
 {
     if (inner.Empty() || !tile.Valid())
@@ -90,8 +90,8 @@ NineSlice ScaleNineSlice(NineSlice ns, float scale) noexcept
     return ns;
 }
 
-void DrawSkinIcon(const Canvas& c, Vec2 pos, const SkinUvRect& uv, int px_scale, TextureHandle tex,
-                  float alpha)
+void DrawSkinIcon(const Canvas& c, Vec2 pos, const machine::SkinUvRect& uv, int px_scale,
+                  TextureHandle tex, float alpha)
 {
     if (!uv.Valid())
     {
@@ -109,7 +109,7 @@ void DrawSkinIcon(const Canvas& c, Vec2 pos, const SkinUvRect& uv, int px_scale,
 void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiTheme& theme,
                            float scale, Color32 tint)
 {
-    const SkinWindowFrame& wf = theme.window_frame;
+    const machine::SkinWindowFrame& wf = theme.window_frame;
     const float cw = static_cast<float>(wf.tl.width) * scale;
     const float ch = static_cast<float>(wf.tl.height) * scale;
     const float ew = static_cast<float>(wf.t.width) * scale;
@@ -119,7 +119,7 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiThe
         c.DrawNineSlice(theme.skin_tex, rect, ScaleNineSlice(theme.frame, scale), tint);
         return;
     }
-    const std::array<std::pair<Rect, const SkinUvRect*>, 4> edges = {{
+    const std::array<std::pair<Rect, const machine::SkinUvRect*>, 4> edges = {{
         {{rect.x0 + cw, rect.y0, rect.x1 - cw, rect.y0 + eh}, &wf.t},
         {{rect.x0 + cw, rect.y1 - eh, rect.x1 - cw, rect.y1}, &wf.b},
         {{rect.x0, rect.y0 + ch, rect.x0 + ew, rect.y1 - ch}, &wf.l},
@@ -129,7 +129,7 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiThe
     {
         DrawTiledTile(c, er, *uv, scale, tint, theme.skin_tex);
     }
-    const std::array<std::pair<Rect, const SkinUvRect*>, 4> corners = {{
+    const std::array<std::pair<Rect, const machine::SkinUvRect*>, 4> corners = {{
         {{rect.x0, rect.y0, rect.x0 + cw, rect.y0 + ch}, &wf.tl},
         {{rect.x1 - cw, rect.y0, rect.x1, rect.y0 + ch}, &wf.tr},
         {{rect.x0, rect.y1 - ch, rect.x0 + cw, rect.y1}, &wf.bl},
@@ -152,12 +152,13 @@ void DrawGameTextPass(const Canvas& c, Vec2 pos, int scale, Color32 col, std::st
     for (const char ch : text)
     {
         const auto code = static_cast<std::size_t>(static_cast<unsigned char>(ch));
-        if (code < kSkinAsciiStart || code >= kSkinAsciiStart + kSkinAsciiCount)
+        if (code < machine::kSkinAsciiStart ||
+            code >= machine::kSkinAsciiStart + machine::kSkinAsciiCount)
         {
             x += kDefaultGlyphAdv * sf;
             continue;
         }
-        const SkinGlyph& g = theme.font_ascii[code - kSkinAsciiStart];
+        const machine::SkinGlyph& g = theme.font_ascii[code - machine::kSkinAsciiStart];
         if (ch != ' ' && g.Valid())
         {
             const float gx = x - (static_cast<float>(g.bearing_x) * sf);
@@ -214,9 +215,10 @@ Vec2 MeasureUiText(const Canvas& c, std::string_view text, float size, const the
     for (const char ch : text)
     {
         const auto code = static_cast<std::size_t>(static_cast<unsigned char>(ch));
-        if (code >= kSkinAsciiStart && code < kSkinAsciiStart + kSkinAsciiCount)
+        if (code >= machine::kSkinAsciiStart &&
+            code < machine::kSkinAsciiStart + machine::kSkinAsciiCount)
         {
-            const std::uint8_t adv = theme.font_ascii[code - kSkinAsciiStart].advance;
+            const std::uint8_t adv = theme.font_ascii[code - machine::kSkinAsciiStart].advance;
             w += static_cast<float>(adv > 0U ? adv : static_cast<std::uint8_t>(kDefaultGlyphAdv)) *
                  sf;
         }
@@ -296,8 +298,8 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
         return;
     }
     const std::size_t st = static_cast<std::size_t>(
-        std::clamp(style_idx, 0, static_cast<int>(kSkinWindowStyleCount) - 1));
-    const SkinUvRect& tile =
+        std::clamp(style_idx, 0, static_cast<int>(machine::kSkinWindowStyleCount) - 1));
+    const machine::SkinUvRect& tile =
         theme.panel_tiles[st].Valid() ? theme.panel_tiles[st] : theme.panel_tile;
     const float inset = std::min(scale * 4.0F, std::min(rect.W(), rect.H()) * kHalf);
     const Rect inner = rect.Inset(inset);
@@ -416,7 +418,7 @@ void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float v
     const Rect thumb{track.x0, thumb_y, track.x1, thumb_y + thumb_h};
     if (theme.HasSkin() && theme.scrollbar_thumb.Valid())
     {
-        const SkinUvRect& uv = theme.scrollbar_thumb;
+        const machine::SkinUvRect& uv = theme.scrollbar_thumb;
         c.Image(theme.skin_tex, thumb, {uv.u0, uv.v0}, {uv.u1, uv.v1},
                 Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
     }
@@ -486,7 +488,7 @@ void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font,
         constexpr unsigned kBlinkHalf = 8U;
         const bool blink_alt = ((frame % kBlinkPeriod) >= kBlinkHalf) && theme.cursor_alt.Valid();
         const float bob = ((frame % kBlinkPeriod) >= kBlinkHalf) ? -sf : 0.0F;
-        const SkinUvRect& uv = blink_alt ? theme.cursor_alt : theme.cursor;
+        const machine::SkinUvRect& uv = blink_alt ? theme.cursor_alt : theme.cursor;
         const float w = static_cast<float>(uv.width) * sf;
         const float h = static_cast<float>(uv.height) * sf;
         const float x1 = std::floor(tip_right_center.x - (sf * 2.0F) + bob);
@@ -512,7 +514,7 @@ void DrawChevron(const Canvas& c, const Rect& area, float dir, bool at_edge, flo
         const std::size_t sym_idx = dir < 0.0F ? 2U : 3U;
         if (sym_idx < theme.font_symbols.size() && theme.font_symbols[sym_idx].Valid())
         {
-            const SkinUvRect& uv = theme.font_symbols[sym_idx];
+            const machine::SkinUvRect& uv = theme.font_symbols[sym_idx];
             const auto sf = static_cast<float>(GameFontScale(c, font));
             const float w = static_cast<float>(uv.width) * sf;
             const float h = static_cast<float>(uv.height) * sf;

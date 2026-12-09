@@ -27,7 +27,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
@@ -37,7 +37,7 @@ void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
 }
 
-namespace psx
+namespace frontend
 {
 namespace
 {
@@ -152,7 +152,8 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
-        SDL_SetAtomicInt(&s_host.timing_reset, 1);
+        SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
+                                                   static_cast<int>(TimingResetConsumer::Gpu));
     }
     return true;
 }
@@ -262,9 +263,9 @@ bool InitHostVideo(bool headless)
 
 bool InitHostPlatform()
 {
-    if (ActiveVideo() == nullptr)
+    if (psx::ActiveVideo() == nullptr)
     {
-        SetActiveVideo(&DefaultVideo());
+        psx::SetActiveVideo(&DefaultVideo());
     }
     if (s_host.initialized)
     {
@@ -356,9 +357,19 @@ bool IsHostInBackground() noexcept
     return SDL_GetAtomicInt(&s_host.in_background) != 0;
 }
 
-bool ConsumeHostTimingReset() noexcept
+bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept
 {
-    return SDL_SetAtomicInt(&s_host.timing_reset, 0) != 0;
+    const int bit = static_cast<int>(consumer);
+    int cur = SDL_GetAtomicInt(&s_host.timing_reset);
+    while ((cur & bit) != 0)
+    {
+        if (SDL_CompareAndSwapAtomicInt(&s_host.timing_reset, cur, cur & ~bit))
+        {
+            return true;
+        }
+        cur = SDL_GetAtomicInt(&s_host.timing_reset);
+    }
+    return false;
 }
 
 void ApplyPendingHostFullscreen()
@@ -547,12 +558,12 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
         out.slept = true;
         return out;
     }
-    if (ConsumeHostTimingReset())
+    if (ConsumeHostTimingReset(TimingResetConsumer::Pacer))
     {
         ResetClock();
     }
-    m_clock.SetVideoStandard(IsPalVideoMode() ? core::VideoStandard::Pal
-                                              : core::VideoStandard::Ntsc);
+    m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
+                                                   : core::VideoStandard::Ntsc);
     out.sim_start = std::chrono::steady_clock::now();
     const std::int64_t dt_ns =
         m_first_frame
@@ -628,25 +639,25 @@ void SetWindowTitle(const char* title)
     }
 }
 
-} // namespace psx
+} // namespace frontend
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     bool InitPlatform(void)
     {
-        return psx::InitHostPlatform();
+        return frontend::InitHostPlatform();
     }
 
     void ResetPlatform(void)
     {
-        psx::gpu_detail::ResetGpuState();
-        psx::ShutdownHostPlatform();
+        frontend::gpu_detail::ResetGpuState();
+        frontend::ShutdownHostPlatform();
     }
 
     void PsxBackend_SetTitle(const char* str)
     {
-        psx::SetWindowTitle(str);
+        frontend::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

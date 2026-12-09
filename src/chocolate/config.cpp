@@ -155,23 +155,26 @@ Config LoadConfig(const std::filesystem::path& exe_dir, const std::filesystem::p
 void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
 {
     const std::string title_str(title);
-    psx::SetHeadlessMode(false);
-    psx::SetWindowTitle(title_str.c_str());
-    psx::SetInternalResolution(1U);
-    psx::SetAspectMode(static_cast<int>(psx::AspectMode::ConsolePar));
-    psx::SetPresentLinearFilter(false);
-    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
-    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
-    psx::SetDitherMode(0);
-    psx::SetColor24Bit(false);
-    psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
-    psx::SetTextureScale(0);
-    psx::SetFlashReduction(false);
-    psx::SetVsyncMode(psx::kVsyncOff);
+    frontend::SetHeadlessMode(false);
+    frontend::SetWindowTitle(title_str.c_str());
+    frontend::SetInternalResolution(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetAntiAliasMode(0);
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScaleAlgo(0);
+    frontend::SetTextureScale(0);
+    frontend::SetFlashReduction(false);
+    frontend::SetVsyncMode(frontend::kVsyncOff);
     psx::SetFastCdLoad(false);
     if (fullscreen)
     {
-        psx::SetFullscreen(true);
+        frontend::SetFullscreen(true);
     }
 }
 

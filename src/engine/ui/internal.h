@@ -132,10 +132,8 @@ struct OverlayState
 namespace overlay_detail
 {
 
-inline constexpr float kNtscVBlanksPerSec = 59.94F;
 inline constexpr float kHalf = 0.5F;
 
-[[nodiscard]] core::RewindBuffer* ActiveRewindBuffer(const OverlayState& ov) noexcept;
 [[nodiscard]] bool OverlayIsPaused(const OverlayState& ov) noexcept;
 [[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
 [[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;
@@ -162,6 +160,10 @@ void CancelRewindBar(OverlayState& ov);
 [[nodiscard]] RewindBarViewData RewindView(OverlayState& ov);
 void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar);
 void MaybeCaptureRewindSnapshot(OverlayState& ov);
+[[nodiscard]] core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept;
+[[nodiscard]] std::size_t RewindFrameCount(const OverlayState& ov) noexcept;
+[[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept;
+[[nodiscard]] float RewindBufferedSeconds(const OverlayState& ov) noexcept;
 
 enum class OverlayCommand : std::uint8_t
 {
@@ -218,7 +220,7 @@ void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);
 void EnsureSkinAtlasLoaded(OverlayState& ov);
 void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
-void PlayUiSfx(OverlayState& ov, SkinSfxId id);
+void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id);
 [[nodiscard]] theme::UiTheme ActiveTheme(const OverlayState& ov);
 [[nodiscard]] ui::Device ActiveDevice(const OverlayState& ov);
 [[nodiscard]] ui::UiFrame CurrentFrame(const OverlayState& ov);

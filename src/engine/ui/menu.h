@@ -179,7 +179,7 @@ enum class Result : std::uint8_t
                                    const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
               const theme::UiTheme& ui_theme = theme::MakeNeutralTheme(),
-              SkinSfxId* sfx_out = nullptr);
+              machine::SkinSfxId* sfx_out = nullptr);
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
           const Keybindings& bindings, float alpha, std::string_view title,
           const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());

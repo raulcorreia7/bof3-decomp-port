@@ -136,14 +136,7 @@ jobs:
           DIST_DIR="build/$RELEASE_PRESET/dist"
           tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
           tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
-      - name: Build and test bof3-chocolate (linux-x64-clang)
-        env:
-          SDL_VIDEO_DRIVER: offscreen
-          SDL_AUDIO_DRIVER: dummy
-        run: |
-          cmake --preset linux-x64-clang -DBOF3_GAME=ON
-          cmake --build --preset linux-x64-clang --target bof3-chocolate chocolate_test
-          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
+      # Upload lint's configure context before the Clang leg so a Clang failure does not hide lint.
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \
@@ -156,6 +149,14 @@ jobs:
           name: linux-lint-context
           path: lint-context.tar.gz
           retention-days: 1
+      - name: Build and test bof3-chocolate (linux-x64-clang)
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          cmake --preset linux-x64-clang -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-clang --target bof3-chocolate chocolate_test
+          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -194,7 +195,7 @@ jobs:
       - name: Run clang-tidy (changed files on PR, full tree on push/nightly)
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            uv run --with pyyaml python3 tools/gen.py lint --build build/linux-x64
+            python3 tools/lint.py --build build/linux-x64
             exit 0
           fi
           python3 - <<'PY'
@@ -207,7 +208,7 @@ jobs:
           ).splitlines()
           changed = [p.strip() for p in changed if p.strip()]
           if any(p in (".clang-tidy", "CMakeLists.txt", "CMakePresets.json") for p in changed):
-              sys.exit(subprocess.call(["uv", "run", "--with", "pyyaml", "python3", "tools/gen.py", "lint", "--build", "build/linux-x64"]))
+              sys.exit(subprocess.call(["python3", "tools/lint.py", "--build", "build/linux-x64"]))
 
           root = Path.cwd().resolve()
           build = root / "build/linux-x64"

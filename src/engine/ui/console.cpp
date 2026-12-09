@@ -47,11 +47,11 @@ constexpr float kGameQuickPadPx = 6.0F;
 constexpr float kGameGlyphBaseH = 12.0F;
 constexpr std::size_t kLogTailBytes = 8192U;
 constexpr std::size_t kMaxOutputLines = 64U;
-constexpr std::size_t kQuickCmdCount = 7U;
+constexpr std::size_t kQuickCmdCount = 6U;
 constexpr int kDecimalBase = 10;
 
 constexpr std::array<const char*, kQuickCmdCount> kQuickCmds = {
-    "help", "status", "style", "hud", "vram", "clear", "close",
+    "help", "status", "hud", "vram", "clear", "close",
 };
 
 constexpr std::array<HintSpec, 4> kConsoleHints = {{
@@ -190,27 +190,6 @@ void HandleGetSet(ConsoleState& st, const Args& args, OverlayState& ov)
     PushOutput(st, std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
 }
 
-void HandleThemeCmd(ConsoleState& st, const Args& args, OverlayState& ov)
-{
-    if (ov.cfg.settings == nullptr)
-    {
-        return;
-    }
-    Settings& s = *ov.cfg.settings;
-    if (args.size() >= 2U)
-    {
-        const std::string lower = core::LowerAscii(args[1]);
-        s.ui_style = (lower == "modern" || lower == "neutral") ? 1 : 0;
-    }
-    else
-    {
-        s.ui_style = s.ui_style == 0 ? 1 : 0;
-    }
-    overlay_detail::SaveCurrentSettings(ov);
-    PushOutput(st, std::string("ui_style = ") + (s.ui_style == 0 ? "game" : "modern"));
-    overlay_detail::PlayUiSfx(ov, SkinSfxId::Confirm);
-}
-
 void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
@@ -232,7 +211,7 @@ void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
         overlay_detail::SaveCurrentSettings(ov);
     }
     PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
-    overlay_detail::PlayUiSfx(ov, SkinSfxId::Confirm);
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
 }
 
 void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
@@ -244,16 +223,14 @@ void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayS
     ov.cfg.settings->debug_vram = !ov.cfg.settings->debug_vram;
     overlay_detail::SaveCurrentSettings(ov);
     PushOutput(st, std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
-    overlay_detail::PlayUiSfx(ov, SkinSfxId::Confirm);
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
 }
 
 void HandleStatusCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
 {
     const Settings* s = ov.cfg.settings;
-    const char* style = (s != nullptr && s->ui_style != 0) ? "modern" : "game";
-    PushOutput(st, std::format("style={} skin={} slot={} hud={}", style,
-                               ov.skin_atlas.Loaded() ? "loaded" : "none", ov.active_slot,
-                               s != nullptr ? s->metrics_hud_mode : 0));
+    PushOutput(st, std::format("skin={} slot={} hud={}", ov.skin_atlas.Loaded() ? "loaded" : "none",
+                               ov.active_slot, s != nullptr ? s->metrics_hud_mode : 0));
 }
 
 void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
@@ -277,8 +254,8 @@ void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args,
                    [[maybe_unused]] OverlayState& ov)
 {
-    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, style, hud, "
-                   "vram, clear, close");
+    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, clear, "
+                   "close");
     PushOutput(st, "actions: save, load, rewind, fast_forward, fast_story, screenshot, "
                    "no_encounters, heal_party, max_zenny, cycle_exp_multiplier, "
                    "cycle_zenny_multiplier, cycle_drop_rate_multiplier, soft_reset");
@@ -290,14 +267,12 @@ struct BuiltinCmd
     void (*run)(ConsoleState&, const Args&, OverlayState&);
 };
 
-constexpr std::array<BuiltinCmd, 11> kBuiltinCmds = {{
+constexpr std::array<BuiltinCmd, 9> kBuiltinCmds = {{
     {"help", HandleHelpCmd},
     {"clear", [](ConsoleState& st, const Args&, OverlayState&) { st.output.clear(); }},
     {"close", [](ConsoleState&, const Args&, OverlayState& ov)
      { overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::Resume); }},
     {"status", HandleStatusCmd},
-    {"style", HandleThemeCmd},
-    {"theme", HandleThemeCmd},
     {"hud", HandleHudCmd},
     {"vram", HandleVramCmd},
     {"log", HandleLogCmd},
@@ -350,7 +325,7 @@ void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
     if (next != st.quick_focus)
     {
         st.quick_focus = next;
-        overlay_detail::PlayUiSfx(ov, SkinSfxId::Move);
+        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Move);
     }
 }
 
@@ -492,11 +467,11 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
             overlay_detail::DispatchCommand(ov, info->id);
             PushOutput(st, "ran: " + std::string(info->label));
         }
-        overlay_detail::PlayUiSfx(ov, SkinSfxId::Decide);
+        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Decide);
         return;
     }
     PushOutput(st, "unknown command: " + cmd + " (try 'help')");
-    overlay_detail::PlayUiSfx(ov, SkinSfxId::Error);
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Error);
 }
 
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,

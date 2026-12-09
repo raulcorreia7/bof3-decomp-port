@@ -14,7 +14,7 @@ namespace sim
 {
 #ifdef NDEBUG
 
-engine::ISimSetup* Bof3SimSetup()
+machine::ISimSetup* Bof3SimSetup()
 {
     return nullptr;
 }
@@ -33,7 +33,6 @@ constexpr std::int32_t kVideoModePal = 1;
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    extern std::uint8_t g_GameRequest;
     void Game_RequestAreaChange(std::uint16_t area_id, std::int32_t x, std::int32_t y,
                                 std::uint8_t facing);
     void Game_BattleStartEncounter(std::int32_t x, std::int32_t y, std::uint32_t group);
@@ -47,6 +46,7 @@ extern "C"
     void Bof3SimApplyMaxCounters();
     void Bof3SimApplyMagic(int magic);
     void Bof3SimSetScenario(int scenario);
+    void Bof3SimSetGameRequest(std::uint8_t request);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -121,7 +121,7 @@ void ApplyRequests(const SimSetup& setup)
         const std::int32_t y = setup.area_y >= 0 ? setup.area_y : kDefaultCoord;
         Game_RequestAreaChange(static_cast<std::uint16_t>(setup.area), x, y,
                                static_cast<std::uint8_t>(setup.area_facing));
-        g_GameRequest = kGameRequestAreaChange;
+        Bof3SimSetGameRequest(kGameRequestAreaChange);
     }
     if (setup.battle_group >= 0)
     {
@@ -134,11 +134,11 @@ void ApplyRequests(const SimSetup& setup)
     }
     if (setup.menu >= 0)
     {
-        g_GameRequest = static_cast<std::uint8_t>(setup.menu);
+        Bof3SimSetGameRequest(static_cast<std::uint8_t>(setup.menu));
     }
 }
 
-class CBof3SimSetup final : public engine::ISimSetup
+class CBof3SimSetup final : public machine::ISimSetup
 {
 public:
     bool Load(const std::filesystem::path& path, std::string& error) override
@@ -161,7 +161,7 @@ private:
 
 }
 
-engine::ISimSetup* Bof3SimSetup()
+machine::ISimSetup* Bof3SimSetup()
 {
     static CBof3SimSetup s_setup;
     return &s_setup;

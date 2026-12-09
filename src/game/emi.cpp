@@ -224,7 +224,7 @@ void ExtrudeBorder1px(std::vector<std::uint8_t>& atlas, int x, int y, int w, int
     }
 }
 
-engine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
+machine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 {
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
@@ -240,7 +240,7 @@ engine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 
 void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
                          const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                         engine::BakedUiSkin& out)
+                         machine::BakedUiSkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kSrcX = 0;
@@ -255,7 +255,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
     ExtrudeBorder1px(out.rgba, kDstX, kDstY, kFrameW, kFrameH);
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
-    out.frame = engine::SkinNineSlice{
+    out.frame = machine::SkinNineSlice{
         .u0 = static_cast<float>(kDstX) * inv_w,
         .v0 = static_cast<float>(kDstY) * inv_h,
         .u1 = static_cast<float>(kDstX + kFrameW) * inv_w,
@@ -273,7 +273,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
 
 void BakeWindowFramePieces(const VramPage4bpp& win_page,
                            const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                           engine::BakedUiSkin& out)
+                           machine::BakedUiSkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kCornerDim = 16;
@@ -287,7 +287,7 @@ void BakeWindowFramePieces(const VramPage4bpp& win_page,
         int w;
         int h;
         int dx;
-        engine::SkinUvRect* target;
+        machine::SkinUvRect* target;
     };
 
     const std::array<PieceSpec, 10> pieces = {{
@@ -377,15 +377,15 @@ bool FindGlyphInkBounds(const std::vector<std::uint8_t>& atlas, int dx, int dy, 
     return max_x >= min_x;
 }
 
-engine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int dx, int dy, int w,
-                                    int h, char ch) noexcept
+machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int dx, int dy, int w,
+                                     int h, char ch) noexcept
 {
     constexpr std::uint8_t kSpaceAdv = 4U;
     constexpr std::uint8_t kDigitAdv = 8U;
     constexpr std::uint8_t kMinAdv = 3U;
     constexpr std::uint8_t kPunctMinAdv = 4U;
     constexpr std::uint8_t kMaxAdv = 8U;
-    engine::SkinGlyph g{};
+    machine::SkinGlyph g{};
     g.uv = MakeUvRect(dx, dy, w, h);
     int min_x = 0;
     int max_x = -1;
@@ -414,7 +414,7 @@ engine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int 
 
 void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
                              const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                             engine::BakedUiSkin& out)
+                             machine::BakedUiSkin& out)
 {
     constexpr int kMsgCols = 31;
     constexpr int kGlyphW = 8;
@@ -424,8 +424,8 @@ void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
     constexpr int kPsDstX = 192;
     constexpr int kPsDstY = 4;
     constexpr int kPsStepX = 12;
-    constexpr std::array<int, engine::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
-    for (std::size_t i = 0U; i < engine::kSkinPsButtonCount; ++i)
+    constexpr std::array<int, machine::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
+    for (std::size_t i = 0U; i < machine::kSkinPsButtonCount; ++i)
     {
         const int rel = (kPsFirstCode + static_cast<int>(i)) - static_cast<int>('0');
         const int dx = kPsDstX + (static_cast<int>(i) * kPsStepX);
@@ -435,9 +435,9 @@ void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
         out.ps_buttons[i] = MakeUvRect(dx, kPsDstY, kGlyphW, kGlyphH);
     }
     constexpr int kSymDstX = 248;
-    constexpr std::array<int, engine::kSkinSymbolCount> kSymCodes = {0x7B, 0x7C, 0x7D, 0x7E,
-                                                                     0x84, 0x85, 0x5E, 0x5F};
-    for (std::size_t i = 0U; i < engine::kSkinSymbolCount; ++i)
+    constexpr std::array<int, machine::kSkinSymbolCount> kSymCodes = {0x7B, 0x7C, 0x7D, 0x7E,
+                                                                      0x84, 0x85, 0x5E, 0x5F};
+    for (std::size_t i = 0U; i < machine::kSkinSymbolCount; ++i)
     {
         const int rel = kSymCodes[i] - static_cast<int>('0');
         const int dx = kSymDstX + (static_cast<int>(i) * kPsStepX);
@@ -450,7 +450,7 @@ void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
 
 void BakeFontGlyphs(const VramPage4bpp& font_page,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                    engine::BakedUiSkin& out)
+                    machine::BakedUiSkin& out)
 {
     BakePsButtonsAndSymbols(font_page, clut480, out);
     constexpr int kMsgCols = 31;
@@ -464,9 +464,9 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
     constexpr int kSmallGlyphDim = 8;
     constexpr int kSmallPadY = 2;
     constexpr int kSmallCols = 32;
-    for (std::size_t slot = 0U; slot < engine::kSkinAsciiCount; ++slot)
+    for (std::size_t slot = 0U; slot < machine::kSkinAsciiCount; ++slot)
     {
-        const char ch = static_cast<char>(engine::kSkinAsciiStart + slot);
+        const char ch = static_cast<char>(machine::kSkinAsciiStart + slot);
         const int dx = 4 + (static_cast<int>(slot % kAsciiCols) * kAsciiStepX);
         const int dy = kAsciiDstY + (static_cast<int>(slot / kAsciiCols) * kAsciiStepY);
         const int code = MapAsciiToGame8x12Code(ch);
@@ -490,7 +490,7 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
 
 void BakeIcons8(const VramPage4bpp& font_page,
                 const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                engine::BakedUiSkin& out)
+                machine::BakedUiSkin& out)
 {
     constexpr int kIcon8Dim = 8;
     constexpr int kIcon8SrcBaseX = 56;
@@ -502,7 +502,7 @@ void BakeIcons8(const VramPage4bpp& font_page,
     constexpr int kAltIconA = 1;
     constexpr int kAltIconB = 3;
     constexpr int kAltIconC = 15;
-    for (std::size_t i = 0U; i < engine::kSkinIcon8Count; ++i)
+    for (std::size_t i = 0U; i < machine::kSkinIcon8Count; ++i)
     {
         const auto id = static_cast<int>(i);
         const int pal = (id == kAltIconA || id == kAltIconB || id == kAltIconC) ? kIcon8PalAlt
@@ -516,7 +516,7 @@ void BakeIcons8(const VramPage4bpp& font_page,
 
 void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                       const std::array<std::uint16_t, kClutColorsPerRow>& clut480, int slot,
-                      int pal, engine::BakedUiSkin& out)
+                      int pal, machine::BakedUiSkin& out)
 {
     constexpr int kIcon16Dim = 16;
     constexpr int kIcon16DstY = 144;
@@ -556,12 +556,12 @@ void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_p
 
 void BakeIcons(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-               engine::BakedUiSkin& out)
+               machine::BakedUiSkin& out)
 {
     BakeIcons8(font_page, clut480, out);
-    constexpr std::array<int, engine::kSkinIcon16Count> kIcon16Pals = {
+    constexpr std::array<int, machine::kSkinIcon16Count> kIcon16Pals = {
         8, 9, 8, 9, 8, 8, 8, 8, 8, 9, 9, 9, 8, 8, 9, 9, 8, 9, 9, 9, 9};
-    for (std::size_t i = 0U; i < engine::kSkinIcon16Count; ++i)
+    for (std::size_t i = 0U; i < machine::kSkinIcon16Count; ++i)
     {
         BakeSingleIcon16(font_page, frame_page, clut480, static_cast<int>(i), kIcon16Pals[i], out);
     }
@@ -608,7 +608,7 @@ void BoostAtlasRegion(std::vector<std::uint8_t>& rgba, int dst_x, int dst_y, int
 void BakeFontAndSprites(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                        engine::BakedUiSkin& out)
+                        machine::BakedUiSkin& out)
 {
     constexpr int kTileSrcY = 240;
     constexpr int kTileDim = 16;
@@ -618,7 +618,7 @@ void BakeFontAndSprites(const VramPage4bpp& font_page, const VramPage4bpp& frame
     constexpr std::size_t kBorderOffsetBase = 4U;
     constexpr std::size_t kBorderStyleStride = 32U;
     constexpr std::size_t kBorderSemiOffset = 16U;
-    for (std::size_t st = 0U; st < engine::kSkinWindowStyleCount; ++st)
+    for (std::size_t st = 0U; st < machine::kSkinWindowStyleCount; ++st)
     {
         const int dx = kTileDstX + (static_cast<int>(st) * kTileStepX);
         Blit4bppRegion(font_page, 0, kTileSrcY, kTileDim, kTileDim, clut481,
@@ -809,7 +809,7 @@ bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
     return true;
 }
 
-void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, engine::SkinSfxClip& clip)
+void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, machine::SkinSfxClip& clip)
 {
     constexpr std::size_t kVabHeaderMin = 0x820U;
     constexpr std::size_t kVabProgStride = 0x200U;
@@ -847,7 +847,7 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, engine::SkinS
     {
         return;
     }
-    clip.sample_rate = engine::kSkinSfxSampleRate;
+    clip.sample_rate = machine::kSkinSfxSampleRate;
     clip.pcm.resize(mix.size());
     for (std::size_t s = 0U; s < mix.size(); ++s)
     {
@@ -856,15 +856,15 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, engine::SkinS
 }
 
 void BakeCommonMenuSfx(std::span<const std::uint8_t> first_emi,
-                       std::span<const bof3::EmiTocEntry> entries, engine::BakedUiSkin& out)
+                       std::span<const bof3::EmiTocEntry> entries, machine::BakedUiSkin& out)
 {
     VabBankView bank;
     if (!LoadCommonVabBank(first_emi, entries, bank))
     {
         return;
     }
-    constexpr std::array<std::size_t, engine::kSkinSfxCount> kSeIds = {0U, 1U, 2U, 3U, 4U, 6U, 7U};
-    for (std::size_t idx = 0U; idx < engine::kSkinSfxCount; ++idx)
+    constexpr std::array<std::size_t, machine::kSkinSfxCount> kSeIds = {0U, 1U, 2U, 3U, 4U, 6U, 7U};
+    for (std::size_t idx = 0U; idx < machine::kSkinSfxCount; ++idx)
     {
         BakeSingleMenuSfx(bank, kSeIds[idx], out.sfx[idx]);
     }
@@ -885,7 +885,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
                          (first_hash >> kMixShiftRight));
 }
 
-class CBof3UiSkinProvider final : public engine::IUiSkinProvider
+class CBof3UiSkinProvider final : public machine::IUiSkinProvider
 {
 public:
     [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
@@ -901,7 +901,7 @@ public:
         return CombineSkinHashes(core::Fnv1a64(*first), start_span);
     }
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& disc, engine::BakedUiSkin& out) const override
+    [[nodiscard]] bool Bake(psx::IDiscSource& disc, machine::BakedUiSkin& out) const override
     {
         const auto first = disc.ReadFile(kFirstEmiPath);
         if (!first || first->empty())
@@ -923,7 +923,7 @@ bof3::EmiLoader& DefaultLoader()
     return s_default;
 }
 
-bool TransferCoversCode(const engine::ProgramImage& image, std::uint32_t destination,
+bool TransferCoversCode(const machine::ProgramImage& image, std::uint32_t destination,
                         std::uint32_t size)
 {
     if (!image.HasCodeRange())
@@ -988,7 +988,7 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
         ForgetClamped(load_arg, bytes_left);
-        if (const engine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
+        if (const machine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
         {
             if (TransferCoversCode(*candidate, load_arg, bytes_left))
             {
@@ -1021,14 +1021,14 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     return 0;
 }
 
-bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                         const EmiLoaderBindings& bindings)
 {
     disc.BindSlotLbas({bindings.slot_lbas, bindings.slot_count});
 
     m_registry = &registry;
     m_bindings = bindings;
-    const engine::ProgramImage* exe = registry.Named(bindings.exe_image_name);
+    const machine::ProgramImage* exe = registry.Named(bindings.exe_image_name);
     if (exe == nullptr)
     {
         core::Log::Error("game",
@@ -1053,7 +1053,7 @@ void EmiLoader::ResetPending()
     }
 }
 
-bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings)
 {
     return DefaultLoader().Install(registry, disc, bindings);
@@ -1124,7 +1124,7 @@ const EmiTocEntry* FindTocEntry(std::span<const EmiTocEntry> entries, std::uint1
 }
 
 bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
-                    std::span<const std::uint8_t> start_emi, engine::BakedUiSkin& out)
+                    std::span<const std::uint8_t> start_emi, machine::BakedUiSkin& out)
 {
     std::vector<EmiTocEntry> entries;
     if (!ParseEmiToc(first_emi, entries))
@@ -1174,12 +1174,12 @@ bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
     return out.Valid();
 }
 
-bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, engine::BakedUiSkin& out)
+bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUiSkin& out)
 {
     return BakeBof3UiSkin(first_emi, {}, out);
 }
 
-const engine::IUiSkinProvider& Bof3UiSkinProvider()
+const machine::IUiSkinProvider& Bof3UiSkinProvider()
 {
     static const CBof3UiSkinProvider s_provider;
     return s_provider;

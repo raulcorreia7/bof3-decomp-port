@@ -1,6 +1,7 @@
 #include "psx/video.h"
 
 #include "core/profile.h"
+#include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -11,7 +12,7 @@
 #include <cstring>
 #include <utility>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 namespace
 {
@@ -19,24 +20,49 @@ struct BatchTargetSpec
 {
     SDL_GPUTexture* target = nullptr;
     SDL_GPUTexture* dst_tex = nullptr;
+    SDL_GPUTexture* msaa_target = nullptr;
+    bool* msaa_dirty = nullptr;
     unsigned scale = 1U;
     int offset_x_extra = 0;
     int target_w = kVramWidth;
     int target_h = kVramHeight;
     SDL_Rect scissor_1x{0, 0, 0, 0};
     bool use_upscaled = false;
+    bool canonical = false;
 };
 
+std::uint32_t DitherOverrideBits() noexcept
+{
+    const int mode = ActiveGpu().dither_setting;
+    if (mode == static_cast<int>(DitherMode::Off) || mode == static_cast<int>(DitherMode::Deband))
+    {
+        return 1U;
+    }
+    if (mode == static_cast<int>(DitherMode::On))
+    {
+        return 2U;
+    }
+    return 0U;
+}
+
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
-                      const SDL_Rect& texel_rect)
+                      const SDL_Rect& texel_rect, bool canonical, bool use_msaa, int offset_x_extra)
 {
     constexpr std::uint32_t kTex3dFilterMask = 3U;
     constexpr std::uint32_t kTexScaleMask = 7U;
     constexpr unsigned kTexScaleShift = 3U;
+    constexpr unsigned kDitherShift = 6U;
+    constexpr std::uint32_t kMsaaFlagBit = 1U << 8U;
+    constexpr unsigned kDitherOffShift = 9U;
+    const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t shader_flags =
-        (ActiveGpu().color_24bit ? 1U : 0U) |
-        ((static_cast<std::uint32_t>(ActiveGpu().tex_3d_filter) & kTex3dFilterMask) << 1U) |
-        ((static_cast<std::uint32_t>(tex_scale) & kTexScaleMask) << kTexScaleShift);
+        canonical
+            ? 0U
+            : ((ActiveGpu().color_24bit ? 1U : 0U) |
+               ((static_cast<std::uint32_t>(ActiveGpu().tex_3d_filter) & kTex3dFilterMask) << 1U) |
+               ((static_cast<std::uint32_t>(tex_scale) & kTexScaleMask) << kTexScaleShift) |
+               (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
+               (dither_off_x << kDitherOffShift));
     const FragUbo fubo{
         .set_mask = ActiveGpu().set_mask ? 1U : 0U,
         .check_mask = ActiveGpu().check_mask ? 1U : 0U,
@@ -50,19 +76,23 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
 }
 
-void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, bool use_msaa)
 {
     constexpr float kHalfPixel = 0.5F;
     const float grid_x =
         static_cast<float>(ActiveGpu().grid_dst_w) / static_cast<float>(ActiveGpu().grid_src_w);
     const auto rscale = static_cast<float>(spec.scale);
+    const float half_x = kHalfPixel / (rscale * grid_x);
+    const float half_y = kHalfPixel / rscale;
     const VertexUbo vubo{
         .draw_offset_x = static_cast<float>(ActiveGpu().draw_offset_x + spec.offset_x_extra),
         .draw_offset_y = static_cast<float>(ActiveGpu().draw_offset_y),
-        .half_pixel_x = kHalfPixel / (rscale * grid_x),
-        .half_pixel_y = kHalfPixel / rscale,
+        .half_pixel_x = half_x,
+        .half_pixel_y = half_y,
         .target_width = static_cast<float>(spec.target_w),
         .target_height = static_cast<float>(spec.target_h),
+        .poly_shift_x = use_msaa ? 0.0F : half_x,
+        .poly_shift_y = use_msaa ? 0.0F : half_y,
     };
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
 }
@@ -80,7 +110,7 @@ void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
 }
 
 void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                           const BatchTargetSpec& spec)
+                           const BatchTargetSpec& spec, bool use_msaa)
 {
     SDL_GPUTexture* bound_tex = nullptr;
     bool bound_any = false;
@@ -92,13 +122,45 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
             bound_tex = run.tex;
             bound_any = true;
         }
-        PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect);
+        PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, spec.canonical, use_msaa,
+                         spec.offset_x_extra);
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
     }
 }
 
+void SeedMsaaTargetIfDirty(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+{
+    if (spec.msaa_target == nullptr || spec.msaa_dirty == nullptr || !*spec.msaa_dirty ||
+        !ActiveGpu().msaa_seed_pipe)
+    {
+        return;
+    }
+    const auto w = static_cast<float>(spec.target_w) * static_cast<float>(spec.scale);
+    const auto h = static_cast<float>(spec.target_h) * static_cast<float>(spec.scale);
+    SDL_GPUColorTargetInfo target{};
+    target.texture = spec.msaa_target;
+    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+    SDL_BindGPUGraphicsPipeline(pass, ActiveGpu().msaa_seed_pipe.Get());
+    const SDL_GPUViewport vp{0.0F, 0.0F, w, h, 0.0F, 1.0F};
+    SDL_SetGPUViewport(pass, &vp);
+    const SDL_GPUTextureSamplerBinding binding{spec.target, ActiveGpu().sampler.Get()};
+    SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+    const PresentUbo ubo{0.0F, 0.0F, w, h, w, h, w, h, 1.0F, h, w, 0.0F};
+    SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
+    SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+    *spec.msaa_dirty = false;
+}
+
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
 {
+    const bool use_msaa = spec.msaa_target != nullptr && ActiveGpu().psx_msaa_pipe;
+    if (use_msaa)
+    {
+        SeedMsaaTargetIfDirty(cmd, spec);
+    }
     const float grid_x =
         static_cast<float>(ActiveGpu().grid_dst_w) / static_cast<float>(ActiveGpu().grid_src_w);
     const auto rscale = static_cast<float>(spec.scale);
@@ -113,12 +175,14 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     };
     const SDL_Rect scissor = ScaleRect(spec.scissor_1x, spec.scale);
     SDL_GPUColorTargetInfo color_target{};
-    color_target.texture = spec.target;
+    color_target.texture = use_msaa ? spec.msaa_target : spec.target;
+    color_target.resolve_texture = use_msaa ? spec.target : nullptr;
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
-    color_target.store_op = SDL_GPU_STOREOP_STORE;
+    color_target.store_op = use_msaa ? SDL_GPU_STOREOP_RESOLVE_AND_STORE : SDL_GPU_STOREOP_STORE;
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, ActiveGpu().psx_pipe.Get());
+    SDL_BindGPUGraphicsPipeline(pass, use_msaa ? ActiveGpu().psx_msaa_pipe.Get()
+                                               : ActiveGpu().psx_pipe.Get());
     SDL_SetGPUViewport(pass, &viewport);
     SDL_SetGPUScissor(pass, &scissor);
 
@@ -126,29 +190,21 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     const SDL_GPUBufferBinding ib{ActiveGpu().ibuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    PushVertexUniforms(cmd, spec);
+    PushVertexUniforms(cmd, spec, use_msaa);
 
     if (spec.use_upscaled && !ActiveGpu().batch_tex_runs.empty())
     {
-        EmitUpscaledBatchRuns(pass, cmd, spec);
+        EmitUpscaledBatchRuns(pass, cmd, spec, use_msaa);
     }
     else
     {
         BindFragmentTextures(pass, spec.dst_tex, nullptr);
-        PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0});
+        PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0}, spec.canonical, use_msaa,
+                         spec.offset_x_extra);
         SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(ActiveGpu().index_count), 1, 0, 0,
                                      0);
     }
     SDL_EndGPURenderPass(pass);
-}
-
-bool ShouldDither()
-{
-    if (ActiveGpu().dither_force_on)
-    {
-        return true;
-    }
-    return ActiveGpu().dither_mode != PSYZ_DITHER_OFF && ActiveGpu().dither_flag;
 }
 
 bool RectsIntersectWrappedX(const SDL_Rect& rect, const SDL_Rect& area)
@@ -231,7 +287,7 @@ SDL_Rect VerticesBounds(const GpuVertex* verts, std::size_t count)
 
 SDL_Rect WideVerticesBounds(const GpuVertex* verts, std::size_t count)
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || !IsMainDisplayScissor(ActiveGpu().scissor))
     {
         return {0, 0, 0, 0};
@@ -241,7 +297,7 @@ SDL_Rect WideVerticesBounds(const GpuVertex* verts, std::size_t count)
 
 SDL_Rect ActiveLineClipRect() noexcept
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra > 0 && IsFullWidthMainDisplayScissor(ActiveGpu().scissor))
     {
         return {-extra, ActiveGpu().scissor.y, WideLogicalWidth(), ActiveGpu().scissor.h};
@@ -256,10 +312,10 @@ void FlushForHazard(bool is_textured, bool is_semi, std::uint16_t tpage, std::ui
     const bool overflow = ActiveGpu().vertex_count + need_verts > kMaxVertices ||
                           ActiveGpu().index_count + need_indices > kMaxIndices;
     const bool tex_hazard = is_textured && PrimSamplesRect(tpage, clut, ActiveGpu().pending_box);
-    const bool blend_hazard =
-        (is_semi || ActiveGpu().check_mask) &&
-        (RectsIntersect(box, ActiveGpu().pending_box) ||
-         (WidescreenHostExtraCols() > 0 && RectsIntersect(wide_box, ActiveGpu().wide_pending_box)));
+    const bool blend_hazard = (is_semi || ActiveGpu().check_mask) &&
+                              (RectsIntersect(box, ActiveGpu().pending_box) ||
+                               (psx::WidescreenHostExtraCols() > 0 &&
+                                RectsIntersect(wide_box, ActiveGpu().wide_pending_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
@@ -385,7 +441,7 @@ bool FindAlignedFullscreenCorners(const GpuVertex* verts, int& min_x, int& max_x
 void MaybeAppendWideFadeWings(const GpuVertex* verts, std::size_t n_verts, bool is_textured,
                               bool is_semi)
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || is_textured || n_verts != kQuadVertices || ActiveGpu().draw_offset_x != 0 ||
         !IsFullWidthMainDisplayScissor(ActiveGpu().scissor))
     {
@@ -521,6 +577,23 @@ void UnwrapAxisUv(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_ver
     uv_max = wrap_max;
 }
 
+std::uint16_t PackPolygonTpage(const PolygonFlags& flags, std::uint16_t tpage) noexcept
+{
+    auto packed = static_cast<std::uint16_t>(
+        flags.textured
+            ? ((tpage & kTpageMask) | kTpagePolygonBit)
+            : ((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit | kTpagePolygonBit));
+    if (flags.shade && (flags.gouraud || flags.textured))
+    {
+        packed = static_cast<std::uint16_t>(packed | kTpageCanDitherBit);
+        if (ActiveGpu().dither_flag)
+        {
+            packed = static_cast<std::uint16_t>(packed | kTpageDitherBit);
+        }
+    }
+    return packed;
+}
+
 void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
                                const PolygonFlags& flags, std::uint16_t clut, std::uint16_t tpage)
 {
@@ -546,16 +619,7 @@ void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std:
             UnwrapAxisUv(verts, n_verts, &GpuVertex::v, &GpuVertex::y, v_min, v_max);
         }
     }
-    auto packed_tpage = static_cast<std::uint16_t>((tpage & kTpageMask) | kTpagePolygonBit);
-    if (!flags.textured)
-    {
-        packed_tpage = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) |
-                                                  kTpageNoTextureBit | kTpagePolygonBit);
-    }
-    if (ShouldDither() && flags.shade && (flags.gouraud || flags.textured))
-    {
-        packed_tpage = static_cast<std::uint16_t>(packed_tpage | kTpageDitherBit);
-    }
+    const std::uint16_t packed_tpage = PackPolygonTpage(flags, tpage);
     for (std::size_t i = 0; i < n_verts; ++i)
     {
         verts[i].clut = clut;
@@ -735,7 +799,7 @@ void EmitGouraudLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t
 
 SDL_Rect ClipLineBoxToWide(const SDL_Rect& raw) noexcept
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || !IsMainDisplayScissor(ActiveGpu().scissor))
     {
         return {0, 0, 0, 0};
@@ -772,8 +836,9 @@ void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int
     FlushForHazard(false, is_semi, ActiveGpu().cur_tpage, 0, seg_box, ClipLineBoxToWide(raw),
                    kQuadVertices, kQuadIndices);
 
-    auto lt = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit);
-    if (ShouldDither())
+    auto lt = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit |
+                                         kTpageCanDitherBit);
+    if (ActiveGpu().dither_flag)
     {
         lt = static_cast<std::uint16_t>(lt | kTpageDitherBit);
     }
@@ -1031,16 +1096,16 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     {
         ActiveGpu().vram_dirty = {0, 0, 0, 0};
     }
-    if (needs_dst && ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && EnsureDstNx())
+    if (needs_dst && HasDisplayTarget() && EnsureDstNx())
     {
         CopyTextureRegion(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(),
-                          ScaleRect(dst_box, ActiveGpu().internal_res));
+                          ScaleRect(dst_box, ActiveRenderScale()));
     }
     if (needs_dst && draw_wide && EnsureWideDst())
     {
         const SDL_Rect wide_dst_box = ClampToWide(ActiveGpu().wide_pending_box);
         CopyTextureRegion(copy, ActiveGpu().wide_target.Get(), ActiveGpu().wide_dst.Get(),
-                          ScaleRect(wide_dst_box, ActiveGpu().internal_res));
+                          ScaleRect(wide_dst_box, ActiveGpu().wide_target_scale));
     }
     SDL_EndGPUCopyPass(copy);
     return true;
@@ -1057,7 +1122,7 @@ bool HasEmptyScissor()
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     void Draw_Reset(void)
     {
@@ -1276,20 +1341,23 @@ extern "C"
             .target_h = kVramHeight,
             .scissor_1x = ActiveGpu().scissor,
             .use_upscaled = false,
+            .canonical = true,
         };
         DrawBatchToTarget(cmd, vram_spec);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx &&
-            (!needs_dst || ActiveGpu().dst_nx))
+        if (HasDisplayTarget() && (!needs_dst || ActiveGpu().dst_nx))
         {
             const BatchTargetSpec nx_spec{
                 .target = ActiveGpu().display_nx.Get(),
                 .dst_tex = needs_dst ? ActiveGpu().dst_nx.Get() : ActiveGpu().vram_sample.Get(),
-                .scale = ActiveGpu().internal_res,
+                .msaa_target = ActiveGpu().msaa_target.Get(),
+                .msaa_dirty = &ActiveGpu().msaa_dirty,
+                .scale = ActiveRenderScale(),
                 .offset_x_extra = 0,
                 .target_w = kVramWidth,
                 .target_h = kVramHeight,
                 .scissor_1x = ActiveGpu().scissor,
                 .use_upscaled = draw_upscaled,
+                .canonical = false,
             };
             DrawBatchToTarget(cmd, nx_spec);
         }
@@ -1299,12 +1367,15 @@ extern "C"
             const BatchTargetSpec wide_spec{
                 .target = ActiveGpu().wide_target.Get(),
                 .dst_tex = needs_dst ? ActiveGpu().wide_dst.Get() : ActiveGpu().vram_sample.Get(),
-                .scale = ActiveGpu().internal_res,
+                .msaa_target = ActiveGpu().wide_msaa_target.Get(),
+                .msaa_dirty = &ActiveGpu().wide_msaa_dirty,
+                .scale = ActiveGpu().wide_target_scale,
                 .offset_x_extra = extra,
                 .target_w = WideLogicalWidth(),
                 .target_h = kWideBaseHeight,
                 .scissor_1x = WideScissorRect(ActiveGpu().scissor, extra),
                 .use_upscaled = draw_upscaled,
+                .canonical = false,
             };
             DrawBatchToTarget(cmd, wide_spec);
         }
@@ -1312,8 +1383,7 @@ extern "C"
 
     bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
     {
-        const bool has_hi_target =
-            (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx) || draw_wide;
+        const bool has_hi_target = (HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide;
         return ActiveGpu().texture_scale > 1 && ActiveGpu().batch_has_texture && has_hi_target;
     }
 

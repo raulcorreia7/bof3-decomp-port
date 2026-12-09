@@ -1,13 +1,16 @@
 #include "frontend/tex_upscale.h"
 
+#include "frontend/video_sdl3.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace
 {
@@ -50,6 +53,13 @@ constexpr int kRotTr = 3;
 constexpr int kBlendQuarterDen = 4;
 constexpr int kBlendThreeQuarterNum = 3;
 constexpr unsigned kNibbleBits = 4U;
+constexpr int kHqxYThresh = 48;
+constexpr int kHqxUThresh = 7;
+constexpr int kHqxVThresh = 6;
+constexpr int kScaleFxThreshold = 90;
+constexpr int kBlendEighthDen = 8;
+constexpr int kBlendFiveNum = 5;
+constexpr int kBlendSevenNum = 7;
 
 std::uint32_t Rgb5551ToRgba32(std::uint16_t v) noexcept
 {
@@ -125,6 +135,27 @@ int ColorDist(std::uint32_t p1, std::uint32_t p2) noexcept
     return dist;
 }
 
+void KeepOpaqueBlackNonZero(std::uint32_t& r, std::uint32_t& g, std::uint32_t& b,
+                            std::uint32_t a) noexcept
+{
+    if (a != 0U || r >= kMinOpaqueChannel || g >= kMinOpaqueChannel || b >= kMinOpaqueChannel)
+    {
+        return;
+    }
+    if (g >= r && g >= b)
+    {
+        g = kMinOpaqueChannel;
+    }
+    else if (b >= r)
+    {
+        b = kMinOpaqueChannel;
+    }
+    else
+    {
+        r = kMinOpaqueChannel;
+    }
+}
+
 std::uint32_t BlendPsxPixel(std::uint32_t dst, std::uint32_t src, int num, int den) noexcept
 {
     if (dst == src)
@@ -144,14 +175,11 @@ std::uint32_t BlendPsxPixel(std::uint32_t dst, std::uint32_t src, int num, int d
         return static_cast<std::uint32_t>(((a * inv) + (b * num) + half) / den);
     };
     std::uint32_t r = blend_ch(0U);
-    const std::uint32_t g = blend_ch(kByteShiftG);
-    const std::uint32_t b = blend_ch(kByteShiftB);
+    std::uint32_t g = blend_ch(kByteShiftG);
+    std::uint32_t b = blend_ch(kByteShiftB);
     const std::uint32_t a =
         ((num * 2 >= den) ? (src & kOpaqueAlphaWord) : (dst & kOpaqueAlphaWord));
-    if (a == 0U && r < kMinOpaqueChannel && g < kMinOpaqueChannel && b < kMinOpaqueChannel)
-    {
-        r = kMinOpaqueChannel;
-    }
+    KeepOpaqueBlackNonZero(r, g, b, a);
     return r | (g << kByteShiftG) | (b << kByteShiftB) | a;
 }
 
@@ -236,7 +264,11 @@ enum class SlopeKind : std::uint8_t
 
 SlopeKind ClassifyCorner(const CornerNeighbors& n, std::uint32_t& blend_px) noexcept
 {
-    if (n.center == n.right || n.center == n.bottom)
+    if (n.center == n.right || n.center == n.bottom || (n.right == 0U) != (n.bottom == 0U))
+    {
+        return SlopeKind::None;
+    }
+    if (n.center == 0U && ColorDist(n.right, n.bottom) >= kScaleFxThreshold)
     {
         return SlopeKind::None;
     }
@@ -411,6 +443,34 @@ void WriteFlatBlock(std::span<std::uint32_t> dst, std::size_t dst_stride, int x,
     }
 }
 
+void WriteBlock2x(std::span<std::uint32_t> dst, std::size_t dst_stride, int x, int y,
+                  const Block2x& blk) noexcept
+{
+    const std::size_t bx = static_cast<std::size_t>(x) * kScale2x;
+    const std::size_t by = static_cast<std::size_t>(y) * kScale2x;
+    for (std::size_t ry = 0; ry < static_cast<std::size_t>(kScale2x); ++ry)
+    {
+        auto* row = dst.data() + ((by + ry) * dst_stride) + bx;
+        row[0] = blk.px[ry * kScale2x];
+        row[1] = blk.px[(ry * kScale2x) + 1U];
+    }
+}
+
+void WriteBlock4x(std::span<std::uint32_t> dst, std::size_t dst_stride, int x, int y,
+                  const Block4x& blk) noexcept
+{
+    const std::size_t bx = static_cast<std::size_t>(x) * kScale4x;
+    const std::size_t by = static_cast<std::size_t>(y) * kScale4x;
+    for (std::size_t ry = 0; ry < static_cast<std::size_t>(kScale4x); ++ry)
+    {
+        auto* row = dst.data() + ((by + ry) * dst_stride) + bx;
+        for (std::size_t rx = 0; rx < static_cast<std::size_t>(kScale4x); ++rx)
+        {
+            row[rx] = blk.px[(ry * kScale4x) + rx];
+        }
+    }
+}
+
 void UpscalePixel2x(std::span<const std::uint32_t> src, int w, int h, const TexWindowParams& twin,
                     int x, int y, std::span<std::uint32_t> dst) noexcept
 {
@@ -433,14 +493,7 @@ void UpscalePixel2x(std::span<const std::uint32_t> src, int w, int h, const TexW
     {
         ApplyCorner2x(blk, rot, corners[static_cast<std::size_t>(rot)]);
     }
-    const std::size_t bx = static_cast<std::size_t>(x) * kScale2x;
-    const std::size_t by = static_cast<std::size_t>(y) * kScale2x;
-    for (std::size_t ry = 0; ry < static_cast<std::size_t>(kScale2x); ++ry)
-    {
-        auto* row = dst.data() + ((by + ry) * dst_stride) + bx;
-        row[0] = blk.px[ry * kScale2x];
-        row[1] = blk.px[(ry * kScale2x) + 1U];
-    }
+    WriteBlock2x(dst, dst_stride, x, y, blk);
 }
 
 void UpscalePixel4x(std::span<const std::uint32_t> src, int w, int h, const TexWindowParams& twin,
@@ -465,19 +518,421 @@ void UpscalePixel4x(std::span<const std::uint32_t> src, int w, int h, const TexW
     {
         ApplyCorner4x(blk, rot, corners[static_cast<std::size_t>(rot)]);
     }
-    const std::size_t bx = static_cast<std::size_t>(x) * kScale4x;
-    const std::size_t by = static_cast<std::size_t>(y) * kScale4x;
-    for (std::size_t ry = 0; ry < static_cast<std::size_t>(kScale4x); ++ry)
+    WriteBlock4x(dst, dst_stride, x, y, blk);
+}
+
+std::uint32_t MmpxLuma(std::uint32_t c) noexcept
+{
+    if (c == 0U)
     {
-        auto* row = dst.data() + ((by + ry) * dst_stride) + bx;
-        for (std::size_t rx = 0; rx < static_cast<std::size_t>(kScale4x); ++rx)
+        return 0U;
+    }
+    const std::uint32_t r = c & kMask8;
+    const std::uint32_t g = (c >> kByteShiftG) & kMask8;
+    const std::uint32_t b = (c >> kByteShiftB) & kMask8;
+    return r + g + b + 1U;
+}
+
+bool AnyEq3(std::uint32_t v, std::uint32_t a, std::uint32_t b, std::uint32_t c) noexcept
+{
+    return v == a || v == b || v == c;
+}
+
+bool NoneEq4(std::uint32_t v, std::uint32_t a, std::uint32_t b, std::uint32_t c,
+             std::uint32_t d) noexcept
+{
+    return v != a && v != b && v != c && v != d;
+}
+
+struct MmpxQuad
+{
+    std::uint32_t e = 0U;
+    std::uint32_t s1 = 0U;
+    std::uint32_t s2 = 0U;
+    std::uint32_t o1 = 0U;
+    std::uint32_t o2 = 0U;
+    std::uint32_t d0 = 0U;
+    std::uint32_t d1 = 0U;
+    std::uint32_t d2 = 0U;
+    std::uint32_t p1 = 0U;
+    std::uint32_t p2 = 0U;
+};
+
+std::uint32_t EvalMmpxCorner(const MmpxQuad& q) noexcept
+{
+    if (q.s1 != q.s2 || q.s1 == q.o1 || q.s1 == q.o2)
+    {
+        return q.e;
+    }
+    const std::uint32_t le = MmpxLuma(q.e);
+    const std::uint32_t ls = MmpxLuma(q.s1);
+    const bool luma_ok = (le >= ls) || (q.e == q.d0);
+    const bool diag_ok = AnyEq3(q.e, q.d0, q.d1, q.d2);
+    const bool sharp_ok = (le < ls) || (q.d0 != q.s1) || (q.e != q.p1) || (q.e != q.p2);
+    return (luma_ok && diag_ok && sharp_ok) ? q.s1 : q.e;
+}
+
+void ApplyMmpxSlopes(const Patch5x5& p, Block2x& blk) noexcept
+{
+    if (p.e != p.f && p.e == p.c && p.e == p.i && p.e == p.d && p.e == p.d0 && p.f == p.b &&
+        p.f == p.h && p.f != p.f4)
+    {
+        blk.px[1] = p.f;
+        blk.px[kRotTr] = p.f;
+    }
+    if (p.e != p.d && p.e == p.a && p.e == p.g && p.e == p.f && p.e == p.f4 && p.d == p.b &&
+        p.d == p.h && p.d != p.d0)
+    {
+        blk.px[0] = p.d;
+        blk.px[2] = p.d;
+    }
+    if (p.e != p.h && p.e == p.g && p.e == p.i && p.e == p.b && p.e == p.b1 && p.h == p.d &&
+        p.h == p.f && p.h != p.h5)
+    {
+        blk.px[2] = p.h;
+        blk.px[kRotTr] = p.h;
+    }
+    if (p.e != p.b && p.e == p.a && p.e == p.c && p.e == p.h && p.e == p.h5 && p.b == p.d &&
+        p.b == p.f && p.b != p.b1)
+    {
+        blk.px[0] = p.b;
+        blk.px[1] = p.b;
+    }
+}
+
+void ApplyMmpxCrossings(const Patch5x5& p, Block2x& blk) noexcept
+{
+    if (p.b == p.h || p.d == p.f)
+    {
+        return;
+    }
+    if (p.e != p.b && p.e != p.h && p.e != p.d && p.e != p.f)
+    {
+        return;
+    }
+    if (p.d == p.b && NoneEq4(p.e, p.d, p.b, p.a, p.c) && p.d == p.g)
+    {
+        blk.px[0] = p.d;
+    }
+    if (p.b == p.f && NoneEq4(p.e, p.b, p.f, p.c, p.a) && p.f == p.i)
+    {
+        blk.px[1] = p.f;
+    }
+    if (p.d == p.h && NoneEq4(p.e, p.d, p.h, p.g, p.i) && p.d == p.a)
+    {
+        blk.px[2] = p.d;
+    }
+    if (p.h == p.f && NoneEq4(p.e, p.h, p.f, p.i, p.g) && p.f == p.c)
+    {
+        blk.px[kRotTr] = p.f;
+    }
+}
+
+void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWindowParams& twin,
+                   std::span<std::uint32_t> dst) noexcept
+{
+    const std::size_t dst_stride = static_cast<std::size_t>(w) * kScale2x;
+    for (int y = 0; y < h; ++y)
+    {
+        for (int x = 0; x < w; ++x)
         {
-            row[rx] = blk.px[(ry * kScale4x) + rx];
+            const Patch5x5 p = LoadPatch5x5(src, w, h, twin, x, y);
+            if (p.e == p.b && p.e == p.d && p.e == p.f && p.e == p.h && p.e == p.a && p.e == p.c &&
+                p.e == p.g && p.e == p.i)
+            {
+                WriteFlatBlock(dst, dst_stride, x, y, kScale2x, p.e);
+                continue;
+            }
+            Block2x blk{};
+            blk.px[0] = EvalMmpxCorner({p.e, p.d, p.b, p.h, p.f, p.a, p.c, p.g, p.b1, p.d0});
+            blk.px[1] = EvalMmpxCorner({p.e, p.b, p.f, p.d, p.h, p.c, p.a, p.i, p.b1, p.f4});
+            blk.px[2] = EvalMmpxCorner({p.e, p.h, p.d, p.f, p.b, p.g, p.i, p.a, p.d0, p.h5});
+            blk.px[kRotTr] = EvalMmpxCorner({p.e, p.f, p.h, p.b, p.d, p.i, p.g, p.c, p.f4, p.h5});
+            ApplyMmpxCrossings(p, blk);
+            ApplyMmpxSlopes(p, blk);
+            WriteBlock2x(dst, dst_stride, x, y, blk);
         }
     }
 }
 
-} // namespace
+bool HqxDiff(std::uint32_t c1, std::uint32_t c2) noexcept
+{
+    if (c1 == c2)
+    {
+        return false;
+    }
+    if ((c1 == 0U) != (c2 == 0U) || (c1 >> kByteShiftA) != (c2 >> kByteShiftA))
+    {
+        return true;
+    }
+    const int dr = static_cast<int>(c1 & kMask8) - static_cast<int>(c2 & kMask8);
+    const int dg = static_cast<int>((c1 >> kByteShiftG) & kMask8) -
+                   static_cast<int>((c2 >> kByteShiftG) & kMask8);
+    const int db = static_cast<int>((c1 >> kByteShiftB) & kMask8) -
+                   static_cast<int>((c2 >> kByteShiftB) & kMask8);
+    constexpr int kYr = 77;
+    constexpr int kYg = 150;
+    constexpr int kYb = 29;
+    constexpr int kUr = -43;
+    constexpr int kUg = -85;
+    constexpr int kUb = 128;
+    constexpr int kVr = 128;
+    constexpr int kVg = -107;
+    constexpr int kVb = -21;
+    const int dy = std::abs((kYr * dr + kYg * dg + kYb * db) >> kByteShiftG);
+    const int du = std::abs((kUr * dr + kUg * dg + kUb * db) >> kByteShiftG);
+    const int dv = std::abs((kVr * dr + kVg * dg + kVb * db) >> kByteShiftG);
+    return dy > kHqxYThresh || du > kHqxUThresh || dv > kHqxVThresh;
+}
+
+std::uint32_t HqxQuadColor(const CornerNeighbors& n, bool& diag_hit, bool& shallow_hit,
+                           bool& steep_hit) noexcept
+{
+    diag_hit = false;
+    shallow_hit = false;
+    steep_hit = false;
+    if (!HqxDiff(n.center, n.right) && !HqxDiff(n.center, n.bottom))
+    {
+        return n.center;
+    }
+    if (!HqxDiff(n.right, n.bottom) && HqxDiff(n.center, n.right) && HqxDiff(n.center, n.bottom))
+    {
+        diag_hit = true;
+        const bool ext_r = !HqxDiff(n.right, n.bot_left) && HqxDiff(n.center, n.bot_left);
+        const bool ext_b = !HqxDiff(n.bottom, n.top_right) && HqxDiff(n.center, n.top_right);
+        shallow_hit = ext_r && !ext_b;
+        steep_hit = ext_b && !ext_r;
+        return BlendPsxPixel(n.right, n.bottom, 1, 2);
+    }
+    return n.center;
+}
+
+void ApplyHqxCorner2x(Block2x& blk, int rot, const CornerNeighbors& n) noexcept
+{
+    bool diag_hit = false;
+    bool shallow_hit = false;
+    bool steep_hit = false;
+    const std::uint32_t col = HqxQuadColor(n, diag_hit, shallow_hit, steep_hit);
+    if (!diag_hit)
+    {
+        blk.At(rot, 1, 1) = col;
+        return;
+    }
+    blk.At(rot, 1, 1) = BlendPsxPixel(n.center, col, kBlendThreeQuarterNum, kBlendQuarterDen);
+    if (shallow_hit)
+    {
+        blk.At(rot, 1, 0) = BlendPsxPixel(blk.At(rot, 1, 0), col, 1, kBlendQuarterDen);
+    }
+    else if (steep_hit)
+    {
+        blk.At(rot, 0, 1) = BlendPsxPixel(blk.At(rot, 0, 1), col, 1, kBlendQuarterDen);
+    }
+}
+
+void ApplyHqxCorner4x(Block4x& blk, int rot, const CornerNeighbors& n) noexcept
+{
+    bool diag_hit = false;
+    bool shallow_hit = false;
+    bool steep_hit = false;
+    const std::uint32_t col = HqxQuadColor(n, diag_hit, shallow_hit, steep_hit);
+    constexpr int kR2 = 2;
+    constexpr int kR3 = 3;
+    if (!diag_hit)
+    {
+        blk.At(rot, kR3, kR3) = col;
+        return;
+    }
+    blk.At(rot, kR3, kR3) = BlendPsxPixel(n.center, col, kBlendSevenNum, kBlendEighthDen);
+    blk.At(rot, kR3, kR2) = BlendPsxPixel(n.center, col, kBlendFiveNum, kBlendEighthDen);
+    blk.At(rot, kR2, kR3) = BlendPsxPixel(n.center, col, kBlendFiveNum, kBlendEighthDen);
+    blk.At(rot, kR2, kR2) = BlendPsxPixel(n.center, col, 1, kBlendQuarterDen);
+    if (shallow_hit)
+    {
+        blk.At(rot, kR3, 1) = BlendPsxPixel(blk.At(rot, kR3, 1), col, 1, 2);
+        blk.At(rot, kR3, 0) = BlendPsxPixel(blk.At(rot, kR3, 0), col, 1, kBlendQuarterDen);
+    }
+    else if (steep_hit)
+    {
+        blk.At(rot, 1, kR3) = BlendPsxPixel(blk.At(rot, 1, kR3), col, 1, 2);
+        blk.At(rot, 0, kR3) = BlendPsxPixel(blk.At(rot, 0, kR3), col, 1, kBlendQuarterDen);
+    }
+}
+
+int ScaleFxCornerStrength(const CornerNeighbors& n) noexcept
+{
+    if (n.center == n.right || n.center == n.bottom || (n.right == 0U) != (n.bottom == 0U))
+    {
+        return 0;
+    }
+    const int d_rb = ColorDist(n.right, n.bottom);
+    if (n.center == 0U && d_rb >= kScaleFxThreshold)
+    {
+        return 0;
+    }
+    const int d_er = ColorDist(n.center, n.right);
+    const int d_eb = ColorDist(n.center, n.bottom);
+    const int d_ed = ColorDist(n.center, n.diag);
+    const int d_rd = ColorDist(n.right, n.diag);
+    const int d_bd = ColorDist(n.bottom, n.diag);
+    const int ortho_sep = std::min(d_er, d_eb) + std::min(d_rd, d_bd);
+    const int diag_cost = (kCornerWeight * d_rb) + d_er + d_eb;
+    const int anti_cost = (kCornerWeight * d_ed) + d_rd + d_bd;
+    if (ortho_sep < kScaleFxThreshold || diag_cost >= anti_cost)
+    {
+        return 0;
+    }
+    return anti_cost - diag_cost;
+}
+
+void ApplyScaleFxCorner2x(Block2x& blk, int rot, const CornerNeighbors& n) noexcept
+{
+    if (ScaleFxCornerStrength(n) <= 0)
+    {
+        return;
+    }
+    const std::uint32_t edge = BlendPsxPixel(n.right, n.bottom, 1, 2);
+    const bool shallow = ColorDist(n.right, n.bot_left) * 2 < ColorDist(n.bottom, n.top_right) &&
+                         ColorDist(n.center, n.bot_left) >= kScaleFxThreshold;
+    const bool steep = ColorDist(n.bottom, n.top_right) * 2 < ColorDist(n.right, n.bot_left) &&
+                       ColorDist(n.center, n.top_right) >= kScaleFxThreshold;
+    blk.At(rot, 1, 1) = BlendPsxPixel(blk.At(rot, 1, 1), edge, kBlendFiveNum, kBlendEighthDen);
+    if (shallow && !steep)
+    {
+        blk.At(rot, 1, 0) = BlendPsxPixel(blk.At(rot, 1, 0), edge, 1, kBlendQuarterDen);
+    }
+    else if (steep && !shallow)
+    {
+        blk.At(rot, 0, 1) = BlendPsxPixel(blk.At(rot, 0, 1), edge, 1, kBlendQuarterDen);
+    }
+}
+
+void ApplyScaleFxCorner4x(Block4x& blk, int rot, const CornerNeighbors& n) noexcept
+{
+    if (ScaleFxCornerStrength(n) <= 0)
+    {
+        return;
+    }
+    constexpr int kR2 = 2;
+    constexpr int kR3 = 3;
+    const std::uint32_t edge = BlendPsxPixel(n.right, n.bottom, 1, 2);
+    const bool shallow = ColorDist(n.right, n.bot_left) * 2 < ColorDist(n.bottom, n.top_right) &&
+                         ColorDist(n.center, n.bot_left) >= kScaleFxThreshold;
+    const bool steep = ColorDist(n.bottom, n.top_right) * 2 < ColorDist(n.right, n.bot_left) &&
+                       ColorDist(n.center, n.top_right) >= kScaleFxThreshold;
+    blk.At(rot, kR3, kR3) = BlendPsxPixel(blk.At(rot, kR3, kR3), edge, 1, 1);
+    blk.At(rot, kR3, kR2) =
+        BlendPsxPixel(blk.At(rot, kR3, kR2), edge, kBlendThreeQuarterNum, kBlendQuarterDen);
+    blk.At(rot, kR2, kR3) =
+        BlendPsxPixel(blk.At(rot, kR2, kR3), edge, kBlendThreeQuarterNum, kBlendQuarterDen);
+    blk.At(rot, kR2, kR2) = BlendPsxPixel(blk.At(rot, kR2, kR2), edge, 1, kBlendQuarterDen);
+    if (shallow && !steep)
+    {
+        blk.At(rot, kR3, 1) =
+            BlendPsxPixel(blk.At(rot, kR3, 1), edge, kBlendFiveNum, kBlendEighthDen);
+        blk.At(rot, kR3, 0) = BlendPsxPixel(blk.At(rot, kR3, 0), edge, 1, kBlendQuarterDen);
+    }
+    else if (steep && !shallow)
+    {
+        blk.At(rot, 1, kR3) =
+            BlendPsxPixel(blk.At(rot, 1, kR3), edge, kBlendFiveNum, kBlendEighthDen);
+        blk.At(rot, 0, kR3) = BlendPsxPixel(blk.At(rot, 0, kR3), edge, 1, kBlendQuarterDen);
+    }
+}
+
+void UpscalePatchPixel2x(std::span<const std::uint32_t> src, int w, int h,
+                         const TexWindowParams& twin, int x, int y, std::span<std::uint32_t> dst,
+                         TextureScaleAlgo algo) noexcept
+{
+    const Patch5x5 patch = LoadPatch5x5(src, w, h, twin, x, y);
+    const std::size_t dst_stride = static_cast<std::size_t>(w) * kScale2x;
+    if (patch.e == patch.b && patch.e == patch.d && patch.e == patch.f && patch.e == patch.h)
+    {
+        WriteFlatBlock(dst, dst_stride, x, y, kScale2x, patch.e);
+        return;
+    }
+    const auto corners = CornersFromPatch(patch);
+    Block2x blk{};
+    blk.px.fill(patch.e);
+    for (int rot = 0; rot < kNumRotations; ++rot)
+    {
+        const CornerNeighbors& c = corners[static_cast<std::size_t>(rot)];
+        if (algo == TextureScaleAlgo::Hqx)
+        {
+            ApplyHqxCorner2x(blk, rot, c);
+        }
+        else
+        {
+            ApplyScaleFxCorner2x(blk, rot, c);
+        }
+    }
+    WriteBlock2x(dst, dst_stride, x, y, blk);
+}
+
+void UpscalePatchPixel4x(std::span<const std::uint32_t> src, int w, int h,
+                         const TexWindowParams& twin, int x, int y, std::span<std::uint32_t> dst,
+                         TextureScaleAlgo algo) noexcept
+{
+    const Patch5x5 patch = LoadPatch5x5(src, w, h, twin, x, y);
+    const std::size_t dst_stride = static_cast<std::size_t>(w) * kScale4x;
+    if (patch.e == patch.b && patch.e == patch.d && patch.e == patch.f && patch.e == patch.h)
+    {
+        WriteFlatBlock(dst, dst_stride, x, y, kScale4x, patch.e);
+        return;
+    }
+    const auto corners = CornersFromPatch(patch);
+    Block4x blk{};
+    blk.px.fill(patch.e);
+    for (int rot = 0; rot < kNumRotations; ++rot)
+    {
+        const CornerNeighbors& c = corners[static_cast<std::size_t>(rot)];
+        if (algo == TextureScaleAlgo::Hqx)
+        {
+            ApplyHqxCorner4x(blk, rot, c);
+        }
+        else
+        {
+            ApplyScaleFxCorner4x(blk, rot, c);
+        }
+    }
+    WriteBlock4x(dst, dst_stride, x, y, blk);
+}
+
+void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
+                 const TexWindowParams& twin, std::span<std::uint32_t> dst) noexcept
+{
+    if (scale == kScale2x)
+    {
+        UpscaleMmpx2x(src, w, h, twin, dst);
+        return;
+    }
+    const std::size_t mid_pixels =
+        static_cast<std::size_t>(w * kScale2x) * static_cast<std::size_t>(h * kScale2x);
+    std::vector<std::uint32_t> mid(mid_pixels);
+    UpscaleMmpx2x(src, w, h, twin, mid);
+    const TexWindowParams no_twin{};
+    UpscaleMmpx2x(mid, w * kScale2x, h * kScale2x, no_twin, dst);
+}
+
+void UpscaleRowDispatch(std::span<const std::uint32_t> src, int w, int h, int scale,
+                        const TexWindowParams& twin, int y, std::span<std::uint32_t> dst,
+                        TextureScaleAlgo algo) noexcept
+{
+    for (int x = 0; x < w; ++x)
+    {
+        if (algo == TextureScaleAlgo::Xbrz)
+        {
+            scale == kScale2x ? UpscalePixel2x(src, w, h, twin, x, y, dst)
+                              : UpscalePixel4x(src, w, h, twin, x, y, dst);
+        }
+        else
+        {
+            scale == kScale2x ? UpscalePatchPixel2x(src, w, h, twin, x, y, dst, algo)
+                              : UpscalePatchPixel4x(src, w, h, twin, x, y, dst, algo);
+        }
+    }
+}
+
+}
 
 void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                            int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
@@ -528,7 +983,8 @@ void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_
 }
 
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,
-                        const TexWindowParams& twin, std::span<std::uint32_t> dst) noexcept
+                        const TexWindowParams& twin, std::span<std::uint32_t> dst,
+                        TextureScaleAlgo algo) noexcept
 {
     if (w <= 0 || h <= 0 || (scale != kScale2x && scale != kScale4x))
     {
@@ -541,20 +997,15 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
     {
         return;
     }
+    if (algo == TextureScaleAlgo::Mmpx)
+    {
+        UpscaleMmpx(src, w, h, scale, twin, dst);
+        return;
+    }
     for (int y = 0; y < h; ++y)
     {
-        for (int x = 0; x < w; ++x)
-        {
-            if (scale == kScale2x)
-            {
-                UpscalePixel2x(src, w, h, twin, x, y, dst);
-            }
-            else
-            {
-                UpscalePixel4x(src, w, h, twin, x, y, dst);
-            }
-        }
+        UpscaleRowDispatch(src, w, h, scale, twin, y, dst, algo);
     }
 }
 
-} // namespace psx
+}

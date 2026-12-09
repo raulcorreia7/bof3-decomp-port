@@ -285,7 +285,7 @@ struct InputScript
 
 inline constexpr std::int64_t kTapVBlanks = 8;
 
-using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event);
+using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event, const void* user);
 using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
@@ -318,6 +318,7 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
 
 [[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
                                               EventVBlankFn event_vblank,
+                                              const void* event_user = nullptr,
                                               PartyPosFn party_pos = nullptr);
 
 }

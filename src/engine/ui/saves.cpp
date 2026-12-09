@@ -1,6 +1,7 @@
 #include "engine/saves.h"
 
 #include "psx/snapshot.h"
+#include "psx/vsync.h"
 
 #include "core/arena.h"
 #include "core/fs.h"
@@ -100,7 +101,7 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 {
     int cap_w = 0;
     int cap_h = 0;
-    const core::UniqueMalloc<unsigned char> raw(psx::AllocCapturedFrame(cap_w, cap_h));
+    const core::UniqueMalloc<unsigned char> raw(frontend::AllocCapturedFrame(cap_w, cap_h));
     if (!raw)
     {
         return {};
@@ -125,8 +126,8 @@ psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& m
 void WriteScreenshotPng(const std::filesystem::path& path, int width, int height,
                         std::vector<std::uint8_t> pixels)
 {
-    const bool ok =
-        core::EnsureParentDir(path) && psx::SaveRgb24Png(path, pixels, width, 0, 0, width, height);
+    const bool ok = core::EnsureParentDir(path) &&
+                    frontend::SaveRgb24Png(path, pixels, width, 0, 0, width, height);
     if (ok)
     {
         core::Log::Info("video", "saved screenshot \"{}\"", path.string());
@@ -139,31 +140,31 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
 
 void PreviewRewindCursor(OverlayState& ov)
 {
-    core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.cfg.machine == nullptr || rb == nullptr || rb->Size() == 0U)
+    core::RewindBuffer* rewind = ActiveRewind(ov);
+    if (ov.cfg.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
     {
         return;
     }
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
-    if (!rb->PeekAt(ov.rewind_cursor, vsync, bytes))
+    if (!rewind->PeekAt(ov.rewind_cursor, vsync, bytes))
     {
         return;
     }
-    (void)PreviewSnapshotVisuals(bytes, psx::DefaultVideo());
+    (void)PreviewSnapshotVisuals(bytes, frontend::DefaultVideo());
 }
 
 void ConfirmRewindBar(OverlayState& ov)
 {
-    core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.cfg.machine == nullptr || rb == nullptr || rb->Size() == 0U)
+    core::RewindBuffer* rewind = ActiveRewind(ov);
+    if (ov.cfg.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
     {
         CancelRewindBar(ov);
         return;
     }
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
-    if (!rb->PeekAt(ov.rewind_cursor, vsync, bytes) ||
+    if (!rewind->PeekAt(ov.rewind_cursor, vsync, bytes) ||
         ov.cfg.machine->Restore(bytes) != psx::SnapshotError::Ok)
     {
         PushToast(ov, "Failed to restore rewind snapshot", theme::kDanger);
@@ -174,10 +175,9 @@ void ConfirmRewindBar(OverlayState& ov)
     {
         ov.cfg.audio->ArmSmoothRamp();
     }
-    const auto newest_vsync = rb->VSyncAt(rb->Size() - 1U).value_or(vsync);
-    const float rewound_sec =
-        static_cast<float>(newest_vsync >= vsync ? newest_vsync - vsync : 0U) / kNtscVBlanksPerSec;
-    rb->TruncateTo(ov.rewind_cursor + 1U);
+    const auto newest_vsync = rewind->VSyncAt(rewind->Size() - 1U).value_or(vsync);
+    const float rewound_sec = VBlankSpanSeconds(vsync, newest_vsync);
+    rewind->TruncateTo(ov.rewind_cursor + 1U);
     ov.last_rewind_vsync = vsync;
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
@@ -187,12 +187,12 @@ void ConfirmRewindBar(OverlayState& ov)
 
 void StepRewindCursor(OverlayState& ov, int dir)
 {
-    const core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (rb == nullptr || rb->Size() == 0U)
+    const std::size_t count = RewindFrameCount(ov);
+    if (count == 0U)
     {
         return;
     }
-    const std::size_t max_idx = rb->Size() - 1U;
+    const std::size_t max_idx = count - 1U;
     if (dir < 0 && ov.rewind_cursor > 0U)
     {
         --ov.rewind_cursor;
@@ -207,8 +207,7 @@ void StepRewindCursor(OverlayState& ov, int dir)
 
 void UpdateRewindScrubInput(OverlayState& ov)
 {
-    const core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.mode != OverlayMode::RewindBar || rb == nullptr || rb->Size() == 0U)
+    if (ov.mode != OverlayMode::RewindBar || RewindFrameCount(ov) == 0U)
     {
         return;
     }
@@ -351,9 +350,9 @@ void DoLoadSlot(OverlayState& ov, int slot)
     {
         ov.cfg.audio->ArmSmoothRamp();
     }
-    if (core::RewindBuffer* rb = ActiveRewindBuffer(ov); rb != nullptr)
+    if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
     {
-        rb->Clear();
+        rewind->Clear();
     }
     ov.last_rewind_vsync = ov.cfg.machine->VSync();
     CloseAllMenus(ov);
@@ -386,7 +385,8 @@ void DoScreenshot(OverlayState& ov)
     }
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(
+        frontend::AllocCapturedCompositeFrame(width, height));
     if (!rgb)
     {
         PushToast(ov, "Screenshot capture failed", theme::kDanger);
@@ -425,15 +425,14 @@ void OpenRewindBar(OverlayState& ov)
         PushToast(ov, "Rewind is disabled in the Game menu", theme::kAccent);
         return;
     }
-    const core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.cfg.machine == nullptr || rb == nullptr || rb->Size() == 0U)
+    if (ov.cfg.machine == nullptr || RewindFrameCount(ov) == 0U)
     {
         PushToast(ov, "Rewind buffer is empty", theme::kAccent);
         return;
     }
     ov.rewind_has_cancel =
         (ov.cfg.machine->Snapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
-    ov.rewind_cursor = rb->Size() - 1U;
+    ov.rewind_cursor = RewindFrameCount(ov) - 1U;
     SetMode(ov, OverlayMode::RewindBar);
     PreviewRewindCursor(ov);
 }
@@ -442,7 +441,7 @@ void CancelRewindBar(OverlayState& ov)
 {
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
-        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, psx::DefaultVideo());
+        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo());
     }
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
@@ -453,20 +452,18 @@ RewindBarViewData RewindView(OverlayState& ov)
 {
     UpdateRewindScrubInput(ov);
     RewindBarViewData bar;
-    const core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.mode != OverlayMode::RewindBar || rb == nullptr)
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
+    if (ov.mode != OverlayMode::RewindBar || rewind == nullptr)
     {
         return bar;
     }
-    const std::size_t n = rb->Size();
-    const auto cur_vsync = rb->VSyncAt(ov.rewind_cursor).value_or(0U);
-    const auto newest_vsync = n > 0U ? rb->VSyncAt(n - 1U).value_or(cur_vsync) : 0U;
+    const std::size_t n = rewind->Size();
+    const auto cur_vsync = rewind->VSyncAt(ov.rewind_cursor).value_or(0U);
+    const auto newest_vsync = n > 0U ? rewind->VSyncAt(n - 1U).value_or(cur_vsync) : 0U;
     bar.frame_count = n;
     bar.cursor = ov.rewind_cursor;
-    bar.buffered_seconds = ov.metrics.rewind_seconds;
-    bar.offset_seconds =
-        static_cast<float>(newest_vsync >= cur_vsync ? newest_vsync - cur_vsync : 0U) /
-        kNtscVBlanksPerSec;
+    bar.buffered_seconds = RewindBufferedSeconds(ov);
+    bar.offset_seconds = VBlankSpanSeconds(cur_vsync, newest_vsync);
     return bar;
 }
 
@@ -487,11 +484,40 @@ void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar)
     }
 }
 
+float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept
+{
+    const float hz = psx::IsPalVideoMode() ? kPalVBlankHz : kNtscVBlankHz;
+    return to > from ? static_cast<float>(to - from) / hz : 0.0F;
+}
+
+core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept
+{
+    return ov.cfg.rewind_buffer ? ov.cfg.rewind_buffer() : nullptr;
+}
+
+std::size_t RewindFrameCount(const OverlayState& ov) noexcept
+{
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
+    return rewind != nullptr ? rewind->Size() : 0U;
+}
+
+float RewindBufferedSeconds(const OverlayState& ov) noexcept
+{
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
+    const std::size_t n = rewind != nullptr ? rewind->Size() : 0U;
+    if (n < 2U)
+    {
+        return 0.0F;
+    }
+    const auto oldest = rewind->VSyncAt(0U).value_or(0U);
+    return VBlankSpanSeconds(oldest, rewind->VSyncAt(n - 1U).value_or(oldest));
+}
+
 void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
-    core::RewindBuffer* rb = ActiveRewindBuffer(ov);
-    if (ov.cfg.machine == nullptr || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->rewind_enabled || rb == nullptr || ov.mode != OverlayMode::Hidden)
+    core::RewindBuffer* rewind = ActiveRewind(ov);
+    if (ov.cfg.machine == nullptr || ov.cfg.settings == nullptr || rewind == nullptr ||
+        !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
     {
         return;
     }
@@ -507,7 +533,7 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     std::span<const std::uint8_t> snap;
     if (ov.cfg.machine->SnapshotToArena(core::SharedScratchArena(), snap) == psx::SnapshotError::Ok)
     {
-        (void)rb->Push(vsync, snap);
+        (void)rewind->Push(vsync, snap);
         ov.last_rewind_vsync = vsync;
     }
 }

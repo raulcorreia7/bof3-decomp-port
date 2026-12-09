@@ -3,12 +3,15 @@ set(_engine_sources
     worker.cpp
     cheats.cpp
     crash.cpp
+    crash_symbolize.cpp
     features.cpp
+    input_script.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_io.cpp
     settings_table.cpp
 )
 
@@ -22,6 +25,8 @@ if(BOF3_HAS_SDL)
         input.cpp
         observe.cpp
         run.cpp
+        session_boot.cpp
+        session_loop.cpp
         spu_log.cpp
         ui/backend.cpp
         ui/boot.cpp

@@ -12,7 +12,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace engine
+namespace machine
 {
 class OverlayRegistry;
 struct ProgramImage;
@@ -32,7 +32,7 @@ struct EmiLoaderBindings
 class EmiLoader
 {
 public:
-    bool Install(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+    bool Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
     void ResetPending();
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
@@ -43,12 +43,12 @@ public:
 private:
     void ForgetClamped(std::uint32_t destination, std::uint32_t size) const;
 
-    engine::OverlayRegistry* m_registry = nullptr;
+    machine::OverlayRegistry* m_registry = nullptr;
     EmiLoaderBindings m_bindings{};
-    const engine::ProgramImage* m_entry_image = nullptr;
+    const machine::ProgramImage* m_entry_image = nullptr;
 };
 
-bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void ResetEmiPending();
 
@@ -64,10 +64,10 @@ struct EmiTocEntry
 [[nodiscard]] bool ParseEmiToc(std::span<const std::uint8_t> archive,
                                std::vector<EmiTocEntry>& out_entries);
 [[nodiscard]] bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi,
-                                    engine::BakedUiSkin& out);
+                                    machine::BakedUiSkin& out);
 [[nodiscard]] bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
                                   std::span<const std::uint8_t> start_emi,
-                                  engine::BakedUiSkin& out);
-[[nodiscard]] const engine::IUiSkinProvider& Bof3UiSkinProvider();
+                                  machine::BakedUiSkin& out);
+[[nodiscard]] const machine::IUiSkinProvider& Bof3UiSkinProvider();
 
 } // namespace bof3

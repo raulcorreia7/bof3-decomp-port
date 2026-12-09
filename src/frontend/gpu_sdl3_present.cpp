@@ -10,14 +10,16 @@
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -116,7 +118,7 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
 bool WidePresentActive() noexcept
 {
     const GpuContext& gpu = ActiveGpu();
-    return WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
+    return psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
            static_cast<bool>(gpu.wide_target) && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
            gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
 }
@@ -129,10 +131,11 @@ int EffectiveDisplayWidth() noexcept
 namespace
 {
 
-void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
-                        SDL_GPUTexture* target_tex, bool clear_target,
-                        const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
-                        const PresentUbo& ubo)
+void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                                SDL_GPUTexture* target_tex, bool clear_target,
+                                const SDL_Rect& viewport_rect,
+                                std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                                const PresentUbo& ubo)
 {
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target_tex;
@@ -150,11 +153,20 @@ void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe
         .max_depth = 1.0F,
     };
     SDL_SetGPUViewport(pass, &viewport);
-    const SDL_GPUTextureSamplerBinding binding{src_tex, ActiveGpu().linear_sampler.Get()};
-    SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+}
+
+void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                        SDL_GPUTexture* target_tex, bool clear_target,
+                        const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
+                        const PresentUbo& ubo)
+{
+    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+        {{src_tex, ActiveGpu().linear_sampler.Get()}}};
+    DrawFullscreenPassBindings(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo);
 }
 
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
@@ -184,47 +196,155 @@ struct PassSource
     unsigned tex_h = 0;
 };
 
-void RunFxaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
+struct ShaderBlob
 {
-    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    SDL_GPUTexture* fxaa_tex =
-        EnsurePostTarget(ActiveGpu().post_fxaa, static_cast<unsigned>(src.rect.w),
-                         static_cast<unsigned>(src.rect.h));
-    SDL_GPUGraphicsPipeline* fxaa_pipe =
-        EnsurePostPipeline(ActiveGpu().post_fxaa, kPostFxaaFragSpv, kPostFxaaFragSpvLen, kPostFmt);
-    if (fxaa_tex == nullptr || fxaa_pipe == nullptr)
+    const std::uint8_t* spv = nullptr;
+    std::size_t len = 0;
+};
+
+constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+void RunSinglePostPass(SDL_GPUCommandBuffer* cmd, PostSlot slot_id, ShaderBlob blob,
+                       PassSource& src, int out_w, int out_h, float param0 = 0.0F)
+{
+    if (out_w <= 0 || out_h <= 0 || blob.spv == nullptr)
     {
         return;
     }
-    const SDL_Rect fxaa_dst{0, 0, src.rect.w, src.rect.h};
-    DrawFullscreenPass(cmd, fxaa_pipe, fxaa_tex, false, fxaa_dst, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, fxaa_dst, 0.0F));
-    src = {fxaa_tex, fxaa_dst, static_cast<unsigned>(fxaa_dst.w),
-           static_cast<unsigned>(fxaa_dst.h)};
+    PostPassResource& slot = PostPass(slot_id);
+    SDL_GPUTexture* out_tex =
+        EnsurePostTarget(slot, static_cast<unsigned>(out_w), static_cast<unsigned>(out_h));
+    SDL_GPUGraphicsPipeline* pipe = EnsurePostPipeline(slot, blob.spv, blob.len, kPostFmt);
+    if (out_tex == nullptr || pipe == nullptr)
+    {
+        return;
+    }
+    const SDL_Rect dst{0, 0, out_w, out_h};
+    DrawFullscreenPass(cmd, pipe, out_tex, false, dst, src.tex,
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, param0));
+    src = {out_tex, dst, static_cast<unsigned>(out_w), static_cast<unsigned>(out_h)};
 }
 
-bool TryRunCrtPass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTexture* target_tex,
-                   SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, int output_filter)
+void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
-    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    SDL_GPUTexture* crt_in_tex = EnsurePostTarget(
-        ActiveGpu().post_crt, static_cast<unsigned>(dst_rect.w), static_cast<unsigned>(dst_rect.h));
-    SDL_GPUGraphicsPipeline* scale_pipe = EnsurePresentPipeline(kPostFmt);
-    SDL_GPUGraphicsPipeline* crt_pipe =
-        EnsurePostPipeline(ActiveGpu().post_crt, kPostCrtFragSpv, kPostCrtFragSpvLen, target_fmt);
-    if (crt_in_tex == nullptr || scale_pipe == nullptr || crt_pipe == nullptr)
+    const auto w = static_cast<unsigned>(src.rect.w);
+    const auto h = static_cast<unsigned>(src.rect.h);
+    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    SDL_GPUTexture* edge_tex = EnsurePostTarget(PostPass(PostSlot::SmaaEdge), w, h);
+    SDL_GPUTexture* weight_tex = EnsurePostTarget(PostPass(PostSlot::SmaaWeight), w, h);
+    SDL_GPUTexture* blend_tex = EnsurePostTarget(PostPass(PostSlot::SmaaBlend), w, h);
+    SDL_GPUGraphicsPipeline* edge_pipe = EnsurePostPipeline(
+        PostPass(PostSlot::SmaaEdge), kPostSmaaEdgeFragSpv, kPostSmaaEdgeFragSpvLen, kPostFmt);
+    SDL_GPUGraphicsPipeline* weight_pipe =
+        EnsurePostPipeline(PostPass(PostSlot::SmaaWeight), kPostSmaaWeightFragSpv,
+                           kPostSmaaWeightFragSpvLen, kPostFmt);
+    SDL_GPUGraphicsPipeline* blend_pipe =
+        EnsurePostPipeline(PostPass(PostSlot::SmaaBlend), kPostSmaaBlendFragSpv,
+                           kPostSmaaBlendFragSpvLen, kPostFmt, 2U);
+    if (edge_tex == nullptr || weight_tex == nullptr || blend_tex == nullptr ||
+        edge_pipe == nullptr || weight_pipe == nullptr || blend_pipe == nullptr)
+    {
+        return;
+    }
+    DrawFullscreenPass(cmd, edge_pipe, edge_tex, false, dst, src.tex,
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F));
+    DrawFullscreenPass(cmd, weight_pipe, weight_tex, false, dst, edge_tex,
+                       MakePresentUbo(dst, w, h, dst, 0.0F));
+    const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {{
+        {src.tex, ActiveGpu().linear_sampler.Get()},
+        {weight_tex, ActiveGpu().linear_sampler.Get()},
+    }};
+    DrawFullscreenPassBindings(cmd, blend_pipe, blend_tex, false, dst, bindings,
+                               MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F));
+    src = {blend_tex, dst, w, h};
+}
+
+ShaderBlob DisplayPostShader(PostFilter post) noexcept
+{
+    if (post == PostFilter::Crt || post == PostFilter::FxaaCrt || post == PostFilter::SmaaCrt)
+    {
+        return {kPostCrtFragSpv, kPostCrtFragSpvLen};
+    }
+    if (post == PostFilter::CrtHeavy || post == PostFilter::SmaaCrtHeavy)
+    {
+        return {kPostCrtHeavyFragSpv, kPostCrtHeavyFragSpvLen};
+    }
+    if (post == PostFilter::Ntsc)
+    {
+        return {kPostNtscFragSpv, kPostNtscFragSpvLen};
+    }
+    if (post == PostFilter::Lcd)
+    {
+        return {kPostLcdFragSpv, kPostLcdFragSpvLen};
+    }
+    return {};
+}
+
+bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
+                        SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
+                        const SDL_Rect& dst_rect, int output_filter, bool clear_target)
+{
+    if (output_filter == static_cast<int>(OutputFilter::Fsr1))
+    {
+        const auto dw = static_cast<unsigned>(dst_rect.w);
+        const auto dh = static_cast<unsigned>(dst_rect.h);
+        SDL_GPUTexture* easu_tex = EnsurePostTarget(PostPass(PostSlot::FsrEasu), dw, dh);
+        SDL_GPUGraphicsPipeline* easu_pipe = EnsurePostPipeline(
+            PostPass(PostSlot::FsrEasu), kPostFsrEasuFragSpv, kPostFsrEasuFragSpvLen, kPostFmt);
+        SDL_GPUGraphicsPipeline* rcas_pipe = EnsurePostPipeline(
+            PostPass(PostSlot::FsrRcas), kPostFsrRcasFragSpv, kPostFsrRcasFragSpvLen, target_fmt);
+        if (easu_tex != nullptr && easu_pipe != nullptr && rcas_pipe != nullptr)
+        {
+            const SDL_Rect mid{0, 0, dst_rect.w, dst_rect.h};
+            DrawFullscreenPass(cmd, easu_pipe, easu_tex, false, mid, src.tex,
+                               MakePresentUbo(src.rect, src.tex_w, src.tex_h, mid, 0.0F));
+            DrawFullscreenPass(cmd, rcas_pipe, target_tex, clear_target, dst_rect, easu_tex,
+                               MakePresentUbo(mid, dw, dh, dst_rect, 0.0F));
+            return true;
+        }
+    }
+    SDL_GPUGraphicsPipeline* pipe = EnsurePresentPipeline(target_fmt);
+    if (pipe == nullptr)
     {
         return false;
     }
-    const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
-    DrawFullscreenPass(cmd, scale_pipe, crt_in_tex, false, scaled_rect, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, scaled_rect,
+    DrawFullscreenPass(cmd, pipe, target_tex, clear_target, dst_rect, src.tex,
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst_rect,
                                       static_cast<float>(output_filter)));
-    DrawFullscreenPass(cmd, crt_pipe, target_tex, true, dst_rect, crt_in_tex,
-                       MakePresentUbo(scaled_rect, static_cast<unsigned>(dst_rect.w),
-                                      static_cast<unsigned>(dst_rect.h), dst_rect,
-                                      static_cast<float>(std::max(1, EffectiveDisplayWidth()))));
     return true;
+}
+
+void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilter post)
+{
+    const GpuContext& g = ActiveGpu();
+    if (!g.display_rgb24 && g.aa_mode == AntiAliasMode::Ssaa2x &&
+        ActiveRenderScale() > g.internal_res)
+    {
+        const int half_w = std::max(1, cur.rect.w / 2);
+        const int half_h = std::max(1, cur.rect.h / 2);
+        RunSinglePostPass(cmd, PostSlot::Downsample,
+                          {kPostDownsampleFragSpv, kPostDownsampleFragSpvLen}, cur, half_w, half_h);
+    }
+    if (g.display_rgb24 && g.chroma_smooth)
+    {
+        RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
+                          cur.rect.w, cur.rect.h);
+    }
+    if (!g.display_rgb24 && g.dither_setting == static_cast<int>(DitherMode::Deband))
+    {
+        RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
+                          cur.rect.w, cur.rect.h);
+    }
+    if (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt)
+    {
+        RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur,
+                          cur.rect.w, cur.rect.h);
+    }
+    else if (post == PostFilter::Smaa || post == PostFilter::SmaaCrt ||
+             post == PostFilter::SmaaCrtHeavy)
+    {
+        RunSmaaPass(cmd, cur);
+    }
 }
 
 void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
@@ -239,30 +359,40 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
         return;
     }
 
-    const PostFilter post =
-        ActiveGpu().debug_show_vram ? PostFilter::None : ActiveGpu().post_filter;
-    const int output_filter = ActiveGpu().debug_show_vram ? 1 : ActiveGpu().present_shader;
+    const bool dbg_vram = ActiveGpu().debug_show_vram;
+    const PostFilter post = dbg_vram ? PostFilter::None : ActiveGpu().post_filter;
+    const int output_filter = dbg_vram ? 1 : ActiveGpu().present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
 
-    if (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt)
+    if (!dbg_vram)
     {
-        RunFxaaPass(cmd, cur);
-    }
-    if ((post == PostFilter::Crt || post == PostFilter::FxaaCrt) &&
-        TryRunCrtPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter))
-    {
-        return;
+        RunPreScalePostPasses(cmd, cur, post);
     }
 
-    SDL_GPUGraphicsPipeline* pipe = EnsurePresentPipeline(target_fmt);
-    if (pipe == nullptr)
+    const ShaderBlob disp_post = DisplayPostShader(post);
+    if (disp_post.spv != nullptr)
+    {
+        const auto dw = static_cast<unsigned>(dst_rect.w);
+        const auto dh = static_cast<unsigned>(dst_rect.h);
+        SDL_GPUTexture* pre_tex = EnsurePostTarget(PostPass(PostSlot::DisplayPre), dw, dh);
+        SDL_GPUGraphicsPipeline* post_pipe = EnsurePostPipeline(
+            PostPass(PostSlot::DisplayPost), disp_post.spv, disp_post.len, target_fmt);
+        const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
+        if (pre_tex != nullptr && post_pipe != nullptr &&
+            RunOutputScalePass(cmd, cur, pre_tex, kPostFmt, scaled_rect, output_filter, false))
+        {
+            DrawFullscreenPass(
+                cmd, post_pipe, target_tex, true, dst_rect, pre_tex,
+                MakePresentUbo(scaled_rect, dw, dh, dst_rect,
+                               static_cast<float>(std::max(1, EffectiveDisplayWidth()))));
+            return;
+        }
+    }
+
+    if (!RunOutputScalePass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter, true))
     {
         BlitTexture(cur.tex, cur.rect, target_tex, dst_rect, true, ActiveGpu().present_linear);
-        return;
     }
-    const PresentUbo ubo =
-        MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect, static_cast<float>(output_filter));
-    DrawFullscreenPass(cmd, pipe, target_tex, true, dst_rect, cur.tex, ubo);
 }
 
 struct PresentSourceSpec
@@ -277,6 +407,20 @@ struct PresentSourceSpec
     AspectMode mode = AspectMode::FourThree;
 };
 
+void PopulateWidePresentSource(const GpuContext& gpu, PresentSourceSpec& out) noexcept
+{
+    const auto wscale = static_cast<int>(std::max(1U, gpu.wide_target_scale));
+    out.tex = gpu.wide_target.Get();
+    out.tex_w = gpu.wide_target_w;
+    out.tex_h = gpu.wide_target_h;
+    out.disp_w = WideLogicalWidth();
+    out.full_src = {0, gpu.disp_y * wscale, out.disp_w * wscale, gpu.disp_h * wscale};
+    if (gpu.disp_w > 0)
+    {
+        out.aspect *= static_cast<float>(out.disp_w) / static_cast<float>(gpu.disp_w);
+    }
+}
+
 PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
 {
     const GpuContext& gpu = ActiveGpu();
@@ -287,7 +431,6 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
                      ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.disp_v_lines, gpu.display_pal)
                      : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
     out.mode = gpu.present_aspect_mode;
-
     if (rgb24 != nullptr)
     {
         out.tex = rgb24;
@@ -296,13 +439,18 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
         out.full_src = {0, 0, gpu.disp_w, gpu.disp_h};
         return out;
     }
-    const unsigned n = gpu.internal_res;
-    const int scale = static_cast<int>(n);
+    if (!gpu.debug_show_vram && WidePresentActive())
+    {
+        PopulateWidePresentSource(gpu, out);
+        return out;
+    }
+    const unsigned n = ActiveRenderScale();
+    const auto scale = static_cast<int>(n);
+    out.tex = HasDisplayTarget() ? gpu.display_nx.Get() : gpu.vram_1x.Get();
+    out.tex_w = static_cast<unsigned>(kVramWidth) * n;
+    out.tex_h = static_cast<unsigned>(kVramHeight) * n;
     if (gpu.debug_show_vram)
     {
-        out.tex = (n > 1U) ? gpu.display_nx.Get() : gpu.vram_1x.Get();
-        out.tex_w = static_cast<unsigned>(kVramWidth) * n;
-        out.tex_h = static_cast<unsigned>(kVramHeight) * n;
         out.full_src = {0, 0, kVramWidth * scale, kVramHeight * scale};
         out.disp_w = kVramWidth;
         out.disp_h = kVramHeight;
@@ -310,22 +458,6 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
         out.mode = AspectMode::FourThree;
         return out;
     }
-    if (WidePresentActive())
-    {
-        out.tex = gpu.wide_target.Get();
-        out.tex_w = gpu.wide_target_w;
-        out.tex_h = gpu.wide_target_h;
-        out.disp_w = WideLogicalWidth();
-        out.full_src = {0, gpu.disp_y * scale, out.disp_w * scale, gpu.disp_h * scale};
-        if (gpu.disp_w > 0)
-        {
-            out.aspect *= static_cast<float>(out.disp_w) / static_cast<float>(gpu.disp_w);
-        }
-        return out;
-    }
-    out.tex = (n > 1U) ? gpu.display_nx.Get() : gpu.vram_1x.Get();
-    out.tex_w = static_cast<unsigned>(kVramWidth) * n;
-    out.tex_h = static_cast<unsigned>(kVramHeight) * n;
     out.full_src = {gpu.disp_x * scale, gpu.disp_y * scale, gpu.disp_w * scale, gpu.disp_h * scale};
     return out;
 }
@@ -482,7 +614,8 @@ void UpdateFlashDamping()
 
 bool HasVisibleSwapchain() noexcept
 {
-    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
+    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr ||
+        !frontend::IsHostWindowVisible())
     {
         return false;
     }
@@ -495,7 +628,11 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
+    const std::uint64_t acquire_start = SDL_GetPerformanceCounter();
+    const bool acquired =
+        SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h);
+    ActiveGpu().acquire_wait_ticks = SDL_GetPerformanceCounter() - acquire_start;
+    if (!acquired)
     {
         if (!ActiveGpu().swapchain_acquire_warned)
         {
@@ -517,11 +654,12 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 
 void PresentFrame(bool flush_pending)
 {
+    ActiveGpu().acquire_wait_ticks = 0;
     if (!ActiveGpu().device && !InitPlatform())
     {
         return;
     }
-    if (psx::IsHostInBackground())
+    if (frontend::IsHostInBackground())
     {
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
         return;
@@ -567,7 +705,7 @@ using namespace gpu_detail;
 void PresentDisplay(bool flush_pending)
 {
     BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
-    if (ConsumeHostTimingReset())
+    if (ConsumeHostTimingReset(TimingResetConsumer::Gpu))
     {
         ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
         ActiveGpu().finish_time = ActiveGpu().last_frame_time;
@@ -589,7 +727,11 @@ void PresentDisplay(bool flush_pending)
                static_cast<double>(ActiveGpu().perf_freq);
     };
     ActiveGpu().stats.last_frame_time_us = to_us(ActiveGpu().last_frame_time, end);
-    ActiveGpu().stats.last_draw_time_us = to_us(draw_start, ActiveGpu().finish_time);
+    // finish_time stays stale when PresentFrame bails early; count that frame as zero.
+    const std::uint64_t finish = std::max(draw_start, ActiveGpu().finish_time);
+    const std::uint64_t draw_ticks = finish - draw_start;
+    ActiveGpu().stats.last_draw_time_us =
+        to_us(0U, draw_ticks - std::min(draw_ticks, ActiveGpu().acquire_wait_ticks));
     ActiveGpu().stats.target_frame_time_us = ActiveGpu().target_frame_us;
     ++ActiveGpu().stats.total_frames;
     ActiveGpu().stats.using_driver_vsync = ActiveGpu().use_driver_vsync;
@@ -731,7 +873,7 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     unsigned char* PsxBackend_VideoAllocVramDump(int* w, int* h)
     {
@@ -750,17 +892,19 @@ extern "C"
             *h = ActiveGpu().disp_h;
             return AllocRgb24Region(ActiveGpu().disp_x, ActiveGpu().disp_y, *w, *h);
         }
-        const unsigned n = ActiveGpu().internal_res;
         if (WidePresentActive())
         {
-            *w = WideLogicalWidth() * static_cast<int>(n);
-            *h = ActiveGpu().disp_h * static_cast<int>(n);
-            return AllocRgb888Region(ActiveGpu().wide_target.Get(), 0,
-                                     ActiveGpu().disp_y * static_cast<int>(n), *w, *h);
+            const int wn = static_cast<int>(std::max(1U, ActiveGpu().wide_target_scale));
+            *w = WideLogicalWidth() * wn;
+            *h = ActiveGpu().disp_h * wn;
+            return AllocRgb888Region(ActiveGpu().wide_target.Get(), 0, ActiveGpu().disp_y * wn, *w,
+                                     *h);
         }
+        const unsigned n = ActiveRenderScale();
         *w = ActiveGpu().disp_w * static_cast<int>(n);
         *h = ActiveGpu().disp_h * static_cast<int>(n);
-        SDL_GPUTexture* src = n > 1U ? ActiveGpu().display_nx.Get() : ActiveGpu().vram_1x.Get();
+        SDL_GPUTexture* src =
+            HasDisplayTarget() ? ActiveGpu().display_nx.Get() : ActiveGpu().vram_1x.Get();
         return AllocRgb888Region(src, ActiveGpu().disp_x * static_cast<int>(n),
                                  ActiveGpu().disp_y * static_cast<int>(n), *w, *h);
     }

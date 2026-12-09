@@ -38,6 +38,7 @@ from media import (
     analyze_audio,
     analyze_shot,
     compare_adjacent_shots,
+    compare_vram_ppm,
 )
 from media import (
     wav_rms as _wav_rms,
@@ -262,7 +263,7 @@ def build_isolated_env(
         env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
     if not watch:
         env["SDL_VIDEO_DRIVER"] = "offscreen"
-        env.pop("SDL_AUDIO_DRIVER", None)
+        env["SDL_AUDIO_DRIVER"] = "dummy"
     if mcr_path is not None:
         save_dir = case_dir / "saves"
         save_dir.mkdir(parents=True, exist_ok=True)
@@ -337,6 +338,7 @@ def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
     ]
     if not watch:
         prefix.append("SDL_VIDEO_DRIVER=offscreen")
+        prefix.append("SDL_AUDIO_DRIVER=dummy")
     return " ".join(prefix + [shlex.quote(c) for c in cmd])
 
 
@@ -572,6 +574,7 @@ def _run_turbo_paced_case(case: SimCase, binary: Path, disc: Path, case_dir: Pat
         cmd = [
             str(binary),
             "--offscreen",
+            "--mute-audio",
             "--frames",
             str(case.frames),
             "--out",
@@ -728,12 +731,14 @@ def check_compare(check: routes.Check, disc: Path, case_dir: Path) -> str | None
         return f"expected a VRAM dump at {check.at}; none was written"
     ref = ensure_reference_ppm(disc, name, check.at)
     for rect in COMPARE_RECTS[target]:
-        cmd = [sys.executable, str(REPO_ROOT / "tools/gen.py"), "compare", str(ppm), str(ref)]
-        done = subprocess.run(
-            cmd + ["--rect", rect, "--min", minimum], capture_output=True, text=True, check=False
-        )
-        if done.returncode != 0:
-            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {done.stdout.strip() or done.stderr.strip()}"
+        try:
+            share, summary = compare_vram_ppm(ppm, ref, rect)
+        except (OSError, ValueError) as exc:
+            return (
+                f"expected {target} {rect} to match reference {name} at least {minimum}; saw {exc}"
+            )
+        if share < float(minimum):
+            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {summary}"
     return None
 
 
@@ -770,6 +775,7 @@ def run_case(
 ) -> CaseResult:
     case_dir = out_root / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
+    image = disc
     if "tree" in case.needs and os.environ.get("BOF3_TREE", "").strip():
         disc = Path(os.environ["BOF3_TREE"])
     reason = missing_need(case, disc, snapshot_override)
@@ -789,6 +795,7 @@ def run_case(
             binary,
             disc,
             case_dir,
+            image=image,
             watch=watch,
             snapshot_override=snapshot_override,
             timeout_sec=timeout_sec,
@@ -840,7 +847,7 @@ ROUTE_FAILURE = re.compile(r'route failed at line (\d+) \(step "(.*)"\): (.*)')
 
 
 def route_problems(
-    case: SimCase, case_dir: Path, log: str, report: dict[str, Any], disc: Path
+    case: SimCase, case_dir: Path, log: str, report: dict[str, Any], image: Path
 ) -> list[str]:
     route = load_route(case.route)
     if route is None:
@@ -857,7 +864,7 @@ def route_problems(
         if check.kind == "expect" and check.args[0] == "image" and check.args[1] not in loaded:
             seen = f"the last image loaded was {loaded[-1]}" if loaded else "no image loaded"
             problems.append(f"{where}: expected image {check.args[1]} loaded; saw {seen}")
-        elif check.kind == "compare" and (message := check_compare(check, disc, case_dir)):
+        elif check.kind == "compare" and (message := check_compare(check, image, case_dir)):
             problems.append(f"{where}: {message}")
     return problems
 
@@ -868,6 +875,7 @@ def _run_standard_case(
     disc: Path,
     case_dir: Path,
     *,
+    image: Path,
     watch: bool,
     snapshot_override: Path | None,
     timeout_sec: int,
@@ -965,7 +973,7 @@ def _run_standard_case(
         errors.append("expect no crash: a sanitizer report was printed")
     if crash_bundle:
         errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
-    errors.extend(route_problems(case, case_dir, combined, report, disc))
+    errors.extend(route_problems(case, case_dir, combined, report, image))
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     if audio_metrics is not None and not audio_metrics.passed:
         errors.append(f"digest audio: {audio_metrics.error}")

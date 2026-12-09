@@ -32,7 +32,7 @@ Checks: >
   misc-unused-*,
   misc-redundant-expression
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(core|platform|engine)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
+HeaderFilterRegex: "src/(core|platform|engine|sim)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
     value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;imgui\\.h;imgui_impl_.*;bits/.*;sys/ucontext.h;signal.h"

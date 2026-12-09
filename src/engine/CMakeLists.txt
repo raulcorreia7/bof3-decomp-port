@@ -9,7 +9,6 @@ set(_engine_sources
     overlay_registry.cpp
     save_cli.cpp
     save_states.cpp
-    sim_setup.cpp
 )
 
 set(_engine_headers
@@ -27,7 +26,6 @@ set(_engine_headers
     overlay_registry.h
     save_cli.h
     save_states.h
-    sim_setup.h
 )
 
 if(BOF3_HAS_SDL)

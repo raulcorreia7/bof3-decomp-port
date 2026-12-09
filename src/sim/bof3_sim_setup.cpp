@@ -1,14 +1,16 @@
-#include "game/bof3_sim_setup.h"
+#include "sim/bof3_sim_setup.h"
 
-#include "engine/sim_setup.h"
+#include "engine/game.h"
+#include "sim/sim_setup.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
-namespace bof3
+namespace sim
 {
 #ifdef NDEBUG
 
@@ -65,7 +67,7 @@ void ApplyInventory(const std::string& mode)
     }
 }
 
-void ApplySaveMutations(const engine::SimSetup& setup)
+void ApplySaveMutations(const SimSetup& setup)
 {
     if (setup.video_mode == "pal")
     {
@@ -107,7 +109,7 @@ void ApplySaveMutations(const engine::SimSetup& setup)
     }
 }
 
-void ApplyRequests(const engine::SimSetup& setup)
+void ApplyRequests(const SimSetup& setup)
 {
     if (setup.scenario >= 0)
     {
@@ -139,12 +141,22 @@ void ApplyRequests(const engine::SimSetup& setup)
 class CBof3SimSetup final : public engine::ISimSetup
 {
 public:
-    bool Apply(const engine::SimSetup& setup) override
+    bool Load(const std::filesystem::path& path, std::string& error) override
     {
-        ApplySaveMutations(setup);
-        ApplyRequests(setup);
+        return LoadSimSetupToml(path, m_setup, error);
+    }
+
+    [[nodiscard]] bool Active() const noexcept override { return m_setup.Active(); }
+
+    bool Apply() override
+    {
+        ApplySaveMutations(m_setup);
+        ApplyRequests(m_setup);
         return true;
     }
+
+private:
+    SimSetup m_setup;
 };
 
 }

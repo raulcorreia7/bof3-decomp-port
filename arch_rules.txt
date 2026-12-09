@@ -6,6 +6,7 @@ layer core        = src/core/
 layer psyq        = src/psx/psyq/
 layer psx         = src/psx/
 layer engine      = src/engine/
+layer sim         = src/sim/
 layer game        = src/game/
 layer third_party = third_party/
 
@@ -14,6 +15,7 @@ deny platform -> core
 deny platform -> psyq
 deny platform -> psx
 deny platform -> engine
+deny platform -> sim
 deny platform -> game
 deny platform -> third_party
 
@@ -21,6 +23,7 @@ deny platform -> third_party
 deny core -> psyq
 deny core -> psx
 deny core -> engine
+deny core -> sim
 deny core -> game
 deny core -> third_party
 
@@ -29,11 +32,13 @@ deny psyq -> platform
 deny psyq -> core
 deny psyq -> psx
 deny psyq -> engine
+deny psyq -> sim
 deny psyq -> game
 deny psyq -> third_party
 
 # psx may depend only on core and psyq (plus third_party backends), never engine or game
 deny psx -> engine
+deny psx -> sim
 deny psx -> game
 
 # GPU must only do GPU work (VRAM, GP0/GP1/OT/primitives, display present):
@@ -44,6 +49,7 @@ deny path ^src/psx/gpu -> ^third_party/imgui/
 
 # engine may depend on core and psx public headers, never game, private psx headers, or third_party psyz
 deny engine -> game
+deny engine -> sim
 deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
 deny path ^src/engine/ -> ^src/psx/shaders/
 deny path ^src/engine/ -> ^third_party/psyz/

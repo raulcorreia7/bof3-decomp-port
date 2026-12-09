@@ -3,7 +3,9 @@
 #include "engine/images.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace psx
@@ -14,8 +16,23 @@ class IDiscSource;
 namespace engine
 {
 struct GameCheats;
-class ISimSetup;
 class OverlayRegistry;
+
+class ISimSetup
+{
+public:
+    ISimSetup() = default;
+    virtual ~ISimSetup() = default;
+
+    ISimSetup(const ISimSetup&) = delete;
+    ISimSetup& operator=(const ISimSetup&) = delete;
+    ISimSetup(ISimSetup&&) = delete;
+    ISimSetup& operator=(ISimSetup&&) = delete;
+
+    virtual bool Load(const std::filesystem::path& path, std::string& error) = 0;
+    [[nodiscard]] virtual bool Active() const noexcept = 0;
+    virtual bool Apply() = 0;
+};
 
 struct Game
 {

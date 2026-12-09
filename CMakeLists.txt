@@ -34,6 +34,7 @@ set(BOF3_GAME "AUTO" CACHE STRING "Build the game from the decomp: AUTO, ON, or 
 set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
+option(BOF3_SIM "Build optional simulation harness library (src/sim)" ON)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" OFF)
 option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
@@ -268,6 +269,9 @@ if(BOF3_TRACY)
 endif()
 add_subdirectory(src/psx)
 add_subdirectory(src/engine)
+if(BOF3_SIM)
+    add_subdirectory(src/sim)
+endif()
 add_subdirectory(src/game)
 
 # ==============================================================================

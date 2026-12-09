@@ -32,7 +32,6 @@
 #include "engine/save_cli.h"
 #include "engine/save_states.h"
 #include "engine/sdl_input.h"
-#include "engine/sim_setup.h"
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
@@ -163,7 +162,6 @@ struct Session
     const Machine* machine = nullptr;
     Options options;
     Settings settings;
-    SimSetup sim_setup;
     bool load_snapshot_pending = false;
     bool sim_setup_pending = false;
     std::filesystem::path executable;
@@ -691,7 +689,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
     if (!app.load_snapshot_pending && app.sim_setup_pending && machine.CanSnapshot())
     {
         app.sim_setup_pending = false;
-        if (app.game->sim_setup == nullptr || !app.game->sim_setup->Apply(app.sim_setup))
+        if (app.game->sim_setup == nullptr || !app.game->sim_setup->Apply())
         {
             core::Log::Error("sim", "failed to apply simulation setup \"{}\"",
                              app.options.sim_setup.string());
@@ -1275,13 +1273,18 @@ bool PrepareInitialSimOptions(Session& app)
     {
         return true;
     }
+    if (app.game->sim_setup == nullptr)
+    {
+        core::Log::Error("sim", "simulation harness is disabled in this build");
+        return false;
+    }
     std::string sim_err;
-    if (!LoadSimSetupToml(app.options.sim_setup, app.sim_setup, sim_err))
+    if (!app.game->sim_setup->Load(app.options.sim_setup, sim_err))
     {
         core::Log::Error("sim", "cannot read \"{}\": {}", app.options.sim_setup.string(), sim_err);
         return false;
     }
-    app.sim_setup_pending = app.sim_setup.Active();
+    app.sim_setup_pending = app.game->sim_setup->Active();
     return true;
 }
 

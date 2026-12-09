@@ -1,4 +1,4 @@
-#include "engine/sim_setup.h"
+#include "sim/sim_setup.h"
 
 #include "core/strings.h"
 #include <toml++/toml.hpp>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace engine
+namespace sim
 {
 namespace
 {
@@ -90,4 +90,4 @@ bool LoadSimSetupToml(const std::filesystem::path& path, SimSetup& out, std::str
     return true;
 }
 
-} // namespace engine
+}

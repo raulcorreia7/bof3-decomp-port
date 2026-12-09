@@ -15,7 +15,9 @@
 #include "engine/overlay_registry.h"
 #include "engine/plugin.h"
 #include "engine/save_states.h"
-#include "engine/sim_setup.h"
+#ifdef BOF3_WITH_SIM
+#include "sim/sim_setup.h"
+#endif
 
 #include <array>
 #include <chrono>
@@ -914,17 +916,24 @@ void CheckControlsDocMatchesRegistry()
     }
 }
 
+#ifdef BOF3_WITH_SIM
 class CFakeSimSetup final : public ISimSetup
 {
 public:
-    bool Apply(const SimSetup& setup) override
+    bool Load(const fs::path& path, std::string& error) override
     {
-        applied = setup;
+        return sim::LoadSimSetupToml(path, applied, error);
+    }
+
+    [[nodiscard]] bool Active() const noexcept override { return applied.Active(); }
+
+    bool Apply() override
+    {
         ++calls;
         return true;
     }
 
-    SimSetup applied;
+    sim::SimSetup applied;
     int calls = 0;
 };
 
@@ -946,20 +955,21 @@ void CheckSimSetupToml()
                         << "counters = \"max\"\n"
                         << "video_mode = \"PAL\"\n"
                         << "rng_seed = 42\n";
-    SimSetup parsed;
+    CFakeSimSetup fake;
+    ISimSetup& iface = fake;
     std::string error;
-    CHECK(LoadSimSetupToml(file, parsed, error) && error.empty() && parsed.Active());
+    CHECK(iface.Load(file, error) && error.empty() && iface.Active());
+    const sim::SimSetup& parsed = fake.applied;
     CHECK(parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
           parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 && parsed.zenny == 9999999 &&
           parsed.inventory == "full" && parsed.counters == "max" && parsed.video_mode == "pal" &&
           parsed.has_rng_seed && parsed.rng_seed == 42U);
     CHECK((parsed.party == std::vector<std::uint8_t>{1U, 0U, 2U}));
-    CFakeSimSetup fake;
-    ISimSetup& iface = fake;
-    CHECK(iface.Apply(parsed) && fake.calls == 1 && fake.applied.area == 24);
+    CHECK(iface.Apply() && fake.calls == 1);
     std::error_code ec;
     fs::remove_all(folder, ec);
 }
+#endif
 
 void CheckDecoupledHostLoopMetrics()
 {
@@ -1080,7 +1090,9 @@ void TestOptions()
     CheckLog();
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
+#ifdef BOF3_WITH_SIM
     CheckSimSetupToml();
+#endif
     CheckDecoupledHostLoopMetrics();
     CheckTurboConfirmAndDefaults();
     CheckCheatsPlugin();

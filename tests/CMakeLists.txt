@@ -132,6 +132,10 @@ if(BOF3_HAS_SDL)
 
     add_executable(engine_test engine/engine_test.cpp)
     target_link_libraries(engine_test PRIVATE bof3_engine ${_engine_psx_link} bof3_warnings)
+    if(BOF3_SIM)
+        target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
+        target_link_libraries(engine_test PRIVATE bof3_sim)
+    endif()
     add_test(NAME engine_test COMMAND engine_test)
     set_tests_properties(engine_test PROPERTIES LABELS small)
 

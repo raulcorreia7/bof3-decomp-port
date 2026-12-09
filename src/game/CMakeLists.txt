@@ -13,7 +13,6 @@ if(BOF3_HAS_SDL)
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES
                 game.h
-                bof3_sim_setup.h
                 emi_loader.h
     )
     target_link_libraries(
@@ -210,8 +209,10 @@ add_library(
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
     bof3_cheats.c
-    bof3_sim_save.c
 )
+if(BOF3_SIM)
+    target_sources(bof3_native_glue PRIVATE "${PROJECT_SOURCE_DIR}/src/sim/bof3_sim_save.c")
+endif()
 add_dependencies(bof3_native_glue bof3_game_gen)
 set_target_properties(
     bof3_native_glue
@@ -241,7 +242,11 @@ target_sources(
 )
 add_dependencies(bof3_code bof3_game_gen)
 
-add_executable(bof3 main.cpp bof3_sim_setup.cpp)
+add_executable(bof3 main.cpp)
+if(BOF3_SIM)
+    target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
+    target_link_libraries(bof3 PRIVATE bof3_sim)
+endif()
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
     OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)

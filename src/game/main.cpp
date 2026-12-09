@@ -1,8 +1,10 @@
-#include "game/bof3_sim_setup.h"
 #include "game/game.h"
 
 #include "engine/cheats.h"
 #include "engine/game.h"
+#ifdef BOF3_WITH_SIM
+#include "sim/bof3_sim_setup.h"
+#endif
 
 extern "C"
 {
@@ -30,7 +32,9 @@ constexpr engine::GameCheats kBof3Cheats{
 int main(int argc, char** argv)
 {
     engine::Game game = bof3::GameDescriptor();
-    game.sim_setup = bof3::Bof3SimSetup();
+#ifdef BOF3_WITH_SIM
+    game.sim_setup = sim::Bof3SimSetup();
+#endif
     game.cheats = &kBof3Cheats;
     return engine::Run(argc, argv, game);
 }

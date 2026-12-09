@@ -107,6 +107,19 @@ constexpr int kResetModeAlt = 5;
 constexpr int kMaxDrawLoadWords = 12;
 constexpr int kDrawLoadHeaderWords = 4;
 constexpr std::uint32_t kGp0LoadImage = 0xA0000000U;
+constexpr std::uint32_t kGpuPrimSetupCycles = 40U;
+constexpr std::uint32_t kGpuPrimWordCycles = 16U;
+constexpr std::uint32_t kGpuNopCycles = 4U;
+constexpr std::uint32_t kGpuStateOpCycles = 8U;
+constexpr std::uint8_t kOpSemiTransBit = 0x02U;
+constexpr std::uint32_t kFillRectWords = 3U;
+constexpr std::uint32_t kVramCopyWords = 4U;
+constexpr std::size_t kVramCopySizeWord = 3U;
+
+std::uint32_t RectPixels(int w, int h) noexcept
+{
+    return static_cast<std::uint32_t>(std::max(0, w) * std::max(0, h));
+}
 
 struct PendingStoreRange
 {
@@ -322,19 +335,15 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
     {
         const int consumed = video.PushPrim(words, static_cast<int>(remaining));
         const std::uint32_t n = consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
-        // Deterministic PS1 GPU draw cost estimate (~40 setup + 16 cycles/word; semi-trans 2x).
-        const bool semi = (code & 0x02U) != 0U;
-        psx::NoteGpuCycles((40U + (n * 16U)) * (semi ? 2U : 1U));
+        psx::NoteGpuCycles((kGpuPrimSetupCycles + (n * kGpuPrimWordCycles)) *
+                           ((code & kOpSemiTransBit) != 0U ? 2U : 1U));
         return n;
     }
     if (code == kOpNop || code == kOpClearCache)
     {
-        psx::NoteGpuCycles(4U);
+        psx::NoteGpuCycles(kGpuNopCycles);
         return 1U;
     }
-    constexpr std::uint32_t kFillRectWords = 3U;
-    constexpr std::uint32_t kVramCopyWords = 4U;
-    constexpr std::size_t kVramCopySizeWord = 3U;
     if (code == kOpFillRect && remaining >= kFillRectWords)
     {
         const psx::VideoRect rect{
@@ -342,8 +351,7 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGpuCycles(
-            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) / 2U);
+        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) / 2U);
         video.ClearImage(rect, static_cast<std::uint8_t>(op & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorGreenShift) & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorBlueShift) & kByteMask));
@@ -356,14 +364,12 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[kVramCopySizeWord] & kHalfMask),
             static_cast<std::int16_t>((words[kVramCopySizeWord] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGpuCycles(
-            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) * 2U);
-        const auto dst_x = static_cast<unsigned int>(words[2] & kHalfMask);
-        const auto dst_y = static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask);
-        video.MoveImage(rect, dst_x, dst_y);
+        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) * 2U);
+        video.MoveImage(rect, static_cast<unsigned int>(words[2] & kHalfMask),
+                        static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
         return kVramCopyWords;
     }
-    psx::NoteGpuCycles(8U);
+    psx::NoteGpuCycles(kGpuStateOpCycles);
     return DispatchGp0StateOp(video, code, op);
 }
 

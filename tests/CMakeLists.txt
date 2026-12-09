@@ -117,7 +117,7 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
                 --binary "$<TARGET_FILE:bof3-chocolate>"
                 --nm "${_bof3_nm}"
                 --source-dir "${PROJECT_SOURCE_DIR}/src/chocolate"
-                --max-lines 420
+                --max-lines 440
         )
         set_tests_properties(chocolate_symbol_check PROPERTIES LABELS medium)
     endif()

@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -37,12 +38,40 @@ std::int64_t EnvInt(const char* name, std::int64_t fallback)
     return val;
 }
 
+bool HasEnv(const char* val) noexcept
+{
+    return val != nullptr && val[0] != '\0';
+}
+
+bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::DigestLogger& digest,
+                   std::int64_t max_frames, std::int64_t shot_frame, const char* shot_path)
+{
+    bool shot_ok = !HasEnv(shot_path);
+    bool saw_display = false;
+    for (std::int64_t i = 0; i < max_frames; ++i)
+    {
+        const engine::VBlankStep step = machine.RunVBlank({});
+        if (!step.running)
+        {
+            break;
+        }
+        digest.RecordVBlank(step.vsync, machine.Audio());
+        video.Present(true);
+        saw_display = saw_display || machine.Frame().display_on;
+        if (!shot_ok && std::cmp_greater_equal(step.vsync, shot_frame))
+        {
+            shot_ok = psx::SaveCapturedFramePng(shot_path);
+        }
+    }
+    return saw_display && shot_ok;
+}
+
 } // namespace
 
 int main()
 {
     const char* disc_env = core::GetEnv("BOF3_DISC");
-    if (disc_env == nullptr || disc_env[0] == '\0')
+    if (!HasEnv(disc_env))
     {
         std::printf("chocolate_parity_test: skipped (BOF3_DISC unset)\n");
         return kSkipExitCode;
@@ -64,7 +93,6 @@ int main()
     auto machine = engine::Machine::Create(*disc, game, video);
     if (!machine)
     {
-        std::fprintf(stderr, "chocolate_parity_test: Machine::Create failed\n");
         psx::ShutdownPlatform();
         return 1;
     }
@@ -72,9 +100,8 @@ int main()
 
     psx::DigestLogger digest;
     const char* digest_path = core::GetEnv("BOF3_CHOCOLATE_DIGEST");
-    if (digest_path != nullptr && digest_path[0] != '\0' && !digest.Open(digest_path))
+    if (HasEnv(digest_path) && !digest.Open(digest_path))
     {
-        std::fprintf(stderr, "chocolate_parity_test: failed to open %s\n", digest_path);
         machine.reset();
         psx::ShutdownPlatform();
         return 1;
@@ -82,40 +109,10 @@ int main()
 
     const std::int64_t max_frames = EnvInt("BOF3_CHOCOLATE_FRAMES", kDefaultFrames);
     const std::int64_t shot_frame = EnvInt("BOF3_CHOCOLATE_SHOT_FRAME", kDefaultShotFrame);
-    const char* shot_path = core::GetEnv("BOF3_CHOCOLATE_SHOT");
-    bool shot_ok = (shot_path == nullptr || shot_path[0] == '\0');
-    bool saw_display = false;
-
-    for (std::int64_t i = 0; i < max_frames; ++i)
-    {
-        const engine::VBlankStep step = machine->RunVBlank({});
-        if (!step.running)
-        {
-            break;
-        }
-        digest.RecordVBlank(step.vsync, machine->Audio());
-        video.Present(true);
-        if (machine->Frame().display_on)
-        {
-            saw_display = true;
-        }
-        if (!shot_ok && static_cast<std::int64_t>(step.vsync) >= shot_frame)
-        {
-            shot_ok = psx::SaveCapturedFramePng(shot_path);
-        }
-    }
-
+    const bool ok = RunParityLoop(*machine, video, digest, max_frames, shot_frame,
+                                  core::GetEnv("BOF3_CHOCOLATE_SHOT"));
     digest.Close();
     machine.reset();
     psx::ShutdownPlatform();
-
-    if (!saw_display || !shot_ok)
-    {
-        std::fprintf(stderr, "chocolate_parity_test: failed (saw_display=%d shot_ok=%d)\n",
-                     saw_display ? 1 : 0, shot_ok ? 1 : 0);
-        return 1;
-    }
-    std::printf("chocolate_parity_test: passed (%lld VBlanks)\n",
-                static_cast<long long>(max_frames));
-    return 0;
+    return ok ? 0 : 1;
 }

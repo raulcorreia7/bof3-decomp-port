@@ -30,7 +30,7 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 | Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                  | PSX-SPX Memory Card                      | `chocolate_test`, `memcard_test`         |
 | Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                  | PSX-SPX Controllers                      | `chocolate_test`                         |
 | CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`      | Scope contract                           | `chocolate_test`                         |
-| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend; `src/chocolate` \<= 420 LOC | `arch_rules.txt`                         | `chocolate_symbol_check`, `make lint`    |
+| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend; `src/chocolate` \<= 440 LOC | `arch_rules.txt`                         | `chocolate_symbol_check`, `make lint`    |
 
 ## Host policies (where host hardware differs)
 

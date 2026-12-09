@@ -157,8 +157,11 @@ void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
     if (psx::SaveCapturedFramePng(path, true))
     {
-        m_shots.push_back(
-            {.at = core::FormatAnchorPath("{}", anchor), .vblank = vblank, .path = path.string()});
+        m_shots.push_back({.at = anchor.event.empty()
+                                     ? std::to_string(anchor.offset)
+                                     : std::format("{}+{}", anchor.event, anchor.offset),
+                           .vblank = vblank,
+                           .path = path.string()});
     }
 }
 

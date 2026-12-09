@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("machine", re.compile(r"engine::Machine::(Create|RunVBlank)\b")),
+    ("machine", re.compile(r"engine::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
     ("game", re.compile(r"\bSYS_Main\b")),
     ("spu", re.compile(r"psx::Spu::")),
 )

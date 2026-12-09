@@ -588,7 +588,6 @@ void ApplyDisplayPendingChanges()
 
 namespace
 {
-constexpr int kAspectFillMode = 2;
 constexpr int kDitherOffMode = 1;
 constexpr int kDitherOnMode = 2;
 constexpr int kVsyncOffMode = 1;
@@ -828,7 +827,15 @@ void SetDebugShowVram(bool show)
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
 {
     const GpuContext& g = ActiveGpu();
-    const int dither = g.dither_mode == PSYZ_DITHER_OFF ? 2 : (g.dither_force_on ? 1 : 0);
+    int dither = 0;
+    if (g.dither_mode == PSYZ_DITHER_OFF)
+    {
+        dither = 2;
+    }
+    else if (g.dither_force_on)
+    {
+        dither = 1;
+    }
     int vsync = kVsyncAuto;
     if (g.pending_vsync_mode == PSYZ_VSYNC_OFF)
     {

@@ -1,5 +1,4 @@
 #include "psx/cd.h"
-#include "psx/console.h"
 #include "psx/disc.h"
 #include "psx/memcard.h"
 #include "psx/pad_bits.h"
@@ -90,7 +89,7 @@ void TestFaithfulHardwareDefaults()
     CHECK(v.output_filter == static_cast<int>(psx::OutputFilter::Nearest));
     CHECK(v.post_filter == static_cast<int>(psx::PostFilter::None));
     CHECK(v.tex_3d_filter == static_cast<int>(psx::TextureFilter::Nearest));
-    CHECK(psx::GetTextureScale() == 1);
+    CHECK(psx::GetTextureScale() == 0);
     CHECK(v.dither_mode == 0);
     CHECK(!v.color_24bit);
     CHECK(!v.present_linear);
@@ -113,7 +112,7 @@ void TestFaithfulHardwareDefaults()
     CHECK(!audio.IsOutputMuted());
 
     // Memory card hardware latency and 128 KB standard image.
-    CHECK(psx::kMemCardSize == 128U * 1024U);
+    CHECK(psx::kMemCardSize == std::size_t{128U} * 1024U);
     CHECK(psx::kMemCardReadFrameVBlanks == 1 && psx::kMemCardWriteFrameVBlanks == 2);
     CHECK(psx::kMemCardLoadFrames == 16 && psx::kMemCardFormatFrames == 37);
 

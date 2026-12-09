@@ -136,6 +136,14 @@ jobs:
           DIST_DIR="build/$RELEASE_PRESET/dist"
           tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
           tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
+      - name: Build and test bof3-chocolate (linux-x64-clang)
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          cmake --preset linux-x64-clang -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-clang --target bof3-chocolate chocolate_test
+          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

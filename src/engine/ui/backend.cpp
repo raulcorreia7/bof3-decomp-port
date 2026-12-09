@@ -441,26 +441,24 @@ struct NativeDrawList
         const auto base = static_cast<std::uint32_t>(vertices.size());
         const Color32 col_trans = col & kRgbMask;
         const float half_outer = half_inner + 1.0F;
+        const auto push = [&](float x, float y, Color32 c)
+        { vertices.push_back({x, y, white_uv.x, white_uv.y, c}); };
         for (std::size_t i = 0U; i < n; ++i)
         {
             const Vec2& p = pts[i];
             const Vec2& m = miters[i];
             if (is_thick)
             {
-                vertices.push_back({p.x + (m.x * half_inner), p.y + (m.y * half_inner), white_uv.x,
-                                    white_uv.y, col});
-                vertices.push_back({p.x - (m.x * half_inner), p.y - (m.y * half_inner), white_uv.x,
-                                    white_uv.y, col});
-                vertices.push_back({p.x + (m.x * half_outer), p.y + (m.y * half_outer), white_uv.x,
-                                    white_uv.y, col_trans});
-                vertices.push_back({p.x - (m.x * half_outer), p.y - (m.y * half_outer), white_uv.x,
-                                    white_uv.y, col_trans});
+                push(p.x + (m.x * half_inner), p.y + (m.y * half_inner), col);
+                push(p.x - (m.x * half_inner), p.y - (m.y * half_inner), col);
+                push(p.x + (m.x * half_outer), p.y + (m.y * half_outer), col_trans);
+                push(p.x - (m.x * half_outer), p.y - (m.y * half_outer), col_trans);
             }
             else
             {
-                vertices.push_back({p.x, p.y, white_uv.x, white_uv.y, col});
-                vertices.push_back({p.x + m.x, p.y + m.y, white_uv.x, white_uv.y, col_trans});
-                vertices.push_back({p.x - m.x, p.y - m.y, white_uv.x, white_uv.y, col_trans});
+                push(p.x, p.y, col);
+                push(p.x + m.x, p.y + m.y, col_trans);
+                push(p.x - m.x, p.y - m.y, col_trans);
             }
         }
         const std::uint32_t vpp = is_thick ? kThickVertsPerPt : kThinVertsPerPt;
@@ -469,16 +467,12 @@ struct NativeDrawList
             const std::uint32_t a = base + (static_cast<std::uint32_t>(i) * vpp);
             const std::uint32_t b = base + (static_cast<std::uint32_t>((i + 1U) % n) * vpp);
             const std::array<std::uint32_t, kThickIndicesPerSeg> thick_strip = {
-                b + 0U, a + 0U, a + 1U, a + 1U, b + 1U, b + 0U, b + 0U, a + 0U, a + 2U,
-                a + 2U, b + 2U, b + 0U, b + 1U, a + 1U, a + 3U, a + 3U, b + 3U, b + 1U,
-            };
+                b,      a,      a + 1U, a + 1U, b + 1U, b,      b,      a,      a + 2U,
+                a + 2U, b + 2U, b,      b + 1U, a + 1U, a + 3U, a + 3U, b + 3U, b + 1U};
             const std::array<std::uint32_t, kThinIndicesPerSeg> thin_strip = {
-                b + 0U, a + 0U, a + 2U, a + 2U, b + 2U, b + 0U,
-                b + 1U, a + 1U, a + 0U, a + 0U, b + 0U, b + 1U,
-            };
-            const std::span<const std::uint32_t> strip =
-                is_thick ? std::span<const std::uint32_t>(thick_strip)
-                         : std::span<const std::uint32_t>(thin_strip);
+                b, a, a + 2U, a + 2U, b + 2U, b, b + 1U, a + 1U, a, a, b, b + 1U};
+            const auto strip = is_thick ? std::span<const std::uint32_t>(thick_strip)
+                                        : std::span<const std::uint32_t>(thin_strip);
             indices.insert(indices.end(), strip.begin(), strip.end());
         }
         cmd.elem_count += static_cast<std::uint32_t>(

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <string>
 #include <system_error>
 
@@ -75,6 +76,23 @@ void RunPaced(const engine::Game& game, engine::Machine& machine, psx::CSDL3Vide
     }
 }
 
+std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& cfg,
+                                              const std::filesystem::path& exe_dir,
+                                              const engine::Game& game)
+{
+    std::error_code ec;
+    const char* env_disc = core::GetEnv("BOF3_DISC");
+    const std::array<std::filesystem::path, 5> candidates = {
+        opt.disc, env_disc != nullptr ? std::filesystem::path(env_disc) : std::filesystem::path{},
+        cfg.disc, exe_dir, std::filesystem::current_path(ec)};
+    auto disc = psx::LocateDisc(candidates, game.boot_exe);
+    if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
+    {
+        return nullptr;
+    }
+    return disc;
+}
+
 int RunApp(int argc, char** argv)
 {
     const Options opt = ParseOptions(argc, argv);
@@ -95,13 +113,8 @@ int RunApp(int argc, char** argv)
     const std::filesystem::path cfg_dir = psx::ResolveConfigDir(game.config_name, "chocolate.cfg");
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
 
-    std::error_code ec;
-    const char* env_disc = core::GetEnv("BOF3_DISC");
-    const std::array<std::filesystem::path, 5> candidates = {
-        opt.disc, env_disc != nullptr ? std::filesystem::path(env_disc) : std::filesystem::path{},
-        cfg.disc, exe_dir, std::filesystem::current_path(ec)};
-    const auto disc = psx::LocateDisc(candidates, game.boot_exe);
-    if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
+    auto disc = ResolveDisc(opt, cfg, exe_dir, game);
+    if (!disc)
     {
         core::Log::Error("disc", "no valid {} ({}) disc found; pass <DISC> path", game.title,
                          game.serial);

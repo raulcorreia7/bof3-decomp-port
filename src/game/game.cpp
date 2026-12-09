@@ -46,6 +46,11 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     psx::BindDefaultArenas(s_psx_arenas.data(), s_psx_scratchpad.data());
     psx::ActiveArenas()->Reset();
     psx::ClearResidentRegions();
+    for (const machine::StateRegion& region : NativeStateRegions())
+    {
+        psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
+                                    region.ResolvedSize());
+    }
     NativeResetAll();
     overlays.SetSlotHooks(NativeSlotHooks());
     const EmiLoaderBindings bindings{

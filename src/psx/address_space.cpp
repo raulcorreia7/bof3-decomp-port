@@ -4,6 +4,7 @@
 
 #include "platform/platform.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,13 +17,10 @@ namespace
 constexpr std::uint32_t kTcbTablePointer = 0x80000110U;
 constexpr std::uint32_t kTcbTable = 0x8000E000U;
 constexpr std::size_t kGuestRamAlign = 16;
-constexpr std::size_t kMaxResidentRegions = 1024U;
+constexpr std::size_t kMaxResidentRegions = 16384U;
 constexpr std::uint32_t kResidentWindowBase = 0x40000000U;
-constexpr unsigned kResidentRegionShift = 20U;
-constexpr std::uint32_t kResidentRegionLimit = 1U << kResidentRegionShift;
-constexpr std::uint32_t kResidentOffsetMask = kResidentRegionLimit - 1U;
-constexpr std::uint32_t kResidentWindowSize = static_cast<std::uint32_t>(kMaxResidentRegions)
-                                              << kResidentRegionShift;
+constexpr std::uint32_t kResidentWindowSize = 0x40000000U;
+constexpr std::size_t kResidentAlign = 16U;
 constexpr std::uint32_t kStaticWindowBase = 0x30000000U;
 constexpr std::uint32_t kStaticWindowHalf = 0x10000000U;
 constexpr std::uint64_t kGpuTagTermAddr = 0x00FFFFFFFFFFFFFFULL;
@@ -34,13 +32,46 @@ struct ResidentRegion
 {
     std::uint8_t* host_base = nullptr;
     std::size_t size = 0U;
+    std::uint32_t guest_base = 0U;
+};
+
+struct HostRegionEntry
+{
+    std::uintptr_t host_begin = 0U;
+    std::size_t size = 0U;
+    std::uint32_t guest_base = 0U;
 };
 
 alignas(kGuestRamAlign) std::array<std::uint8_t, kRamSize> s_guest_ram{};
 
 std::array<ResidentRegion, kMaxResidentRegions> s_resident_regions{};
+std::array<HostRegionEntry, kMaxResidentRegions> s_resident_host_index{};
 std::size_t s_resident_region_count = 0U;
+std::uint32_t s_resident_next_offset = 0U;
+bool s_resident_host_index_dirty = false;
 bool s_gpu_tag_host_fallback = false;
+
+void EnsureResidentHostIndex() noexcept
+{
+    if (!s_resident_host_index_dirty)
+    {
+        return;
+    }
+    for (std::size_t i = 0; i < s_resident_region_count; ++i)
+    {
+        const ResidentRegion& r = s_resident_regions[i];
+        s_resident_host_index[i] = HostRegionEntry{
+            .host_begin = reinterpret_cast<std::uintptr_t>(r.host_base),
+            .size = r.size,
+            .guest_base = r.guest_base,
+        };
+    }
+    std::sort(s_resident_host_index.begin(),
+              s_resident_host_index.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count),
+              [](const HostRegionEntry& a, const HostRegionEntry& b) noexcept
+              { return a.host_begin < b.host_begin; });
+    s_resident_host_index_dirty = false;
+}
 
 bool InMainExecutableImage(std::uintptr_t addr) noexcept
 {
@@ -76,18 +107,28 @@ std::uint8_t* UnpackStaticAddress(std::uint32_t address) noexcept
 void ClearResidentRegions() noexcept
 {
     s_resident_region_count = 0U;
+    s_resident_next_offset = 0U;
+    s_resident_host_index_dirty = false;
 }
 
 void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept
 {
-    if (s_resident_region_count >= kMaxResidentRegions)
+    if (host_base == nullptr || size == 0U || s_resident_region_count >= kMaxResidentRegions)
+    {
+        return;
+    }
+    const std::size_t aligned = (size + (kResidentAlign - 1U)) & ~(kResidentAlign - 1U);
+    if (aligned > static_cast<std::size_t>(kResidentWindowSize - s_resident_next_offset))
     {
         return;
     }
     s_resident_regions[s_resident_region_count++] = ResidentRegion{
         .host_base = host_base,
         .size = size,
+        .guest_base = kResidentWindowBase + s_resident_next_offset,
     };
+    s_resident_next_offset += static_cast<std::uint32_t>(aligned);
+    s_resident_host_index_dirty = true;
 }
 
 std::uint8_t* HostPointer(std::uint32_t address)
@@ -100,14 +141,21 @@ std::uint8_t* HostPointer(std::uint32_t address)
     {
         return s_guest_ram.data() + (address - kRamBase);
     }
-    if (address - kResidentWindowBase < kResidentWindowSize)
+    if (address - kResidentWindowBase < s_resident_next_offset && s_resident_region_count > 0U)
     {
-        const std::size_t idx = (address - kResidentWindowBase) >> kResidentRegionShift;
-        const std::size_t off = address & kResidentOffsetMask;
-        if (idx < s_resident_region_count && s_resident_regions[idx].host_base != nullptr &&
-            off < s_resident_regions[idx].size)
+        const auto end =
+            s_resident_regions.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
+        const auto it = std::upper_bound(
+            s_resident_regions.begin(), end, address,
+            [](std::uint32_t addr, const ResidentRegion& r) noexcept { return addr < r.guest_base; });
+        if (it != s_resident_regions.begin())
         {
-            return s_resident_regions[idx].host_base + off;
+            const ResidentRegion& r = *(it - 1);
+            const std::uint32_t off = address - r.guest_base;
+            if (off < r.size)
+            {
+                return r.host_base + off;
+            }
         }
         return nullptr;
     }
@@ -143,22 +191,25 @@ std::uint32_t PackableGuestAddress(const void* host)
     {
         return guest;
     }
-    const auto addr = reinterpret_cast<std::uintptr_t>(host);
-    for (std::size_t i = 0; i < s_resident_region_count; ++i)
+    if (s_resident_region_count > 0U)
     {
-        const ResidentRegion& region = s_resident_regions[i];
-        if (region.host_base == nullptr || region.size == 0U || region.size > kResidentRegionLimit)
+        EnsureResidentHostIndex();
+        const auto addr = reinterpret_cast<std::uintptr_t>(host);
+        const auto end =
+            s_resident_host_index.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
+        const auto it = std::upper_bound(
+            s_resident_host_index.begin(), end, addr,
+            [](std::uintptr_t p, const HostRegionEntry& e) noexcept { return p < e.host_begin; });
+        if (it != s_resident_host_index.begin())
         {
-            continue;
-        }
-        const auto base = reinterpret_cast<std::uintptr_t>(region.host_base);
-        if (addr >= base && addr - base < region.size)
-        {
-            return kResidentWindowBase | (static_cast<std::uint32_t>(i) << kResidentRegionShift) |
-                   static_cast<std::uint32_t>(addr - base);
+            const HostRegionEntry& e = *(it - 1);
+            if (addr >= e.host_begin && addr - e.host_begin < e.size)
+            {
+                return e.guest_base + static_cast<std::uint32_t>(addr - e.host_begin);
+            }
         }
     }
-    return PackStaticAddress(addr);
+    return PackStaticAddress(reinterpret_cast<std::uintptr_t>(host));
 }
 
 std::uint64_t EncodeGpuTagAddress(const void* host) noexcept

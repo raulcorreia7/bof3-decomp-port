@@ -57,19 +57,35 @@ The game binary (`bof3 --input FILE`) reads the input statements. `tools/simulat
 `include`, `require`, `shot`, `expect`, `compare` and `digest` and passes the rest, one line per
 source line, so a failure reports the route file and line.
 
-## Recordings
+## Recordings and replaying a crash bundle
 
-A crash bundle's `input.txt` and `--record-input` files hold only `at N hold B... for N` lines:
-exact VBlanks, no waits. Turn one into a readable route by replaying it and anchoring each press to
-the image installed before it:
+A crash bundle's `input.txt` and `--record-input` files hold `at N hold B... for N` lines (or legacy
+`MASK@FROM-UNTIL` lines, which `tools/simulate.py` converts automatically via
+`tools/route_legacy.py`): exact VBlanks, no waits.
+
+To **replay a crash bundle as a simulation** in one command (reads `input.txt`, applies
+`fast_cd_load: true` and `vsync:` from `backtrace.txt`, and reports any fault, hang, sanitizer hit,
+or snapshot-restore failure):
 
 ```sh
-python3 tools/simulate.py route explain build/linux-x64/saves/crashes/crash-.../input.txt \
-    --disc GAME.cue [--fast-cd-load]
+python3 tools/simulate.py route replay build/linux-x64/saves/crashes/crash-... \
+    --disc GAME.cue [--snapshot]
 ```
 
-Edit the output (add steps, shots and checks), save it in `tests/routes/`, and add a case. Files in
-the old `MASK@FROM-UNTIL` form convert once with `python3 tools/route_legacy.py FILE`.
+Pass `--snapshot` to start from the bundle's `snapshot.bin` instead of booting from frame 0; omit it
+to replay from boot.
+
+To **turn a crash bundle into a permanent readable route**, replay it and anchor each press to the
+image installed before it:
+
+```sh
+python3 tools/simulate.py route explain build/linux-x64/saves/crashes/crash-... \
+    --disc GAME.cue [--fast-cd-load] > tests/routes/my-bug.txt
+```
+
+Edit the output (add `step` headings, `shot` and `expect` lines), add a case in
+`tests/sim/suite.toml`, and run `python3 tools/simulate.py --case my-bug`. Legacy `MASK@FROM-UNTIL`
+files can also be converted standalone with `python3 tools/route_legacy.py FILE`.
 
 ## Cases
 

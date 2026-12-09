@@ -1,7 +1,5 @@
 #pragma once
 
-#include "psx/snapshot.h"
-
 #include "core/raii.h"
 #include "core/rewind.h"
 #include "engine/keybindings.h"
@@ -119,7 +117,7 @@ struct OverlayState
     core::RewindBuffer rewind{core::RewindConfig{}};
     std::vector<std::uint8_t> rewind_scratch;
     std::uint64_t last_rewind_vsync = 0;
-    psx::SnapshotArchive rewind_cancel_snap;
+    std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;
     std::size_t rewind_cursor = 0;
 

@@ -55,23 +55,26 @@ constexpr std::array<unsigned, 5> kFfSpeeds = {2U, 3U, 4U, 8U, kUncappedFastForw
 void ExecuteSoftReset()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.machine == nullptr || ov.cfg.disc == nullptr)
+    if (!ov.cfg.reset_machine)
     {
         return;
     }
-    if (ov.cfg.machine->SoftReset(*ov.cfg.disc))
+    if (Machine* next = ov.cfg.reset_machine(); next != nullptr)
     {
+        ov.cfg.machine = next;
         if (ov.cfg.audio != nullptr)
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
         ov.rewind.Clear();
         ov.last_rewind_vsync = 0;
+        ov.rewind_has_cancel = false;
         CloseAllMenus();
         PushToast("Game Soft Reset", theme::kAccent);
     }
     else
     {
+        ov.cfg.machine = nullptr;
         PushToast("Soft Reset failed", theme::kDanger);
     }
 }

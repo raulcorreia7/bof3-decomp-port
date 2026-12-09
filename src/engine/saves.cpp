@@ -1,9 +1,11 @@
 #include "engine/saves.h"
 
 #include "psx/snapshot.h"
+#include "psx/video.h"
 
 #include "core/endian.h"
 #include "core/fs.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -25,62 +27,112 @@ namespace
 {
 constexpr std::size_t kRgbBytesPerPixel = 3U;
 constexpr std::size_t kMetaMinBytes = 16U;
-constexpr std::size_t kMetaExtendedHeaderBytes = 32U;
 constexpr std::size_t kMetaFrameOffset = 12U;
-constexpr std::size_t kMetaTimestampOffset = 16U;
-constexpr std::size_t kMetaThumbWidthOffset = 24U;
-constexpr std::size_t kMetaThumbHeightOffset = 28U;
+constexpr std::size_t kSlotChunkHeaderBytes = 20U;
+constexpr std::size_t kSlotTimestampOffset = 4U;
+constexpr std::size_t kSlotThumbWidthOffset = 12U;
+constexpr std::size_t kSlotThumbHeightOffset = 16U;
 constexpr std::uint32_t kMaxThumbWidth = 640U;
 constexpr std::uint32_t kMaxThumbHeight = 480U;
 constexpr int kTmYearBase = 1900;
 constexpr std::size_t kTimestampBufSize = 32U;
 
-bool ToLocalTime(std::time_t raw, std::tm& out)
+bool ExtractSlotChunkIntoSummary(std::span<const std::uint8_t> data, SaveSlotSummary& out)
 {
-#ifdef _WIN32
-    return localtime_s(&out, &raw) == 0;
-#else
-    return localtime_r(&raw, &out) != nullptr;
-#endif
-}
-
-bool ExtractMetaIntoSummary(std::span<const std::uint8_t> data, SaveSlotSummary& out)
-{
-    if (data.size() < kMetaMinBytes)
+    if (data.size() < kSlotChunkHeaderBytes)
     {
         return false;
     }
-    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
-    if (data.size() == kMetaMinBytes)
-    {
-        return true;
-    }
-    if (data.size() < kMetaExtendedHeaderBytes)
-    {
-        return false;
-    }
+    out.frame = core::ReadLe32(data.data());
     out.timestamp_sec =
-        static_cast<std::int64_t>(core::ReadLe64(data.data() + kMetaTimestampOffset));
-    const std::uint32_t tw = core::ReadLe32(data.data() + kMetaThumbWidthOffset);
-    const std::uint32_t th = core::ReadLe32(data.data() + kMetaThumbHeightOffset);
+        static_cast<std::int64_t>(core::ReadLe64(data.data() + kSlotTimestampOffset));
+    const std::uint32_t tw = core::ReadLe32(data.data() + kSlotThumbWidthOffset);
+    const std::uint32_t th = core::ReadLe32(data.data() + kSlotThumbHeightOffset);
     if (tw > kMaxThumbWidth || th > kMaxThumbHeight)
     {
         return false;
     }
     const std::size_t expected =
-        kMetaExtendedHeaderBytes + (static_cast<std::size_t>(tw) * th * kRgbBytesPerPixel);
+        kSlotChunkHeaderBytes + (static_cast<std::size_t>(tw) * th * kRgbBytesPerPixel);
     if (data.size() != expected)
     {
         return false;
     }
     out.thumb_w = tw;
     out.thumb_h = th;
-    const auto pixels = data.subspan(kMetaExtendedHeaderBytes);
+    const auto pixels = data.subspan(kSlotChunkHeaderBytes);
     out.thumb_rgb.assign(pixels.begin(), pixels.end());
     return true;
 }
 
+bool ExtractMetaIntoSummary(std::span<const std::uint8_t> data, SaveSlotSummary& out)
+{
+    if (data.size() != kMetaMinBytes)
+    {
+        return false;
+    }
+    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
+    return true;
 }
+
+bool EncodeSlotChunk(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
+{
+    if (meta.thumb_w > kMaxThumbWidth || meta.thumb_h > kMaxThumbHeight)
+    {
+        return false;
+    }
+    const std::size_t expected_rgb =
+        static_cast<std::size_t>(meta.thumb_w) * meta.thumb_h * kRgbBytesPerPixel;
+    if (meta.thumb_rgb.size() != expected_rgb)
+    {
+        return false;
+    }
+    out.clear();
+    out.reserve(kSlotChunkHeaderBytes + expected_rgb);
+    core::AppendLe<std::uint32_t>(out, meta.frame);
+    core::AppendLe<std::uint64_t>(out, static_cast<std::uint64_t>(meta.timestamp_sec));
+    core::AppendLe<std::uint32_t>(out, meta.thumb_w);
+    core::AppendLe<std::uint32_t>(out, meta.thumb_h);
+    out.insert(out.end(), meta.thumb_rgb.begin(), meta.thumb_rgb.end());
+    return true;
+}
+
+bool ExtractSummaryFromReader(const psx::SnapshotReader& reader, SaveSlotSummary& out)
+{
+    if (const auto slot_chunk = reader.FindChunk(kChunkSlot))
+    {
+        return ExtractSlotChunkIntoSummary(slot_chunk->data, out);
+    }
+    const auto meta = reader.FindChunk(psx::kChunkMeta);
+    return meta && ExtractMetaIntoSummary(meta->data, out);
+}
+
+struct SnapshotBytes
+{
+    core::MappedFile mapped;
+    std::optional<std::vector<std::uint8_t>> fallback;
+    std::span<const std::uint8_t> data;
+};
+
+bool LoadSnapshotBytes(const std::filesystem::path& path, bool sequential, SnapshotBytes& out,
+                       std::string& error_out)
+{
+    out.mapped = core::MappedFile::Open(path, sequential);
+    if (out.mapped.IsOpen())
+    {
+        out.data = out.mapped.Bytes();
+        return true;
+    }
+    out.fallback = core::ReadFileBytes(path, &error_out);
+    if (!out.fallback)
+    {
+        return false;
+    }
+    out.data = *out.fallback;
+    return true;
+}
+
+} // namespace
 
 std::filesystem::path SaveStatePath(const std::filesystem::path& save_dir, int slot)
 {
@@ -143,28 +195,17 @@ SaveSlotSummary InspectSaveSlotFile(const std::filesystem::path& path, int slot)
     {
         return out;
     }
-    const core::MappedFile mapped = core::MappedFile::Open(path, /*sequential=*/false);
-    std::optional<std::vector<std::uint8_t>> fallback;
-    std::span<const std::uint8_t> data;
-    if (mapped.IsOpen())
+    SnapshotBytes loaded;
+    std::string io_err;
+    if (!LoadSnapshotBytes(path, /*sequential=*/false, loaded, io_err))
     {
-        data = mapped.Bytes();
-    }
-    else
-    {
-        std::string io_err;
-        fallback = core::ReadFileBytes(path, &io_err);
-        if (!fallback)
-        {
-            out.occupied = true;
-            out.corrupted = true;
-            out.error = io_err.empty() ? "cannot read save state" : io_err;
-            return out;
-        }
-        data = *fallback;
+        out.occupied = true;
+        out.corrupted = true;
+        out.error = io_err.empty() ? "cannot read save state" : io_err;
+        return out;
     }
     psx::SnapshotReader reader;
-    if (const psx::SnapshotError err = psx::SnapshotReader::Open(data, reader);
+    if (const psx::SnapshotError err = psx::SnapshotReader::Open(loaded.data, reader);
         err != psx::SnapshotError::Ok)
     {
         out.occupied = true;
@@ -172,8 +213,7 @@ SaveSlotSummary InspectSaveSlotFile(const std::filesystem::path& path, int slot)
         out.error = std::string(SnapshotErrorString(err));
         return out;
     }
-    const auto meta = reader.FindChunk(psx::kChunkMeta);
-    if (!meta || !ExtractMetaIntoSummary(meta->data, out))
+    if (!ExtractSummaryFromReader(reader, out))
     {
         out.occupied = true;
         out.corrupted = true;
@@ -182,6 +222,59 @@ SaveSlotSummary InspectSaveSlotFile(const std::filesystem::path& path, int slot)
     }
     out.occupied = true;
     return out;
+}
+
+psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
+                                  const SnapshotSlotMeta& meta,
+                                  std::vector<std::uint8_t>& out_bytes)
+{
+    std::vector<std::uint8_t> slot_bytes;
+    if (!EncodeSlotChunk(meta, slot_bytes))
+    {
+        return psx::SnapshotError::InvalidPayload;
+    }
+    psx::SnapshotReader reader;
+    if (const psx::SnapshotError err = psx::SnapshotReader::Open(snapshot_bytes, reader);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    psx::SnapshotWriter writer(reader.Header().vsync_count, reader.Header().flags);
+    for (const psx::SnapshotChunkView& chunk : reader.Chunks())
+    {
+        if (chunk.id == kChunkSlot)
+        {
+            continue;
+        }
+        if (const psx::SnapshotError err = writer.AddChunk(chunk.id, chunk.data, chunk.version);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
+    }
+    if (const psx::SnapshotError err = writer.AddChunk(kChunkSlot, slot_bytes);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    writer.FinishInto(out_bytes);
+    return psx::SnapshotError::Ok;
+}
+
+bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes, psx::IVideo& video)
+{
+    psx::SnapshotReader reader;
+    if (psx::SnapshotReader::Open(snapshot_bytes, reader) != psx::SnapshotError::Ok)
+    {
+        return false;
+    }
+    const auto vram = reader.FindChunk(psx::kChunkVram);
+    const auto gpu = reader.FindChunk(psx::kChunkGpu);
+    if (!vram || !gpu)
+    {
+        return false;
+    }
+    return video.RestoreSnapshot(vram->data, gpu->data);
 }
 
 psx::SnapshotError WriteSaveSlotArchive(const std::filesystem::path& path,
@@ -210,27 +303,16 @@ psx::SnapshotError ReadSaveSlotArchive(const std::filesystem::path& path,
                                        psx::SnapshotArchive& archive_out, std::string& error_out)
 {
     error_out.clear();
-    const core::MappedFile mapped = core::MappedFile::Open(path, /*sequential=*/true);
-    std::optional<std::vector<std::uint8_t>> fallback;
-    std::span<const std::uint8_t> data;
-    if (mapped.IsOpen())
+    SnapshotBytes loaded;
+    if (!LoadSnapshotBytes(path, /*sequential=*/true, loaded, error_out))
     {
-        data = mapped.Bytes();
-    }
-    else
-    {
-        fallback = core::ReadFileBytes(path, &error_out);
-        if (!fallback)
+        if (error_out.empty())
         {
-            if (error_out.empty())
-            {
-                error_out = "save state file not found";
-            }
-            return psx::SnapshotError::TruncatedHeader;
+            error_out = "save state file not found";
         }
-        data = *fallback;
+        return psx::SnapshotError::TruncatedHeader;
     }
-    const psx::SnapshotError err = psx::SnapshotArchive::Parse(data, archive_out);
+    const psx::SnapshotError err = psx::SnapshotArchive::Parse(loaded.data, archive_out);
     if (err != psx::SnapshotError::Ok)
     {
         error_out = std::string(SnapshotErrorString(err));
@@ -251,7 +333,7 @@ std::string FormatSlotTimestamp(std::int64_t timestamp_sec)
         return "Saved";
     }
     std::tm tm_val{};
-    if (!ToLocalTime(static_cast<std::time_t>(timestamp_sec), tm_val))
+    if (!core::LocalTimePlatform(static_cast<std::time_t>(timestamp_sec), tm_val))
     {
         return "Saved";
     }

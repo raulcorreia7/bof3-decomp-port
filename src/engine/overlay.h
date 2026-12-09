@@ -43,6 +43,7 @@ struct OverlayConfig
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
+    std::function<Machine*()> reset_machine;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;

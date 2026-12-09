@@ -127,13 +127,13 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 
 psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
 {
-    psx::SnapshotArchive archive;
-    if (const psx::SnapshotError err = Ov().cfg.machine->CaptureSnapshot(archive, &meta);
+    std::vector<std::uint8_t> raw_snapshot;
+    if (const psx::SnapshotError err = Ov().cfg.machine->Snapshot(raw_snapshot);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    return archive.Serialize(out);
+    return AttachSlotMeta(raw_snapshot, meta, out);
 }
 
 void WriteScreenshotPng(const std::filesystem::path& path, int width, int height,
@@ -168,11 +168,7 @@ void PreviewRewindCursor()
     {
         return;
     }
-    psx::SnapshotArchive archive;
-    if (psx::SnapshotArchive::Parse(bytes, archive) == psx::SnapshotError::Ok)
-    {
-        (void)Machine::PreviewSnapshotVisuals(archive);
-    }
+    (void)PreviewSnapshotVisuals(bytes, psx::DefaultVideo());
 }
 
 void ConfirmRewindBar()
@@ -452,7 +448,7 @@ void OpenRewindBar()
         return;
     }
     ov.rewind_has_cancel =
-        (ov.cfg.machine->CaptureSnapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
+        (ov.cfg.machine->Snapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
     ov.rewind_cursor = ov.rewind.Size() - 1U;
     SetMode(OverlayMode::RewindBar);
     PreviewRewindCursor();
@@ -463,7 +459,7 @@ void CancelRewindBar()
     OverlayState& ov = Ov();
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
-        (void)Machine::PreviewSnapshotVisuals(ov.rewind_cancel_snap);
+        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, psx::DefaultVideo());
     }
     ov.rewind_has_cancel = false;
     CloseAllMenus();

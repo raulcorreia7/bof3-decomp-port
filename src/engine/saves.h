@@ -8,12 +8,27 @@
 #include <string>
 #include <vector>
 
+namespace psx
+{
+class IVideo;
+}
+
 namespace engine
 {
 
 inline constexpr int kSaveStateSlotCount = 10;
 inline constexpr std::uint32_t kSaveThumbWidth = 160U;
 inline constexpr std::uint32_t kSaveThumbHeight = 120U;
+inline constexpr psx::ChunkId kChunkSlot = psx::MakeChunkId('S', 'L', 'O', 'T');
+
+struct SnapshotSlotMeta
+{
+    std::uint32_t frame = 0;
+    std::int64_t timestamp_sec = 0;
+    std::uint32_t thumb_w = 0;
+    std::uint32_t thumb_h = 0;
+    std::span<const std::uint8_t> thumb_rgb;
+};
 
 struct SaveSlotSummary
 {
@@ -37,6 +52,13 @@ struct SaveSlotSummary
                                                        std::uint32_t dst_h);
 
 [[nodiscard]] SaveSlotSummary InspectSaveSlotFile(const std::filesystem::path& path, int slot);
+
+[[nodiscard]] psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
+                                                const SnapshotSlotMeta& meta,
+                                                std::vector<std::uint8_t>& out_bytes);
+
+[[nodiscard]] bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes,
+                                          psx::IVideo& video);
 
 [[nodiscard]] psx::SnapshotError WriteSaveSlotArchive(const std::filesystem::path& path,
                                                       const psx::SnapshotArchive& archive,

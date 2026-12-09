@@ -167,6 +167,8 @@ public:
         m_worker = worker;
     }
 
+    [[nodiscard]] bool Active() const { return m_disk.Active(); }
+
     void EnsureReady() override { m_disk.EnsureReady(); }
 
     [[nodiscard]] psx::CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override
@@ -204,7 +206,7 @@ struct Session
 {
     CAsyncCardStore async_card_store;
     const Game* game = nullptr;
-    const Machine* machine = nullptr;
+    std::unique_ptr<Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
@@ -684,7 +686,28 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
-void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& disc)
+bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
+{
+    app.machine.reset();
+    app.machine = Machine::Create(disc, *app.game, video);
+    if (!app.machine)
+    {
+        return false;
+    }
+    app.machine->SetOnImagesChanged(&ObserveImagesChanged);
+    ObserveImagesChanged(app.machine->Images());
+    psx::ConfigureMemCards(app.save_dir);
+    if (app.async_card_store.Active())
+    {
+        psx::SetMemCardStore(&app.async_card_store);
+    }
+    app.vsyncs = 0;
+    app.frame = 0;
+    app.next_flight_snapshot_frame = 1;
+    return true;
+}
+
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
     SharedDiskWorker().Start();
     if (!app.save_dir.empty())
@@ -696,13 +719,15 @@ void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& d
     (void)app.live_audio.Open();
     app.overlay.Install(OverlayConfig{
         .game = app.game,
-        .machine = &machine,
+        .machine = app.machine.get(),
         .disc = &disc,
         .settings = &app.settings,
         .cheats = &app.cheats,
         .metrics = &app.metrics,
         .input = &app.input,
         .audio = &app.live_audio,
+        .reset_machine = [&app, &disc, &video]() -> Machine*
+        { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
         .settings_file = app.settings_file,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
@@ -728,7 +753,7 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
     });
 }
 
-bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
+bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
     ApplyRuntimeCliHints(app);
     if (app.options.internal_res_given)
@@ -749,7 +774,7 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     app.plugins.AttachAll();
     if (Windowed(app.options))
     {
-        InstallWindowedServices(app, machine, disc);
+        InstallWindowedServices(app, disc, video);
     }
     if (!OpenTelemetryOutputs(app))
     {
@@ -1305,9 +1330,7 @@ private:
 class CApp
 {
 public:
-    CApp(Session& app, Machine& machine, IHost& host) : m_app(app), m_machine(machine), m_host(host)
-    {
-    }
+    CApp(Session& app, IHost& host) : m_app(app), m_host(host) {}
 
     void Run()
     {
@@ -1326,6 +1349,10 @@ public:
         {
             m_turbo_confirm.Reset();
             return true;
+        }
+        if (!m_app.machine)
+        {
+            return false;
         }
         bool should_sleep = false;
         const unsigned vblanks = m_host.PlanTicks(m_app, should_sleep);
@@ -1346,13 +1373,13 @@ public:
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
             m_app.plugins.BeforeFrameAll();
-            step = StepBatch(m_app, m_machine, step_pads, vblanks, m_host.AudioDecimation());
+            step = StepBatch(m_app, *m_app.machine, step_pads, vblanks, m_host.AudioDecimation());
             m_app.plugins.AfterFrameAll();
             if (!step.running)
             {
                 return false;
             }
-            m_host.AfterStep(m_app, m_machine, step);
+            m_host.AfterStep(m_app, *m_app.machine, step);
         }
         const FrameSample sample = m_host.Present(m_app, vblanks, step);
         m_host.AfterTick(m_app, step, vblanks, sample);
@@ -1361,23 +1388,21 @@ public:
 
 private:
     Session& m_app;
-    Machine& m_machine;
     IHost& m_host;
     TurboConfirm m_turbo_confirm{};
 };
 
-void RunGame(Session& app, Machine& machine, psx::CSDL3Video& video,
-             std::chrono::steady_clock::time_point started)
+void RunGame(Session& app, psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))
     {
         CWindowHost host(video, started);
-        CApp(app, machine, host).Run();
+        CApp(app, host).Run();
     }
     else
     {
         CHeadlessHost host(video, started);
-        CApp(app, machine, host).Run();
+        CApp(app, host).Run();
     }
 }
 
@@ -1450,8 +1475,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     }
     StartFlightRecorder(app, *disc);
     psx::CSDL3Video& video = psx::DefaultVideo();
-    const auto machine = Machine::Create(*disc, *app.game, video);
-    if (!machine)
+    if (!CreateOrResetMachine(app, *disc, video))
     {
         Fatal(app,
               std::format("The game could not start. Start {} again; if it keeps failing, check "
@@ -1459,16 +1483,15 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
-    machine->SetOnImagesChanged(&ObserveImagesChanged);
-    ObserveImagesChanged(machine->Images());
-    psx::ConfigureMemCards(app.save_dir);
-    ReportMissingBodies(machine->Images(), app.options.list_missing);
+    ReportMissingBodies(app.machine->Images(), app.options.list_missing);
     if (app.options.load_only || app.options.list_missing)
     {
+        app.machine.reset();
         return 0;
     }
-    if (!PrepareToRun(app, *machine, *disc))
+    if (!PrepareToRun(app, *disc, video))
     {
+        app.machine.reset();
         Fatal(app,
               std::format("The game could not set up its window or sound. Close other programs "
                           "that use them and start {} again.",
@@ -1477,13 +1500,16 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     }
     if (!PrepareInitialSimOptions(app))
     {
+        app.machine.reset();
         return kUsageExitCode;
     }
-    app.machine = machine.get();
-    RunGame(app, *machine, video, started);
-    app.machine = nullptr;
+    RunGame(app, video, started);
     app.plugins.DetachAll();
-    TrySaveSuspendState(app, *machine);
+    if (app.machine)
+    {
+        TrySaveSuspendState(app, *app.machine);
+        app.machine.reset();
+    }
     Shutdown(0, "the game returned");
     return 0;
 }

@@ -623,15 +623,24 @@ void CheckSaveStateSlotsAndRewind()
     const std::vector<std::uint8_t> thumb = DownscaleRgb24(src_rgb, 2, 2, 2, 2);
     CHECK(thumb.size() == 12U);
 
-    std::vector<std::uint8_t> meta(32U + thumb.size(), 0U);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 12U, 420U);
-    core::WriteInt<std::uint64_t, false>(meta.data() + 16U, 1700000000ULL);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 24U, 2U);
-    core::WriteInt<std::uint32_t, false>(meta.data() + 28U, 2U);
-    std::memcpy(meta.data() + 32U, thumb.data(), thumb.size());
+    std::array<std::uint8_t, 16> raw_meta{};
+    core::WriteInt<std::uint32_t, false>(raw_meta.data() + 12U, 420U);
+    psx::SnapshotWriter raw_writer(999U);
+    CHECK(raw_writer.AddChunk(psx::kChunkMeta, raw_meta) == psx::SnapshotError::Ok);
+    const std::vector<std::uint8_t> raw_bytes = raw_writer.Finish();
 
-    psx::SnapshotArchive archive(999U);
-    CHECK(archive.AddChunk(psx::kChunkMeta, meta) == psx::SnapshotError::Ok);
+    const SnapshotSlotMeta slot_meta{
+        .frame = 420U,
+        .timestamp_sec = 1700000000LL,
+        .thumb_w = 2U,
+        .thumb_h = 2U,
+        .thumb_rgb = thumb,
+    };
+    std::vector<std::uint8_t> with_slot;
+    CHECK(AttachSlotMeta(raw_bytes, slot_meta, with_slot) == psx::SnapshotError::Ok);
+
+    psx::SnapshotArchive archive;
+    CHECK(psx::SnapshotArchive::Parse(with_slot, archive) == psx::SnapshotError::Ok);
     std::string err;
     CHECK(WriteSaveSlotArchive(slot1, archive, err) == psx::SnapshotError::Ok);
 

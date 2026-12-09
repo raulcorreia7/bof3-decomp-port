@@ -34,15 +34,6 @@ struct VBlankStep
     bool running = false;
 };
 
-struct SnapshotSlotMeta
-{
-    std::uint32_t frame = 0;
-    std::int64_t timestamp_sec = 0;
-    std::uint32_t thumb_w = 0;
-    std::uint32_t thumb_h = 0;
-    std::span<const std::uint8_t> thumb_rgb;
-};
-
 class Machine
 {
 public:
@@ -61,22 +52,12 @@ public:
 
     [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept { return m_audio; }
 
-    [[nodiscard]] bool SoftReset(psx::IDiscSource& disc);
-
     [[nodiscard]] bool CanSnapshot() const;
     [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
     [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
-    [[nodiscard]] psx::SnapshotError
-    CaptureSnapshot(psx::SnapshotArchive& out, const SnapshotSlotMeta* extra_meta = nullptr) const;
-    [[nodiscard]] psx::SnapshotError RestoreSnapshot(const psx::SnapshotArchive& archive);
-    [[nodiscard]] static bool PreviewSnapshotVisuals(const psx::SnapshotArchive& archive);
-
-    [[nodiscard]] static bool Read(std::uint32_t address, std::span<std::uint8_t> out);
-    static bool Write(std::uint32_t address, std::span<const std::uint8_t> in);
 
     [[nodiscard]] static bool PlayLogoMovie();
     static void OnFrameBoundary();
-    [[nodiscard]] static std::uint64_t FrameBoundaryCount();
 
     [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 

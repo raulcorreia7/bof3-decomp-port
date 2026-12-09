@@ -1,0 +1,230 @@
+#pragma once
+
+#include "core/rewind.h"
+#include "engine/crash.h"
+#include "engine/metrics.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+namespace engine
+{
+
+struct Settings;
+
+struct FeatureInputContext
+{
+    std::uint16_t* port1 = nullptr;
+    std::int64_t frame = 0;
+    bool windowed = false;
+};
+
+struct FeatureVBlankContext
+{
+    std::int64_t frame = 0;
+    std::uint64_t vsync = 0U;
+    bool presented = false;
+    bool before_step = false;
+};
+
+class IFeature
+{
+public:
+    virtual ~IFeature() = default;
+
+    [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
+
+    [[nodiscard]] virtual bool VanillaDisabled() const noexcept { return true; }
+
+    [[nodiscard]] virtual bool IsEnabled() const noexcept { return false; }
+
+    virtual void Enable() {}
+
+    virtual void Disable() {}
+
+    virtual void OnInput(const FeatureInputContext& ctx) { (void)ctx; }
+
+    virtual void OnVBlank(const FeatureVBlankContext& ctx) { (void)ctx; }
+
+    virtual void OnDraw() {}
+
+    virtual void OnSettings(const Settings& settings) { (void)settings; }
+
+    [[nodiscard]] virtual std::size_t HeapBytes() const noexcept { return 0U; }
+};
+
+class CFeatureRegistry
+{
+public:
+    void Register(IFeature& feature);
+
+    void EnableAll(bool vanilla);
+
+    void DisableAll();
+
+    void OnInputAll(const FeatureInputContext& ctx);
+
+    void OnVBlankAll(const FeatureVBlankContext& ctx);
+
+    void OnDrawAll();
+
+    void OnSettingsAll(const Settings& settings, bool vanilla);
+
+    [[nodiscard]] IFeature* Find(std::string_view name) const noexcept;
+
+    [[nodiscard]] std::size_t Size() const noexcept { return m_features.size(); }
+
+    [[nodiscard]] std::size_t EnabledCount() const noexcept;
+
+    [[nodiscard]] std::size_t TotalHeapBytes() const noexcept;
+
+private:
+    std::vector<IFeature*> m_features;
+};
+
+class CRewindFeature final : public IFeature
+{
+public:
+    explicit CRewindFeature(core::RewindConfig config = {}) noexcept : m_config(config) {}
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "rewind"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_buffer != nullptr; }
+
+    void Enable() override;
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    [[nodiscard]] core::RewindBuffer* Buffer() noexcept { return m_buffer.get(); }
+
+    [[nodiscard]] const core::RewindBuffer* Buffer() const noexcept { return m_buffer.get(); }
+
+private:
+    core::RewindConfig m_config{};
+    std::unique_ptr<core::RewindBuffer> m_buffer;
+};
+
+class CCrashRecorderFeature final : public IFeature
+{
+public:
+    void Configure(CrashReporterConfig config) { m_config = std::move(config); }
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "crash_recorder"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_reporter != nullptr; }
+
+    void Enable() override;
+
+    void Disable() override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    [[nodiscard]] CCrashReporter* Reporter() noexcept { return m_reporter.get(); }
+
+    [[nodiscard]] const CCrashReporter* Reporter() const noexcept { return m_reporter.get(); }
+
+private:
+    CrashReporterConfig m_config{};
+    std::unique_ptr<CCrashReporter> m_reporter;
+};
+
+class CHudFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "hud"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_metrics != nullptr; }
+
+    void Enable() override;
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    [[nodiscard]] MetricsTracker* Metrics() noexcept { return m_metrics.get(); }
+
+    [[nodiscard]] const MetricsTracker* Metrics() const noexcept { return m_metrics.get(); }
+
+private:
+    std::unique_ptr<MetricsTracker> m_metrics;
+};
+
+class CFastForwardFeature final : public IFeature
+{
+public:
+    CFastForwardFeature() noexcept;
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "fast_forward"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override { m_enabled = false; }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] unsigned Speed() const noexcept { return m_speed; }
+
+    [[nodiscard]] bool ToggleMode() const noexcept { return m_toggle; }
+
+private:
+    bool m_enabled = false;
+    unsigned m_speed = 0U;
+    bool m_toggle = false;
+};
+
+class CInputDisplayFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "input_display"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override { m_enabled = false; }
+
+    void OnSettings(const Settings& settings) override;
+
+private:
+    bool m_enabled = false;
+};
+
+class CScreenshotFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "screenshot"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override { m_enabled = false; }
+
+private:
+    bool m_enabled = false;
+};
+
+}

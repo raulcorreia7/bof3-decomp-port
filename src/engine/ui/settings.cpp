@@ -189,77 +189,95 @@ int PresetOf(const Settings& s)
     return kPresetCount;
 }
 
+ui::Row ChoiceRowForSetting(const SettingSpec* p, Settings& st)
+{
+    std::vector<std::string> opts;
+    opts.reserve(p->choices.size());
+    for (const ChoiceOption& c : p->choices)
+    {
+        opts.emplace_back(c.label);
+    }
+    return ui::Choice(
+        std::string(p->label), std::move(opts),
+        [&st, p]
+        {
+            return ChoiceIndexForValue(*p, p->get_int != nullptr ? p->get_int(st) : p->default_int);
+        },
+        [&st, p](int idx)
+        {
+            if (p->set_int != nullptr)
+            {
+                p->set_int(st, ChoiceValueForIndex(*p, idx));
+            }
+        });
+}
+
+ui::Row FloatRowForSetting(const SettingSpec* p, Settings& st)
+{
+    return ui::Slider(
+        std::string(p->label), static_cast<int>(std::lround(p->float_min * kPercentF)),
+        static_cast<int>(std::lround(p->float_max * kPercentF)),
+        static_cast<int>(std::lround(p->float_step * kPercentF)), std::string(p->unit),
+        [&st, p]
+        {
+            const float v = p->get_float != nullptr ? p->get_float(st) : p->default_float;
+            return static_cast<int>(std::lround(v * kPercentF));
+        },
+        [&st, p](int v)
+        {
+            if (p->set_float != nullptr)
+            {
+                p->set_float(st, static_cast<float>(v) / kPercentF);
+            }
+        });
+}
+
+ui::Row BoolRowForSetting(const SettingSpec* p, Settings& st)
+{
+    return ui::Choice(
+        std::string(p->label), {"Off", "On"},
+        [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
+        [&st, p](int v)
+        {
+            if (p->set_bool != nullptr)
+            {
+                p->set_bool(st, v != 0);
+            }
+        });
+}
+
+ui::Row IntRowForSetting(const SettingSpec* p, Settings& st)
+{
+    return ui::Slider(
+        std::string(p->label), p->int_min, p->int_max, p->int_step, std::string(p->unit),
+        [&st, p] { return p->get_int != nullptr ? p->get_int(st) : p->default_int; },
+        [&st, p](int v)
+        {
+            if (p->set_int != nullptr)
+            {
+                p->set_int(st, v);
+            }
+        });
+}
+
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
     const SettingSpec* const p = &spec;
-    switch (spec.type)
+    if (spec.type == SettingType::Bool)
     {
-    case SettingType::Bool:
-        return ui::Choice(
-            std::string(spec.label), {"Off", "On"},
-            [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
-            [&st, p](int v)
-            {
-                if (p->set_bool != nullptr)
-                {
-                    p->set_bool(st, v != 0);
-                }
-            });
-    case SettingType::Choice:
-    {
-        std::vector<std::string> opts;
-        opts.reserve(spec.choices.size());
-        for (const ChoiceOption& c : spec.choices)
-        {
-            opts.emplace_back(c.label);
-        }
-        return ui::Choice(
-            std::string(spec.label), std::move(opts),
-            [&st, p]
-            {
-                return ChoiceIndexForValue(*p,
-                                           p->get_int != nullptr ? p->get_int(st) : p->default_int);
-            },
-            [&st, p](int idx)
-            {
-                if (p->set_int != nullptr)
-                {
-                    p->set_int(st, ChoiceValueForIndex(*p, idx));
-                }
-            });
+        return BoolRowForSetting(p, st);
     }
-    case SettingType::IntRange:
-        return ui::Slider(
-            std::string(spec.label), spec.int_min, spec.int_max, spec.int_step,
-            std::string(spec.unit),
-            [&st, p] { return p->get_int != nullptr ? p->get_int(st) : p->default_int; },
-            [&st, p](int v)
-            {
-                if (p->set_int != nullptr)
-                {
-                    p->set_int(st, v);
-                }
-            });
-    case SettingType::FloatRange:
-        return ui::Slider(
-            std::string(spec.label), static_cast<int>(std::lround(spec.float_min * kPercentF)),
-            static_cast<int>(std::lround(spec.float_max * kPercentF)),
-            static_cast<int>(std::lround(spec.float_step * kPercentF)), std::string(spec.unit),
-            [&st, p]
-            {
-                const float v = p->get_float != nullptr ? p->get_float(st) : p->default_float;
-                return static_cast<int>(std::lround(v * kPercentF));
-            },
-            [&st, p](int v)
-            {
-                if (p->set_float != nullptr)
-                {
-                    p->set_float(st, static_cast<float>(v) / kPercentF);
-                }
-            });
-    case SettingType::String:
-    case SettingType::Path:
-        return ui::Header(std::string(spec.label));
+    if (spec.type == SettingType::Choice)
+    {
+        return ChoiceRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::IntRange)
+    {
+        return IntRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::FloatRange)
+    {
+        return FloatRowForSetting(p, st);
     }
     return ui::Header(std::string(spec.label));
 }

@@ -3,7 +3,6 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/strings.h"
-#include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/settings_table.h"
 #include "machine/game.h"
@@ -171,38 +170,70 @@ void ApplyDefaults(Options& options)
     }
 }
 
+int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
+{
+    if (spec.id == "video.filter" && lower == "linear")
+    {
+        return 1;
+    }
+    for (const ChoiceOption& opt : spec.choices)
+    {
+        if (opt.config_name == lower)
+        {
+            return opt.value;
+        }
+    }
+    return spec.default_int;
+}
+
+int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
+{
+    if (spec.normalize_int != nullptr)
+    {
+        return spec.normalize_int(raw);
+    }
+    for (const ChoiceOption& opt : spec.choices)
+    {
+        if (opt.value == raw)
+        {
+            return opt.value;
+        }
+    }
+    return spec.default_int;
+}
+
 int ParseChoiceFromSpec(toml::node_view<const toml::node> node, const SettingSpec& spec)
 {
     if (const auto text = node.value<std::string>())
     {
-        const std::string lower = core::LowerAscii(core::TrimAscii(*text));
-        if (spec.id == "video.filter" && lower == "linear")
-        {
-            return 1;
-        }
-        for (const ChoiceOption& opt : spec.choices)
-        {
-            if (opt.config_name == lower)
-            {
-                return opt.value;
-            }
-        }
+        return MatchChoiceString(core::LowerAscii(core::TrimAscii(*text)), spec);
     }
     if (const auto raw = node.value<std::int64_t>())
     {
-        if (spec.normalize_int != nullptr)
-        {
-            return spec.normalize_int(*raw);
-        }
-        for (const ChoiceOption& opt : spec.choices)
-        {
-            if (opt.value == *raw)
-            {
-                return opt.value;
-            }
-        }
+        return MatchChoiceInt(*raw, spec);
     }
     return spec.default_int;
+}
+
+int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
+{
+    if (spec.normalize_int != nullptr)
+    {
+        return spec.normalize_int(raw);
+    }
+    return static_cast<int>(std::clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
+}
+
+void ReadStringOrPathFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
+                              Settings& out)
+{
+    if (spec.set_string != nullptr)
+    {
+        if (const auto text = node.value<std::string>())
+        {
+            spec.set_string(out, *text);
+        }
+    }
 }
 
 void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Settings& out)
@@ -212,49 +243,27 @@ void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Sett
     {
         return;
     }
-    switch (spec.type)
+    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
     {
-    case SettingType::Bool:
-        if (spec.set_bool != nullptr)
-        {
-            spec.set_bool(out, node.value_or(spec.default_bool));
-        }
-        break;
-    case SettingType::Choice:
-        if (spec.set_int != nullptr)
-        {
-            spec.set_int(out, ParseChoiceFromSpec(node, spec));
-        }
-        break;
-    case SettingType::IntRange:
-        if (spec.set_int != nullptr)
-        {
-            const std::int64_t raw = node.value_or<std::int64_t>(spec.default_int);
-            const int value =
-                spec.normalize_int != nullptr
-                    ? spec.normalize_int(raw)
-                    : static_cast<int>(std::clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
-            spec.set_int(out, value);
-        }
-        break;
-    case SettingType::FloatRange:
-        if (spec.set_float != nullptr)
-        {
-            const float raw =
-                static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
-            spec.set_float(out, std::clamp(raw, spec.float_min, spec.float_max));
-        }
-        break;
-    case SettingType::String:
-    case SettingType::Path:
-        if (spec.set_string != nullptr)
-        {
-            if (const auto text = node.value<std::string>())
-            {
-                spec.set_string(out, *text);
-            }
-        }
-        break;
+        spec.set_bool(out, node.value_or(spec.default_bool));
+    }
+    else if (spec.type == SettingType::Choice && spec.set_int != nullptr)
+    {
+        spec.set_int(out, ParseChoiceFromSpec(node, spec));
+    }
+    else if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
+    {
+        spec.set_int(out, NormalizedIntValue(node.value_or<std::int64_t>(spec.default_int), spec));
+    }
+    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    {
+        const float raw =
+            static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
+        spec.set_float(out, std::clamp(raw, spec.float_min, spec.float_max));
+    }
+    else if (spec.type == SettingType::String || spec.type == SettingType::Path)
+    {
+        ReadStringOrPathFromToml(node, spec, out);
     }
 }
 
@@ -267,65 +276,48 @@ toml::table& SubTable(toml::table& table, std::string_view name)
     return *table[name].as_table();
 }
 
+void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Settings& settings)
+{
+    int value = spec.get_int(settings);
+    if (spec.normalize_int != nullptr)
+    {
+        value = spec.normalize_int(value);
+    }
+    if (spec.config_as_int)
+    {
+        section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
+    }
+    else
+    {
+        section.insert_or_assign(spec.key, ChoiceConfigName(spec, value));
+    }
+}
+
 void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Settings& settings)
 {
     toml::table& section = SubTable(table, spec.section);
-    switch (spec.type)
+    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
     {
-    case SettingType::Bool:
-        if (spec.get_bool != nullptr)
-        {
-            section.insert_or_assign(spec.key, spec.get_bool(settings));
-        }
-        break;
-    case SettingType::Choice:
-        if (spec.get_int != nullptr)
-        {
-            int value = spec.get_int(settings);
-            if (spec.normalize_int != nullptr)
-            {
-                value = spec.normalize_int(value);
-            }
-            if (spec.config_as_int)
-            {
-                section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
-            }
-            else
-            {
-                section.insert_or_assign(spec.key, ChoiceConfigName(spec, value));
-            }
-        }
-        break;
-    case SettingType::IntRange:
-        if (spec.get_int != nullptr)
-        {
-            int value = spec.get_int(settings);
-            if (spec.normalize_int != nullptr)
-            {
-                value = spec.normalize_int(value);
-            }
-            else
-            {
-                value = std::clamp(value, spec.int_min, spec.int_max);
-            }
-            section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
-        }
-        break;
-    case SettingType::FloatRange:
-        if (spec.get_float != nullptr)
-        {
-            const float value =
-                std::clamp(spec.get_float(settings), spec.float_min, spec.float_max);
-            section.insert_or_assign(spec.key, static_cast<double>(value));
-        }
-        break;
-    case SettingType::String:
-    case SettingType::Path:
-        if (spec.get_string != nullptr)
-        {
-            section.insert_or_assign(spec.key, spec.get_string(settings));
-        }
-        break;
+        section.insert_or_assign(spec.key, spec.get_bool(settings));
+    }
+    else if (spec.type == SettingType::Choice && spec.get_int != nullptr)
+    {
+        WriteChoiceToToml(section, spec, settings);
+    }
+    else if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
+    {
+        const int value = NormalizedIntValue(spec.get_int(settings), spec);
+        section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
+    }
+    else if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
+    {
+        const float value = std::clamp(spec.get_float(settings), spec.float_min, spec.float_max);
+        section.insert_or_assign(spec.key, static_cast<double>(value));
+    }
+    else if ((spec.type == SettingType::String || spec.type == SettingType::Path) &&
+             spec.get_string != nullptr)
+    {
+        section.insert_or_assign(spec.key, spec.get_string(settings));
     }
 }
 
@@ -452,6 +444,27 @@ std::string FormatHelpLine(std::string_view text, std::string_view config_name)
     return out;
 }
 
+void AppendHelpGroup(std::string& text, std::string_view group, std::string_view config_name)
+{
+    text += "\n" + std::string(group) + ":\n";
+    for (const HelpLine& line : kHelp)
+    {
+        if (std::string_view(line.group) == group)
+        {
+            text +=
+                std::format("  {}\n      {}\n", line.usage, FormatHelpLine(line.text, config_name));
+        }
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!spec.cli_flag.empty() && spec.cli_group == group)
+        {
+            text += std::format("  {}\n      {}\n", spec.cli_usage,
+                                FormatHelpLine(spec.help, config_name));
+        }
+    }
+}
+
 }
 
 std::string HelpText(bool all, const Game& game)
@@ -465,23 +478,7 @@ std::string HelpText(bool all, const Game& game)
         {
             continue;
         }
-        text += "\n" + std::string(group) + ":\n";
-        for (const HelpLine& line : kHelp)
-        {
-            if (std::string_view(line.group) == group)
-            {
-                text += std::format("  {}\n      {}\n", line.usage,
-                                    FormatHelpLine(line.text, game.config_name));
-            }
-        }
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (!spec.cli_flag.empty() && spec.cli_group == group)
-            {
-                text += std::format("  {}\n      {}\n", spec.cli_usage,
-                                    FormatHelpLine(spec.help, game.config_name));
-            }
-        }
+        AppendHelpGroup(text, group, game.config_name);
     }
     text +=
         std::format("\nExamples:\n  {} \"{} ({}).cue\"\n  {} ~/games/{}-files\n", game.config_name,

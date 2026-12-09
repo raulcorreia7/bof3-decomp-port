@@ -981,43 +981,33 @@ const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
     return nullptr;
 }
 
+namespace
+{
+void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
+{
+    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    {
+        spec.set_bool(settings, false);
+    }
+    else if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
+             spec.set_int != nullptr)
+    {
+        spec.set_int(settings, spec.default_int);
+    }
+    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    {
+        spec.set_float(settings, spec.default_float);
+    }
+}
+}
+
 void ApplyVanillaSettings(Settings& settings) noexcept
 {
     for (const SettingSpec& spec : kSettingsTable)
     {
-        if (!spec.vanilla_off)
+        if (spec.vanilla_off)
         {
-            continue;
-        }
-        switch (spec.type)
-        {
-        case SettingType::Bool:
-            if (spec.set_bool != nullptr)
-            {
-                spec.set_bool(settings, false);
-            }
-            break;
-        case SettingType::IntRange:
-            if (spec.set_int != nullptr)
-            {
-                spec.set_int(settings, spec.default_int);
-            }
-            break;
-        case SettingType::Choice:
-            if (spec.set_int != nullptr)
-            {
-                spec.set_int(settings, spec.default_int);
-            }
-            break;
-        case SettingType::FloatRange:
-            if (spec.set_float != nullptr)
-            {
-                spec.set_float(settings, spec.default_float);
-            }
-            break;
-        case SettingType::String:
-        case SettingType::Path:
-            break;
+            ResetVanillaSetting(spec, settings);
         }
     }
 }

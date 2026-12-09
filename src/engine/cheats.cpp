@@ -1,5 +1,8 @@
 #include "engine/cheats.h"
 
+#include "engine/features.h"
+#include "engine/options.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -84,6 +87,19 @@ void CCheats::BeforeFrame()
         m_hooks->apply_multipliers(m_settings.exp_multiplier, m_settings.zenny_multiplier,
                                    m_settings.drop_rate_multiplier);
     }
+}
+
+void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (ctx.before_step)
+    {
+        BeforeFrame();
+    }
+}
+
+void CCheats::OnSettings(const engine::Settings& settings)
+{
+    SetSettings(settings.cheats);
 }
 
 } // namespace engine

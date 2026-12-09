@@ -7,11 +7,12 @@
 #include "core/rewind.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
+#include "engine/crash.h"
+#include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
-#include "engine/plugin.h"
 #include "engine/saves.h"
 #include "engine/settings_table.h"
 #include "machine/game.h"
@@ -30,6 +31,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <iterator>
 #include <optional>
@@ -44,6 +46,9 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
+#if defined(__GLIBC__)
+#include <malloc.h>
 #endif
 
 // NOLINTNEXTLINE(readability-identifier-naming)
@@ -518,6 +523,125 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(ReadSettings(file).disc == "/discs/updated");
 }
 
+int NonDefaultChoice(const SettingSpec& spec)
+{
+    for (const ChoiceOption& opt : spec.choices)
+    {
+        if (opt.value != spec.default_int)
+        {
+            return opt.value;
+        }
+    }
+    return spec.default_int;
+}
+
+void MutateSettingToNonDefault(const SettingSpec& spec, Settings& mutated)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        spec.set_bool(mutated, !spec.default_bool);
+    }
+    else if (spec.type == SettingType::Choice)
+    {
+        spec.set_int(mutated, NonDefaultChoice(spec));
+    }
+    else if (spec.type == SettingType::IntRange)
+    {
+        const int alt =
+            spec.default_int == spec.int_max ? spec.int_min : spec.default_int + spec.int_step;
+        spec.set_int(mutated, alt);
+    }
+    else if (spec.type == SettingType::FloatRange)
+    {
+        spec.set_float(mutated, spec.default_float > 0.5F ? 0.35F : 0.75F);
+    }
+}
+
+void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const Settings& expected)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        CHECK(spec.get_bool(actual) == spec.get_bool(expected));
+    }
+    else if (spec.type == SettingType::Choice || spec.type == SettingType::IntRange)
+    {
+        CHECK(spec.get_int(actual) == spec.get_int(expected));
+    }
+    else if (spec.type == SettingType::FloatRange)
+    {
+        CHECK(std::abs(spec.get_float(actual) - spec.get_float(expected)) < 0.01F);
+    }
+}
+
+void CheckVanillaSettingsReset(const Settings& mutated)
+{
+    Settings vanilla_check = mutated;
+    ApplyVanillaSettings(vanilla_check);
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!spec.vanilla_off)
+        {
+            continue;
+        }
+        CHECK(spec.type == SettingType::Bool ? !spec.get_bool(vanilla_check)
+                                             : spec.get_int(vanilla_check) == spec.default_int);
+    }
+}
+
+void CheckSettingsTableRoundTrip(const fs::path& folder)
+{
+    Settings mutated;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        {
+            MutateSettingToNonDefault(spec, mutated);
+        }
+    }
+    const fs::path table_file = folder / "table_roundtrip.toml";
+    CHECK(SaveSettings(table_file, mutated));
+    const Settings reloaded = ReadSettings(table_file);
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        {
+            CheckSettingMatches(spec, reloaded, mutated);
+        }
+    }
+    CheckVanillaSettingsReset(mutated);
+}
+
+void CheckSettingsTableDocsAndCli()
+{
+    const Game test_game{
+        .title = "Test Game",
+        .short_name = "TEST",
+        .serial = "SLUS-00001",
+        .region = "USA",
+        .boot_exe = "SLUS_000.01",
+        .config_name = "bof3",
+    };
+    const std::string help_all = HelpText(true, test_game);
+    const fs::path docs_path =
+        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
+    std::ifstream docs_in(docs_path);
+    CHECK(docs_in.is_open());
+    const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
+                                std::istreambuf_iterator<char>());
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        CHECK(FindSetting(spec.id) == &spec);
+        CHECK(FindSettingByKey(spec.section, spec.key) == &spec);
+        if (!spec.cli_flag.empty())
+        {
+            CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
+            CHECK(help_all.find(spec.cli_flag) != std::string::npos);
+        }
+        const std::string needle = std::string(spec.key) + " =";
+        CHECK(docs_text.find(needle) != std::string::npos);
+    }
+}
+
 void CheckSettingsFile()
 {
     const Settings clean{};
@@ -566,129 +690,8 @@ void CheckSettingsFile()
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
     CHECK(kept.keys[static_cast<std::size_t>(PadButton::Cross)] == std::vector<std::string>{"J"});
     CheckExtendedSettingsAndRebinds(folder / "good.toml", updated, kept);
-
-    {
-        Settings mutated;
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (!spec.save_in_bulk || spec.id == "video.show_fps")
-            {
-                continue;
-            }
-            switch (spec.type)
-            {
-            case SettingType::Bool:
-                spec.set_bool(mutated, !spec.default_bool);
-                break;
-            case SettingType::Choice:
-            {
-                int alt = spec.default_int;
-                for (const ChoiceOption& opt : spec.choices)
-                {
-                    if (opt.value != spec.default_int)
-                    {
-                        alt = opt.value;
-                        break;
-                    }
-                }
-                spec.set_int(mutated, alt);
-                break;
-            }
-            case SettingType::IntRange:
-            {
-                const int alt = spec.default_int == spec.int_max ? spec.int_min
-                                                                 : spec.default_int + spec.int_step;
-                spec.set_int(mutated, alt);
-                break;
-            }
-            case SettingType::FloatRange:
-            {
-                const float alt = spec.default_float > 0.5F ? 0.35F : 0.75F;
-                spec.set_float(mutated, alt);
-                break;
-            }
-            case SettingType::String:
-            case SettingType::Path:
-                break;
-            }
-        }
-        const fs::path table_file = folder / "table_roundtrip.toml";
-        CHECK(SaveSettings(table_file, mutated));
-        const Settings reloaded = ReadSettings(table_file);
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (!spec.save_in_bulk || spec.id == "video.show_fps")
-            {
-                continue;
-            }
-            switch (spec.type)
-            {
-            case SettingType::Bool:
-                CHECK(spec.get_bool(reloaded) == spec.get_bool(mutated));
-                break;
-            case SettingType::Choice:
-            case SettingType::IntRange:
-                CHECK(spec.get_int(reloaded) == spec.get_int(mutated));
-                break;
-            case SettingType::FloatRange:
-                CHECK(std::abs(spec.get_float(reloaded) - spec.get_float(mutated)) < 0.01F);
-                break;
-            case SettingType::String:
-            case SettingType::Path:
-                break;
-            }
-        }
-
-        Settings vanilla_check = mutated;
-        ApplyVanillaSettings(vanilla_check);
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (!spec.vanilla_off)
-            {
-                continue;
-            }
-            if (spec.type == SettingType::Bool)
-            {
-                CHECK(!spec.get_bool(vanilla_check));
-            }
-            else if (spec.type == SettingType::IntRange || spec.type == SettingType::Choice)
-            {
-                CHECK(spec.get_int(vanilla_check) == spec.default_int);
-            }
-        }
-
-        const Game test_game{
-            .title = "Test Game",
-            .short_name = "TEST",
-            .serial = "SLUS-00001",
-            .region = "USA",
-            .boot_exe = "SLUS_000.01",
-            .config_name = "bof3",
-        };
-        const std::string help_all = HelpText(true, test_game);
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            CHECK(FindSetting(spec.id) == &spec);
-            CHECK(FindSettingByKey(spec.section, spec.key) == &spec);
-            if (!spec.cli_flag.empty())
-            {
-                CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
-                CHECK(help_all.find(spec.cli_flag) != std::string::npos);
-            }
-        }
-
-        const fs::path docs_path =
-            fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
-        std::ifstream docs_in(docs_path);
-        CHECK(docs_in.is_open());
-        const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
-                                    std::istreambuf_iterator<char>());
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            const std::string needle = std::string(spec.key) + " =";
-            CHECK(docs_text.find(needle) != std::string::npos);
-        }
-    }
+    CheckSettingsTableRoundTrip(folder);
+    CheckSettingsTableDocsAndCli();
     fs::remove_all(folder);
 }
 
@@ -1229,8 +1232,84 @@ void CheckTurboConfirmAndDefaults()
     CHECK(turbo.held_frames == 0U);
 }
 
-void CheckCheatsPlugin()
+std::size_t CurrentHeapUsedBytes()
 {
+#if defined(__GLIBC__)
+    return static_cast<std::size_t>(::mallinfo2().uordblks);
+#else
+    return 0U;
+#endif
+}
+
+void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exercise)
+{
+    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    const std::size_t before = CurrentHeapUsedBytes();
+    feature.Enable();
+    exercise();
+    const std::size_t on_reported = feature.HeapBytes();
+    const std::size_t on_heap = CurrentHeapUsedBytes();
+    CHECK(on_reported > 0U && feature.IsEnabled());
+    feature.Disable();
+    const std::size_t after = CurrentHeapUsedBytes();
+    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    CHECK(after <= before + 4096U);
+    std::printf("pay-for-use %.*s: off=%zu on_reported=%zu on_heap_delta=%td after_delta=%td\n",
+                static_cast<int>(feature.Name().size()), feature.Name().data(), feature.HeapBytes(),
+                on_reported,
+                static_cast<std::ptrdiff_t>(on_heap) - static_cast<std::ptrdiff_t>(before),
+                static_cast<std::ptrdiff_t>(after) - static_cast<std::ptrdiff_t>(before));
+}
+
+void CheckPayForUseHeap()
+{
+    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
+    std::vector<std::uint8_t> payload(65536U, 0x5AU);
+    CheckPayForUseFeature(rewind,
+                          [&]
+                          {
+                              for (std::uint64_t i = 0; i < 8U; ++i)
+                              {
+                                  payload[0] = static_cast<std::uint8_t>(i);
+                                  CHECK(rewind.Buffer()->Push(i * 15U, payload));
+                              }
+                          });
+
+    CCrashRecorderFeature crash_rec;
+    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CheckPayForUseFeature(crash_rec, [&] { crash_rec.Reporter()->RecordVBlank(1U, 0U); });
+
+    CHudFeature hud;
+    CheckPayForUseFeature(hud,
+                          [&]
+                          {
+                              hud.Metrics()->PushSample(
+                                  FrameSample{.total_ms = 16.6F, .sim_ms = 2.0F, .vblanks = 1U});
+                          });
+}
+
+void CheckVanillaFeatureRegistry()
+{
+    CCheats cheats;
+    CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
+    CFastForwardFeature ff;
+    CInputDisplayFeature input_disp;
+    CScreenshotFeature shot;
+    CFeatureRegistry reg;
+    for (IFeature* f : std::array<IFeature*, 5>{&cheats, &rewind, &ff, &input_disp, &shot})
+    {
+        reg.Register(*f);
+    }
+    CHECK(reg.Size() == 5U && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
+    reg.EnableAll(true);
+    CHECK(!cheats.IsEnabled() && !rewind.IsEnabled() && !ff.IsEnabled() && !input_disp.IsEnabled());
+    CHECK(shot.IsEnabled() && reg.TotalHeapBytes() == 0U);
+    reg.DisableAll();
+}
+
+void CheckFeatureRegistryAndCheats()
+{
+    CheckVanillaFeatureRegistry();
     static bool s_no_enc = false;
     static int s_restore_count = 0;
     static int s_zenny_count = 0;
@@ -1238,42 +1317,37 @@ void CheckCheatsPlugin()
     static int s_zenny = 0;
     static int s_drop = 0;
     s_no_enc = false;
-    s_restore_count = 0;
-    s_zenny_count = 0;
-    s_exp = 0;
-    s_zenny = 0;
-    s_drop = 0;
-
+    s_restore_count = s_zenny_count = s_exp = s_zenny = s_drop = 0;
     const GameCheats hooks{
         .set_no_encounters = [](bool on) { s_no_enc = on; },
         .restore_party_hp_ap = []() { ++s_restore_count; },
         .grant_max_zenny = []() { ++s_zenny_count; },
         .apply_multipliers =
-            [](int exp_m, int zen_m, int drop_m)
+            [](int e, int z, int d)
         {
-            s_exp = exp_m;
-            s_zenny = zen_m;
-            s_drop = drop_m;
+            s_exp = e;
+            s_zenny = z;
+            s_drop = d;
         },
     };
     CCheats cheats(&hooks);
-    CPluginRegistry reg;
+    CFeatureRegistry reg;
     reg.Register(cheats);
-    reg.AttachAll();
-    cheats.SetSettings(CheatSettings{
-        .no_random_encounters = true,
-        .exp_multiplier = 25,
-        .zenny_multiplier = 3,
-        .drop_rate_multiplier = 0,
-    });
+    cheats.Enable();
+    cheats.SetSettings(CheatSettings{.no_random_encounters = true,
+                                     .exp_multiplier = 25,
+                                     .zenny_multiplier = 3,
+                                     .drop_rate_multiplier = 0});
     cheats.RequestRestoreParty();
     cheats.RequestMaxZenny();
-    reg.BeforeFrameAll();
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 1, .vsync = 1U, .presented = true, .before_step = true});
     CHECK(s_no_enc && s_restore_count == 1 && s_zenny_count == 1);
     CHECK(s_exp == kMaxCheatMultiplier && s_zenny == 3 && s_drop == kMinCheatMultiplier);
-    reg.BeforeFrameAll();
+    reg.OnVBlankAll(
+        FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
     CHECK(s_restore_count == 1 && s_zenny_count == 1);
-    reg.DetachAll();
+    reg.DisableAll();
 }
 
 }
@@ -1296,7 +1370,8 @@ void TestOptions()
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckTurboConfirmAndDefaults();
-    CheckCheatsPlugin();
+    CheckFeatureRegistryAndCheats();
+    CheckPayForUseHeap();
 }
 
 int RunEngineTest()

@@ -4,6 +4,7 @@ set(_engine_sources
     cheats.cpp
     crash.cpp
     clock.cpp
+    features.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
@@ -17,7 +18,7 @@ set(_engine_headers
     worker.h
     cheats.h
     crash.h
-    plugin.h
+    features.h
     clock.h
     input.h
     keybindings.h

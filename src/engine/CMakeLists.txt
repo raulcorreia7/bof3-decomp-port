@@ -38,7 +38,11 @@ if(BOF3_HAS_SDL)
         machine.cpp
         observe.cpp
         overlay.cpp
+        overlay_boot.cpp
         overlay_hud.cpp
+        overlay_radial.cpp
+        overlay_saves.cpp
+        overlay_settings.cpp
         overlay_views.cpp
         run.cpp
         spu_log.cpp

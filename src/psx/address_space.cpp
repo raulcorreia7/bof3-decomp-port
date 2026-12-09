@@ -49,6 +49,7 @@ std::size_t s_bss_slab_count = 0U;
 
 std::array<ResidentRegion, kMaxResidentRegions> s_resident_regions{};
 std::size_t s_resident_region_count = 0U;
+bool s_gpu_tag_host_fallback = false;
 }
 
 void ClearBssSlabs() noexcept
@@ -199,7 +200,18 @@ std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
     {
         return static_cast<std::uint64_t>(guest);
     }
+    s_gpu_tag_host_fallback = true;
     return masked;
+}
+
+bool HasGpuTagHostFallback() noexcept
+{
+    return s_gpu_tag_host_fallback;
+}
+
+void ClearGpuTagHostFallback() noexcept
+{
+    s_gpu_tag_host_fallback = false;
 }
 
 void* DecodeGpuTagAddress(std::uint64_t addr) noexcept

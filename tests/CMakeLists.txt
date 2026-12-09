@@ -114,6 +114,20 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
 endif()
 
 if(BOF3_BUILD_GAME)
+    bof3_add_test(
+        machine_test
+        machine/machine_test.cpp
+        LIBS bof3_game bof3_code bof3_machine ${_engine_psx_link} SDL3::SDL3-static
+        LABEL medium
+    )
+    set_tests_properties(
+        machine_test
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            TIMEOUT 300
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+
     add_test(
         NAME determinism_test
         COMMAND

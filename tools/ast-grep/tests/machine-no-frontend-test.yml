@@ -1,0 +1,17 @@
+id: machine-no-frontend
+valid:
+  - '#include "psx/video.h"'
+  - '#include "machine/machine.h"'
+  - '#include "core/hash.h"'
+  - '#include <cstdint>'
+  - 'std::uint64_t ticks = 0;'
+invalid:
+  - '#include "engine/clock.h"'
+  - '#include "frontend/video_sdl3.h"'
+  - '#include "imgui.h"'
+  - '#include <imgui.h>'
+  - '#include <SDL3/SDL.h>'
+  - 'auto t = std::chrono::steady_clock::now();'
+  - 'auto t = std::chrono::system_clock::now();'
+  - 'std::chrono::steady_clock::time_point tp;'
+  - 'SDL_Delay(16);'

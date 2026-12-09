@@ -576,6 +576,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     std::unique_ptr<Machine> machine{new Machine(game, video)};
     machine->m_console.arenas.Reset();
     machine->m_video.HardReset();
+    psx::ClearGpuTagHostFallback();
     psx::InitSpu();
     psx::ResetAudioClock();
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
@@ -647,6 +648,12 @@ psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
     {
         return psx::SnapshotError::NotAtBoundary;
     }
+    if (psx::HasGpuTagHostFallback())
+    {
+        core::Log::Warn("state",
+                        "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
+        return psx::SnapshotError::InvalidPayload;
+    }
     psx::SnapshotWriter& sink = s_snap_scratch.writer;
     sink.Reset(m_vsync);
     const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(m_overlays.All().size()),
@@ -700,7 +707,6 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     {
         return err;
     }
-    // Phase 1: Validate every chunk before mutating any live state (atomic restore).
     const auto meta = reader.FindChunk(psx::kChunkMeta);
     const auto images = reader.FindChunk(psx::kChunkImages);
     const auto arenas = reader.FindChunk(psx::kChunkRam);
@@ -723,7 +729,6 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
             return psx::SnapshotError::InvalidPayload;
         }
     }
-
     if (res)
     {
         (void)RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data);
@@ -732,6 +737,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     (void)m_console.arenas.RestoreSnapshot(arenas->data);
     m_overlays.RestoreInstalledImages(records);
     RestoreHardwareChunks(reader, m_console, m_video);
+    psx::ClearGpuTagHostFallback();
     m_vsync = reader.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);
     if (m_on_images_changed != nullptr)

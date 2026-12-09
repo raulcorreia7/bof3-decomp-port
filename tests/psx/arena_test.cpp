@@ -268,6 +268,24 @@ void TestCAbiAndAddressSpace()
     SetActiveConsole(prev);
 }
 
+void TestGpuTagHostFallback()
+{
+#if !CORE_PTR32
+    auto console = std::make_unique<Console>();
+    Console* prev = SetActiveConsole(console.get());
+    ClearGpuTagHostFallback();
+    CHECK(!HasGpuTagHostFallback());
+    CHECK(EncodeGpuTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
+    CHECK(!HasGpuTagHostFallback());
+    const auto heap_word = std::make_unique<std::uint64_t>(0U);
+    (void)EncodeGpuTagAddress(heap_word.get());
+    CHECK(HasGpuTagHostFallback());
+    ClearGpuTagHostFallback();
+    CHECK(!HasGpuTagHostFallback());
+    SetActiveConsole(prev);
+#endif
+}
+
 } // namespace
 
 int RunArenaTest()
@@ -277,6 +295,7 @@ int RunArenaTest()
     TestExternalScratchpadBinding();
     TestExternalScratchpadSnapshotRoundTrip();
     TestCAbiAndAddressSpace();
+    TestGpuTagHostFallback();
     if (g_failures != 0)
     {
         std::fprintf(stderr, "arena_test: %d failure(s)\n", g_failures);

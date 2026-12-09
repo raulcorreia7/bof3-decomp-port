@@ -31,5 +31,7 @@ std::uint32_t GuestAddress(const void* host);
 std::uint32_t PackableGuestAddress(const void* host);
 std::uint64_t EncodeGpuTagAddress(const void* host) noexcept;
 void* DecodeGpuTagAddress(std::uint64_t addr) noexcept;
+[[nodiscard]] bool HasGpuTagHostFallback() noexcept;
+void ClearGpuTagHostFallback() noexcept;
 
 } // namespace psx

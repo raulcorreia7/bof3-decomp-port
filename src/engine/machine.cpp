@@ -216,6 +216,34 @@ ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
     return ResidentStateGuard{.build_id = build_hash, .reloc_version = kResidentRelocVersion};
 }
 
+void ZeroBindingInRegions(std::span<const StateRegion> regions,
+                          std::span<const std::size_t> region_offsets,
+                          const OverlayDataBinding& binding, std::vector<std::uint8_t>& out)
+{
+    const std::size_t bsize = binding.ResolvedSize();
+    if (binding.dest == nullptr || bsize == 0U)
+    {
+        return;
+    }
+    const auto dest_addr = reinterpret_cast<std::uintptr_t>(binding.dest);
+    for (std::size_t i = 0; i < regions.size(); ++i)
+    {
+        const StateRegion& region = regions[i];
+        if (region.ptr == nullptr || region.size == 0U)
+        {
+            continue;
+        }
+        const auto base = reinterpret_cast<std::uintptr_t>(region.ptr);
+        if (dest_addr >= base && dest_addr - base <= region.size &&
+            bsize <= region.size - (dest_addr - base))
+        {
+            const auto rel = static_cast<std::size_t>(dest_addr - base);
+            std::memset(out.data() + region_offsets[i] + rel, 0, bsize);
+            return;
+        }
+    }
+}
+
 void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
                                std::span<const std::size_t> region_offsets,
                                const OverlayRegistry& overlays, std::vector<std::uint8_t>& out)
@@ -228,28 +256,7 @@ void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
         }
         for (const OverlayDataBinding& binding : image->data_bindings)
         {
-            const std::size_t bsize = binding.ResolvedSize();
-            if (binding.dest == nullptr || bsize == 0U)
-            {
-                continue;
-            }
-            const auto dest_addr = reinterpret_cast<std::uintptr_t>(binding.dest);
-            for (std::size_t i = 0; i < regions.size(); ++i)
-            {
-                const StateRegion& region = regions[i];
-                if (region.ptr == nullptr || region.size == 0U)
-                {
-                    continue;
-                }
-                const auto base = reinterpret_cast<std::uintptr_t>(region.ptr);
-                if (dest_addr >= base && dest_addr - base <= region.size &&
-                    bsize <= region.size - (dest_addr - base))
-                {
-                    const std::size_t rel = static_cast<std::size_t>(dest_addr - base);
-                    std::memset(out.data() + region_offsets[i] + rel, 0, bsize);
-                    break;
-                }
-            }
+            ZeroBindingInRegions(regions, region_offsets, binding, out);
         }
     }
 }
@@ -372,6 +379,30 @@ bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
     return true;
 }
 
+void UnpackResidentPointerSpan(std::span<const StateRegion> regions,
+                               const StatePointerSpan& span) noexcept
+{
+    if (span.region_index >= regions.size())
+    {
+        return;
+    }
+    const StateRegion& region = regions[span.region_index];
+    if (region.ptr == nullptr)
+    {
+        return;
+    }
+    auto* const base = static_cast<std::uint8_t*>(region.ptr);
+    for (std::uint32_t k = 0; k < span.count; ++k)
+    {
+        const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
+                                (static_cast<std::size_t>(k) * span.stride);
+        if (rel + sizeof(std::uintptr_t) <= region.size)
+        {
+            UnpackResidentPointerSlot(base + rel);
+        }
+    }
+}
+
 bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
                               std::span<const StatePointerSpan> pointers,
                               std::span<const std::uint8_t> in) noexcept
@@ -391,25 +422,7 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
     }
     for (const StatePointerSpan& span : pointers)
     {
-        if (span.region_index >= regions.size())
-        {
-            continue;
-        }
-        const StateRegion& region = regions[span.region_index];
-        if (region.ptr == nullptr)
-        {
-            continue;
-        }
-        auto* const base = static_cast<std::uint8_t*>(region.ptr);
-        for (std::uint32_t k = 0; k < span.count; ++k)
-        {
-            const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
-                                    (static_cast<std::size_t>(k) * span.stride);
-            if (rel + sizeof(std::uintptr_t) <= region.size)
-            {
-                UnpackResidentPointerSlot(base + rel);
-            }
-        }
+        UnpackResidentPointerSpan(regions, span);
     }
     return true;
 }

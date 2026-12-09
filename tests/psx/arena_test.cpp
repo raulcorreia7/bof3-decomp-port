@@ -136,7 +136,25 @@ void TestExternalScratchpadBinding()
           ext_sp.data() + kArenaScratchpadBytes);
     CHECK(def.ExternalScratchpad().data() == ext_sp.data());
     CHECK(def.ExternalScratchpad().size() == kArenaScratchpadBytes + kArenaAlign);
+    BindDefaultArenas(nullptr, nullptr);
+    CHECK(def.ExternalScratchpad().empty());
+    SetActiveArenas(prev_active);
+}
 
+void TestExternalScratchpadSnapshotRoundTrip()
+{
+    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab{};
+    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp{};
+    BindDefaultArenas(ext_slab.data(), ext_sp.data());
+    MemoryArenas* prev_active = SetActiveArenas(nullptr);
+    MemoryArenas& def = *ActiveArenas();
+#if CORE_PTR32
+    constexpr std::size_t kDelta1 = 0U;
+    constexpr std::size_t kDelta2 = 0U;
+#else
+    constexpr std::size_t kDelta1 = 4U;
+    constexpr std::size_t kDelta2 = 8U;
+#endif
     std::array<std::uint8_t, 128> res_a{};
     std::array<std::uint8_t, 128> res_b{};
     ClearResidentRegions();
@@ -167,7 +185,6 @@ void TestExternalScratchpadBinding()
 
     ClearResidentRegions();
     BindDefaultArenas(nullptr, nullptr);
-    CHECK(def.ExternalScratchpad().empty());
     SetActiveArenas(prev_active);
 }
 
@@ -228,6 +245,7 @@ int main()
     psx::test::TestSixteenArenas();
     psx::test::TestScratchpadAndSnapshot();
     psx::test::TestExternalScratchpadBinding();
+    psx::test::TestExternalScratchpadSnapshotRoundTrip();
     psx::test::TestCAbiAndAddressSpace();
     if (psx::test::g_failures != 0)
     {

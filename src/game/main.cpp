@@ -15,9 +15,11 @@ extern "C"
     void Bof3CheatRestorePartyHpAp(void);
     void Bof3CheatGrantMaxZenny(void);
     void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult);
+    // NOLINTBEGIN(readability-identifier-naming)
     std::size_t Psx_SndSnapshotSize(void);
     int Psx_SndCaptureSnapshot(void* dst, std::size_t size);
     int Psx_SndRestoreSnapshot(const void* src, std::size_t size);
+    // NOLINTEND(readability-identifier-naming)
 }
 
 namespace

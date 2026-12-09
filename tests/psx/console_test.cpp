@@ -55,7 +55,13 @@ private:
     std::uint8_t m_tag = 0;
 };
 
-void OnTestCdCb(unsigned char, unsigned char*) {}
+void OnTestCdCb(unsigned char status, unsigned char* result)
+{
+    if (result != nullptr)
+    {
+        *result = status;
+    }
+}
 
 void TestIndependentCdDrives()
 {

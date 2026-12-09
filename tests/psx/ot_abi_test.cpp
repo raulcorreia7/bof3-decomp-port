@@ -1,4 +1,4 @@
-#include "psx/address_space.h"
+#include "psx/arena.h"
 #include "psx/console.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/psyq/libgte.h"

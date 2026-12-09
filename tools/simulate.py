@@ -2,8 +2,9 @@
 """Unified declarative TOML simulation runner (frontier, slice, soak, video, extreme sweeps).
 
 Expands tests/sim/suite.toml permutations, runs cases in parallel across cores with isolated
-XDG data/config directories and engine-level --mute-audio, and writes one result.json per case
-with an exact replay command. Also supports --case <id> --watch for live windowed playback with
+XDG data/config directories, --vanilla and engine-level --mute-audio, and writes one result.json
+per case with an exact replay command. Frames and shots count VBlanks; a shot may be an anchor
+such as image:NAME+N or display:K+N. Also supports --case <id> --watch for live windowed playback with
 rendering and audio enabled.
 """
 
@@ -63,7 +64,7 @@ class PngImage:
 
 @dataclass(frozen=True)
 class ShotMetrics:
-    frame: int
+    at: str
     path: str
     exists: bool
     valid_png: bool
@@ -77,8 +78,8 @@ class ShotMetrics:
 
 @dataclass(frozen=True)
 class SceneDiff:
-    from_frame: int
-    to_frame: int
+    from_at: str
+    to_at: str
     changed_ratio: float
     mean_abs_diff: float
     differ: bool
@@ -116,6 +117,7 @@ class SimCase:
     snapshot: str | None
     save_mcr: str | None
     until_image: str | None
+    non_vanilla: list[str]
     input_cfg: dict[str, Any]
     setup: dict[str, Any]
     expect: dict[str, Any]
@@ -225,6 +227,7 @@ def expand_suite_toml(path: Path) -> list[SimCase]:
                     snapshot=merged.get("snapshot"),
                     save_mcr=merged.get("save_mcr"),
                     until_image=merged.get("until_image"),
+                    non_vanilla=[str(flag) for flag in merged.get("non_vanilla", [])],
                     input_cfg=input_cfg,
                     setup=_build_setup_dict(merged),
                     expect=dict(merged.get("expect", {})),
@@ -389,15 +392,13 @@ def parse_png(path: Path) -> PngImage:
     return PngImage(width, height, bit_depth, color_type, 3, rgb)
 
 
-def analyze_shot(frame: int, path: Path) -> tuple[ShotMetrics, list[tuple[int, int, int]] | None]:
+def analyze_shot(at: str, path: Path) -> tuple[ShotMetrics, list[tuple[int, int, int]] | None]:
     if not path.is_file():
-        return ShotMetrics(
-            frame, str(path), False, False, 0, 0, 0.0, 0.0, False, "file missing"
-        ), None
+        return ShotMetrics(at, str(path), False, False, 0, 0, 0.0, 0.0, False, "file missing"), None
     try:
         img = parse_png(path)
     except (OSError, ValueError, zlib.error, struct.error) as exc:
-        return ShotMetrics(frame, str(path), True, False, 0, 0, 0.0, 0.0, False, str(exc)), None
+        return ShotMetrics(at, str(path), True, False, 0, 0, 0.0, 0.0, False, str(exc)), None
     cols = min(img.width, SAMPLE_GRID_SIDE)
     rows = min(img.height, SAMPLE_GRID_SIDE)
     pixels = img.pixels
@@ -416,7 +417,7 @@ def analyze_shot(frame: int, path: Path) -> tuple[ShotMetrics, list[tuple[int, i
     err = None if not_black else "frame appears solid black or uniform"
     return (
         ShotMetrics(
-            frame,
+            at,
             str(path),
             True,
             True,
@@ -432,7 +433,7 @@ def analyze_shot(frame: int, path: Path) -> tuple[ShotMetrics, list[tuple[int, i
 
 
 def compare_adjacent_shots(
-    frames: list[int], samples_by_frame: dict[int, list[tuple[int, int, int]] | None]
+    frames: list[str], samples_by_frame: dict[str, list[tuple[int, int, int]] | None]
 ) -> list[SceneDiff]:
     diffs: list[SceneDiff] = []
     for prev_f, next_f in zip(frames, frames[1:], strict=False):
@@ -537,6 +538,8 @@ def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
 
 
 def _append_mode_args(cmd: list[str], case: SimCase, *, watch: bool) -> None:
+    cmd.append("--vanilla")
+    cmd.extend(case.non_vanilla)
     if not watch:
         if case.headless:
             cmd.append("--headless")
@@ -567,7 +570,7 @@ def _append_input_args(cmd: list[str], case: SimCase, case_dir: Path) -> None:
     elif policy == "script":
         script_path = case_dir / "input_script.txt"
         steps = case.input_cfg.get("steps", [])
-        script_path.write_text("# clock: frames\n" + "\n".join(steps) + "\n", encoding="utf-8")
+        script_path.write_text("\n".join(steps) + "\n", encoding="utf-8")
         cmd.extend(["--input", str(script_path)])
     elif policy == "random":
         cmd.extend(["--seed", str(int(case.input_cfg.get("seed", 1)))])
@@ -603,7 +606,7 @@ def build_case_command(
     cmd.extend(["--out", str(out_dir), "--crash-dir", str(case_dir / "crashes")])
     shots = case.expect.get("shots")
     if shots:
-        cmd.extend(["--shot", ",".join(str(int(f)) for f in shots)])
+        cmd.extend(["--shot", ",".join(str(f) for f in shots)])
     audio_path: Path | None = None
     if case.expect.get("audio") and not watch:
         audio_path = case_dir / "audio.wav"
@@ -615,7 +618,7 @@ def _run_no_disc_case(case: SimCase, binary: Path, case_dir: Path) -> CaseResult
     empty = case_dir / "empty"
     empty.mkdir(parents=True, exist_ok=True)
     env = build_isolated_env(case_dir, watch=False)
-    cmd = [str(binary), "--mute-audio"]
+    cmd = [str(binary), "--vanilla", "--mute-audio"]
     t0 = time.monotonic()
     proc = subprocess.run(cmd, cwd=empty, env=env, capture_output=True, text=True, check=False)
     elapsed = round(time.monotonic() - t0, 3)
@@ -638,6 +641,8 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     out_dir = case_dir / "obs"
     cmd = [
         str(binary),
+        "--vanilla",
+        *case.non_vanilla,
         "--headless",
         "--mute-audio",
         "--frames",
@@ -711,10 +716,15 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     return CaseResult(case.case_id, case.suite, "PASS", 0, elapsed, str(case_dir), replay)
 
 
-def _ensure_reference_ppm(disc: Path, frame: int, ref_dir: Path) -> Path | None:
+def dump_file(pattern: str, at: str) -> Path:
+    return Path(pattern.replace("{}", at.replace("/", "_")))
+
+
+def _ensure_reference_ppm(disc: Path, at: str, ref_dir: Path) -> Path | None:
     if shutil.which("cargo") is None:
         return None
-    ref_ppm = ref_dir / f"title_{frame}.ppm"
+    pattern = str(ref_dir / "title_{}.ppm")
+    ref_ppm = dump_file(pattern, at)
     if ref_ppm.is_file():
         return ref_ppm
     ref_dir.mkdir(parents=True, exist_ok=True)
@@ -731,9 +741,7 @@ def _ensure_reference_ppm(disc: Path, frame: int, ref_dir: Path) -> Path | None:
         ],
         check=True,
     )
-    subprocess.run(
-        [str(ref_dir / "release/bof3-reference"), str(disc), str(frame), str(ref_ppm)], check=True
-    )
+    subprocess.run([str(ref_dir / "release/bof3-reference"), str(disc), at, pattern], check=True)
     return ref_ppm
 
 
@@ -752,9 +760,22 @@ def _run_vram_reference_case(case: SimCase, binary: Path, disc: Path, case_dir: 
                 error=f"{case.disc_env} unset",
             )
         disc = Path(env_disc)
-    frame = int(case.expect.get("reference_frame", case.frames))
-    ppm = case_dir / f"vram_{frame}.ppm"
-    cmd = [str(binary), "--disc", str(disc), "--mute-audio", "--dump-vram", str(frame), str(ppm)]
+    at = str(case.expect.get("reference_at", case.frames))
+    pattern = str(case_dir / "vram_{}.ppm")
+    ppm = dump_file(pattern, at)
+    cmd = [
+        str(binary),
+        "--disc",
+        str(disc),
+        "--vanilla",
+        *case.non_vanilla,
+        "--mute-audio",
+        "--frames",
+        str(case.frames),
+        "--dump-vram",
+        at,
+        pattern,
+    ]
     env = build_isolated_env(case_dir, watch=False)
     t0 = time.monotonic()
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False, timeout=180)
@@ -783,7 +804,7 @@ def _run_vram_reference_case(case: SimCase, binary: Path, disc: Path, case_dir: 
             replay,
             error="unserved call or memory fault",
         )
-    ref_ppm = _ensure_reference_ppm(disc, frame, REPO_ROOT / "build/reference")
+    ref_ppm = _ensure_reference_ppm(disc, at, REPO_ROOT / "build/reference")
     if ref_ppm is not None:
         for rect, minimum in (
             ("320,0,704,512", "1.0"),
@@ -852,6 +873,14 @@ def run_case(
         json.dumps(asdict(res), indent=2) + "\n", encoding="utf-8"
     )
     return res
+
+
+def shot_paths_from_report(report: Path) -> dict[str, Path]:
+    try:
+        shots = json.loads(report.read_text(encoding="utf-8"))["artifacts"]["shots"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    return {str(s["at"]): Path(s["path"]) for s in shots}
 
 
 def _run_standard_case(
@@ -925,12 +954,13 @@ def _run_standard_case(
     crash_bundle = str(bundles[0]) if bundles else None
 
     shots: list[ShotMetrics] = []
-    samples_by_frame: dict[int, list[tuple[int, int, int]] | None] = {}
-    shot_frames = [int(f) for f in case.expect.get("shots", [])]
-    for frame in shot_frames:
-        metrics, samples = analyze_shot(frame, case_dir / "obs" / f"shot-{frame}.png")
+    samples_by_frame: dict[str, list[tuple[int, int, int]] | None] = {}
+    shot_frames = [str(f) for f in case.expect.get("shots", [])]
+    shot_paths = shot_paths_from_report(case_dir / "obs" / "report.json")
+    for at in shot_frames:
+        metrics, samples = analyze_shot(at, shot_paths.get(at, case_dir / "obs" / f"shot-{at}"))
         shots.append(metrics)
-        samples_by_frame[frame] = samples
+        samples_by_frame[at] = samples
     diffs = (
         compare_adjacent_shots(shot_frames, samples_by_frame)
         if case.expect.get("shots_progress")
@@ -1048,7 +1078,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--soak-seeds", default=None, help="Override soak seeds as START..END (e.g. 1..32)"
     )
     p.add_argument(
-        "--soak-frames", type=int, default=6000, help="Frames per seed when --soak-seeds is used"
+        "--soak-frames",
+        type=int,
+        default=11558,
+        help="VBlanks per seed when --soak-seeds is used",
     )
     return p
 
@@ -1078,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
                 snapshot=None,
                 save_mcr=None,
                 until_image=None,
+                non_vanilla=[],
                 input_cfg={"policy": "random", "seed": s},
                 setup={},
                 expect={"no_fault": True, "no_sanitizer": True, "no_hang": True},

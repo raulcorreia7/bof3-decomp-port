@@ -30,7 +30,7 @@ class SimulateSuiteTest(unittest.TestCase):
         self.assertIn("slice-quiet-log", ids)
 
         title_budget = next(c for c in cases if c.case_id == "slice-title-budget")
-        self.assertEqual(title_budget.frames, 550)
+        self.assertEqual(title_budget.frames, 658)
         self.assertEqual(title_budget.until_image, "emi/etc/game/01")
 
         area_lead = [c for c in cases if c.case_id.startswith("extreme-area-lead__")]
@@ -57,6 +57,7 @@ class SimulateSuiteTest(unittest.TestCase):
                 watch=False,
                 snapshot_override=None,
             )
+            self.assertIn("--vanilla", cmd_headless)
             self.assertIn("--headless", cmd_headless)
             self.assertIn("--mute-audio", cmd_headless)
             self.assertIsNotNone(audio_path)
@@ -72,6 +73,21 @@ class SimulateSuiteTest(unittest.TestCase):
             self.assertNotIn("--headless", cmd_watch)
             self.assertNotIn("--mute-audio", cmd_watch)
             self.assertIsNone(watch_audio)
+
+    def test_dauna_route_states_its_non_vanilla_switch(self) -> None:
+        cases = simulate.expand_suite_toml(REPO_ROOT / "tests/sim/suite.toml")
+        case = next(c for c in cases if c.case_id == "frontier-dauna-exit")
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd, _ = simulate.build_case_command(
+                case,
+                Path("/bin/bof3"),
+                Path("/disc.cue"),
+                Path(tmp),
+                watch=False,
+                snapshot_override=None,
+            )
+        self.assertEqual(cmd[cmd.index("--vanilla") + 1], "--fast-cd-load")
+        self.assertIn("image:emi/boss/boss004/13+1700", cmd[cmd.index("--shot") + 1])
 
     def test_isolated_env_never_targets_home_xdg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

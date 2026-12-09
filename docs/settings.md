@@ -3,7 +3,9 @@
 `bof3.toml` holds every setting. Each key is optional, and the command line wins over the file. The
 file is in the user's config folder, or beside `bof3` when a `portable.txt` or a `bof3.toml` is
 there; `--config PATH` names another file. `bof3` rewrites it only for the window size and a disc
-folder you pick, and keeps the other keys.
+folder you pick, and keeps the other keys. `--vanilla` ignores the file and runs the console without
+the port's additions: no cheats, fast-forward, rewind, intro fade or suspend state, and memory cards
+kept in memory unless `BOF3_SAVE_DIR` names a folder. Switches given after it still apply.
 
 ```toml
 [disc]

@@ -22,9 +22,13 @@ The port is right when its hardware state matches the PS1 on every VBlank. When 
 bisect to the first diverging VBlank and fix the root cause in the layer that owns it:
 
 1. **Capture and compare digests.** Run `tools/reference/lockstep.py` across the scenario corpus
-   (`boot`, `logo`, `title`, `attract`). It runs `bof3 --headless --digest-log ...` against the
-   reference PS1 interpreter and compares five state domains (`ram`, `scratchpad`, `vram`,
-   `spu_ram`, `audio_pcm`) on every VBlank, reporting the exact first frame and domain that diverge.
+   (`boot`, `logo`, `title`, `attract`). `--mode self` runs
+   `bof3 --vanilla --headless --digest-log ...` twice and compares five state domains (`ram`,
+   `scratchpad`, `vram`, `spu_ram`, `audio_pcm`) on every VBlank. `--mode reference` aligns the port
+   and the reference PS1 interpreter on `display:2` (the first display enable after the logo movie,
+   which the port plays natively), compares `spu_ram` and `audio_pcm` from there, and compares VRAM
+   at checkpoints by pixel share; RAM layouts differ by design. Both report the first VBlank and
+   domain that diverge.
 1. **Reproduce with soak or input scripts.** `make soak DISC=GAME.cue` runs seeded random input
    headless and writes reports under `build/observe/soak` ([observe.md](observe.md)).
 1. **Fix in the right layer.**

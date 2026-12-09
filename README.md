@@ -160,11 +160,12 @@ Available CMake presets: `linux-x64` (default), `linux-x64-asan`, `windows-x64-m
 
 ### Lockstep parity verification
 
-`tools/reference/lockstep.py` compares headless native runs (`bof3 --headless --digest-log ...`)
-against the reference PS1 interpreter across five hardware state domains (`ram`, `scratchpad`,
-`vram`, `spu_ram`, and `audio_pcm`) on every VBlank and bisects the exact first frame that diverges.
-See [docs/observe.md](docs/observe.md) and [docs/porting.md](docs/porting.md) for headless capture
-and divergence workflows.
+`tools/reference/lockstep.py` compares headless `--vanilla` runs
+(`bof3 --headless --digest-log ...`) with each other across five hardware state domains (`ram`,
+`scratchpad`, `vram`, `spu_ram`, and `audio_pcm`) on every VBlank, or with the reference PS1
+interpreter after aligning both on the first display enable after the logo, and bisects the exact
+first VBlank that diverges. See [docs/observe.md](docs/observe.md) and
+[docs/porting.md](docs/porting.md) for headless capture and divergence workflows.
 
 ## Documentation
 

@@ -47,7 +47,6 @@ public:
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
     void OnImagesChanged(const machine::OverlayRegistry& registry);
-    void SetHangStack(std::span<const std::uintptr_t> stack);
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
 
@@ -84,7 +83,6 @@ private:
     std::vector<Shot> m_shots;
     std::filesystem::path m_log;
     std::string m_vram;
-    std::vector<std::uintptr_t> m_hang_stack;
     std::atomic<bool> m_finishing{false};
 };
 

@@ -618,11 +618,6 @@ private:
             step_pads.port1 = m_turbo_confirm.Apply(
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
-            m_app.features.OnInputAll(FeatureInputContext{
-                .port1 = &step_pads.port1,
-                .frame = m_app.frame,
-                .windowed = Windowed(m_app.options),
-            });
             m_app.features.OnVBlankAll(FeatureVBlankContext{
                 .frame = m_app.frame,
                 .vsync = static_cast<std::uint64_t>(m_app.vsyncs),

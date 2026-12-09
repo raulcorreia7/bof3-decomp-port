@@ -23,7 +23,7 @@ hold start for 7
 
 step "Name entry"
 wait image emi/etc/start/09 timeout 600
-wait vblanks 58
+wait vblanks 94
 hold cross for 10
 wait vblanks 65
 hold left for 7

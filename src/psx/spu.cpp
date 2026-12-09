@@ -169,7 +169,6 @@ constexpr std::uint32_t kReverbOutMask = kReverbOutSize - 1U;
 constexpr std::uint32_t kReverbDownDelay = 19U;
 constexpr std::uint32_t kReverbUpDelay = 10U;
 constexpr int kReverbUpTaps = 20;
-constexpr int kReverbUpShift = 14;
 constexpr std::uint32_t kNoiseTimerBase = 0x20000U;
 constexpr std::int32_t kMixGainUnityQ8 = 256;
 constexpr unsigned kMixGainShiftQ8 = 8U;
@@ -1042,15 +1041,16 @@ std::int32_t Spu::ReverbDownsample(int ch, std::uint32_t centre) const
     const std::uint32_t tap_parity = first_slot & 1U;
     const std::uint32_t start = first_slot >> 1U;
     const std::uint32_t center_slot = (centre & kReverbInMask) >> 1U;
-    std::int32_t acc = m_reverb.input_half[c_idx][tap_parity ^ 1U][center_slot];
+    std::int64_t acc =
+        static_cast<std::int64_t>(m_reverb.input_half[c_idx][tap_parity ^ 1U][center_slot])
+        << kFractionBits;
     const std::int16_t* samples = &m_reverb.input_half[c_idx][tap_parity][start];
     const std::int16_t* taps = kReverbFirTaps20.data();
     for (int i = 0; i < kReverbUpTaps; ++i)
     {
-        acc += (static_cast<std::int32_t>(taps[i]) * static_cast<std::int32_t>(samples[i])) >>
-               kFractionBits;
+        acc += static_cast<std::int64_t>(taps[i]) * static_cast<std::int64_t>(samples[i]);
     }
-    return core::Clamp16(acc >> 1);
+    return core::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
 }
 
 std::int32_t Spu::ReverbUpsample(int ch, bool on_output_frame) const
@@ -1064,13 +1064,12 @@ std::int32_t Spu::ReverbUpsample(int ch, bool on_output_frame) const
     const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
     const std::int16_t* samples = &m_reverb.output_ring[c_idx][start];
     const std::int16_t* taps = kReverbFirTaps20.data();
-    std::int32_t acc = 0;
+    std::int64_t acc = 0;
     for (int i = 0; i < kReverbUpTaps; ++i)
     {
-        acc += (static_cast<std::int32_t>(samples[i]) * static_cast<std::int32_t>(taps[i])) >>
-               kReverbUpShift;
+        acc += static_cast<std::int64_t>(samples[i]) * static_cast<std::int64_t>(taps[i]);
     }
-    return core::Clamp16(acc >> 1);
+    return core::Clamp16(static_cast<std::int32_t>(acc >> kFractionBits));
 }
 
 std::pair<std::int32_t, std::int32_t> Spu::ReverbTick(std::int32_t in_left, std::int32_t in_right)

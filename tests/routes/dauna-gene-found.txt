@@ -21,7 +21,7 @@ hold start for 9
 
 step "Name entry d-pad navigation"
 wait image emi/etc/start/09 timeout 600
-wait vblanks 59
+wait vblanks 95
 hold cross for 11
 wait vblanks 64
 hold left for 6

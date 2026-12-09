@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 
 namespace
 {
@@ -121,11 +122,12 @@ public:
 private:
     bool ReadOneFrame(FrameBuffer& frame)
     {
-        std::array<std::uint8_t, psx::kRawSectorSize> raw{};
+        std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
         while (m_next < m_end)
         {
             const std::uint32_t lba = m_next++;
-            if (!m_disc.ReadSector(lba, raw.data()))
+            const std::span<const std::uint8_t> raw = m_disc.SectorView(lba, scratch);
+            if (raw.empty())
             {
                 return false;
             }

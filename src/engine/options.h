@@ -6,7 +6,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace engine
@@ -30,6 +32,7 @@ struct Options
     int verbosity = 0;
     bool help = false;
     bool help_all = false;
+    bool version = false;
     bool doctor = false;
     bool load_only = false;
     bool list_missing = false;
@@ -70,6 +73,9 @@ struct Options
     std::filesystem::path save_snapshot;
     std::filesystem::path sim_setup;
     int hang_timeout = kDefaultHangTimeoutSec;
+    std::optional<bool> fullscreen_override;
+    std::vector<std::string> set_overrides;
+    std::string parse_error;
 };
 
 std::string HelpText(bool all, const Game& game);
@@ -136,6 +142,12 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
 
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
                          std::string_view section_toml);
+
+bool ApplySettingAssignment(Settings& settings, std::string_view assignment,
+                            std::string* error_out = nullptr);
+
+bool ApplyCliSettingOverrides(const Options& options, Settings& settings,
+                              std::string* error_out = nullptr);
 
 [[nodiscard]] std::filesystem::path ResolveConfigPath(const Options& options,
                                                       const std::filesystem::path& settings_dir,

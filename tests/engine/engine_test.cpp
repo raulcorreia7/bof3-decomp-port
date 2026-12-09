@@ -420,7 +420,7 @@ void CheckBasicOptions()
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
     CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
-    CHECK(Parse({"bof3", "--soak", "7"}).soak_seed == 7);
+    CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
     const Game test_game{
         .title = "Test Game",
@@ -464,7 +464,7 @@ void CheckObserveOptions()
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
-    CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
+    CHECK(Parse({"bof3", "--mute-audio=false"}).mute_audio == false);
     const Options sim = Parse({"bof3", "--load-snapshot", "a.bin", "--save-snapshot", "b.bin",
                                "--sim-setup", "case.toml"});
     CHECK(sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
@@ -472,10 +472,29 @@ void CheckObserveOptions()
     CHECK(!Parse({"bof3"}).fast_cd_load);
 }
 
+void CheckSwitchErrorsAndSaveFlags()
+{
+    CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
+    CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
+    CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
+    CHECK(Parse({"bof3", "--windowed"}).fullscreen_override == false);
+
+    const Options save_opt =
+        Parse({"bof3", "--save-export", "c.mcr", "out.toml", "--slot", "2", "--format", "json"});
+    CHECK(save_opt.save_cmd == "export" && save_opt.save_mcr == "c.mcr" &&
+          save_opt.save_io == "out.toml" && save_opt.save_slot == 2 &&
+          save_opt.save_format == "json");
+
+    const Options typo = Parse({"bof3", "--headles"});
+    CHECK(typo.parse_error.find("--headless") != std::string::npos);
+    CHECK(!Parse({"bof3", "--definitely-not-a-switch"}).parse_error.empty());
+}
+
 void CheckCommandLine()
 {
     CheckBasicOptions();
     CheckObserveOptions();
+    CheckSwitchErrorsAndSaveFlags();
 }
 
 void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base, Keybindings& kept)
@@ -755,6 +774,23 @@ void CheckSettingsFile()
     CheckSettingsTableRoundTrip(folder);
     CheckSettingsTableDocsAndCli();
     fs::remove_all(folder);
+}
+
+void CheckCliOverridesAndConfigPath()
+{
+    const fs::path folder = fs::temp_directory_path() / "bof3-cli-overrides";
+    const Options resolved_cfg = Parse({"bof3"});
+    CHECK(ResolveConfigPath(resolved_cfg, folder, "bof3") == (folder / "bof3.toml"));
+    Settings cli_applied;
+    const Options override_opt = Parse(
+        {"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set", "audio.volume=0.5"});
+    std::string override_err;
+    CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
+    constexpr int kCropAspectMode = 3;
+    constexpr float kHalfVolume = 0.5F;
+    CHECK(cli_applied.fullscreen && cli_applied.aspect_mode == kCropAspectMode &&
+          std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
+    CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
 }
 
 void CheckRewindScrub()
@@ -1500,6 +1536,7 @@ void TestOptions()
 {
     CheckCommandLine();
     CheckSettingsFile();
+    CheckCliOverridesAndConfigPath();
     CheckSearchOrder();
     CheckKeybindings();
     CheckStickAndTriggerRouting();

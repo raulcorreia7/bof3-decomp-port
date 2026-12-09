@@ -150,8 +150,8 @@ flags, and headless options; see also [observe.md](observe.md)).
 Save card CLI:
 
 ```sh
-bof3 save export <card.mcr> <out.toml> [--slot N] [--format toml|json]
-bof3 save import <card.mcr> <in.toml> [--slot N] [--format toml|json]
+bof3 --save-export <card.mcr> <out.toml> [--slot N] [--format toml|json]
+bof3 --save-import <card.mcr> <in.toml> [--slot N] [--format toml|json]
 ```
 
 ## First run

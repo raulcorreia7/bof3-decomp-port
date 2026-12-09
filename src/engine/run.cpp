@@ -16,6 +16,7 @@
 #include "core/log.h"
 #include "core/profile.h"
 #include "core/raii.h"
+#include "engine/build_info.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
 #include "engine/crash.h"
@@ -704,9 +705,15 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
+    std::string override_err;
+    const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
     ConfigureLogging(app, exe_dir, settings_dir);
+    if (!overrides_ok)
+    {
+        core::Log::Warn("settings", "{}", override_err);
+    }
     app.settings_file = WritableSettingsFile(app.options, game, settings_path,
-                                             exe_dir.empty() ? settings_dir : exe_dir);
+                                             settings_dir.empty() ? exe_dir : settings_dir);
 
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
@@ -930,6 +937,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     psx::SetHeadlessMode(!Windowed(app.options));
+    ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
                                   app.settings.mute_output);
     psx::SetWindowTitle(std::string(app.game->title).c_str());
@@ -1845,6 +1853,20 @@ int Run(int argc, char** argv, const Game& game)
     app->game = &game;
     app->executable = argc > 0 ? std::filesystem::path(argv[0]) : std::filesystem::path("bof3");
     app->options = ParseOptions(argc, argv);
+    if (!app->options.parse_error.empty())
+    {
+        const std::string msg = std::format("{}: {}\n", game.config_name, app->options.parse_error);
+        std::fputs(msg.c_str(), stderr);
+        return kUsageExitCode;
+    }
+    if (app->options.version)
+    {
+        const BuildInfo& build = GetBuildInfo();
+        const std::string ver =
+            std::format("{} ({} {})\n", game.config_name, build.git_commit, build.build_type);
+        std::fputs(ver.c_str(), stdout);
+        return 0;
+    }
     if (app->options.help || app->options.help_all)
     {
         std::fputs(HelpText(app->options.help_all, game).c_str(), stdout);

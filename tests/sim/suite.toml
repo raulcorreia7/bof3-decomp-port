@@ -48,10 +48,10 @@ expect = { shots_not_black = true }
 id = "frontier-load-empty-slot"
 suite = "frontier"
 tier = "quick"
-description = "Title menu Continue with a 1-save memory card renders the save/load slot screen without faulting on empty NULL slots"
+description = "Title menu Continue with a 1-save memory card renders the slot screen without faulting on empty NULL slots, then loads slot 1 through the save-image checksum into the field"
 route = "load-empty-slot"
 save_mcr = "tests/routes/one-slot-save.toml"
-frames = 3500
+frames = 4600
 expect = { shots_not_black = true }
 
 [[cases]]

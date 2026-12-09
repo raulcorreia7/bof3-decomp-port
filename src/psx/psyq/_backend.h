@@ -16,7 +16,6 @@
 #define PsxBackend_GteStsv Psyz_GteStsv
 #define PsxBackend_KernelDmaComplete Psyz_KernelDmaComplete
 #define PsxBackend_KernelPoll Psyz_KernelPoll
-#define PsxBackend_KernelPost Psyz_KernelPost
 #define PsxBackend_KernelRaise Psyz_KernelRaise
 #define PsxBackend_KernelVBlank Psyz_KernelVBlank
 #define PsxBackend_PadsGet Psyz_PadsGet
@@ -24,7 +23,6 @@
 #define PsxBackend_PadsSet Psyz_PadsSet
 #define PsxBackend_QuitRequested Psyz_QuitRequested
 #define PsxBackend_SetTitle Psyz_SetTitle
-#define PsxBackend_SetVSyncCb Psyz_SetVSyncCb
 #define PsxBackend_SpuBindExternalRegs Psyz_SpuBindExternalRegs
 #define PsxBackend_SpuMemRead Psyz_SpuMemRead
 #define PsxBackend_SpuMemWrite Psyz_SpuMemWrite

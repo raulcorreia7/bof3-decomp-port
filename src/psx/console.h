@@ -7,10 +7,6 @@
 #include "psx/spu.h"
 #include "psx/vsync.h"
 
-#include <cstdint>
-#include <span>
-#include <vector>
-
 namespace psx
 {
 
@@ -21,17 +17,6 @@ struct Console
     void Init();
     void SoftReset();
     void Shutdown();
-
-    [[nodiscard]] bool CaptureSpuSnapshot(std::vector<std::uint8_t>& out) const;
-    [[nodiscard]] bool RestoreSpuSnapshot(std::span<const std::uint8_t> in);
-    [[nodiscard]] bool CaptureCdSnapshot(std::vector<std::uint8_t>& out) const;
-    [[nodiscard]] bool RestoreCdSnapshot(std::span<const std::uint8_t> in);
-    [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const;
-    [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> in);
-    [[nodiscard]] bool CaptureMemCardSnapshot(std::vector<std::uint8_t>& out);
-    [[nodiscard]] bool RestoreMemCardSnapshot(std::span<const std::uint8_t> in);
-    [[nodiscard]] bool CaptureArenasSnapshot(std::vector<std::uint8_t>& out) const;
-    [[nodiscard]] bool RestoreArenasSnapshot(std::span<const std::uint8_t> in);
 
     Spu spu{};
     XaDecoder xa{};

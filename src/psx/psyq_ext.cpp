@@ -10,7 +10,6 @@
 #include <array>
 #include <cstdarg>
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <format>
 #include <span>
@@ -30,7 +29,6 @@ extern "C"
     void PsxBackend_GteRtv0(void);
     void PsxBackend_GteStsv(void* out);
     void PsxBackend_GteStlvnl(void* out);
-    std::intptr_t VSyncCallbacks(int ch, void (*f)());
     long GetVideoMode(void);
 }
 
@@ -96,16 +94,6 @@ void SetPadBuffer(int port, std::span<const char> buffer)
 {
     static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));
     PsxBackend_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
-}
-
-void SetVSyncHook(void (*callback)())
-{
-    PsxBackend_SetVSyncCb(callback);
-}
-
-void SetVSyncChannelCallback(int channel, void (*callback)())
-{
-    VSyncCallbacks(channel, callback);
 }
 
 }

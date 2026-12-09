@@ -1,0 +1,12 @@
+id: port-no-raw-sdk-constants
+language: cpp
+severity: error
+message: Use the named PsyQ (psx/psyq/kernel.h) or SDL3 (SDL3/SDL_hints.h) SDK constant instead of raw event/counter descriptor hex or raw SDL_VIDEO_DRIVER string literals.
+ignores:
+  - "src/psx/psyq/**"
+rule:
+  any:
+    - kind: number_literal
+      regex: '^0[xX]([fF]00000(0[1-9a-fA-F]|1[0-3])|[fF]1000000|[fF]200000[0-3]|[fF]400000[12])[uUlL]*$'
+    - kind: string_literal
+      regex: '^"SDL_VIDEO_DRIVER"$'

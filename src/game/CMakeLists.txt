@@ -36,7 +36,7 @@ if(BOF3_HAS_SDL)
     )
     target_link_libraries(
         bof3_game
-        PUBLIC bof3_machine bof3_game_save
+        PUBLIC bof3_machine
         PRIVATE bof3_warnings
     )
 endif()
@@ -230,11 +230,7 @@ add_library(
     "${_resident_bss_c}"
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
-    cheats.c
 )
-if(BOF3_SIM)
-    target_sources(bof3_native_glue PRIVATE "${PROJECT_SOURCE_DIR}/src/sim/save.c")
-endif()
 add_dependencies(bof3_native_glue bof3_game_gen)
 set_target_properties(
     bof3_native_glue
@@ -247,6 +243,33 @@ target_link_libraries(bof3_native_glue PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_glue PRIVATE $<$<COMPILE_LANGUAGE:C>:${_game_c_args}>)
 if(BOF3_OVERLAYS)
     target_compile_definitions(bof3_native_glue PRIVATE BOF3_HAS_OVERLAYS=1)
+endif()
+
+add_library(bof3_game_cheats OBJECT cheats.c)
+set_target_properties(
+    bof3_game_cheats
+    PROPERTIES
+        C_STANDARD 90
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS ON
+)
+target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
+target_compile_options(bof3_game_cheats PRIVATE $<$<COMPILE_LANGUAGE:C>:${_game_c_args}>)
+if(BOF3_OVERLAYS)
+    target_compile_definitions(bof3_game_cheats PRIVATE BOF3_HAS_OVERLAYS=1)
+endif()
+
+if(BOF3_SIM)
+    add_library(bof3_sim_glue OBJECT "${PROJECT_SOURCE_DIR}/src/sim/save.c")
+    set_target_properties(
+        bof3_sim_glue
+        PROPERTIES
+            C_STANDARD 90
+            C_STANDARD_REQUIRED ON
+            C_EXTENSIONS ON
+    )
+    target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_sim_glue PRIVATE $<$<COMPILE_LANGUAGE:C>:${_game_c_args}>)
 endif()
 
 set(_decomp_objs "")

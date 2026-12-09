@@ -1,0 +1,15 @@
+id: chocolate-no-engine
+language: cpp
+severity: error
+message: src/chocolate/ must never include enhancement-layer headers (engine, sim, ui2d, rewind/codec, save_codec, imgui, stb, toml++).
+files:
+  - "src/chocolate/**"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    any:
+      - kind: string_literal
+        regex: '^"(engine|sim)/|^"frontend/ui2d_sdl3\.h"|^"core/(codec|rewind)\.h"|^"game/save_codec\.h"|^"imgui'
+      - kind: system_lib_string
+        regex: '^<(imgui|stb_|toml\+\+/|lz4\.h)'

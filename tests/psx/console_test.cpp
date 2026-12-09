@@ -2,6 +2,7 @@
 #include "psx/console.h"
 #include "psx/disc.h"
 #include "psx/memcard.h"
+#include "psx/psyq/kernel.h"
 #include "psx/vsync.h"
 
 #include "../test_util.h"
@@ -164,7 +165,7 @@ void TestIndependentEventKernelsAndConsole()
     k1.VBlank();
     CHECK(g_vsync_cb_hits == 1);
 
-    const std::int32_t ev = k1.OpenEvent(0xF0000001U, 0x1000U, 0x2000, nullptr);
+    const std::int32_t ev = k1.OpenEvent(HwVBLANK, EvSpTRAP, EvMdNOINTR, nullptr);
     CHECK(ev != -1 && k1.EnableEvent(ev) == 1);
     std::vector<std::uint8_t> vs_snap;
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));

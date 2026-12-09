@@ -63,6 +63,8 @@ struct BootPromptState
     std::filesystem::path pending_path;
     const DiscCheck* check = nullptr;
     int focused_btn = 0;
+    bool editing_path = false;
+    std::string path_input;
     bool accepted = false;
     bool dismissed = false;
 };
@@ -181,6 +183,9 @@ enum class OverlayCommand : std::uint8_t
     ToggleFullscreen,
     TakeScreenshot,
     CycleMetricsHud,
+    ToggleNoEncounters,
+    RestoreParty,
+    GrantMaxZenny,
     PromptSoftReset,
     SoftReset,
     OpenConsole,
@@ -188,6 +193,17 @@ enum class OverlayCommand : std::uint8_t
     Count,
 };
 
+struct OverlayCommandInfo
+{
+    OverlayCommand id = OverlayCommand::Count;
+    std::string_view name;
+    std::string_view label;
+    bool vanilla_disabled = false;
+    bool radial_assignable = false;
+};
+
+[[nodiscard]] std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept;
+[[nodiscard]] const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept;
 [[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
 void DispatchCommand(OverlayCommand cmd);
 

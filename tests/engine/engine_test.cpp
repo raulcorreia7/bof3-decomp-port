@@ -1,4 +1,5 @@
 #include "psx/address_space.h"
+#include "psx/disc.h"
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
@@ -918,9 +919,9 @@ void CheckLog()
 
 void CheckDiscSentence()
 {
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
-    CHECK(!SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
+    CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
     const Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
@@ -1527,98 +1528,6 @@ void CheckFastStoryFeature()
     CHECK(s_true_calls == 1 && s_false_calls == 1);
 }
 
-void CheckAudioLowPassAndDevice()
-{
-    const float alpha = LowPassAlphaForRate(44100U);
-    CHECK(alpha > 0.1F && alpha < 0.9F);
-    std::array<float, 32> nyquist{};
-    for (std::size_t i = 0; i < nyquist.size(); i += 2U)
-    {
-        const float v = ((i / 2U) & 1U) == 0U ? 1.0F : -1.0F;
-        nyquist[i] = v;
-        nyquist[i + 1U] = v;
-    }
-    std::array<float, 2> state{0.0F, 0.0F};
-    ApplyAudioLowPassFloat(nyquist, alpha, state);
-    CHECK(std::abs(nyquist[30]) < 0.7F);
-
-    std::array<std::int16_t, 32> dc{};
-    dc.fill(10000);
-    state = {0.0F, 0.0F};
-    ApplyAudioLowPassS16(dc, alpha, state);
-    CHECK(dc[30] > 9900);
-
-    AudioOut audio;
-    audio.SetDeviceName("Nonexistent Test Speaker");
-    CHECK(audio.DeviceName() == "Nonexistent Test Speaker");
-    audio.SetLowPassEnabled(true);
-    CHECK(audio.IsLowPassEnabled());
-    audio.SetLowPassEnabled(false);
-    CHECK(!audio.IsLowPassEnabled());
-    (void)AudioOut::PlaybackDevices();
-}
-
-void CheckWidescreenFeature()
-{
-    CWidescreenFeature widescreen;
-    static int s_applied_aspect = -1;
-    static int s_applied_extra = -1;
-    widescreen.BindApply(
-        [](int aspect, int extra)
-        {
-            s_applied_aspect = aspect;
-            s_applied_extra = extra;
-        });
-    CFeatureRegistry ws_reg;
-    ws_reg.Register(widescreen);
-    CHECK(widescreen.VanillaDisabled() && !widescreen.IsEnabled() && widescreen.ExtraCols() == 0 &&
-          widescreen.HeapBytes() == 0U);
-    CHECK(CWidescreenFeature::ExtraColsForMode(0) == 0);
-    CHECK(CWidescreenFeature::ExtraColsForMode(1) == 32);
-    CHECK(CWidescreenFeature::ExtraColsForMode(2) == 54);
-    CHECK(CWidescreenFeature::ExtraColsForMode(3) == 120);
-
-    Settings s{};
-    s.widescreen_mode = 2;
-    ws_reg.OnSettingsAll(s, false);
-    CHECK(widescreen.IsEnabled() && widescreen.ExtraCols() == 54 && s_applied_extra == 54);
-    ws_reg.OnSettingsAll(s, true);
-    CHECK(!widescreen.IsEnabled() && widescreen.ExtraCols() == 0 && s_applied_extra == 0 &&
-          s_applied_aspect == 0);
-    ApplyVanillaSettings(s);
-    CHECK(s.widescreen_mode == 0);
-}
-
-void CheckPresentationAndAudioFilterFeatures()
-{
-    CVideoFiltersFeature video_filters;
-    CAudioFiltersFeature audio_filters;
-    CFeatureRegistry reg;
-    reg.Register(video_filters);
-    reg.Register(audio_filters);
-    CHECK(video_filters.VanillaDisabled() && !video_filters.IsEnabled());
-    CHECK(audio_filters.VanillaDisabled() && !audio_filters.IsEnabled());
-    CHECK(video_filters.HeapBytes() == 0U && audio_filters.HeapBytes() == 0U);
-
-    Settings s{};
-    s.tex_3d_filter = 2;
-    s.present_shader = 3;
-    s.post_filter = 3;
-    s.audio_low_pass = true;
-    reg.OnSettingsAll(s, false);
-    CHECK(video_filters.IsEnabled() && video_filters.TextureFilter() == 2 &&
-          video_filters.OutputFilter() == 3 && video_filters.PostFilter() == 3);
-    CHECK(audio_filters.IsEnabled() && audio_filters.LowPass());
-
-    reg.OnSettingsAll(s, true);
-    CHECK(!video_filters.IsEnabled() && video_filters.TextureFilter() == 0 &&
-          video_filters.OutputFilter() == 0 && video_filters.PostFilter() == 0);
-    CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
-
-    CheckWidescreenFeature();
-    CheckAudioLowPassAndDevice();
-}
-
 void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
 {
     constexpr std::int64_t kSec = 1'000'000'000;
@@ -1737,6 +1646,130 @@ void CheckDigestLogAndFnv()
                   "cbf29ce484222325\n");
 }
 
+void CheckAudioLowPassAndDevice()
+{
+    const float alpha = LowPassAlphaForRate(44100U);
+    CHECK(alpha > 0.1F && alpha < 0.9F);
+    std::array<float, 32> nyquist{};
+    for (std::size_t i = 0; i < nyquist.size(); i += 2U)
+    {
+        const float v = ((i / 2U) & 1U) == 0U ? 1.0F : -1.0F;
+        nyquist[i] = v;
+        nyquist[i + 1U] = v;
+    }
+    std::array<float, 2> state{0.0F, 0.0F};
+    ApplyAudioLowPassFloat(nyquist, alpha, state);
+    CHECK(std::abs(nyquist[30]) < 0.7F);
+
+    std::array<std::int16_t, 32> dc{};
+    dc.fill(10000);
+    state = {0.0F, 0.0F};
+    ApplyAudioLowPassS16(dc, alpha, state);
+    CHECK(dc[30] > 9900);
+
+    AudioOut audio;
+    audio.SetDeviceName("Nonexistent Test Speaker");
+    CHECK(audio.DeviceName() == "Nonexistent Test Speaker");
+    audio.SetLowPassEnabled(true);
+    CHECK(audio.IsLowPassEnabled());
+    audio.SetLowPassEnabled(false);
+    CHECK(!audio.IsLowPassEnabled());
+    (void)AudioOut::PlaybackDevices();
+}
+
+void CheckWidescreenFeature()
+{
+    CWidescreenFeature widescreen;
+    static int s_applied_aspect = -1;
+    static int s_applied_extra = -1;
+    widescreen.BindApply(
+        [](int aspect, int extra)
+        {
+            s_applied_aspect = aspect;
+            s_applied_extra = extra;
+        });
+    CFeatureRegistry ws_reg;
+    ws_reg.Register(widescreen);
+    CHECK(widescreen.VanillaDisabled() && !widescreen.IsEnabled() && widescreen.ExtraCols() == 0 &&
+          widescreen.HeapBytes() == 0U);
+    CHECK(CWidescreenFeature::ExtraColsForMode(0) == 0);
+    CHECK(CWidescreenFeature::ExtraColsForMode(1) == 32);
+    CHECK(CWidescreenFeature::ExtraColsForMode(2) == 54);
+    CHECK(CWidescreenFeature::ExtraColsForMode(3) == 120);
+
+    Settings s{};
+    s.widescreen_mode = 2;
+    ws_reg.OnSettingsAll(s, false);
+    CHECK(widescreen.IsEnabled() && widescreen.ExtraCols() == 54 && s_applied_extra == 54);
+    ws_reg.OnSettingsAll(s, true);
+    CHECK(!widescreen.IsEnabled() && widescreen.ExtraCols() == 0 && s_applied_extra == 0 &&
+          s_applied_aspect == 0);
+    ApplyVanillaSettings(s);
+    CHECK(s.widescreen_mode == 0);
+}
+
+void CheckPresentationAndAudioFilterFeatures()
+{
+    CVideoFiltersFeature video_filters;
+    CAudioFiltersFeature audio_filters;
+    CFeatureRegistry reg;
+    reg.Register(video_filters);
+    reg.Register(audio_filters);
+    CHECK(video_filters.VanillaDisabled() && !video_filters.IsEnabled());
+    CHECK(audio_filters.VanillaDisabled() && !audio_filters.IsEnabled());
+    CHECK(video_filters.HeapBytes() == 0U && audio_filters.HeapBytes() == 0U);
+
+    Settings s{};
+    s.tex_3d_filter = 2;
+    s.present_shader = 3;
+    s.post_filter = 3;
+    s.audio_low_pass = true;
+    reg.OnSettingsAll(s, false);
+    CHECK(video_filters.IsEnabled() && video_filters.TextureFilter() == 2 &&
+          video_filters.OutputFilter() == 3 && video_filters.PostFilter() == 3);
+    CHECK(audio_filters.IsEnabled() && audio_filters.LowPass());
+
+    reg.OnSettingsAll(s, true);
+    CHECK(!video_filters.IsEnabled() && video_filters.TextureFilter() == 0 &&
+          video_filters.OutputFilter() == 0 && video_filters.PostFilter() == 0);
+    CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
+
+    CheckWidescreenFeature();
+    CheckAudioLowPassAndDevice();
+}
+
+}
+
+void CheckDynamicChoicesAndPersistence()
+{
+    const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
+    CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
+    if (dev_spec != nullptr)
+    {
+        RegisterDynamicChoices("audio.device", []() -> std::vector<DynamicChoice>
+                               { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
+        const auto resolved = ResolveDynamicChoices(*dev_spec);
+        CHECK(resolved.size() == 2U);
+        CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
+        RegisterDynamicChoices("audio.device", nullptr);
+        CHECK(ResolveDynamicChoices(*dev_spec).empty());
+    }
+
+    const fs::path dir = fs::temp_directory_path() / "bof3-dyn-persist-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path cfg_path = dir / "bof3.toml";
+    Settings out;
+    out.memcard_slot1 = "custom1.mcr";
+    out.memcard_slot2 = "custom2.mcr";
+    out.radial_slots = {"no_encounters", "heal_party", "max_zenny", "save", "load", "menu"};
+    CHECK(SaveSettings(cfg_path, out));
+
+    const Settings loaded = ReadSettings(cfg_path);
+    CHECK(loaded.memcard_slot1 == "custom1.mcr");
+    CHECK(loaded.memcard_slot2 == "custom2.mcr");
+    CHECK(loaded.radial_slots == out.radial_slots);
+    fs::remove_all(dir);
 }
 
 void TestOptions()
@@ -1767,6 +1800,7 @@ void TestOptions()
     CheckPresentationAndAudioFilterFeatures();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
+    CheckDynamicChoicesAndPersistence();
 }
 
 int RunEngineTest()

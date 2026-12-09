@@ -114,7 +114,7 @@ void PrintDiscStatus(const Options& options, const Settings& settings,
     }
     const auto sys = disc->ReadFile("SYSTEM.CNF");
     const auto serial =
-        sys ? SerialInSystemCnf({reinterpret_cast<const char*>(sys->data()), sys->size()})
+        sys ? psx::SerialInSystemCnf({reinterpret_cast<const char*>(sys->data()), sys->size()})
             : std::nullopt;
     const bool ok = (serial == game.serial) && disc->Find(game.boot_exe).has_value();
     std::printf("Disc:          %s [%s, serial %s]\n", disc->Describe().c_str(),

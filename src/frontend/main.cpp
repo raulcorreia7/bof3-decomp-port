@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "game/save_codec.h"
 #include "psx/audio.h"
 
 #include "engine/cheats.h"
@@ -59,6 +60,7 @@ int main(int argc, char** argv)
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndRestoreSnapshot);
     engine::Game game = bof3::GameDescriptor();
+    game.save_codec = &bof3::Bof3SaveSlotCodec();
     engine::SetSaveSlotCodec(game.save_codec);
 #ifdef BOF3_WITH_SIM
     game.sim_setup = sim::Bof3SimSetup();

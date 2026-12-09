@@ -140,9 +140,10 @@ inline constexpr std::array<HintSpec, 4> kSaveGridHints = {{
     {"Move", {NavKey::Left, NavKey::Right}},
     {"Action", {NavKey::TabPrev, NavKey::TabNext}},
 }};
-inline constexpr std::array<HintSpec, 3> kPickerHints = {{
-    {"Browse disc", {NavKey::Confirm, NavKey::Count}},
-    {"Browse folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
+inline constexpr std::array<HintSpec, 4> kPickerHints = {{
+    {"Move", {NavKey::Left, NavKey::Right}},
+    {"Select", {NavKey::Confirm, NavKey::Count}},
+    {"Folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
     {"Exit", {NavKey::Back, NavKey::Count}},
 }};
 inline constexpr std::array<HintSpec, 2> kFatalHints = {{

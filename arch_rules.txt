@@ -18,6 +18,7 @@ layer sim         = src/sim/
 layer game        = src/game/
 layer frontend    = src/frontend/
 layer engine      = src/engine/
+layer chocolate   = src/chocolate/
 layer third_party = third_party/
 
 # platform is the OS boundary: no dependencies on any other layer or third_party
@@ -80,11 +81,12 @@ deny path ^src/game/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)
 
 # GPU/host in frontend must not depend on engine, game, sim, or machine
 deny path ^src/frontend/gpu_sdl3 -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|pad_bits|snapshot|spu|vsync)
-deny path ^src/frontend/(host|gpu_sdl3|video_sdl3|ui2d_sdl3) -> ^src/(engine|game|sim|machine)/
+deny path ^src/frontend/(audio_out|digest_log|host|gpu_sdl3|video_sdl3|ui2d_sdl3) -> ^src/(engine|game|sim|machine)/
 
 # engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)
 deny engine -> game
 deny engine -> sim
+deny engine -> chocolate
 deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
 deny path ^src/engine/ -> ^src/frontend/shaders/
 deny path ^src/engine/ -> ^third_party/psyz/
@@ -93,3 +95,19 @@ deny path ^src/engine/ -> ^third_party/psyz/
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/frontend/ui2d_sdl3\.h$
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/machine/machine\.h$
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/psx/(audio|cd|disc|pad_bits|snapshot|vsync)\.h$
+
+# chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, or third_party
+deny chocolate -> engine
+deny chocolate -> sim
+deny chocolate -> third_party
+deny path ^src/chocolate/ -> ^src/frontend/ui2d_sdl3\.h$
+deny path ^src/chocolate/ -> ^src/core/(codec|rewind)\.h$
+deny path ^src/chocolate/ -> ^src/game/save_codec\.h$
+deny platform -> chocolate
+deny core -> chocolate
+deny psyq -> chocolate
+deny psx -> chocolate
+deny machine -> chocolate
+deny sim -> chocolate
+deny game -> chocolate
+deny frontend -> chocolate

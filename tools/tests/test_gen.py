@@ -266,6 +266,98 @@ class TestDataOnlyGen(unittest.TestCase):
             self.assertEqual(gen._sub_alias_offset("g_RawBytes", 12, syms.ptr_arrays), 12)
             self.assertEqual(gen._sub_alias_offset("g_BundleOpcodes", 0, syms.ptr_arrays), 0)
 
+    def test_single_symbol_data_subsegment_emits_sub_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            decomp = root / "decomp"
+            out = root / "gen"
+            (decomp / "exports").mkdir(parents=True)
+            (decomp / "include").mkdir()
+            (decomp / "src/res").mkdir(parents=True)
+            (decomp / "src/ov").mkdir(parents=True)
+            (decomp / "src/res/main.c").write_text("void Main_Run(void) { Ov_Build(); }\n")
+            (decomp / "src/ov/save_card.c").write_text(
+                "extern u8 D_801EFE68[];\n"
+                "extern u8 D_801EFE94[];\n"
+                "void Ov_Build(void) { (void)D_801EFE68[0]; (void)D_801EFE94[0]; }\n"
+            )
+            (decomp / "src/ov/overlay_data.c").write_text("u8 asset_save_icons[576] = {0};\n")
+            manifest = {
+                "schema": gen.SCHEMA_V1,
+                "sdk_names": [],
+                "grown_struct_layouts": {},
+                "aliases": {},
+                "addr_data_symbols": [],
+                "code_trampolines": [[0x801EEC30, "Ov_Build"]],
+                "images": [
+                    {
+                        "id": "exe/slus_004_22",
+                        "disc_id": "SLUS_004.22",
+                        "load": 0x80010000,
+                        "code": [0x80010000, 0x80010100],
+                        "funcs": [[0x80010000, 16, "Main_Run"]],
+                        "data": [],
+                        "imports": [],
+                        "units": [
+                            {"key": "src/res/main.c", "file": "src/res/main.c", "includes": ["src"]}
+                        ],
+                    },
+                    {
+                        "id": "emi/etc/start/09",
+                        "disc_id": "BIN/ETC/START.EMI#9",
+                        "load": 0x801EEC00,
+                        "code": [0x801EEC00, 0x801F0094],
+                        "funcs": [[0x801EEC30, 16, "Ov_Build"]],
+                        "data": [],
+                        "imports": [],
+                        "subsegments": [
+                            [0x801EEC30, 0x801EFE54, "c", "save_card"],
+                            [0x801EFE54, 0x801F0094, ".data", "overlay_data"],
+                        ],
+                        "units": [
+                            {
+                                "key": "src/ov/overlay_data.c",
+                                "file": "src/ov/overlay_data.c",
+                                "includes": ["src"],
+                            },
+                            {
+                                "key": "src/ov/save_card.c",
+                                "file": "src/ov/save_card.c",
+                                "includes": ["src"],
+                            },
+                        ],
+                    },
+                ],
+            }
+            (decomp / "exports/port_manifest.json").write_text(json.dumps(manifest))
+
+            rc = gen.main(
+                [
+                    "image",
+                    "units",
+                    "--decomp",
+                    str(decomp),
+                    "--image",
+                    "exe/slus_004_22",
+                    "--gen",
+                    str(out),
+                    "--overlays",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            ov_tu = (out / "overlays/ov_etc_start_09.c").read_text()
+            self.assertIn("#define D_801EFE68 ov_etc_start_09__D_801EFE68", ov_tu)
+            self.assertIn("#define D_801EFE94 ov_etc_start_09__D_801EFE94", ov_tu)
+            split_data = (out / "overlays/ov_etc_start_09__overlay_data.c").read_text()
+            self.assertIn(
+                ".set ov_etc_start_09__D_801EFE68, ov_etc_start_09__asset_save_icons + 0x14",
+                split_data,
+            )
+            self.assertIn(
+                ".set ov_etc_start_09__D_801EFE94, ov_etc_start_09__asset_save_icons + 0x40",
+                split_data,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

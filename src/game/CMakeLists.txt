@@ -50,7 +50,6 @@ set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 
 set(_native_game_opts
     -fwrapv
-    -fno-strict-aliasing
 )
 
 set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)

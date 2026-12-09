@@ -4,6 +4,7 @@
 #include "engine/keybindings.h"
 #include "machine/game.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -102,7 +103,6 @@ struct Settings
     int tex_3d_filter = 0;
     int dither_mode = 0;
     bool color_24bit = false;
-    int post_shader = 0;
     int post_filter = 0;
     bool flash_reduction = false;
     int vsync_mode = 0;
@@ -140,6 +140,11 @@ struct Settings
     bool fast_story = false;
     bool intro_fade = true;
     bool developer_mode = false;
+    std::string memcard_slot1 = "card1.mcr";
+    std::string memcard_slot2 = "card2.mcr";
+    std::array<std::string, 6> radial_slots = {
+        "save", "load", "rewind", "fast_forward", "fast_story", "menu",
+    };
     CheatSettings cheats{};
 };
 

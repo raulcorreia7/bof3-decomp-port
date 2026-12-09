@@ -5,6 +5,7 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "engine/settings_table.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
@@ -785,6 +786,212 @@ bool HasRowLabel(const ui::Tab& tab, std::string_view label)
     return std::ranges::any_of(tab.rows, [label](const ui::Row& r) { return r.label == label; });
 }
 
+int FindRowIndex(const ui::Tab& tab, std::string_view label)
+{
+    for (std::size_t i = 0; i < tab.rows.size(); ++i)
+    {
+        if (tab.rows[i].label == label)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void FocusRowByPad(const ui::Canvas& canvas, OverlayState& ov, int tab_idx, std::string_view label)
+{
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    const int target = FindRowIndex(model[static_cast<std::size_t>(tab_idx)], label);
+    CHECK_MSG(target >= 0, "missing row " + std::string(label));
+    if (target < 0)
+    {
+        return;
+    }
+    ov.menu.tab = tab_idx;
+    ov.menu.in_tabs = false;
+    ov.menu.sub_view = ui::SubViewKind::None;
+    int guard = 0;
+    while (ov.menu.focus[static_cast<std::size_t>(tab_idx)] != target && guard < 40)
+    {
+        const ui::NavMask dir = ov.menu.focus[static_cast<std::size_t>(tab_idx)] < target ? kD : kU;
+        StepMenuPad(canvas, ov, dir);
+        ++guard;
+    }
+    CHECK_MSG(ov.menu.focus[static_cast<std::size_t>(tab_idx)] == target,
+              "failed to focus row " + std::string(label));
+}
+
+void FocusSubRowByPad(const ui::Canvas& canvas, OverlayState& ov, std::string_view prefix)
+{
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    int target = -1;
+    for (std::size_t i = 0; i < model.sub_rows.size(); ++i)
+    {
+        if (model.sub_rows[i].label.starts_with(prefix))
+        {
+            target = static_cast<int>(i);
+            break;
+        }
+    }
+    CHECK_MSG(target >= 0, "missing sub row " + std::string(prefix));
+    if (target < 0)
+    {
+        return;
+    }
+    int guard = 0;
+    while (ov.menu.sub_focus != target && guard < 40)
+    {
+        StepMenuPad(canvas, ov, ov.menu.sub_focus < target ? kD : kU);
+        ++guard;
+    }
+    CHECK_MSG(ov.menu.sub_focus == target, "failed to focus sub row " + std::string(prefix));
+}
+
+std::vector<DynamicChoice> MockAudioDevices()
+{
+    return {
+        {"", "Default"},
+        {"Headphones", "Headphones"},
+        {"Speakers", "Speakers"},
+    };
+}
+
+void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
+{
+    ov.menu.advanced_open[1] = true;
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(HasRowLabel(model[1], "Aspect Ratio"));
+    CHECK(HasRowLabel(model[1], "Widescreen"));
+    CHECK(HasRowLabel(model[1], "Output Filter"));
+    CHECK(HasRowLabel(model[1], "Texture Filter"));
+    CHECK(HasRowLabel(model[1], "Post Filter"));
+    ov.menu.advanced_open[1] = false;
+
+    RegisterDynamicChoices("audio.device", &MockAudioDevices);
+    ov.menu.advanced_open[2] = true;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(HasRowLabel(model[2], "Output Device"));
+    CHECK(HasRowLabel(model[2], "Low-Pass Filter"));
+    FocusRowByPad(canvas, ov, 2, "Output Device");
+    StepMenuPad(canvas, ov, kR);
+    CHECK(settings.audio_device == "Headphones");
+    settings.audio_device = "Old USB DAC";
+    overlay_detail::BuildMenuModel(ov, model);
+    const int dev_idx = FindRowIndex(model[2], "Output Device");
+    CHECK(dev_idx >= 0 && model[2].rows[static_cast<std::size_t>(dev_idx)].options.size() == 4U);
+    StepMenuPad(canvas, ov, kL);
+    CHECK(settings.audio_device == "Speakers");
+    ov.menu.advanced_open[2] = false;
+}
+
+void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
+{
+    const std::filesystem::path mc_dir =
+        std::filesystem::temp_directory_path() / "bof3-ui-memcards-pad-test";
+    std::filesystem::remove_all(mc_dir);
+    std::filesystem::create_directories(mc_dir);
+    ov.cfg.save_dir = mc_dir;
+    ov.menu.advanced_open[0] = true;
+    FocusRowByPad(canvas, ov, 0, "Memory Cards");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::MemoryCards);
+
+    FocusSubRowByPad(canvas, ov, "Create New Card");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(std::filesystem::exists(mc_dir / "card3.mcr"));
+
+    FocusSubRowByPad(canvas, ov, "Slot 1 Card");
+    StepMenuPad(canvas, ov, kR);
+    CHECK(settings.memcard_slot1 == "card2.mcr");
+
+    FocusSubRowByPad(canvas, ov, "Copy Slot 1");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.dialog);
+    StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(!ov.menu.dialog);
+    CHECK(std::filesystem::exists(mc_dir / "card2_copy1.mcr"));
+
+    FocusSubRowByPad(canvas, ov, "Delete card2_copy1.mcr");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.dialog);
+    StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(!ov.menu.dialog);
+    CHECK(!std::filesystem::exists(mc_dir / "card2_copy1.mcr"));
+
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+    ov.menu.advanced_open[0] = false;
+    ov.cfg.save_dir.clear();
+    std::filesystem::remove_all(mc_dir);
+}
+
+void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
+{
+    ov.menu.advanced_open[3] = true;
+    FocusRowByPad(canvas, ov, 3, "Radial Menu Slots");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::RadialSlots);
+    const std::string slot0_before = settings.radial_slots[0];
+    while (settings.radial_slots[0] != "no_encounters")
+    {
+        const std::string prev = settings.radial_slots[0];
+        StepMenuPad(canvas, ov, kR);
+        if (settings.radial_slots[0] == prev)
+        {
+            break;
+        }
+    }
+    CHECK(settings.radial_slots[0] == "no_encounters");
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+    ov.menu.advanced_open[3] = false;
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(ov.mode == OverlayMode::Hidden);
+
+    RouterOutput r{};
+    r.radial_held = true;
+    for (int i = 0; i < 5; ++i)
+    {
+        overlay_detail::UpdateRadial(r);
+    }
+    CHECK(ov.mode == OverlayMode::Radial);
+    ov.radial.hovered = 0;
+    r.radial_held = false;
+    overlay_detail::UpdateRadial(r);
+    CHECK(settings.cheats.no_random_encounters);
+
+    ui::ExecuteConsoleCommand(ov.console, "no_encounters", ov);
+    CHECK(!settings.cheats.no_random_encounters);
+
+    for (const std::string_view name :
+         {"cycle_exp_multiplier", "cycle_zenny_multiplier", "cycle_drop_rate_multiplier"})
+    {
+        const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(name);
+        CHECK(info != nullptr && info->radial_assignable && info->vanilla_disabled);
+    }
+    ui::ExecuteConsoleCommand(ov.console, "cycle_exp_multiplier", ov);
+    ui::ExecuteConsoleCommand(ov.console, "cycle_zenny_multiplier", ov);
+    ui::ExecuteConsoleCommand(ov.console, "cycle_drop_rate_multiplier", ov);
+    CHECK(settings.cheats.exp_multiplier == 2 && settings.cheats.zenny_multiplier == 2 &&
+          settings.cheats.drop_rate_multiplier == 2);
+    settings.cheats.exp_multiplier = 1;
+    settings.cheats.zenny_multiplier = 1;
+    settings.cheats.drop_rate_multiplier = 1;
+    settings.radial_slots[0] = slot0_before;
+}
+
+void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
+{
+    CheckDisplayAndAudioDevicePad(canvas, ov, settings);
+    CheckMemoryCardsPad(canvas, ov, settings);
+    CheckRadialSlotsPad(canvas, ov, settings);
+}
+
 void TestPadOnlySimulation()
 {
     Gui native;
@@ -824,8 +1031,7 @@ void TestPadOnlySimulation()
                   "tab " + std::to_string(t) + " basic row budget");
     }
     CheckMenuPadChanges(canvas, ov, settings);
-    StepMenuPad(canvas, ov, kBack);
-    CHECK(ov.mode == OverlayMode::Hidden);
+    CheckNewViewsPad(canvas, ov, settings);
     CheckRadialAndVanillaPad(ov, settings);
     native.End();
 
@@ -897,21 +1103,26 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
                                   const theme::UiTheme& ui_theme)
 {
     const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
-    const std::array<ui::SubViewKind, 2> subs = {ui::SubViewKind::SaveStates,
-                                                 ui::SubViewKind::Boosters};
-    for (const ui::SubViewKind sub : subs)
+    const std::array<ui::SubViewKind, 4> subs = {
+        ui::SubViewKind::SaveStates,
+        ui::SubViewKind::Boosters,
+        ui::SubViewKind::MemoryCards,
+        ui::SubViewKind::RadialSlots,
+    };
+    const std::array<const char*, 4> sub_names = {"saves", "boosters", "memcards", "radial_slots"};
+    for (std::size_t i = 0; i < subs.size(); ++i)
     {
+        const ui::SubViewKind sub = subs[i];
         backend->BeginFrame(win);
         ui::Probe probe;
         const ui::Canvas c(backend, frame, &probe);
-        ov.menu.tab = 0;
+        ov.menu.tab = (sub == ui::SubViewKind::RadialSlots) ? 3 : 0;
         ov.menu.sub_view = sub;
         ui::Model model;
         overlay_detail::BuildMenuModel(ov, model);
         ui::Draw(c, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III", ui_theme);
         backend->EndFrame();
-        VerifyStructuralRaster(backend, w, h, probe, true,
-                               pfx + (sub == ui::SubViewKind::SaveStates ? "saves" : "boosters"));
+        VerifyStructuralRaster(backend, w, h, probe, true, pfx + sub_names[i]);
     }
     ov.menu.sub_view = ui::SubViewKind::None;
     CheckHudStructural(backend, metrics, bindings, frame, w, h, 1, false, pfx + "hud_simple_toast",
@@ -924,10 +1135,22 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "radial");
 
     backend->BeginFrame(win);
+    ov.boot.editing_path = false;
+    ov.boot.focused_btn = 2;
     overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
                                       "Drop disc image here.", false);
     backend->EndFrame();
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot");
+
+    backend->BeginFrame(win);
+    ov.boot.editing_path = true;
+    ov.boot.path_input = "/games/bof3/Breath of Fire III (USA).cue";
+    overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
+                                      "Drop disc image here.", false);
+    backend->EndFrame();
+    CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot_path_input");
+    ov.boot.editing_path = false;
+    ov.boot.path_input.clear();
 }
 
 void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMetrics& metrics,

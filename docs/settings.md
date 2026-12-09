@@ -33,7 +33,6 @@ tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (ne
 post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, or fxaa_crt)
 dither = "auto"  # PS1 15-bit dithering mode
 color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
-post_shader = "off"  # Legacy overlay display shader (replaced by post_filter)
 flash_reduction = false  # Soften full-screen white flashes
 vsync = "auto"  # Vertical sync mode
 hud_opacity = 60  # HUD background opacity percent
@@ -77,6 +76,18 @@ no_random_encounters = false  # Disable random battles on the field and world ma
 exp_multiplier = 1  # Battle experience point multiplier
 zenny_multiplier = 1  # Battle zenny reward multiplier
 drop_rate_multiplier = 1  # Battle item drop rate multiplier
+
+[saves]
+card1 = "card1.mcr"  # Memory card image file name for Slot 1
+card2 = "card2.mcr"  # Memory card image file name for Slot 2
+
+[radial]
+slot_1 = "save"  # Command assigned to radial menu wedge 1 (North)
+slot_2 = "load"  # Command assigned to radial menu wedge 2 (North-East)
+slot_3 = "rewind"  # Command assigned to radial menu wedge 3 (South-East)
+slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
+slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
+slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
 ```
 
 <!-- END GENERATED:settings -->

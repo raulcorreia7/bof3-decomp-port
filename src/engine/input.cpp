@@ -31,8 +31,8 @@ namespace engine
 {
 namespace
 {
-constexpr float kAxisMax = 32767.0F;
-constexpr float kNsPerUs = 1000.0F;
+constexpr float kAxisMax = static_cast<float>(SDL_JOYSTICK_AXIS_MAX);
+constexpr float kNsPerUs = static_cast<float>(SDL_NS_PER_US);
 
 using KeyChord = Chord<int>;
 

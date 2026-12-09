@@ -2,6 +2,8 @@
 
 #include "psx/address_space.h"
 #include "psx/arena.h"
+#include "psx/psyq/kernel.h"
+#include "psx/psyq/libetc.h"
 #include "psx/vsync.h"
 
 #include <algorithm>
@@ -18,23 +20,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kEventSlotMask = 0xFFFFU;
-constexpr std::uint32_t kDescEv = 0xF1000000U;
-constexpr std::uint32_t kHwVBlank = 0xF0000001U;
-constexpr std::uint32_t kRCntBase = 0xF2000000U;
-constexpr std::uint32_t kRCnt3 = kRCntBase | 3U;
-
-constexpr std::uint32_t kEvSpInt = 0x0002U;
-constexpr std::uint32_t kEvSpTrap = 0x1000U;
-constexpr std::int32_t kEvMdIntr = 0x1000;
-constexpr std::int32_t kEvMdNoIntr = 0x2000;
-constexpr std::int32_t kEvStUnused = 0x0000;
-constexpr std::int32_t kEvStWait = 0x1000;
-constexpr std::int32_t kEvStActive = 0x2000;
-constexpr std::int32_t kEvStAlready = 0x4000;
-
-constexpr std::int32_t kRCntMdIntr = 0x1000;
-constexpr std::int32_t kRCntMdSc = 0x0001;
-constexpr std::int32_t kModePal = 1;
 
 constexpr std::uint32_t kSystemClockHz = 33868800U;
 constexpr std::uint32_t kSystemClockDiv8 = 8U;
@@ -90,7 +75,7 @@ Console& DefaultConsole()
 
 std::uint32_t EventKernel::NowUs() const
 {
-    const bool pal = m_video_mode != nullptr && m_video_mode() == kModePal;
+    const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
     return static_cast<std::uint32_t>(pal ? m_vsync_count * kPalVBlankUs
                                           : m_vsync_count * kNtscVBlankUsNum / kNtscVBlankUsDen);
 }
@@ -146,7 +131,7 @@ std::int32_t EventKernel::SetEventStatus(std::int32_t event, std::int32_t status
     {
         return 0;
     }
-    if (ev->status != kEvStUnused)
+    if (ev->status != EvStUNUSED)
     {
         ev->status = status;
     }
@@ -157,15 +142,15 @@ void EventKernel::DeliverNow(std::uint32_t desc, std::uint32_t spec)
 {
     for (EventSlot& ev : m_events)
     {
-        if (ev.status != kEvStActive || ev.desc != desc || ev.spec != spec)
+        if (ev.status != EvStACTIVE || ev.desc != desc || ev.spec != spec)
         {
             continue;
         }
-        if (ev.mode == kEvMdNoIntr)
+        if (ev.mode == EvMdNOINTR)
         {
-            ev.status = kEvStAlready;
+            ev.status = EvStALREADY;
         }
-        else if (ev.mode == kEvMdIntr && ev.handler != nullptr)
+        else if (ev.mode == EvMdINTR && ev.handler != nullptr)
         {
             ev.handler();
         }
@@ -202,12 +187,12 @@ void EventKernel::ServiceLine(int line)
     m_irq_latched &= ~(1U << static_cast<unsigned>(line));
     if (line == kIrqVBlank)
     {
-        DeliverNow(kRCnt3, kEvSpInt);
-        DeliverNow(kHwVBlank, kEvSpTrap);
+        DeliverNow(RCntCNT3, EvSpINT);
+        DeliverNow(HwVBLANK, EvSpTRAP);
     }
     else if (line >= kIrqRCnt0 && line <= kIrqRCnt2)
     {
-        DeliverNow(kRCntBase + static_cast<std::uint32_t>(line - kIrqRCnt0), kEvSpInt);
+        DeliverNow(RCntCNT0 + static_cast<std::uint32_t>(line - kIrqRCnt0), EvSpINT);
     }
     else if (line == kIrqDma)
     {
@@ -284,7 +269,7 @@ void EventKernel::ServicePending()
 
 std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) const
 {
-    if ((mode & kRCntMdSc) != 0)
+    if ((mode & RCntMdSC) != 0)
     {
         return kSystemClockHz;
     }
@@ -294,7 +279,7 @@ std::uint32_t EventKernel::CounterClock(std::size_t index, std::int32_t mode) co
     }
     if (index == 1U)
     {
-        const bool pal = (m_video_mode != nullptr && m_video_mode() == kModePal);
+        const bool pal = (m_video_mode != nullptr && m_video_mode() == MODE_PAL);
         return pal ? kHBlankPalHz : kHBlankNtscHz;
     }
     return kSystemClockHz / kSystemClockDiv8;
@@ -444,14 +429,14 @@ std::int32_t EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, std:
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
         EventSlot& ev = m_events[i];
-        if (ev.status == kEvStUnused)
+        if (ev.status == EvStUNUSED)
         {
             ev.desc = desc;
             ev.spec = spec;
             ev.mode = mode;
             ev.handler = func;
-            ev.status = kEvStWait;
-            return static_cast<std::int32_t>(kDescEv | static_cast<std::uint32_t>(i));
+            ev.status = EvStWAIT;
+            return static_cast<std::int32_t>(DescEv | static_cast<std::uint32_t>(i));
         }
     }
     return -1;
@@ -464,18 +449,18 @@ std::int32_t EventKernel::CloseEvent(std::int32_t event)
     {
         return 0;
     }
-    ev->status = kEvStUnused;
+    ev->status = EvStUNUSED;
     return 1;
 }
 
 std::int32_t EventKernel::EnableEvent(std::int32_t event)
 {
-    return SetEventStatus(event, kEvStActive);
+    return SetEventStatus(event, EvStACTIVE);
 }
 
 std::int32_t EventKernel::DisableEvent(std::int32_t event)
 {
-    return SetEventStatus(event, kEvStWait);
+    return SetEventStatus(event, EvStWAIT);
 }
 
 std::int32_t EventKernel::TestEvent(std::int32_t event)
@@ -485,15 +470,15 @@ std::int32_t EventKernel::TestEvent(std::int32_t event)
     {
         return 0;
     }
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
     ServiceTimers();
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
     return 0;
@@ -506,12 +491,12 @@ std::int32_t EventKernel::WaitEvent(std::int32_t event)
     {
         return 0;
     }
-    if (ev->status == kEvStAlready)
+    if (ev->status == EvStALREADY)
     {
-        ev->status = kEvStActive;
+        ev->status = EvStACTIVE;
         return 1;
     }
-    if (ev->status != kEvStActive)
+    if (ev->status != EvStACTIVE)
     {
         return 0;
     }
@@ -521,7 +506,7 @@ std::int32_t EventKernel::WaitEvent(std::int32_t event)
         ExitCriticalSection();
     }
     ServiceTimers();
-    const std::int32_t ret = (ev->status == kEvStAlready) ? (ev->status = kEvStActive, 1) : 0;
+    const std::int32_t ret = (ev->status == EvStALREADY) ? (ev->status = EvStACTIVE, 1) : 0;
     if (was_crit)
     {
         EnterCriticalSection();
@@ -538,9 +523,9 @@ void EventKernel::UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
 {
     for (EventSlot& ev : m_events)
     {
-        if (ev.desc == ev1 && ev.spec == ev2 && ev.mode == kEvMdNoIntr && ev.status == kEvStAlready)
+        if (ev.desc == ev1 && ev.spec == ev2 && ev.mode == EvMdNOINTR && ev.status == EvStALREADY)
         {
-            ev.status = kEvStActive;
+            ev.status = EvStACTIVE;
         }
     }
 }
@@ -568,7 +553,7 @@ std::int32_t EventKernel::SetRCnt(std::int32_t spec, std::uint16_t target, std::
     }
     c.ticks_per_us_q15 =
         ((clock / kScaleBase) * kQ15Mul) + (((clock % kScaleBase) * kQ15Mul) / kScaleBase);
-    c.irq = (mode & kRCntMdIntr) != 0;
+    c.irq = (mode & RCntMdINTR) != 0;
     const std::uint32_t now_us = NowUs();
     c.last_us = now_us;
     c.next_us = now_us + c.period_us;

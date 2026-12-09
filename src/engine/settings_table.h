@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace engine
 {
@@ -50,6 +51,14 @@ struct ChoiceOption
     int value = 0;
 };
 
+struct DynamicChoice
+{
+    std::string config_name;
+    std::string label;
+};
+
+using DynamicChoicesProvider = std::vector<DynamicChoice> (*)();
+
 struct SettingSpec
 {
     std::string_view id{};
@@ -71,6 +80,8 @@ struct SettingSpec
     bool default_bool = false;
     int default_int = 0;
     float default_float = 0.0F;
+    std::string_view default_string{};
+    bool has_dynamic_choices = false;
     int int_min = 0;
     int int_max = 0;
     int int_step = 1;
@@ -107,6 +118,10 @@ void ApplyVanillaSettings(Settings& settings) noexcept;
 [[nodiscard]] int ChoiceValueForIndex(const SettingSpec& spec, int index) noexcept;
 
 [[nodiscard]] std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept;
+
+void RegisterDynamicChoices(std::string_view setting_id, DynamicChoicesProvider provider) noexcept;
+
+[[nodiscard]] std::vector<DynamicChoice> ResolveDynamicChoices(const SettingSpec& spec);
 
 [[nodiscard]] std::string FormatSettingsTomlMarkdown();
 

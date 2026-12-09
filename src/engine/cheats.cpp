@@ -8,8 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <span>
-#include <string_view>
 
 namespace engine
 {
@@ -106,18 +104,7 @@ void CCheats::OnSettings(const engine::Settings& settings)
     SetSettings(settings.cheats);
 }
 
-namespace
-{
-constexpr std::array<CheatActionSpec, 6> kCheatActions = {{
-    {"cheats.no_random_encounters", "Toggle No Random Encounters"},
-    {"cheats.restore_party", "Restore Party HP / AP"},
-    {"cheats.max_zenny", "Max Zenny"},
-    {"cheats.cycle_exp_multiplier", "Cycle EXP Multiplier"},
-    {"cheats.cycle_zenny_multiplier", "Cycle Zenny Multiplier"},
-    {"cheats.cycle_drop_rate_multiplier", "Cycle Drop Rate Multiplier"},
-}};
-
-int NextMultiplier(int current) noexcept
+int NextCheatMultiplier(int current) noexcept
 {
     constexpr std::array<int, 4> kSteps = {1, 2, 4, 8};
     for (std::size_t i = 0U; i < kSteps.size(); ++i)
@@ -128,83 +115,6 @@ int NextMultiplier(int current) noexcept
         }
     }
     return 1;
-}
-
-bool ApplyMultiplierCycle(std::string_view id, CheatSettings& current) noexcept
-{
-    if (id == "cheats.cycle_exp_multiplier")
-    {
-        current.exp_multiplier = NextMultiplier(current.exp_multiplier);
-        return true;
-    }
-    if (id == "cheats.cycle_zenny_multiplier")
-    {
-        current.zenny_multiplier = NextMultiplier(current.zenny_multiplier);
-        return true;
-    }
-    if (id == "cheats.cycle_drop_rate_multiplier")
-    {
-        current.drop_rate_multiplier = NextMultiplier(current.drop_rate_multiplier);
-        return true;
-    }
-    return false;
-}
-} // namespace
-
-std::span<const CheatActionSpec> CheatActions() noexcept
-{
-    return kCheatActions;
-}
-
-const CheatActionSpec* FindCheatAction(std::string_view id) noexcept
-{
-    for (const CheatActionSpec& spec : kCheatActions)
-    {
-        if (spec.id == id)
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
-}
-
-bool InvokeCheatAction(std::string_view id, CCheats* cheats, Settings* settings) noexcept
-{
-    if (cheats == nullptr || !cheats->IsEnabled())
-    {
-        return false;
-    }
-    if (id == "cheats.restore_party")
-    {
-        cheats->RequestRestoreParty();
-        return true;
-    }
-    if (id == "cheats.max_zenny")
-    {
-        cheats->RequestMaxZenny();
-        return true;
-    }
-    CheatSettings updated = settings != nullptr ? settings->cheats : cheats->Settings();
-    bool changed = false;
-    if (id == "cheats.no_random_encounters")
-    {
-        updated.no_random_encounters = !updated.no_random_encounters;
-        changed = true;
-    }
-    else
-    {
-        changed = ApplyMultiplierCycle(id, updated);
-    }
-    if (!changed)
-    {
-        return false;
-    }
-    cheats->SetSettings(updated);
-    if (settings != nullptr)
-    {
-        settings->cheats = cheats->Settings();
-    }
-    return true;
 }
 
 } // namespace engine

@@ -173,6 +173,8 @@ public:
         m_worker = worker;
     }
 
+    void SetCardName(int port, std::string_view name) { m_disk.SetCardName(port, name); }
+
     [[nodiscard]] bool Active() const { return m_disk.Active(); }
 
     void EnsureReady() override { m_disk.EnsureReady(); }
@@ -533,7 +535,7 @@ std::string Verify(psx::IDiscSource& disc, const Game& game)
         return WrongDiscSentence(std::nullopt, game, "SYSTEM.CNF is missing");
     }
     const auto found =
-        SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
+        psx::SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
     if (found != game.serial)
     {
         return WrongDiscSentence(found, game,
@@ -838,13 +840,30 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video&
     return true;
 }
 
+void SyncMemCardSelection(Session& app)
+{
+    if (!app.async_card_store.Active())
+    {
+        return;
+    }
+    SharedDiskWorker().Flush();
+    app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+    app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
+    psx::SetMemCardName(0, app.settings.memcard_slot1);
+    psx::SetMemCardName(1, app.settings.memcard_slot2);
+}
+
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
     SharedDiskWorker().Start();
     if (!app.save_dir.empty())
     {
         app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
+        psx::SetMemCardName(0, app.settings.memcard_slot1);
+        psx::SetMemCardName(1, app.settings.memcard_slot2);
     }
     app.input.Install(app.settings_file);
     (void)app.live_audio.Open();
@@ -859,8 +878,12 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
-        .on_settings_changed = [&app]()
-        { app.features.OnSettingsAll(app.settings, app.options.vanilla); },
+        .on_settings_changed =
+            [&app]()
+        {
+            app.features.OnSettingsAll(app.settings, app.options.vanilla);
+            SyncMemCardSelection(app);
+        },
         .settings_file = app.settings_file,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,

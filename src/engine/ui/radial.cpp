@@ -1,3 +1,4 @@
+#include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <format>
 #include <numbers>
+#include <span>
 #include <string>
 
 namespace engine::overlay_detail
@@ -33,20 +35,10 @@ constexpr float kHalfPi = 0.5F * std::numbers::pi_v<float>;
 constexpr float kRadialStickThreshold = 0.35F;
 constexpr int kArcSegments = 18;
 
-struct RadialWedge
-{
-    const char* label;
-    OverlayCommand cmd;
+constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
+    OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,  OverlayCommand::OpenRewind,
+    OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,
 };
-
-constexpr std::array<RadialWedge, kRadialCount> kRadialWedges = {{
-    {"Save State", OverlayCommand::SaveActiveSlot},
-    {"Load State", OverlayCommand::LoadActiveSlot},
-    {"Rewind", OverlayCommand::OpenRewind},
-    {"Fast-Forward", OverlayCommand::ToggleFastForward},
-    {"Fast Story", OverlayCommand::ToggleFastStory},
-    {"Menu", OverlayCommand::OpenMenu},
-}};
 
 bool ActionHit(std::uint32_t mask, InputAction action)
 {
@@ -169,31 +161,91 @@ void CycleMetricsHudMode()
               ActiveTheme().accent);
 }
 
+void ToggleNoEncountersCommand()
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    ov.cfg.settings->cheats.no_random_encounters = !ov.cfg.settings->cheats.no_random_encounters;
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+    }
+    SaveCurrentSettings();
+    PushToast(ov.cfg.settings->cheats.no_random_encounters ? "No Encounters ON"
+                                                           : "No Encounters OFF",
+              ActiveTheme().accent);
+}
+
+void RestorePartyCommand()
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->RequestRestoreParty();
+        PushToast("Party HP / AP restored", ActiveTheme().accent);
+    }
+}
+
+void GrantMaxZennyCommand()
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->RequestMaxZenny();
+        PushToast("Granted Max Zenny", ActiveTheme().accent);
+    }
+}
+
+void CycleCheatMultiplierCommand(int CheatSettings::* field, std::string_view label)
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    int& mult = ov.cfg.settings->cheats.*field;
+    mult = NextCheatMultiplier(mult);
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+    }
+    SaveCurrentSettings();
+    PushToast(std::format("{} {}x", label, mult), ActiveTheme().accent);
+}
+
 struct CommandSpec
 {
-    OverlayCommand id;
-    bool vanilla_disabled;
+    OverlayCommandInfo info;
     void (*run)();
 };
 
 constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count)> kCommandTable = {
     {
-        {OverlayCommand::Resume, false, [] { CloseAllMenus(); }},
-        {OverlayCommand::OpenMenu, false, [] { OpenMenuOnTab(OverlayTab::Game); }},
-        {OverlayCommand::ToggleMenu, false, ToggleMenuCommand},
-        {OverlayCommand::ToggleHelp, false, ToggleHelpCommand},
-        {OverlayCommand::ToggleQuickPause, false, ToggleQuickPauseCommand},
-        {OverlayCommand::SaveActiveSlot, true, [] { DoSaveSlot(Ov().active_slot); }},
-        {OverlayCommand::LoadActiveSlot, true, [] { DoLoadSlot(Ov().active_slot); }},
-        {OverlayCommand::PrevSlot, true, [] { StepActiveSlot(-1); }},
-        {OverlayCommand::NextSlot, true, [] { StepActiveSlot(1); }},
-        {OverlayCommand::OpenRewind, true,
+        {{OverlayCommand::Resume, "close", "Resume", false, false}, [] { CloseAllMenus(); }},
+        {{OverlayCommand::OpenMenu, "menu", "Menu", false, true},
+         [] { OpenMenuOnTab(OverlayTab::Game); }},
+        {{OverlayCommand::ToggleMenu, "toggle_menu", "Menu", false, false}, ToggleMenuCommand},
+        {{OverlayCommand::ToggleHelp, "help_tab", "Controls", false, false}, ToggleHelpCommand},
+        {{OverlayCommand::ToggleQuickPause, "pause", "Pause", false, true},
+         ToggleQuickPauseCommand},
+        {{OverlayCommand::SaveActiveSlot, "save", "Save State", true, true},
+         [] { DoSaveSlot(Ov().active_slot); }},
+        {{OverlayCommand::LoadActiveSlot, "load", "Load State", true, true},
+         [] { DoLoadSlot(Ov().active_slot); }},
+        {{OverlayCommand::PrevSlot, "prev_slot", "Prev Slot", true, false},
+         [] { StepActiveSlot(-1); }},
+        {{OverlayCommand::NextSlot, "next_slot", "Next Slot", true, false},
+         [] { StepActiveSlot(1); }},
+        {{OverlayCommand::OpenRewind, "rewind", "Rewind", true, true},
          []
          {
              CloseAllMenus();
              OpenRewindBar();
          }},
-        {OverlayCommand::ToggleRewind, true,
+        {{OverlayCommand::ToggleRewind, "toggle_rewind", "Rewind", true, false},
          []
          {
              if (Ov().mode == OverlayMode::RewindBar)
@@ -205,10 +257,13 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
                  OpenRewindBar();
              }
          }},
-        {OverlayCommand::ToggleFastForward, true, ToggleFastForward},
-        {OverlayCommand::CycleFastForwardSpeed, true, CycleFastForwardSpeed},
-        {OverlayCommand::ToggleFastStory, true, ToggleFastStory},
-        {OverlayCommand::ToggleFullscreen, false,
+        {{OverlayCommand::ToggleFastForward, "fast_forward", "Fast-Forward", true, true},
+         ToggleFastForward},
+        {{OverlayCommand::CycleFastForwardSpeed, "ff_speed", "FF Speed", true, false},
+         CycleFastForwardSpeed},
+        {{OverlayCommand::ToggleFastStory, "fast_story", "Fast Story", true, true},
+         ToggleFastStory},
+        {{OverlayCommand::ToggleFullscreen, "fullscreen", "Fullscreen", false, true},
          []
          {
              if (OverlayState& ov = Ov(); ov.cfg.settings != nullptr)
@@ -217,7 +272,7 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
                  SaveCurrentSettings();
              }
          }},
-        {OverlayCommand::TakeScreenshot, false,
+        {{OverlayCommand::TakeScreenshot, "screenshot", "Screenshot", false, true},
          []
          {
              OverlayState& ov = Ov();
@@ -227,12 +282,52 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
              }
              ov.pending_screenshot = true;
          }},
-        {OverlayCommand::CycleMetricsHud, false, CycleMetricsHudMode},
-        {OverlayCommand::PromptSoftReset, false, OpenSoftResetDialog},
-        {OverlayCommand::SoftReset, false, ExecuteSoftReset},
-        {OverlayCommand::OpenConsole, false, OpenConsole},
-        {OverlayCommand::ExitGame, false, [] { psx::RequestQuit(); }},
+        {{OverlayCommand::CycleMetricsHud, "hud_cycle", "Cycle HUD", false, true},
+         CycleMetricsHudMode},
+        {{OverlayCommand::ToggleNoEncounters, "no_encounters", "No Encounters", true, true},
+         ToggleNoEncountersCommand},
+        {{OverlayCommand::RestoreParty, "heal_party", "Heal Party", true, true},
+         RestorePartyCommand},
+        {{OverlayCommand::GrantMaxZenny, "max_zenny", "Max Zenny", true, true},
+         GrantMaxZennyCommand},
+        {{OverlayCommand::CycleExpMultiplier, "cycle_exp_multiplier", "EXP Mult", true, true},
+         [] { CycleCheatMultiplierCommand(&CheatSettings::exp_multiplier, "EXP Multiplier"); }},
+        {{OverlayCommand::CycleZennyMultiplier, "cycle_zenny_multiplier", "Zenny Mult", true, true},
+         [] { CycleCheatMultiplierCommand(&CheatSettings::zenny_multiplier, "Zenny Multiplier"); }},
+        {{OverlayCommand::CycleDropRateMultiplier, "cycle_drop_rate_multiplier", "Drop Mult", true,
+          true},
+         [] { CycleCheatMultiplierCommand(&CheatSettings::drop_rate_multiplier, "Drop Rate"); }},
+        {{OverlayCommand::PromptSoftReset, "prompt_reset", "Soft Reset", false, false},
+         OpenSoftResetDialog},
+        {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
+        {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
+        {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false}, [] { psx::RequestQuit(); }},
     }};
+
+constexpr auto kCommandInfos = []()
+{
+    std::array<OverlayCommandInfo, kCommandTable.size()> out{};
+    for (std::size_t i = 0U; i < kCommandTable.size(); ++i)
+    {
+        out[i] = kCommandTable[i].info;
+    }
+    return out;
+}();
+
+const OverlayCommandInfo& ResolveRadialSlot(const OverlayState& ov, int index) noexcept
+{
+    const auto idx = static_cast<std::size_t>(std::clamp(index, 0, kRadialCount - 1));
+    if (ov.cfg.settings != nullptr)
+    {
+        if (const OverlayCommandInfo* found =
+                FindOverlayCommand(ov.cfg.settings->radial_slots[idx]);
+            found != nullptr && found->radial_assignable)
+        {
+            return *found;
+        }
+    }
+    return kCommandInfos[static_cast<std::size_t>(kDefaultRadialCommands[idx])];
+}
 
 struct HotkeyCommand
 {
@@ -259,12 +354,14 @@ constexpr std::array<HotkeyCommand, 13> kHotkeyCommands = {{
 
 void ExecuteRadialSelection(int index)
 {
+    const OverlayState& ov = Ov();
+    const OverlayCommand cmd = ResolveRadialSlot(ov, index).id;
     CloseAllMenus();
     if (index < 0 || index >= kRadialCount)
     {
         return;
     }
-    DispatchCommand(kRadialWedges[static_cast<std::size_t>(index)].cmd);
+    DispatchCommand(cmd);
 }
 
 int PickRadial(ui::Vec2 center, float inner_r, float outer_r, ui::Vec2 stick, const ui::Vec2& mouse,
@@ -337,7 +434,7 @@ std::string FastForwardBadge(const OverlayState& ov)
 
 std::string RadialBadgeText(const OverlayState& ov, int index)
 {
-    switch (kRadialWedges[static_cast<std::size_t>(index)].cmd)
+    switch (ResolveRadialSlot(ov, index).id)
     {
     case OverlayCommand::SaveActiveSlot:
     case OverlayCommand::LoadActiveSlot:
@@ -349,6 +446,21 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
         return FastForwardBadge(ov);
     case OverlayCommand::ToggleFastStory:
         return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
+    case OverlayCommand::ToggleNoEncounters:
+        return (ov.cfg.settings != nullptr && ov.cfg.settings->cheats.no_random_encounters) ? "ON"
+                                                                                            : "";
+    case OverlayCommand::CycleExpMultiplier:
+        return ov.cfg.settings != nullptr
+                   ? std::format("{}x", ov.cfg.settings->cheats.exp_multiplier)
+                   : "";
+    case OverlayCommand::CycleZennyMultiplier:
+        return ov.cfg.settings != nullptr
+                   ? std::format("{}x", ov.cfg.settings->cheats.zenny_multiplier)
+                   : "";
+    case OverlayCommand::CycleDropRateMultiplier:
+        return ov.cfg.settings != nullptr
+                   ? std::format("{}x", ov.cfg.settings->cheats.drop_rate_multiplier)
+                   : "";
     case OverlayCommand::OpenRewind:
         return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
                                                 : "";
@@ -450,8 +562,8 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
                       float outer, int index, bool hot, float font_px,
                       const theme::UiTheme& ui_theme)
 {
-    const RadialWedge& wedge = kRadialWedges[static_cast<std::size_t>(index)];
-    const bool disabled = ov.cfg.vanilla && CommandDisabledInVanilla(wedge.cmd);
+    const OverlayCommandInfo& wedge = ResolveRadialSlot(ov, index);
+    const bool disabled = ov.cfg.vanilla && CommandDisabledInVanilla(wedge.id);
     const float sector = kTwoPi / static_cast<float>(kRadialCount);
     const float a0 = -kHalfPi - (sector * kRadialHalf) + (static_cast<float>(index) * sector);
     constexpr std::size_t kPolyVerts = (static_cast<std::size_t>(kArcSegments) + 1U) * 2U;
@@ -494,7 +606,7 @@ void DrawRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center,
 {
     c.CircleFilled(center, inner - c.Px(kRadialHubInsetPx), ui::Color(ui_theme.rail));
     const std::string hub =
-        hovered >= 0 ? kRadialWedges[static_cast<std::size_t>(hovered)].label : "Cancel";
+        hovered >= 0 ? std::string(ResolveRadialSlot(ov, hovered).label) : std::string("Cancel");
     const float hub_font = font_px * kRadialHubFontRatio;
     const std::string fit = c.Fit(hub, hub_font, inner * kRadialHubWidthRatio, true);
     const ui::Vec2 ht = c.Measure(fit, hub_font, true);
@@ -588,10 +700,27 @@ void DrawRadialMode()
     }
 }
 
+std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept
+{
+    return kCommandInfos;
+}
+
+const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept
+{
+    for (const OverlayCommandInfo& info : kCommandInfos)
+    {
+        if (info.name == name)
+        {
+            return &info;
+        }
+    }
+    return nullptr;
+}
+
 bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept
 {
     const auto idx = static_cast<std::size_t>(cmd);
-    return idx < kCommandTable.size() && kCommandTable[idx].vanilla_disabled;
+    return idx < kCommandTable.size() && kCommandTable[idx].info.vanilla_disabled;
 }
 
 void DispatchCommand(OverlayCommand cmd)
@@ -602,7 +731,7 @@ void DispatchCommand(OverlayCommand cmd)
         return;
     }
     const CommandSpec& spec = kCommandTable[idx];
-    if (Ov().cfg.vanilla && spec.vanilla_disabled)
+    if (Ov().cfg.vanilla && spec.info.vanilla_disabled)
     {
         return;
     }

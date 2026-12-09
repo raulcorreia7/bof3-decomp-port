@@ -320,6 +320,9 @@ bool HandleSimpleCmd(ConsoleState& st, std::string_view cmd)
     {
         PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, theme, hud, "
                        "vram, clear, close");
+        PushOutput(st, "actions: save, load, rewind, fast_forward, fast_story, screenshot, "
+                       "no_encounters, heal_party, max_zenny, cycle_exp_multiplier, "
+                       "cycle_zenny_multiplier, cycle_drop_rate_multiplier, soft_reset");
         return true;
     }
     if (cmd == "clear")
@@ -426,6 +429,25 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
     }
 }
 
+bool HandleCatalogCmd(ConsoleState& st, std::string_view cmd, const OverlayState& ov)
+{
+    const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
+    if (info == nullptr)
+    {
+        return false;
+    }
+    if (ov.cfg.vanilla && info->vanilla_disabled)
+    {
+        PushOutput(st, "disabled in vanilla mode: " + std::string(cmd));
+    }
+    else
+    {
+        overlay_detail::DispatchCommand(info->id);
+        PushOutput(st, "ran: " + std::string(info->label));
+    }
+    return true;
+}
+
 } // namespace
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)
@@ -456,6 +478,10 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
     else if (cmd == "theme" || cmd == "hud" || cmd == "vram")
     {
         HandleToggleShortCmds(st, args, ov);
+    }
+    else if (HandleCatalogCmd(st, cmd, ov))
+    {
+        return;
     }
     else
     {

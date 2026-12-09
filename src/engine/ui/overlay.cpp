@@ -13,6 +13,7 @@
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/settings_table.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
@@ -527,9 +528,90 @@ int ForcedCaptureMenuTab(std::string_view surface)
     return static_cast<int>(OverlayTab::Game);
 }
 
+std::vector<DynamicChoice> AudioDeviceDynamicChoices()
+{
+    std::vector<DynamicChoice> out;
+    out.push_back({"", "Default"});
+    for (std::string& name : AudioOut::PlaybackDevices())
+    {
+        out.push_back({name, name});
+    }
+    return out;
+}
+
+std::vector<DynamicChoice> RadialCommandDynamicChoices()
+{
+    std::vector<DynamicChoice> out;
+    for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
+    {
+        if (info.radial_assignable)
+        {
+            out.push_back({std::string(info.name), std::string(info.label)});
+        }
+    }
+    return out;
+}
+
+void RegisterOverlayDynamicChoices()
+{
+    RegisterDynamicChoices("audio.device", &AudioDeviceDynamicChoices);
+    constexpr std::array<std::string_view, 6> kRadialIds = {
+        "radial.slot_1", "radial.slot_2", "radial.slot_3",
+        "radial.slot_4", "radial.slot_5", "radial.slot_6",
+    };
+    for (const std::string_view id : kRadialIds)
+    {
+        RegisterDynamicChoices(id, &RadialCommandDynamicChoices);
+    }
+}
+
+void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
+{
+    ov.menu_alpha = 1.0F;
+    ov.menu.sub_view = ui::SubViewKind::None;
+    if (s == "saves")
+    {
+        ov.menu.sub_view = ui::SubViewKind::SaveStates;
+    }
+    else if (s == "memcards")
+    {
+        ov.menu.sub_view = ui::SubViewKind::MemoryCards;
+    }
+    else if (s == "radial_slots")
+    {
+        ov.menu.sub_view = ui::SubViewKind::RadialSlots;
+    }
+    const bool adv = s == "display_adv" || s == "sound_adv";
+    std::string_view tab_name = s;
+    if (s == "display_adv")
+    {
+        tab_name = "display";
+    }
+    else if (s == "sound_adv")
+    {
+        tab_name = "sound";
+    }
+    ov.menu.tab = ForcedCaptureMenuTab(tab_name);
+    ov.menu.advanced_open.fill(false);
+    if (adv)
+    {
+        ov.menu.advanced_open[static_cast<std::size_t>(ov.menu.tab)] = true;
+    }
+}
+
 void DrawForcedCaptureSurface(OverlayState& ov)
 {
     const std::string_view s = ov.cfg.initial_surface;
+    if (s == "boot")
+    {
+        overlay_detail::DrawBootCardFrame(
+            "Breath of Fire III", "USA (SLUS-00422)",
+            "Select your Breath of Fire III (USA, SLUS-00422) disc image (.cue/.bin/.iso) or "
+            "extracted folder to begin.\nChoose a file below, drag and drop it onto this window, "
+            "or enter a path.",
+            false);
+        return;
+    }
     if (s == "radial")
     {
         ov.radial.hovered = 0;
@@ -559,9 +641,7 @@ void DrawForcedCaptureSurface(OverlayState& ov)
         DrawGameOverlays();
         return;
     }
-    ov.menu_alpha = 1.0F;
-    ov.menu.sub_view = s == "saves" ? ui::SubViewKind::SaveStates : ui::SubViewKind::None;
-    ov.menu.tab = ForcedCaptureMenuTab(s);
+    ConfigureForcedMenuCapture(ov, s);
     overlay_detail::DrawMainMenuShell();
 }
 
@@ -946,6 +1026,7 @@ void OverlayController::Install(const OverlayConfig& config)
         static_cast<float>(core::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
     ov.metrics.tracker = config.metrics;
 
+    RegisterOverlayDynamicChoices();
     psx::SetOverlayHooks(&s_overlay_bridge);
     psx::SetHostEventListener(psx::HostEventPriority::Overlay, &s_overlay_bridge);
     ApplyOverlayRuntimeSettings();

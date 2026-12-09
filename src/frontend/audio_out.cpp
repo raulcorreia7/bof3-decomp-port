@@ -209,7 +209,7 @@ bool AudioOut::OpenStream()
     m_resampler.Configure(out_freq, out_frames);
     m_lp_alpha = LowPassAlphaForRate(out_freq);
     m_lp_state = {0.0F, 0.0F};
-    m_use_float = SDL_AUDIO_ISFLOAT(dev_spec.format) || dev_spec.format == 0;
+    m_use_float = SDL_AUDIO_ISFLOAT(dev_spec.format) || dev_spec.format == SDL_AUDIO_UNKNOWN;
     const SDL_AudioSpec spec{
         .format = m_use_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16,
         .channels = kChannelsInt,

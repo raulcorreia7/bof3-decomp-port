@@ -83,7 +83,6 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
-std::optional<std::string> SerialInSystemCnf(std::string_view text);
 std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
                               std::string_view reason);
 std::filesystem::path ExecutableDir();

@@ -1,4 +1,5 @@
 #include "psx/address_space.h"
+#include "psx/disc.h"
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
@@ -955,9 +956,9 @@ void CheckLog()
 
 void CheckDiscSentence()
 {
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
-    CHECK(!SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
+    CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
     const Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
@@ -1596,7 +1597,7 @@ void CheckBattleFastForwardAndLogoSkip()
     CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
 }
 
-void CheckAreaAutoSaveAndCheatActions()
+void CheckAreaAutoSave()
 {
     const std::array<ProgramImage, 1> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
@@ -1614,7 +1615,6 @@ void CheckAreaAutoSaveAndCheatActions()
 
     constexpr std::uint64_t kAreaEnterVsync = 10U;
     constexpr std::uint64_t kPostCaptureVsync = 500U;
-    constexpr std::size_t kMinCheatActions = 6U;
     s.auto_save_area = true;
     area_save.OnSettings(s);
     area_save.OnImagesChanged(reg);
@@ -1628,15 +1628,8 @@ void CheckAreaAutoSaveAndCheatActions()
     CHECK(area_save.HeapBytes() == 0U);
     fs::remove_all(data_dir);
 
-    CCheats cheats;
-    CHECK(CheatActions().size() >= kMinCheatActions &&
-          FindCheatAction("cheats.max_zenny") != nullptr);
-    CHECK(!InvokeCheatAction("cheats.no_random_encounters", &cheats, &s));
-    cheats.Enable();
-    CHECK(InvokeCheatAction("cheats.no_random_encounters", &cheats, &s));
-    CHECK(s.cheats.no_random_encounters);
-    CHECK(InvokeCheatAction("cheats.cycle_exp_multiplier", &cheats, &s));
-    CHECK(s.cheats.exp_multiplier == 2);
+    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 4 &&
+          NextCheatMultiplier(4) == 8 && NextCheatMultiplier(8) == 1);
 }
 
 void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
@@ -1836,6 +1829,38 @@ void CheckPresentationAndAudioFilterFeatures()
 
 }
 
+void CheckDynamicChoicesAndPersistence()
+{
+    const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
+    CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
+    if (dev_spec != nullptr)
+    {
+        RegisterDynamicChoices("audio.device", []() -> std::vector<DynamicChoice>
+                               { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
+        const auto resolved = ResolveDynamicChoices(*dev_spec);
+        CHECK(resolved.size() == 2U);
+        CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
+        RegisterDynamicChoices("audio.device", nullptr);
+        CHECK(ResolveDynamicChoices(*dev_spec).empty());
+    }
+
+    const fs::path dir = fs::temp_directory_path() / "bof3-dyn-persist-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path cfg_path = dir / "bof3.toml";
+    Settings out;
+    out.memcard_slot1 = "custom1.mcr";
+    out.memcard_slot2 = "custom2.mcr";
+    out.radial_slots = {"no_encounters", "heal_party", "max_zenny", "save", "load", "menu"};
+    CHECK(SaveSettings(cfg_path, out));
+
+    const Settings loaded = ReadSettings(cfg_path);
+    CHECK(loaded.memcard_slot1 == "custom1.mcr");
+    CHECK(loaded.memcard_slot2 == "custom2.mcr");
+    CHECK(loaded.radial_slots == out.radial_slots);
+    fs::remove_all(dir);
+}
+
 void TestOptions()
 {
     CheckCommandLine();
@@ -1866,7 +1891,8 @@ void TestOptions()
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
     CheckBattleFastForwardAndLogoSkip();
-    CheckAreaAutoSaveAndCheatActions();
+    CheckAreaAutoSave();
+    CheckDynamicChoicesAndPersistence();
 }
 
 int RunEngineTest()

@@ -3,6 +3,7 @@
 #include "psx/console.h"
 #include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
+#include "psx/psyq/kernel.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -18,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <kernel.h>
 #include <optional>
 #include <span>
 #include <string>
@@ -68,11 +68,6 @@ constexpr unsigned kBlockCountMask = 0xFFFFU;
 constexpr std::int32_t kChanCardMask = 0x0F;
 constexpr unsigned kChanPortShift = 4U;
 constexpr std::uint32_t kMaxCardsPerPort = 4U;
-
-constexpr std::uint32_t kHwCard = 0xF0000011U;
-constexpr std::uint32_t kSwCard = 0xF4000001U;
-constexpr std::uint32_t kEvSpIoe = 0x0004U;
-constexpr std::uint32_t kEvSpTimeout = 0x0100U;
 
 struct ParsedPath
 {
@@ -350,9 +345,21 @@ void CopyDirEntry(const MemCardDirEntry& src, struct DIRENTRY& dst)
 
 } // namespace
 
+void CDiskCardStore::SetCardName(int port, std::string_view name)
+{
+    if (port < 0 || port >= kMemCardPortCount)
+    {
+        return;
+    }
+    const std::filesystem::path leaf = std::filesystem::path(name).filename();
+    const std::string fallback = port == 0 ? "card1.mcr" : "card2.mcr";
+    m_card_names[static_cast<std::size_t>(port)] = leaf.empty() ? fallback : leaf.generic_string();
+}
+
 std::filesystem::path CDiskCardStore::CardPath(int port) const
 {
-    return m_save_dir / (port == 0 ? "card1.mcr" : "card2.mcr");
+    const auto idx = static_cast<std::size_t>(port == 0 ? 0 : 1);
+    return m_save_dir / m_card_names[idx];
 }
 
 void CDiskCardStore::EnsureReady()
@@ -579,12 +586,12 @@ std::int32_t MemoryCards::RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan)
         return 0;
     }
     m_last_chan = chan;
-    const std::uint32_t spec = (chan & kChanCardMask) != 0 ? kEvSpTimeout : kEvSpIoe;
+    const std::uint32_t spec = (chan & kChanCardMask) != 0 ? EvSpTIMOUT : EvSpIOE;
     if (sw_desc != 0)
     {
         RaiseEvent(sw_desc, spec);
     }
-    RaiseEvent(kHwCard, spec);
+    RaiseEvent(HwCARD, spec);
     return 1;
 }
 
@@ -709,7 +716,7 @@ std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, b
     }
     if ((file->flags & kFlagAsync) != 0)
     {
-        RaiseEvent(kSwCard, kEvSpIoe);
+        RaiseEvent(SwCARD, EvSpIOE);
     }
     return static_cast<std::int32_t>(done);
 }
@@ -728,6 +735,31 @@ void MemoryCards::SetStore(ICardStore* store)
         m_store->EnsureReady();
     }
     Reset();
+}
+
+void MemoryCards::SetCardName(int port, std::string_view name)
+{
+    m_disk_store.SetCardName(port, name);
+    ReloadCard(port);
+}
+
+void MemoryCards::ReloadCard(int port)
+{
+    if (port < 0 || port >= kPortCount)
+    {
+        return;
+    }
+    for (OpenFile& file : m_files)
+    {
+        if (file.in_use && file.port == port)
+        {
+            file = OpenFile{};
+        }
+    }
+    CardImage& card = m_cards[static_cast<std::size_t>(port)];
+    card.loaded = false;
+    card.dirty = false;
+    EnsureCardLoaded(port);
 }
 
 void MemoryCards::Reset()
@@ -768,12 +800,12 @@ std::span<const std::uint8_t> MemoryCards::Data(int port)
 
 std::int32_t MemoryCards::CardInfo(std::int32_t chan)
 {
-    return RaiseCardOp(kSwCard, chan);
+    return RaiseCardOp(SwCARD, chan);
 }
 
 std::int32_t MemoryCards::CardLoad(std::int32_t chan)
 {
-    return RaiseCardOp(kSwCard, chan);
+    return RaiseCardOp(SwCARD, chan);
 }
 
 std::int32_t MemoryCards::ReadSector(std::int32_t chan, std::int32_t block, std::uint8_t* buf)
@@ -1024,6 +1056,24 @@ void SetMemCardStore(ICardStore* store)
         return;
     }
     ActiveConsole()->memcards.SetStore(store);
+}
+
+void SetMemCardName(int port, std::string_view name)
+{
+    if (!HasActiveConsole())
+    {
+        return;
+    }
+    ActiveConsole()->memcards.SetCardName(port, name);
+}
+
+void ReloadMemCard(int port)
+{
+    if (!HasActiveConsole())
+    {
+        return;
+    }
+    ActiveConsole()->memcards.ReloadCard(port);
 }
 
 void SetMemCardEventSink(IEventSink* sink)

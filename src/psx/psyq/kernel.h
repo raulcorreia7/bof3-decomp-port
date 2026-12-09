@@ -25,6 +25,13 @@
 #define SwCARD 0xf4000001u
 #define SwMATH 0xf4000002u
 
+#define DescEv 0xf1000000u
+#define RCntCNT0 0xf2000000u
+#define RCntCNT1 0xf2000001u
+#define RCntCNT2 0xf2000002u
+#define RCntCNT3 0xf2000003u
+
+#define EvSpINT 0x00000002
 #define EvSpIOE 0x00000004
 #define EvSpTIMOUT 0x00000100
 #define EvSpTRAP 0x00001000
@@ -38,6 +45,9 @@
 #define EvStWAIT 0x1000
 #define EvStACTIVE 0x2000
 #define EvStALREADY 0x4000
+
+#define RCntMdINTR 0x1000
+#define RCntMdSC 0x0001
 
 #define CAUSE_BD 0x80000000u
 #define CAUSE_CEMASK 0x30000000u
@@ -131,10 +141,12 @@ void DeliverEvent(uint32_t ev1, int32_t ev2);
 
 void PS1_EnterCriticalSection(void);
 void PS1_ExitCriticalSection(void);
+#ifndef __cplusplus
 #undef EnterCriticalSection
 #undef ExitCriticalSection
 #define EnterCriticalSection PS1_EnterCriticalSection
 #define ExitCriticalSection PS1_ExitCriticalSection
+#endif
 void Exception(void);
 
 int32_t OpenTh(int32_t (*func)(void), uint32_t sp, uint32_t gp);

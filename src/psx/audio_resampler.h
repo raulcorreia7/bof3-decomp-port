@@ -27,6 +27,7 @@ public:
     static constexpr std::uint32_t kChannels = 2U;
     static constexpr std::uint32_t kFadeFrames = 64U;
     static constexpr std::uint32_t kSourceRate = 44100U;
+    static constexpr std::uint32_t kHighWaterHeadroom = 1470U;
     static constexpr std::size_t kCacheLine = 64U;
 
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
@@ -47,7 +48,7 @@ public:
 
     [[nodiscard]] std::uint32_t HighWaterFrames() const
     {
-        return m_high_water.load(std::memory_order_relaxed);
+        return TargetFillFrames() + kHighWaterHeadroom;
     }
 
     [[nodiscard]] std::uint32_t DeviceFreq() const { return m_dev_freq; }
@@ -75,8 +76,6 @@ private:
     std::uint32_t m_dev_freq = kSourceRate;
     std::uint32_t m_dev_frames = 512U;
     std::atomic<std::uint32_t> m_target_fill{1024U};
-    std::atomic<std::uint32_t> m_refill_threshold{768U};
-    std::atomic<std::uint32_t> m_high_water{2494U};
     double m_base_step = 1.0;
     float m_hardware_period_ms = 0.0F;
 

@@ -109,6 +109,15 @@ frames = 1500
 expect = { speeds = [2, 4, 8] }
 
 [[cases]]
+id = "frontier-dauna-exterior"
+suite = "frontier"
+tier = "quick"
+description = "Exits Dauna Mine after Boss 004 into the exterior walkway (area002/09) and climbs to the mid-landing"
+route = "dauna-exterior"
+frames = 18000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

@@ -1,8 +1,10 @@
 #include "psx/psyq_ext.h"
 
 #include "psx/backend.h"
+#include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/libgte.h"
+#include "psx/psyq/libspu.h"
 #include "psx/vsync.h"
 
 #include "core/log.h"
@@ -32,6 +34,59 @@ extern "C"
     void PsxBackend_GteStlvnl(void* out);
     std::intptr_t VSyncCallbacks(int ch, void (*f)());
     long GetVideoMode(void);
+
+    // The backend defines u_long as pointer-sized (64-bit on x86_64/arm64), whereas
+    // src/psx/psyq/libspu.h uses PS1 32-bit uint32_t fields so game structs match PS1 layout.
+    struct BackendSpuVoiceAttr
+    {
+        psyq_ulong_t voice;
+        psyq_ulong_t mask;
+        SpuVolume volume;
+        SpuVolume volmode;
+        SpuVolume volumex;
+        uint16_t pitch;
+        uint16_t note;
+        uint16_t sample_note;
+        int16_t envx;
+        psyq_ulong_t addr;
+        psyq_ulong_t loop_addr;
+        int a_mode;
+        int s_mode;
+        int r_mode;
+        uint16_t ar;
+        uint16_t dr;
+        uint16_t sr;
+        uint16_t rr;
+        uint16_t sl;
+        uint16_t adsr1;
+        uint16_t adsr2;
+    };
+
+    struct BackendSpuCommonAttr
+    {
+        psyq_ulong_t mask;
+        SpuVolume mvol;
+        SpuVolume mvolmode;
+        SpuVolume mvolx;
+        SpuExtAttr cd;
+        SpuExtAttr ext;
+    };
+
+    struct BackendSpuReverbAttr
+    {
+        psyq_ulong_t mask;
+        int mode;
+        SpuVolume depth;
+        int delay;
+        int feedback;
+    };
+
+    void PsxBackend_SpuSetVoiceAttr(BackendSpuVoiceAttr* attr);
+    void PsxBackend_SpuGetVoiceAttr(BackendSpuVoiceAttr* attr);
+    void PsxBackend_SpuSetCommonAttr(BackendSpuCommonAttr* attr);
+    psx_long_t PsxBackend_SpuSetReverbModeParam(BackendSpuReverbAttr* attr);
+    void PsxBackend_SpuGetReverbModeParam(BackendSpuReverbAttr* attr);
+    psx_long_t PsxBackend_SpuSetReverbDepth(BackendSpuReverbAttr* attr);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -242,6 +297,104 @@ extern "C"
     void SsSetAutoKeyOffMode(short mode)
     {
         _svm_auto_kof_mode = static_cast<char>(mode);
+    }
+
+    void SpuSetVoiceAttr(SpuVoiceAttr* arg)
+    {
+        BackendSpuVoiceAttr native{};
+        native.voice = arg->voice;
+        native.mask = arg->mask;
+        native.volume = arg->volume;
+        native.volmode = arg->volmode;
+        native.volumex = arg->volumex;
+        native.pitch = arg->pitch;
+        native.note = arg->note;
+        native.sample_note = arg->sample_note;
+        native.envx = arg->envx;
+        native.addr = arg->addr;
+        native.loop_addr = arg->loop_addr;
+        native.a_mode = arg->a_mode;
+        native.s_mode = arg->s_mode;
+        native.r_mode = arg->r_mode;
+        native.ar = arg->ar;
+        native.dr = arg->dr;
+        native.sr = arg->sr;
+        native.rr = arg->rr;
+        native.sl = arg->sl;
+        native.adsr1 = arg->adsr1;
+        native.adsr2 = arg->adsr2;
+        PsxBackend_SpuSetVoiceAttr(&native);
+    }
+
+    void SpuGetVoiceAttr(SpuVoiceAttr* arg)
+    {
+        BackendSpuVoiceAttr native{};
+        native.voice = arg->voice;
+        PsxBackend_SpuGetVoiceAttr(&native);
+        arg->mask = static_cast<uint32_t>(native.mask);
+        arg->volume = native.volume;
+        arg->volmode = native.volmode;
+        arg->volumex = native.volumex;
+        arg->pitch = native.pitch;
+        arg->note = native.note;
+        arg->sample_note = native.sample_note;
+        arg->envx = native.envx;
+        arg->addr = static_cast<uint32_t>(native.addr);
+        arg->loop_addr = static_cast<uint32_t>(native.loop_addr);
+        arg->a_mode = native.a_mode;
+        arg->s_mode = native.s_mode;
+        arg->r_mode = native.r_mode;
+        arg->ar = native.ar;
+        arg->dr = native.dr;
+        arg->sr = native.sr;
+        arg->rr = native.rr;
+        arg->sl = native.sl;
+        arg->adsr1 = native.adsr1;
+        arg->adsr2 = native.adsr2;
+    }
+
+    void SpuSetCommonAttr(SpuCommonAttr* attr)
+    {
+        BackendSpuCommonAttr native{};
+        native.mask = attr->mask;
+        native.mvol = attr->mvol;
+        native.mvolmode = attr->mvolmode;
+        native.mvolx = attr->mvolx;
+        native.cd = attr->cd;
+        native.ext = attr->ext;
+        PsxBackend_SpuSetCommonAttr(&native);
+    }
+
+    psx_long_t SpuSetReverbModeParam(SpuReverbAttr* attr)
+    {
+        BackendSpuReverbAttr native{};
+        native.mask = attr->mask;
+        native.mode = attr->mode;
+        native.depth = attr->depth;
+        native.delay = attr->delay;
+        native.feedback = attr->feedback;
+        return PsxBackend_SpuSetReverbModeParam(&native);
+    }
+
+    void SpuGetReverbModeParam(SpuReverbAttr* attr)
+    {
+        BackendSpuReverbAttr native{};
+        PsxBackend_SpuGetReverbModeParam(&native);
+        attr->mode = native.mode;
+        attr->depth = native.depth;
+        attr->delay = native.delay;
+        attr->feedback = native.feedback;
+    }
+
+    psx_long_t SpuSetReverbDepth(SpuReverbAttr* attr)
+    {
+        BackendSpuReverbAttr native{};
+        native.mask = attr->mask;
+        native.mode = attr->mode;
+        native.depth = attr->depth;
+        native.delay = attr->delay;
+        native.feedback = attr->feedback;
+        return PsxBackend_SpuSetReverbDepth(&native);
     }
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

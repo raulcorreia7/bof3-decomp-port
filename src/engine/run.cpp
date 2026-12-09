@@ -835,7 +835,7 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
         }
         TryWriteSaveSnapshot(app, 0);
     }
-    app.observer.OnVBlank(vblank, psx::GetVideoStats().display_on);
+    app.observer.OnVBlank(vblank, machine.Frame().display_on);
     DumpDueVram(app, vblank);
 }
 
@@ -849,7 +849,7 @@ unsigned TurboSpeed(const Session& app)
 }
 
 VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
-                     bool present_last, unsigned audio_factor)
+                     unsigned audio_factor)
 {
     UpdateFlightRuntimeSettings(app);
     VBlankStep step{.vsync = machine.VSync(),
@@ -862,7 +862,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     {
         app.flight.RecordVBlank(machine.VSync(), pads.port1);
         const auto step_t0 = std::chrono::steady_clock::now();
-        step = machine.RunVBlank(pads, present_last && ((s + 1U) == substeps));
+        step = machine.RunVBlank(pads);
         const auto step_t1 = std::chrono::steady_clock::now();
         const auto step_ns =
             std::chrono::duration_cast<std::chrono::nanoseconds>(step_t1 - step_t0).count();
@@ -978,13 +978,13 @@ bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPl
            plan.time_to_next_tick_ns > 0;
 }
 
-FrameSample PresentPacedFrame(const Session& app, FrameClock& clock, const StepPlan& plan,
-                              bool uncapped_ff, unsigned vblanks, bool flush_pending,
-                              std::chrono::steady_clock::time_point sim_start,
+FrameSample PresentPacedFrame(const Session& app, psx::IVideo& video, FrameClock& clock,
+                              const StepPlan& plan, bool uncapped_ff, unsigned vblanks,
+                              bool flush_pending, std::chrono::steady_clock::time_point sim_start,
                               std::chrono::steady_clock::time_point& prev_frame_tp)
 {
     const auto present_start = std::chrono::steady_clock::now();
-    psx::PresentDisplay(flush_pending);
+    video.Present(flush_pending);
     const auto present_end = std::chrono::steady_clock::now();
     PaceDisplayIfNeeded(clock, plan, uncapped_ff, sim_start);
     const auto after_tp = std::chrono::steady_clock::now();
@@ -1063,14 +1063,13 @@ public:
     virtual FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) = 0;
     virtual void AfterTick(Session& app, const VBlankStep& step, unsigned vblanks,
                            const FrameSample& sample) = 0;
-    [[nodiscard]] virtual bool PresentInsideStep() const = 0;
 };
 
 class CWindowHost final : public IHost
 {
 public:
-    explicit CWindowHost(std::chrono::steady_clock::time_point started)
-        : m_started(started),
+    CWindowHost(psx::IVideo& video, std::chrono::steady_clock::time_point started)
+        : m_video(video), m_started(started),
           m_state{.clock =
                       FrameClock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc)}
     {
@@ -1149,8 +1148,8 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
-        return PresentPacedFrame(app, m_state.clock, m_plan, m_uncapped_ff, vblanks, step.presented,
-                                 m_sim_start, m_state.prev_frame_tp);
+        return PresentPacedFrame(app, m_video, m_state.clock, m_plan, m_uncapped_ff, vblanks,
+                                 step.presented, m_sim_start, m_state.prev_frame_tp);
     }
 
     void AfterTick(Session& app, const VBlankStep& step, unsigned vblanks,
@@ -1169,8 +1168,6 @@ public:
             app.overlay.AfterVBlank(m_router, true, sample);
         }
     }
-
-    [[nodiscard]] bool PresentInsideStep() const override { return false; }
 
     [[nodiscard]] unsigned AudioDecimation() const override { return m_audio_factor; }
 
@@ -1200,6 +1197,7 @@ private:
         }
     }
 
+    psx::IVideo& m_video;
     std::chrono::steady_clock::time_point m_started;
     PacedLoopState m_state;
     RouterOutput m_router{};
@@ -1213,7 +1211,10 @@ private:
 class CHeadlessHost final : public IHost
 {
 public:
-    explicit CHeadlessHost(std::chrono::steady_clock::time_point started) : m_started(started) {}
+    CHeadlessHost(psx::IVideo& video, std::chrono::steady_clock::time_point started)
+        : m_video(video), m_started(started)
+    {
+    }
 
     [[nodiscard]] bool ShouldQuit() const override { return psx::QuitRequested(); }
 
@@ -1249,6 +1250,7 @@ public:
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
         (void)step;
+        m_video.Present(true);
         const auto after_tp = std::chrono::steady_clock::now();
         const auto total_ms = static_cast<float>(
             std::chrono::duration<double, std::milli>(after_tp - m_prev_frame_tp).count());
@@ -1287,9 +1289,8 @@ public:
         LogFirstFrame(m_first_frame, step.presented, m_started);
     }
 
-    [[nodiscard]] bool PresentInsideStep() const override { return true; }
-
 private:
+    psx::IVideo& m_video;
     std::chrono::steady_clock::time_point m_started;
     std::chrono::steady_clock::time_point m_prev_frame_tp = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_sim_start = m_prev_frame_tp;
@@ -1342,8 +1343,7 @@ public:
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
             m_app.plugins.BeforeFrameAll();
-            step = StepBatch(m_app, m_machine, step_pads, vblanks, m_host.PresentInsideStep(),
-                             m_host.AudioDecimation());
+            step = StepBatch(m_app, m_machine, step_pads, vblanks, m_host.AudioDecimation());
             m_app.plugins.AfterFrameAll();
             if (!step.running)
             {
@@ -1363,16 +1363,17 @@ private:
     TurboConfirm m_turbo_confirm{};
 };
 
-void RunGame(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
+void RunGame(Session& app, Machine& machine, psx::IVideo& video,
+             std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))
     {
-        CWindowHost host(started);
+        CWindowHost host(video, started);
         CApp(app, machine, host).Run();
     }
     else
     {
-        CHeadlessHost host(started);
+        CHeadlessHost host(video, started);
         CApp(app, machine, host).Run();
     }
 }
@@ -1445,7 +1446,8 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     StartFlightRecorder(app, *disc);
-    const auto machine = Machine::Create(*disc, *app.game);
+    psx::IVideo& video = psx::DefaultVideo();
+    const auto machine = Machine::Create(*disc, *app.game, video);
     if (!machine)
     {
         Fatal(app,
@@ -1473,7 +1475,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     app.machine = machine.get();
-    RunGame(app, *machine, started);
+    RunGame(app, *machine, video, started);
     app.machine = nullptr;
     app.plugins.DetachAll();
     TrySaveSuspendState(app, *machine);

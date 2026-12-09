@@ -443,9 +443,9 @@ psx::SnapshotError AddIfCaptured(Sink& sink, bool captured, const psx::ChunkId& 
 }
 
 template <typename Sink>
-psx::SnapshotError AppendHardwareChunksTo(Sink& sink, psx::Console& console)
+psx::SnapshotError AppendHardwareChunksTo(Sink& sink, psx::Console& console, psx::IVideo& video)
 {
-    if (psx::CaptureVramAndGpuSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
+    if (video.CaptureSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
     {
         if (const auto err = sink.AddChunk(psx::kChunkVram, s_snap_scratch.vram);
             err != psx::SnapshotError::Ok)
@@ -525,13 +525,14 @@ bool ValidateHardwareChunks(const psx::SnapshotArchive& archive) noexcept
     return true;
 }
 
-void RestoreHardwareChunks(const psx::SnapshotArchive& archive, psx::Console& console)
+void RestoreHardwareChunks(const psx::SnapshotArchive& archive, psx::Console& console,
+                           psx::IVideo& video)
 {
     const psx::SnapshotChunk* vram = archive.FindChunk(psx::kChunkVram);
     const psx::SnapshotChunk* gpu = archive.FindChunk(psx::kChunkGpu);
     if (vram != nullptr && gpu != nullptr)
     {
-        (void)psx::RestoreVramAndGpuSnapshot(vram->data, gpu->data);
+        (void)video.RestoreSnapshot(vram->data, gpu->data);
     }
     if (const psx::SnapshotChunk* spu = archive.FindChunk(psx::kChunkSpu); spu != nullptr)
     {
@@ -587,8 +588,9 @@ std::uint8_t* HostAddress(std::uint32_t address, std::size_t size)
 
 } // namespace
 
-Machine::Machine(const Game& game)
-    : m_prev_console(psx::SetActiveConsole(&m_console)), m_game(game), m_overlays{game.overlays}
+Machine::Machine(const Game& game, psx::IVideo& video)
+    : m_prev_console(psx::SetActiveConsole(&m_console)), m_game(game), m_video(video),
+      m_overlays{game.overlays}
 {
     s_active_machine = this;
 }
@@ -614,7 +616,8 @@ void Machine::RunGameTrampoline()
     }
 }
 
-std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& game)
+std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& game,
+                                         psx::IVideo& video)
 {
     if (s_active_machine != nullptr)
     {
@@ -626,7 +629,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
         core::Log::Error("game", "game descriptor has no entry point");
         return nullptr;
     }
-    std::unique_ptr<Machine> machine{new Machine(game)};
+    std::unique_ptr<Machine> machine{new Machine(game, video)};
     machine->m_console.arenas.Reset();
     psx::InitSpu();
     psx::ResetAudioClock();
@@ -651,12 +654,11 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     return machine;
 }
 
-VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display)
+VBlankStep Machine::RunVBlank(const Pads& pads)
 {
-    if (!m_running || psx::QuitRequested())
+    if (!m_running)
     {
         m_audio.clear();
-        m_running = false;
         return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
     }
     SetPads(pads);
@@ -679,16 +681,15 @@ VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display)
     psx::RunKernelVBlank();
     psx::PumpAudioVBlank(m_audio);
     psx::ConsumeOneVBlank();
-    if (present_display)
-    {
-        psx::PresentVBlank();
-        if (psx::QuitRequested())
-        {
-            m_running = false;
-        }
-    }
     m_vsync = psx::VSyncCount();
     return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = m_running};
+}
+
+Machine::FrameInfo Machine::Frame() const
+{
+    FrameInfo info = m_video.GetFrameInfo();
+    info.vsync = m_vsync;
+    return info;
 }
 
 bool Machine::SoftReset(psx::IDiscSource& disc)
@@ -698,7 +699,7 @@ bool Machine::SoftReset(psx::IDiscSource& disc)
     m_overlays.SetActiveExecImage(std::nullopt);
     m_overlays.SetPendingTransferImage(std::nullopt);
     m_console.SoftReset();
-    psx::ResetGpuForSoftReset();
+    m_video.Reset();
     psx::FlushSpuCdRing();
     psx::ResetAudioClock();
     m_audio.clear();
@@ -726,7 +727,8 @@ bool Machine::CanSnapshot() const
 template <typename Sink>
 psx::SnapshotError PopulateSnapshotSink(Sink& sink, const Game& game,
                                         const OverlayRegistry& overlays, psx::Console& console,
-                                        std::int64_t frame, const SnapshotSlotMeta* extra_meta)
+                                        psx::IVideo& video, std::int64_t frame,
+                                        const SnapshotSlotMeta* extra_meta)
 {
     const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(overlays.All().size()),
                                          static_cast<std::uint32_t>(frame), extra_meta);
@@ -758,7 +760,7 @@ psx::SnapshotError PopulateSnapshotSink(Sink& sink, const Game& game,
             return err;
         }
     }
-    return AppendHardwareChunksTo(sink, console);
+    return AppendHardwareChunksTo(sink, console, video);
 }
 
 psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
@@ -769,8 +771,8 @@ psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
         return psx::SnapshotError::NotAtBoundary;
     }
     psx::SnapshotArchive archive(m_vsync);
-    if (const psx::SnapshotError err =
-            PopulateSnapshotSink(archive, m_game, m_overlays, m_console, m_frame, extra_meta);
+    if (const psx::SnapshotError err = PopulateSnapshotSink(archive, m_game, m_overlays, m_console,
+                                                            m_video, m_frame, extra_meta);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -787,7 +789,7 @@ psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
     }
     s_snap_scratch.writer.Reset(m_vsync);
     if (const psx::SnapshotError err = PopulateSnapshotSink(
-            s_snap_scratch.writer, m_game, m_overlays, m_console, m_frame, nullptr);
+            s_snap_scratch.writer, m_game, m_overlays, m_console, m_video, m_frame, nullptr);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -849,7 +851,7 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     m_overlays.ForgetAll();
     (void)m_console.arenas.RestoreSnapshot(arenas->data);
     m_overlays.RestoreInstalledImages(records);
-    RestoreHardwareChunks(archive, m_console);
+    RestoreHardwareChunks(archive, m_console, m_video);
     m_vsync = archive.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);
     ObserveImagesChanged(m_overlays);

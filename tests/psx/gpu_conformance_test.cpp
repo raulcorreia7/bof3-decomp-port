@@ -99,7 +99,7 @@ void BeginCanvas(std::uint32_t scale, bool dither = false)
     s_prim_pool_used = 0U;
     psx::SetInternalResolution(scale);
     psx::SetDitherMode(0);
-    psx::PresentVBlank();
+    psx::PresentDisplay(true);
     psx::ResetGpuForSoftReset();
 
     DRAWENV draw{};

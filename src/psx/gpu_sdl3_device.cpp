@@ -408,7 +408,6 @@ void UpdateTargetFramerate(double fps)
     ActiveGpu().target_fps = fps;
     ActiveGpu().target_frame_us = kMicrosPerSecond / fps;
     ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
-    ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
     ConfigureVSync(fps);
 }
 
@@ -502,41 +501,6 @@ void ApplyPendingDisplaySettings()
     ConfigureVSync(ActiveGpu().target_fps);
 }
 
-void PaceOneVBlank()
-{
-    if (ActiveGpu().perf_freq == 0)
-    {
-        return;
-    }
-    const double target_us = ActiveGpu().target_frame_us;
-    if (!ActiveGpu().use_driver_vsync && ActiveGpu().vsync_mode != PSYZ_VSYNC_LIMITLESS)
-    {
-        const std::uint64_t now = SDL_GetPerformanceCounter();
-        const auto period = static_cast<std::uint64_t>(
-            target_us * static_cast<double>(ActiveGpu().perf_freq) / kMicrosPerSecond);
-        const VBlankPaceResult pace =
-            AdvanceVBlankDeadline(now, ActiveGpu().frame_deadline, period);
-        ActiveGpu().frame_deadline = pace.next_deadline;
-        if (pace.sleep_ticks > 0)
-        {
-            SDL_DelayPrecise(SDL_NS_PER_SECOND * pace.sleep_ticks / ActiveGpu().perf_freq);
-        }
-    }
-    const std::uint64_t end = SDL_GetPerformanceCounter();
-    const auto to_us = [](std::uint64_t a, std::uint64_t b)
-    {
-        return static_cast<double>(b - a) * kMicrosPerSecond /
-               static_cast<double>(ActiveGpu().perf_freq);
-    };
-    ActiveGpu().stats.last_frame_time_us = to_us(ActiveGpu().last_frame_time, end);
-    ActiveGpu().stats.last_draw_time_us =
-        to_us(ActiveGpu().last_frame_time, ActiveGpu().finish_time);
-    ActiveGpu().stats.target_frame_time_us = target_us;
-    ++ActiveGpu().stats.total_frames;
-    ActiveGpu().stats.using_driver_vsync = ActiveGpu().use_driver_vsync;
-    ActiveGpu().last_frame_time = end;
-}
-
 void ApplyDisplayPendingChanges()
 {
     if (!ActiveGpu().device && !InitPlatform())
@@ -573,11 +537,6 @@ void SetOverlayHooks(IOverlayHooks* hooks)
     {
         hooks->OnInit(ActiveGpu().window, ActiveGpu().device.get());
     }
-}
-
-void PresentVBlank()
-{
-    PsxBackend_VideoVSync(0);
 }
 
 void SetInternalResolution(std::uint32_t scale)
@@ -666,6 +625,20 @@ DisplayViewport GetDisplayViewport()
         .h = r.h,
         .disp_w = ActiveGpu().disp_w,
         .disp_h = ActiveGpu().disp_h,
+    };
+}
+
+FrameInfo GetFrameInfo()
+{
+    const GpuContext& gpu = ActiveGpu();
+    return FrameInfo{
+        .display_x = gpu.disp_x,
+        .display_y = gpu.disp_y,
+        .display_w = gpu.disp_w,
+        .display_h = gpu.disp_h,
+        .color_24bit = gpu.display_rgb24,
+        .display_on = gpu.disp_on,
+        .vsync = 0,
     };
 }
 
@@ -813,21 +786,7 @@ extern "C"
 
     int PsxBackend_VideoVSync(int mode)
     {
-        if (psx::ConsumeHostTimingReset())
-        {
-            ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
-            ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
-            ActiveGpu().finish_time = ActiveGpu().last_frame_time;
-            if (ActiveGpu().init_ok)
-            {
-                ConfigureVSync(ActiveGpu().target_fps);
-            }
-        }
-        if (mode == 0 || mode > 1)
-        {
-            PresentFrame();
-            PaceOneVBlank();
-        }
+        (void)mode;
         return 0;
     }
 

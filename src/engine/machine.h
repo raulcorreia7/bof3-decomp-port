@@ -2,6 +2,7 @@
 
 #include "psx/console.h"
 #include "psx/snapshot.h"
+#include "psx/video.h"
 
 #include "engine/game.h"
 #include "engine/images.h"
@@ -45,13 +46,18 @@ struct SnapshotSlotMeta
 class Machine
 {
 public:
-    static std::unique_ptr<Machine> Create(psx::IDiscSource& disc, const Game& game);
+    using FrameInfo = psx::FrameInfo;
+
+    static std::unique_ptr<Machine> Create(psx::IDiscSource& disc, const Game& game,
+                                           psx::IVideo& video);
 
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
     ~Machine();
 
-    VBlankStep RunVBlank(const Pads& pads, bool present_display = true);
+    VBlankStep RunVBlank(const Pads& pads);
+
+    [[nodiscard]] FrameInfo Frame() const;
 
     [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept { return m_audio; }
 
@@ -79,13 +85,14 @@ public:
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
 
 private:
-    explicit Machine(const Game& game);
+    Machine(const Game& game, psx::IVideo& video);
     [[nodiscard]] bool PlayLogoMovieImpl();
     static void RunGameTrampoline();
 
     mutable psx::Console m_console;
     psx::Console* m_prev_console = nullptr;
     const Game& m_game;
+    psx::IVideo& m_video;
     OverlayRegistry m_overlays;
     std::vector<std::int16_t> m_audio;
     std::uint64_t m_vsync = 0;

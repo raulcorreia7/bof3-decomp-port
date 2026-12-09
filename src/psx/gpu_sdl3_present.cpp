@@ -388,7 +388,6 @@ void PresentDisplay(bool flush_pending)
     if (ConsumeHostTimingReset())
     {
         ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
-        ActiveGpu().frame_deadline = ActiveGpu().last_frame_time;
         ActiveGpu().finish_time = ActiveGpu().last_frame_time;
         if (ActiveGpu().init_ok)
         {
@@ -417,13 +416,11 @@ void PresentDisplay(bool flush_pending)
 
 void PresentPausedFrame()
 {
-    PresentFrame(false);
-    if (ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
+    PresentDisplay(false);
+    if (!ActiveGpu().use_driver_vsync)
     {
         SDL_DelayPrecise(kPausedFallbackNs);
-        return;
     }
-    PaceOneVBlank();
 }
 
 bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& fmt)

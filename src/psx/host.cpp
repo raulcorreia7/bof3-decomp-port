@@ -410,7 +410,7 @@ extern "C"
 
     int PsxBackend_QuitRequested(void)
     {
-        return psx::QuitRequested() ? 1 : 0;
+        return 0;
     }
 
 #if defined(__GNUC__) || defined(__clang__)

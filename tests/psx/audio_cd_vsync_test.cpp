@@ -4,7 +4,6 @@
 #include "psx/disc.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
-#include "psx/video.h"
 #include "psx/vsync.h"
 
 #include <algorithm>
@@ -380,142 +379,6 @@ void TestDeterministicVSync()
     CHECK(VSync(-1) == 2);
 }
 
-struct PaceSimulationSummary
-{
-    std::uint64_t total_elapsed_us = 0;
-    std::uint64_t total_sleep_us = 0;
-    std::uint64_t sleep_count = 0;
-    std::uint64_t late_sleep_count = 0;
-    std::uint64_t final_now_us = 0;
-    std::uint64_t final_deadline_us = 0;
-};
-
-PaceSimulationSummary SimulateVBlankPacing(std::uint64_t period_us, std::size_t frame_count,
-                                           std::uint64_t work_us, std::size_t hitch_every = 0,
-                                           std::uint64_t hitch_work_us = 0)
-{
-    constexpr std::uint64_t kInitialClockUs = 1000000ULL;
-    std::uint64_t now = kInitialClockUs;
-    std::uint64_t deadline = now;
-    PaceSimulationSummary summary{};
-
-    for (std::size_t frame = 0; frame < frame_count; ++frame)
-    {
-        const bool is_hitch = hitch_every != 0 && ((frame + 1U) % hitch_every == 0U);
-        const std::uint64_t frame_work = is_hitch ? hitch_work_us : work_us;
-        const std::uint64_t frame_start = now;
-        now += frame_work;
-        const bool was_late = now >= deadline + period_us;
-        const VBlankPaceResult pace = AdvanceVBlankDeadline(now, deadline, period_us);
-        deadline = pace.next_deadline;
-        if (pace.sleep_ticks > 0)
-        {
-            ++summary.sleep_count;
-            if (was_late)
-            {
-                ++summary.late_sleep_count;
-            }
-            summary.total_sleep_us += pace.sleep_ticks;
-            now += pace.sleep_ticks;
-        }
-        summary.total_elapsed_us += now - frame_start;
-    }
-
-    summary.final_now_us = now;
-    summary.final_deadline_us = deadline;
-    return summary;
-}
-
-void TestVBlankDeadlineRates()
-{
-    constexpr std::uint64_t kPeriodUs = 16667ULL;
-    constexpr std::size_t kFrameCount = 120U;
-    constexpr std::uint64_t kHealthyWorkUs = 5000ULL;
-    constexpr std::uint64_t kExpectedHealthySleepUs = kPeriodUs - kHealthyWorkUs;
-    constexpr std::uint64_t kLate20MsUs = 20000ULL;
-    constexpr std::uint64_t kLate25MsUs = 25000ULL;
-    constexpr std::uint64_t kLate40MsUs = 40000ULL;
-
-    // 1. 5 ms work/frame (healthy) -> exact 16667 us avg frame, sleeps 11667 us/frame.
-    const PaceSimulationSummary healthy =
-        SimulateVBlankPacing(kPeriodUs, kFrameCount, kHealthyWorkUs);
-    CHECK(healthy.sleep_count == kFrameCount);
-    CHECK(healthy.late_sleep_count == 0);
-    CHECK(healthy.total_sleep_us == kFrameCount * kExpectedHealthySleepUs);
-    CHECK(healthy.total_elapsed_us / kFrameCount == kPeriodUs);
-    CHECK(healthy.total_elapsed_us % kFrameCount == 0);
-
-    // 2. 20 ms work/frame (late) -> 0 sleeps across 120 frames, avg frame == 20000 us.
-    const PaceSimulationSummary late_20ms =
-        SimulateVBlankPacing(kPeriodUs, kFrameCount, kLate20MsUs);
-    CHECK(late_20ms.sleep_count == 0);
-    CHECK(late_20ms.total_sleep_us == 0);
-    CHECK(late_20ms.total_elapsed_us == kFrameCount * kLate20MsUs);
-
-    // 3. 25 ms work/frame (late) -> 0 sleeps across 120 frames, avg frame == 25000 us.
-    const PaceSimulationSummary late_25ms =
-        SimulateVBlankPacing(kPeriodUs, kFrameCount, kLate25MsUs);
-    CHECK(late_25ms.sleep_count == 0);
-    CHECK(late_25ms.total_sleep_us == 0);
-    CHECK(late_25ms.total_elapsed_us == kFrameCount * kLate25MsUs);
-
-    // 4. 40 ms work/frame (late) -> 0 sleeps across 120 frames, avg frame == 40000 us.
-    const PaceSimulationSummary late_40ms =
-        SimulateVBlankPacing(kPeriodUs, kFrameCount, kLate40MsUs);
-    CHECK(late_40ms.sleep_count == 0);
-    CHECK(late_40ms.total_sleep_us == 0);
-    CHECK(late_40ms.total_elapsed_us == kFrameCount * kLate40MsUs);
-}
-
-void TestVBlankDeadlineHitchAndResume()
-{
-    constexpr std::uint64_t kPeriodUs = 16667ULL;
-    constexpr std::size_t kFrameCount = 120U;
-    constexpr std::uint64_t kHealthyWorkUs = 5000ULL;
-    constexpr std::uint64_t kExpectedHealthySleepUs = kPeriodUs - kHealthyWorkUs;
-    constexpr std::size_t kHitchEveryFrames = 30U;
-    constexpr std::uint64_t kHitchWorkUs = 120000ULL;
-    constexpr std::uint64_t kPauseGapUs = 5000000ULL;
-    constexpr std::uint64_t kInitialClockUs = 1000000ULL;
-
-    // 5. 5 ms work/frame with periodic 120 ms hitches -> 0 sleeps on any late frame, immediate
-    // clean resync after each hitch.
-    const PaceSimulationSummary hitched = SimulateVBlankPacing(
-        kPeriodUs, kFrameCount, kHealthyWorkUs, kHitchEveryFrames, kHitchWorkUs);
-    const std::size_t hitch_count = kFrameCount / kHitchEveryFrames;
-    const std::size_t normal_count = kFrameCount - hitch_count;
-    CHECK(hitched.late_sleep_count == 0);
-    CHECK(hitched.sleep_count == normal_count);
-    CHECK(hitched.total_sleep_us == normal_count * kExpectedHealthySleepUs);
-    CHECK(hitched.total_elapsed_us == (normal_count * kPeriodUs) + (hitch_count * kHitchWorkUs));
-
-    // 6. Initial deadline == 0, period == 0, boundary lateness, and 5-second pause gap.
-    static_assert(AdvanceVBlankDeadline(kInitialClockUs, 0, kPeriodUs).sleep_ticks == 0);
-    static_assert(AdvanceVBlankDeadline(kInitialClockUs, 0, kPeriodUs).next_deadline ==
-                  kInitialClockUs);
-    static_assert(AdvanceVBlankDeadline(kInitialClockUs, kInitialClockUs, 0).sleep_ticks == 0);
-    static_assert(AdvanceVBlankDeadline(kInitialClockUs + kPeriodUs, kInitialClockUs, kPeriodUs)
-                      .sleep_ticks == 0);
-    static_assert(
-        AdvanceVBlankDeadline(kInitialClockUs + (2U * kPeriodUs), kInitialClockUs, kPeriodUs)
-            .next_deadline == kInitialClockUs + kPeriodUs);
-    static_assert(
-        AdvanceVBlankDeadline(kInitialClockUs + (2U * kPeriodUs) + 1U, kInitialClockUs, kPeriodUs)
-            .next_deadline == kInitialClockUs + (2U * kPeriodUs) + 1U);
-
-    const std::uint64_t after_pause = kInitialClockUs + kPauseGapUs + kHealthyWorkUs;
-    const VBlankPaceResult resume_pace =
-        AdvanceVBlankDeadline(after_pause, kInitialClockUs, kPeriodUs);
-    CHECK(resume_pace.next_deadline == after_pause);
-    CHECK(resume_pace.sleep_ticks == 0);
-
-    const std::uint64_t next_frame_now = after_pause + kHealthyWorkUs;
-    const VBlankPaceResult post_resume =
-        AdvanceVBlankDeadline(next_frame_now, resume_pace.next_deadline, kPeriodUs);
-    CHECK(post_resume.sleep_ticks == kExpectedHealthySleepUs);
-    CHECK(post_resume.next_deadline == after_pause + kPeriodUs);
-}
-
 } // namespace
 
 int RunAudioCdVsyncTest()
@@ -526,8 +389,6 @@ int RunAudioCdVsyncTest()
     TestVanillaDefaultCdRate();
     TestFastCdBurstCapAndBackpressure();
     TestDeterministicVSync();
-    TestVBlankDeadlineRates();
-    TestVBlankDeadlineHitchAndResume();
     if (s_failures != 0)
     {
         return 1;

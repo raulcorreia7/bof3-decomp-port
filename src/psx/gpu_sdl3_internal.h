@@ -379,7 +379,6 @@ struct GpuContext
     std::uint64_t perf_freq = 0;
     std::uint64_t last_frame_time = 0;
     std::uint64_t finish_time = 0;
-    std::uint64_t frame_deadline = 0;
     PsyzVideoStats stats{};
     std::uint32_t frame_batches = 0;
     std::uint32_t frame_triangles = 0;
@@ -465,7 +464,6 @@ void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
-void PaceOneVBlank();
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
 void ResetGpuState();

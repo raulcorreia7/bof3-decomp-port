@@ -175,7 +175,8 @@ first VBlank that diverges. See [docs/observe.md](docs/observe.md) and
 - [docs/architecture.md](docs/architecture.md): layer contracts, memory arenas, rendering, and code
   style.
 - [docs/porting.md](docs/porting.md): adding a platform preset and bisecting parity differences.
-- [docs/observe.md](docs/observe.md): headless runs, input scripts, digest logs, and reports.
+- [docs/observe.md](docs/observe.md): headless runs, digest logs, and reports.
+- [docs/routes.md](docs/routes.md): the route language, simulation cases, and how to add a test.
 - [docs/qol.md](docs/qol.md): quality-of-life design principles and feature catalogue.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md): contribution rules and
   release history.

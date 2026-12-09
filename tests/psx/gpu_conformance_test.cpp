@@ -2732,7 +2732,7 @@ double MeasureGreenLocalDiffSum(const std::vector<unsigned char>& rgb, int w, in
     return sum;
 }
 
-void TestDebandReducesDitherVarianceAndFaithfulMatchesOff()
+void TestDebandReducesDitherVariance()
 {
     constexpr int kOutW = 256;
     constexpr int kOutH = 256;
@@ -2766,7 +2766,12 @@ void TestDebandReducesDitherVarianceAndFaithfulMatchesOff()
     const double var_deband =
         MeasureGreenLocalDiffSum(img_deband, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
     CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
+}
 
+void TestFaithfulMatchesOff()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
     frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
     frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
     const auto img_off = CapturePresentVec(kOutW, kOutH);
@@ -2822,7 +2827,8 @@ int RunGpuConformanceTest()
     TestTexUpscaleTransparentAndEdgeRules();
     TestForcedDitherSkipsRects();
     TestWidescreenDitherPhaseMatches4x3();
-    TestDebandReducesDitherVarianceAndFaithfulMatchesOff();
+    TestDebandReducesDitherVariance();
+    TestFaithfulMatchesOff();
     frontend::ShutdownPlatform();
 
     if (s_failures != 0)

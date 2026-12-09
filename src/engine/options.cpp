@@ -696,6 +696,17 @@ bool UpdateConfigSection(const std::filesystem::path& file, std::string_view sec
                               { table.insert_or_assign(section, std::move(section_table)); });
 }
 
+std::filesystem::path ResolveConfigPath(const Options& options,
+                                        const std::filesystem::path& settings_dir,
+                                        std::string_view config_name)
+{
+    if (!options.config.empty())
+    {
+        return options.config;
+    }
+    return settings_dir / config_name;
+}
+
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
 {
     if (options.internal_res_given)

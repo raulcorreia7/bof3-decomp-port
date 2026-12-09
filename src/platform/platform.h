@@ -202,4 +202,6 @@ struct MappedFileView
 
 void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
 
+[[nodiscard]] const char* GetEnv(const char* name) noexcept;
+
 }

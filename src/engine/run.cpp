@@ -426,16 +426,6 @@ void ReportMissingBodies(const OverlayRegistry& overlays, bool list)
     }
 }
 
-std::filesystem::path SettingsIn(const Options& options, const Game& game,
-                                 const std::filesystem::path& dir)
-{
-    if (!options.config.empty())
-    {
-        return options.config;
-    }
-    return dir.empty() ? dir : dir / std::format("{}.toml", game.config_name);
-}
-
 void Fatal(const Session& app, std::string_view sentence)
 {
     core::Log::Error("game", "{}", sentence);
@@ -609,15 +599,17 @@ std::filesystem::path WritableSettingsFile(const Options& options, const Game& g
         return {};
     }
     std::error_code ec;
-    return std::filesystem::exists(settings_path, ec) ? settings_path
-                                                      : SettingsIn(options, game, preferred_dir);
+    return std::filesystem::exists(settings_path, ec)
+               ? settings_path
+               : ResolveConfigPath(options, preferred_dir, game.config_name);
 }
 
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     const Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
-    const std::filesystem::path settings_path = SettingsIn(app.options, game, settings_dir);
+    const std::filesystem::path settings_path =
+        ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
     ConfigureLogging(app, settings_dir);
     app.settings_file = WritableSettingsFile(app.options, game, settings_path,

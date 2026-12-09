@@ -2,12 +2,12 @@
 
 #include "core/fs.h"
 #include "core/rewind.h"
-#include "engine/cheats.h"
 #include "engine/crash.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/saves.h"
 #include "engine/worker.h"
+#include "machine/game.h"
 #include "machine/images.h"
 #include "machine/machine.h"
 #include "machine/overlay_registry.h"

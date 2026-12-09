@@ -91,10 +91,10 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
     const fs::path exported = dir / spec.exported_name;
     const fs::path out_mcr = dir / spec.out_mcr_name;
 
+    const auto& codec = bof3::Bof3SaveSlotCodec();
     std::string err;
     CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
-    CHECK(ExportMcrSlot(bof3::Bof3SaveSlotCodec(), mcr, exported, spec.export_slot, spec.format,
-                        err));
+    CHECK(ExportMcrSlot(codec, mcr, exported, spec.export_slot, spec.format, err));
 
     auto raw = core::ReadFileBytes(exported, &err);
     CHECK(raw.has_value());
@@ -117,8 +117,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
                                   reinterpret_cast<const std::uint8_t*>(text.data()), text.size()),
                               &err));
 
-    CHECK(ImportMcrSlot(bof3::Bof3SaveSlotCodec(), out_mcr, exported, spec.import_slot, spec.format,
-                        err));
+    CHECK(ImportMcrSlot(codec, out_mcr, exported, spec.import_slot, spec.format, err));
     const auto updated = core::ReadFileBytes(out_mcr, &err);
     CHECK(updated.has_value());
     if (updated)

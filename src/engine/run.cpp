@@ -346,6 +346,8 @@ void Shutdown(Session& app, int status, const char* why)
     {
         app.crash_backup.EndSession();
     }
+    psx::ReportStubs();
+    app.observer.WriteReport(status, why);
     app.logo_skip.BindMachine(nullptr);
     app.features.DisableAll();
     app.overlay.Close();
@@ -358,8 +360,6 @@ void Shutdown(Session& app, int status, const char* why)
     app.spu_log.Close();
     app.digest_log.Disable();
     psx::ShutdownPlatform();
-    psx::ReportStubs();
-    app.observer.WriteReport(status, why);
     core::Log::Close();
     std::fflush(nullptr);
 }
@@ -1748,11 +1748,9 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     RunGame(app, video, started);
-    app.features.DisableAll();
     if (app.machine)
     {
         TrySaveSuspendState(app, *app.machine);
-        app.machine.reset();
     }
     Shutdown(app, 0, "the game returned");
     return 0;

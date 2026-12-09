@@ -112,8 +112,6 @@ extern "C"
         psx::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
     }
 
-    void SetInitPadFlag(void) {}
-
     int PsxBackend_QuitRequested(void)
     {
         return 0;
@@ -127,19 +125,14 @@ extern "C"
     PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
                    const char* fmt, ...)
     {
-        core::LogLevel mapped = core::LogLevel::Error;
-        if (level == 0U)
-        {
-            mapped = core::LogLevel::Debug;
-        }
-        else if (level == 1U)
-        {
-            mapped = core::LogLevel::Info;
-        }
-        else if (level == 2U)
-        {
-            mapped = core::LogLevel::Warn;
-        }
+        constexpr std::array<core::LogLevel, 4> kLevels = {
+            core::LogLevel::Debug,
+            core::LogLevel::Info,
+            core::LogLevel::Warn,
+            core::LogLevel::Error,
+        };
+        const core::LogLevel mapped =
+            level < kLevels.size() ? kLevels[level] : core::LogLevel::Error;
         if (mapped > core::Log::GetLevel())
         {
             return;

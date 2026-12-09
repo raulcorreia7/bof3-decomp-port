@@ -34,7 +34,7 @@ constexpr std::uint32_t kU16Mask = 0xFFFFU;
 constexpr std::uint32_t kByteMask = 0xFFU;
 constexpr unsigned kNibbleShift = 4U;
 constexpr int kHexAlphaBase = 10;
-constexpr std::string_view kDefaultSlotFilename = "BASLUS-00422BOF30000";
+constexpr std::string_view kDefaultSlotFilename = "BASLUS-00422BOF300";
 
 struct SaveSlotFields
 {

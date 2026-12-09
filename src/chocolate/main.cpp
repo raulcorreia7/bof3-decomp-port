@@ -42,7 +42,7 @@ void ConfigureCards(const Config& cfg, const std::filesystem::path& cfg_dir)
     }
 }
 
-void RunPaced(const engine::Game& game, engine::Machine& machine, psx::CSDL3Video& video)
+void RunPaced(const machine::Game& game, machine::Machine& machine, psx::CSDL3Video& video)
 {
     psx::DefaultPadHost input;
     psx::AudioOut audio;
@@ -62,7 +62,7 @@ void RunPaced(const engine::Game& game, engine::Machine& machine, psx::CSDL3Vide
         bool running = true;
         for (unsigned i = 0U; i < plan.vblanks && running; ++i)
         {
-            const engine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
+            const machine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
             running = step.running;
             if (running)
             {
@@ -79,7 +79,7 @@ void RunPaced(const engine::Game& game, engine::Machine& machine, psx::CSDL3Vide
 
 std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& cfg,
                                               const std::filesystem::path& exe_dir,
-                                              const engine::Game& game)
+                                              const machine::Game& game)
 {
     std::error_code ec;
     const char* env_disc = core::GetEnv("BOF3_DISC");
@@ -116,7 +116,7 @@ int RunApp(int argc, char** argv)
         std::fputs(VersionText().c_str(), stdout);
         return 0;
     }
-    const engine::Game& game = bof3::GameDescriptor();
+    const machine::Game& game = bof3::GameDescriptor();
     const std::filesystem::path exe_dir = psx::ExecutableDir();
     const std::filesystem::path cfg_dir = psx::ResolveConfigDir(game.config_name, "chocolate.cfg");
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
@@ -134,7 +134,7 @@ int RunApp(int argc, char** argv)
         return ReportInitFailure(game.title);
     }
     psx::CSDL3Video& video = psx::DefaultVideo();
-    auto machine = engine::Machine::Create(*disc, game, video);
+    auto machine = machine::Machine::Create(*disc, game, video);
     if (!machine)
     {
         return ReportInitFailure(game.title);

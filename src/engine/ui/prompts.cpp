@@ -480,7 +480,7 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
         else if (ui_theme != nullptr && ui_theme->HasSkin() && chip.ps_skin_index >= 0 &&
                  static_cast<std::size_t>(chip.ps_skin_index) < ui_theme->ps_buttons.size())
         {
-            const SkinUvRect& uv =
+            const machine::SkinUvRect& uv =
                 ui_theme->ps_buttons[static_cast<std::size_t>(chip.ps_skin_index)];
             const float gh = size;
             const float gw = gh * static_cast<float>(uv.width) / static_cast<float>(uv.height);

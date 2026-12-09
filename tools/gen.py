@@ -1856,10 +1856,10 @@ def _emit_overlays_inl_and_cpp(
             bind_rows.append(f"    {{{w_sym}, nullptr, 0U, &{dptr}, &{dsz}}},")
 
         if fn_rows:
-            inl_arrays += [f"const engine::ImageFunction kFuncs_{img_idx}[] = {{", *fn_rows, "};"]
+            inl_arrays += [f"const machine::ImageFunction kFuncs_{img_idx}[] = {{", *fn_rows, "};"]
         if bind_rows:
             inl_arrays += [
-                f"const engine::OverlayDataBinding kBinds_{img_idx}[] = {{",
+                f"const machine::OverlayDataBinding kBinds_{img_idx}[] = {{",
                 *bind_rows,
                 "};",
             ]
@@ -1885,7 +1885,7 @@ def _emit_overlays_inl_and_cpp(
         "",
         "namespace {",
         *inl_arrays,
-        "const engine::ProgramImage kProgramImages[] = {",
+        "const machine::ProgramImage kProgramImages[] = {",
         *inl_images,
         "};",
         "}",
@@ -1901,7 +1901,7 @@ def _emit_overlays_inl_and_cpp(
         '#include "overlays.inl"',
         "",
         "namespace bof3::generated {",
-        "extern const std::span<const engine::ProgramImage> kProgramImages = ::kProgramImages;",
+        "extern const std::span<const machine::ProgramImage> kProgramImages = ::kProgramImages;",
         "} // namespace bof3::generated",
         "",
     ]

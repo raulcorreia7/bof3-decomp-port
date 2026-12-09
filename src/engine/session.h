@@ -95,8 +95,8 @@ private:
 struct Session
 {
     AudioOut live_audio;
-    const Game* game = nullptr;
-    std::unique_ptr<Machine> machine;
+    const machine::Game* game = nullptr;
+    std::unique_ptr<machine::Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
@@ -144,12 +144,12 @@ struct Session
 [[nodiscard]] bool Windowed(const Options& options);
 void InstallSDLLog();
 [[nodiscard]] bool LoadInputScript(Session& app);
-[[nodiscard]] std::unique_ptr<psx::IDiscSource>
-OpenDisc(Session& app, const std::filesystem::path& settings_dir);
+[[nodiscard]] std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app,
+                                                         const std::filesystem::path& settings_dir);
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc);
 [[nodiscard]] bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc,
                                         psx::CSDL3Video& video);
-void ReportMissingBodies(const OverlayRegistry& overlays, bool list);
+void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
 [[nodiscard]] bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video);
 [[nodiscard]] bool PrepareInitialSimOptions(Session& app);
 [[nodiscard]] std::string SetupFailureMessage(std::string_view config_name);
@@ -159,8 +159,8 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept;
 void RunGameLoop(Session& app, psx::CSDL3Video& video,
                  std::chrono::steady_clock::time_point started);
 
-[[nodiscard]] bool TryRestoreSuspendState(Session& app, Machine& machine);
-void TrySaveSuspendState(const Session& app, const Machine& machine);
+[[nodiscard]] bool TryRestoreSuspendState(Session& app, machine::Machine& machine);
+void TrySaveSuspendState(const Session& app, const machine::Machine& machine);
 void TryWriteSaveSnapshot(const Session& app, int status);
 void ShutdownSession(Session& app, int status, const char* why);
 

@@ -534,7 +534,7 @@ ui::Rect LayoutBootCardRect(const ui::UiFrame& frame, float margin, float hint_h
     return {(frame.size.x - card_w) * kHalf, top, (frame.size.x + card_w) * kHalf, top + card_h};
 }
 
-void InitBootPickerState(OverlayState& ov, const Game& game, std::string_view message,
+void InitBootPickerState(OverlayState& ov, const machine::Game& game, std::string_view message,
                          const DiscCheck& check)
 {
     ov.boot_phase = BootPhase::Picker;
@@ -672,7 +672,7 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
 
 }
 
-bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check)
+bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check)
 {
     std::unique_ptr<OverlayController> owned;
     if (overlay_detail::ActiveOverlay() == nullptr)
@@ -703,7 +703,7 @@ bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscChe
     return ov.boot.accepted;
 }
 
-void RunBootFatal(const Game& game, std::string_view sentence,
+void RunBootFatal(const machine::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path)
 {
     std::unique_ptr<OverlayController> owned;
@@ -739,7 +739,7 @@ void RunBootFatal(const Game& game, std::string_view sentence,
     }
 }
 
-std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
+std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
                               std::string_view reason)
 {
     if (!found)
@@ -777,7 +777,7 @@ std::filesystem::path SettingsDir(std::string_view config_name)
     return psx::ResolveConfigDir(config_name);
 }
 
-bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,
+bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
                 [[maybe_unused]] const std::filesystem::path& settings_file,
                 [[maybe_unused]] Settings* settings)
 {
@@ -788,7 +788,7 @@ bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& che
     return RunBootDiscPicker(game, message, check);
 }
 
-void ShowFatal(const Game& game, std::string_view sentence)
+void ShowFatal(const machine::Game& game, std::string_view sentence)
 {
     const auto log = core::Log::Path();
     if (!WindowlessVideoDriver() && std::string_view(psx::GetGpuDriverName()) != "none")

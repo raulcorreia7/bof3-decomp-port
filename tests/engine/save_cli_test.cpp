@@ -76,7 +76,7 @@ struct RoundTripSpec
     const char* out_mcr_name;
     int export_slot;
     int import_slot;
-    SaveFormat format;
+    machine::SaveFormat format;
     std::string_view find_zenny;
     std::string_view replace_zenny;
     std::string_view find_level;
@@ -146,7 +146,7 @@ void TestSaveCliRoundTrips()
             .out_mcr_name = "card1_out.mcr",
             .export_slot = 0,
             .import_slot = 2,
-            .format = SaveFormat::Toml,
+            .format = machine::SaveFormat::Toml,
             .find_zenny = "zenny = 12345",
             .replace_zenny = "zenny = 999999",
             .find_level = "level = 7",
@@ -159,7 +159,7 @@ void TestSaveCliRoundTrips()
             .out_mcr_name = "card1_json.mcr",
             .export_slot = 2,
             .import_slot = 1,
-            .format = SaveFormat::Json,
+            .format = machine::SaveFormat::Json,
             .find_zenny = "\"zenny\": 12345",
             .replace_zenny = "\"zenny\": 999999",
             .find_level = "",

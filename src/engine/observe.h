@@ -38,7 +38,7 @@ public:
     SessionObserver(const SessionObserver&) = delete;
     SessionObserver& operator=(const SessionObserver&) = delete;
 
-    void Start(const Options& options, std::span<const ProgramImage> images,
+    void Start(const Options& options, std::span<const machine::ProgramImage> images,
                AudioRecorder* audio_out = nullptr, psx::DigestLogger* digest_log = nullptr);
 
     void SetDigestLogger(psx::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
@@ -46,7 +46,7 @@ public:
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
     void SetHangStack(std::span<const std::uintptr_t> stack);
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
@@ -70,8 +70,8 @@ private:
     void WriteReportJson(int status, const char* reason) const;
 
     const Options* m_options = nullptr;
-    std::span<const ProgramImage> m_images;
-    const OverlayRegistry* m_registry = nullptr;
+    std::span<const machine::ProgramImage> m_images;
+    const machine::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
     psx::DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;

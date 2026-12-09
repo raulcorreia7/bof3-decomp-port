@@ -1,5 +1,3 @@
-#include "session.h"
-
 #include "psx/cd.h"
 #include "psx/disc.h"
 #include "psx/memcard.h"
@@ -22,6 +20,7 @@
 #include "machine/images.h"
 #include "machine/machine.h"
 #include "machine/overlay_registry.h"
+#include "session.h"
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_messagebox.h>
@@ -117,14 +116,14 @@ void ForwardSDLLog([[maybe_unused]] void* user, int category, SDL_LogPriority pr
     core::Log::Write(level, SDLCategoryOf(category), text);
 }
 
-std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const Game& game)
+std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const machine::Game& game)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
     return res.ok ? std::string{} : WrongDiscSentence(res.found_serial, game, res.reason);
 }
 
-std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path, const Game& game,
-                                             std::string& problem)
+std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
+                                             const machine::Game& game, std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe);
@@ -200,7 +199,8 @@ void ConfigureLogging(const Session& app, const std::filesystem::path& exe_dir,
 std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
                                                      const std::filesystem::path& exe_dir,
                                                      const std::filesystem::path& settings_dir,
-                                                     const Game& game, std::string& problem)
+                                                     const machine::Game& game,
+                                                     std::string& problem)
 {
     std::error_code cwd_error;
     const auto candidates = DiscCandidates(app.options, app.settings, exe_dir,
@@ -233,7 +233,7 @@ Settings VanillaSettings()
     return settings;
 }
 
-std::filesystem::path WritableSettingsFile(const Options& options, const Game& game,
+std::filesystem::path WritableSettingsFile(const Options& options, const machine::Game& game,
                                            const std::filesystem::path& settings_path,
                                            const std::filesystem::path& preferred_dir)
 {
@@ -292,7 +292,7 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
-void OnSessionImagesChanged(const OverlayRegistry& registry, void* user)
+void OnSessionImagesChanged(const machine::OverlayRegistry& registry, void* user)
 {
     if (auto* app = static_cast<Session*>(user); app != nullptr)
     {
@@ -338,7 +338,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .metrics = app.hud.Metrics(),
         .input = &app.input,
         .audio = &app.live_audio,
-        .reset_machine = [&app, &disc, &video]() -> Machine*
+        .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
         .on_settings_changed =
             [&app]()
@@ -394,16 +394,15 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
 
 void BindFeatureCallbacks(Session& app)
 {
-    const GameCheats* hooks =
+    const machine::GameCheats* hooks =
         app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
     app.cheats.BindHooks(hooks);
     app.fast_story.BindHooks(hooks);
-    app.widescreen.BindApply(
-        +[](int aspect_mode, int extra_cols)
-        {
-            psx::SetAspectMode(aspect_mode);
-            psx::SetWidescreenExtraCols(extra_cols);
-        });
+    app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
+                             {
+                                 psx::SetAspectMode(aspect_mode);
+                                 psx::SetWidescreenExtraCols(extra_cols);
+                             });
     app.video_filters.BindApply(
         +[](int texture_filter, int output_filter, int post_filter, bool linear)
         {
@@ -591,7 +590,7 @@ bool LoadInputScript(Session& app)
 
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
-    const Game& game = *app.game;
+    const machine::Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
@@ -661,7 +660,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video&
 {
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
-    app.machine = Machine::Create(disc, *app.game, video);
+    app.machine = machine::Machine::Create(disc, *app.game, video);
     if (!app.machine)
     {
         return false;
@@ -680,7 +679,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video&
     return true;
 }
 
-void ReportMissingBodies(const OverlayRegistry& overlays, bool list)
+void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
 {
     const auto missing = overlays.MissingBodies();
     if (missing.empty())
@@ -688,7 +687,7 @@ void ReportMissingBodies(const OverlayRegistry& overlays, bool list)
         return;
     }
     std::size_t total = 0;
-    for (const ProgramImage& image : overlays.All())
+    for (const machine::ProgramImage& image : overlays.All())
     {
         total += image.functions.size();
     }
@@ -697,7 +696,7 @@ void ReportMissingBodies(const OverlayRegistry& overlays, bool list)
                      missing.size(), total);
     if (list)
     {
-        for (const ImageFunction* f : missing)
+        for (const machine::ImageFunction* f : missing)
         {
             core::Log::Info("game", "no native body for \"{}\" at 0x{:08X}", f->name, f->address);
         }

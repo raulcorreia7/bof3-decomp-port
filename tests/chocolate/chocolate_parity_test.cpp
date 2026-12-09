@@ -43,14 +43,14 @@ bool HasEnv(const char* val) noexcept
     return val != nullptr && val[0] != '\0';
 }
 
-bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::DigestLogger& digest,
+bool RunParityLoop(machine::Machine& machine, psx::CSDL3Video& video, psx::DigestLogger& digest,
                    std::int64_t max_frames, std::int64_t shot_frame, const char* shot_path)
 {
     bool shot_ok = !HasEnv(shot_path);
     bool saw_display = false;
     for (std::int64_t i = 0; i < max_frames; ++i)
     {
-        const engine::VBlankStep step = machine.RunVBlank({});
+        const machine::VBlankStep step = machine.RunVBlank({});
         if (!step.running)
         {
             break;
@@ -77,7 +77,7 @@ int main()
         return kSkipExitCode;
     }
     const std::array<std::filesystem::path, 1> candidates = {std::filesystem::path(disc_env)};
-    const engine::Game& game = bof3::GameDescriptor();
+    const machine::Game& game = bof3::GameDescriptor();
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {
@@ -90,7 +90,7 @@ int main()
     psx::SetVsyncMode(psx::kVsyncLimitless);
 
     psx::CSDL3Video& video = psx::DefaultVideo();
-    auto machine = engine::Machine::Create(*disc, game, video);
+    auto machine = machine::Machine::Create(*disc, game, video);
     if (!machine)
     {
         psx::ShutdownPlatform();

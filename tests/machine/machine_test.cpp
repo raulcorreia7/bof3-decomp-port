@@ -78,7 +78,7 @@ std::uint64_t UpdateAudioHash(std::uint64_t state, std::span<const std::int16_t>
     return core::Fnv1a64Update(state, bytes);
 }
 
-void VerifyHostPointerFallbackRejected(const Machine& machine)
+void VerifyHostPointerFallbackRejected(const machine::Machine& machine)
 {
     const auto heap_word = std::make_unique<std::uint64_t>(0U);
     CHECK(psx::PackableGuestAddress(heap_word.get()) == 0U);
@@ -90,11 +90,11 @@ void VerifyHostPointerFallbackRejected(const Machine& machine)
     CHECK(!psx::HasGpuTagHostFallback());
 }
 
-bool StepToSnapshotBoundary(Machine& machine)
+bool StepToSnapshotBoundary(machine::Machine& machine)
 {
     for (int i = 0; i < kBoundarySearchLimit && !machine.CanSnapshot(); ++i)
     {
-        if (!machine.RunVBlank(Pads{}).running)
+        if (!machine.RunVBlank(machine::Pads{}).running)
         {
             return false;
         }
@@ -102,21 +102,21 @@ bool StepToSnapshotBoundary(Machine& machine)
     return machine.CanSnapshot();
 }
 
-bool RunFreshMachine(psx::IDiscSource& disc, const Game& game, psx::IVideo& video, bool capture_mid,
-                     RunResult& out)
+bool RunFreshMachine(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
+                     bool capture_mid, RunResult& out)
 {
-    auto machine = Machine::Create(disc, game, video);
+    auto machine = machine::Machine::Create(disc, game, video);
     CHECK(machine != nullptr);
     if (!machine)
     {
         return false;
     }
-    CHECK(Machine::Create(disc, game, video) == nullptr);
+    CHECK(machine::Machine::Create(disc, game, video) == nullptr);
 
     out = RunResult{};
     for (int i = 0; i < kTotalVBlanks; ++i)
     {
-        const VBlankStep step = machine->RunVBlank(Pads{});
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
         if (!step.running)
         {
             CHECK(step.running);
@@ -137,10 +137,10 @@ bool RunFreshMachine(psx::IDiscSource& disc, const Game& game, psx::IVideo& vide
     return true;
 }
 
-void VerifyRestoreDeterminism(psx::IDiscSource& disc, const Game& game, psx::IVideo& video,
+void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
                               const RunResult& ref)
 {
-    auto machine = Machine::Create(disc, game, video);
+    auto machine = machine::Machine::Create(disc, game, video);
     CHECK(machine != nullptr);
     if (!machine)
     {
@@ -149,7 +149,7 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const Game& game, psx::IVi
     std::uint64_t second_audio = core::kFnv1a64OffsetBasis;
     for (int i = 0; i < kTotalVBlanks; ++i)
     {
-        const VBlankStep step = machine->RunVBlank(Pads{});
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
         CHECK(step.running);
         second_audio = UpdateAudioHash(second_audio, machine->Audio());
     }
@@ -164,7 +164,7 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const Game& game, psx::IVi
     const int remaining = kTotalVBlanks - static_cast<int>(ref.snapshot_vsync);
     for (int i = 0; i < remaining; ++i)
     {
-        const VBlankStep step = machine->RunVBlank(Pads{});
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
         CHECK(step.running);
         restored_audio = UpdateAudioHash(restored_audio, machine->Audio());
     }
@@ -192,7 +192,7 @@ int RunMachineBoundaryTest()
     psx::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 
-    const Game& game = bof3::GameDescriptor();
+    const machine::Game& game = bof3::GameDescriptor();
     const std::array<std::filesystem::path, 1> candidates{disc_path};
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
     CHECK(disc != nullptr);

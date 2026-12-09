@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace machine
 {
 class OverlayRegistry
 {
@@ -132,4 +132,4 @@ private:
 [[nodiscard]] std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
                                             const char* name);
 
-} // namespace engine
+} // namespace machine

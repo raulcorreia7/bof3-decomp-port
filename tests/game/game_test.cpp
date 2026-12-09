@@ -28,11 +28,11 @@ extern "C"
     std::uint8_t bof3_slus_bss_2[0x11C88]{};
     std::uint8_t bof3_game_bss[0x38C00]{};
     std::uint8_t bof3_overlay_bss[0x30C00]{};
-    extern const engine::StateRegion bof3_resident_bss_regions[1] = {
+    extern const machine::StateRegion bof3_resident_bss_regions[1] = {
         {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
     };
     extern const std::size_t bof3_resident_bss_region_count = 1;
-    extern const engine::StatePointerSpan bof3_resident_pointer_spans[1] = {
+    extern const machine::StatePointerSpan bof3_resident_pointer_spans[1] = {
         {0U, 0U, 0U, 0U},
     };
     extern const std::size_t bof3_resident_pointer_span_count = 0;
@@ -48,7 +48,7 @@ extern "C"
 
 namespace bof3::generated
 {
-extern const std::span<const engine::ProgramImage> kProgramImages{};
+extern const std::span<const machine::ProgramImage> kProgramImages{};
 }
 
 namespace bof3::test
@@ -101,7 +101,7 @@ void TestEmiSkinBaker()
     std::vector<bof3::EmiTocEntry> entries;
     CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK(entries.size() == 4U);
-    engine::BakedUiSkin skin;
+    machine::BakedUiSkin skin;
     CHECK(bof3::BakeFirstEmiSkin(emi, skin));
     CHECK(skin.Valid());
     CHECK(skin.panel_tile.Valid());
@@ -113,7 +113,7 @@ void TestEmiSkinBaker()
     if (bad.size() > 8U)
     {
         bad[8] = 'X';
-        engine::BakedUiSkin bad_skin;
+        machine::BakedUiSkin bad_skin;
         CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
     }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
@@ -122,7 +122,7 @@ void TestEmiSkinBaker()
         CHECK(disc != nullptr);
         if (disc != nullptr)
         {
-            engine::BakedUiSkin real_skin;
+            machine::BakedUiSkin real_skin;
             CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
             CHECK(real_skin.Valid());
             const std::size_t border_px =

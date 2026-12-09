@@ -37,7 +37,7 @@ namespace
 {
 constexpr int kUsageExitCode = 2;
 
-bool CaptureAndWriteSnapshot(const Machine& machine, const std::filesystem::path& path,
+bool CaptureAndWriteSnapshot(const machine::Machine& machine, const std::filesystem::path& path,
                              std::string* error_out = nullptr)
 {
     if (path.empty() || !machine.CanSnapshot())
@@ -124,7 +124,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 
 } // namespace
 
-bool TryRestoreSuspendState(Session& app, Machine& machine)
+bool TryRestoreSuspendState(Session& app, machine::Machine& machine)
 {
     if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
@@ -151,7 +151,7 @@ bool TryRestoreSuspendState(Session& app, Machine& machine)
     return true;
 }
 
-void TrySaveSuspendState(const Session& app, const Machine& machine)
+void TrySaveSuspendState(const Session& app, const machine::Machine& machine)
 {
     if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
@@ -204,7 +204,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     std::fflush(nullptr);
 }
 
-int Run(int argc, char** argv, const Game& game)
+int Run(int argc, char** argv, const machine::Game& game)
 {
     const auto started = std::chrono::steady_clock::now();
     auto app = std::make_unique<Session>();

@@ -284,7 +284,7 @@ void ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block)
     }
 }
 
-class CBof3SaveSlotCodec final : public engine::ISaveSlotCodec
+class CBof3SaveSlotCodec final : public machine::ISaveSlotCodec
 {
 public:
     [[nodiscard]] std::string_view DefaultSlotFilename() const noexcept override
@@ -299,18 +299,18 @@ public:
 
     [[nodiscard]] std::string ExportBlock(std::span<const std::uint8_t> block, int slot,
                                           std::string_view filename,
-                                          engine::SaveFormat format) const override
+                                          machine::SaveFormat format) const override
     {
         const SaveSlotFields fields = ExtractFields(block, slot, filename);
-        return format == engine::SaveFormat::Json ? SerializeJson(fields) : SerializeToml(fields);
+        return format == machine::SaveFormat::Json ? SerializeJson(fields) : SerializeToml(fields);
     }
 
-    [[nodiscard]] bool ImportBlock(std::string_view text, engine::SaveFormat format,
+    [[nodiscard]] bool ImportBlock(std::string_view text, machine::SaveFormat format,
                                    std::span<std::uint8_t> block, int& io_slot,
                                    std::string& io_filename, std::string& error_out) const override
     {
         SaveSlotFields fields{};
-        const bool parsed = (format == engine::SaveFormat::Json)
+        const bool parsed = (format == machine::SaveFormat::Json)
                                 ? ParseJsonFields(text, fields, error_out)
                                 : ParseTomlFields(text, fields, error_out);
         if (!parsed)
@@ -373,7 +373,7 @@ void UpdateBof3SaveChecksum(std::span<std::uint8_t> block)
     core::WriteLe16(block.data() + kBof3ChecksumOffset, ComputeBof3SaveChecksum(block));
 }
 
-const engine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept
+const machine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept
 {
     static const CBof3SaveSlotCodec s_codec{};
     return s_codec;

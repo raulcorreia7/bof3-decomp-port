@@ -381,7 +381,7 @@ void AppendHelpGroup(std::string& text, std::string_view group, std::string_view
 
 }
 
-std::string HelpText(bool all, const Game& game)
+std::string HelpText(bool all, const machine::Game& game)
 {
     std::string text =
         std::format("Usage: {} [options] [DISC]\n\nPlay {} ({}) from your own disc.\n",

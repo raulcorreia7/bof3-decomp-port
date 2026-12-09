@@ -127,7 +127,8 @@ extern "C" int FirstB()
     return 3;
 }
 
-void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckFind(const machine::OverlayRegistry& registry,
+               std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
@@ -137,7 +138,7 @@ void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> im
     CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
 }
 
-void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
+void CheckFirstImage(machine::OverlayRegistry& registry, const machine::ProgramImage& image)
 {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
@@ -150,7 +151,8 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
     CHECK(pointer == second && CallSlot(s_slot_second) == 2);
 }
 
-void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckReplacement(machine::OverlayRegistry& registry,
+                      std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
     CHECK(registry.IsInstalled(images[0]));
@@ -165,14 +167,16 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(registry.MissingBodies().size() == 1);
 }
 
-void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckForgotten(machine::OverlayRegistry& registry,
+                    std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
 }
 
-void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckSnapshotGuardsAndRestore(machine::OverlayRegistry& registry,
+                                   std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.CanSnapshot());
     CHECK(registry.ImageIndex(images[0]) == 0U);
@@ -181,7 +185,7 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
     registry.SetActiveExecImage(0U);
     CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
     const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
     registry.SetActiveExecImage(std::nullopt);
     CHECK(registry.CanSnapshot());
@@ -236,14 +240,16 @@ void CheckUnboundAbort()
 #endif
 }
 
-void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
+                               std::span<const machine::ProgramImage> images)
 {
     registry.Activate(images[0]);
     registry.Activate(images[1]);
     CHECK(s_slot_boss_hook == reinterpret_cast<const void*>(&SecondA));
     CHECK(CallSlot(s_slot_boss_hook) == 2);
 
-    const std::string loaded_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string loaded_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(loaded_msg.find("0x800C18FC") != std::string::npos);
     CHECK(loaded_msg.find("emi/battle/battle/03") != std::string::npos);
     CHECK(loaded_msg.find("emi/boss/boss004/13") != std::string::npos);
@@ -259,36 +265,38 @@ void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const Progra
     CHECK(s_slot_boss_hook == nullptr);
 }
 
-ProgramImage MakeBossImage(const char* name, std::span<const ImageFunction> fns, std::uint32_t addr,
-                           std::uint32_t word)
+machine::ProgramImage MakeBossImage(const char* name, std::span<const machine::ImageFunction> fns,
+                                    std::uint32_t addr, std::uint32_t word)
 {
-    return ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
+    return machine::ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
 }
 
 void CheckBossImportSlotAndUnboundCall()
 {
     s_slot_boss_hook = nullptr;
     const std::array battle_fns = {
-        ImageFunction{kTable, kFunctionSize, "BattleStep", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kTable, kFunctionSize, "BattleStep",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array boss_a_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
     };
     const std::array boss_b_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_boss_hook},
     };
     const std::array images = {
         MakeBossImage("emi/battle/battle/03", battle_fns, kTable, kFirstWordA),
         MakeBossImage("emi/boss/boss004/13", boss_a_fns, kBossHookAddr, kFirstWordB),
         MakeBossImage("emi/boss/boss013/16", boss_b_fns, kBossHookAddr, kAssetWord),
     };
-    OverlayRegistry registry(images);
-    CHECK(OverlayRegistry::Active() == &registry);
+    machine::OverlayRegistry registry(images);
+    CHECK(machine::OverlayRegistry::Active() == &registry);
     CHECK(s_slot_boss_hook == nullptr);
 
-    const std::string empty_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string empty_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(empty_msg.find("0x800C18FC") != std::string::npos);
     CHECK(empty_msg.find("func_800C18FC") != std::string::npos);
     CHECK(empty_msg.find("none") != std::string::npos);
@@ -300,20 +308,21 @@ void CheckMutableStateResetAndSnapshotPreserve()
 {
     std::array<std::uint8_t, 4> mut_state{0xAAU, 0xBBU, 0xCCU, 0xDDU};
     const std::array mut_regions = {
-        StateRegion{mut_state.data(), mut_state.size()},
+        machine::StateRegion{mut_state.data(), mut_state.size()},
     };
     const std::array fns = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "mut", "", fns, {}, mut_regions, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     registry.Activate(registry.All()[0], true);
     mut_state = {0x11U, 0x22U, 0x33U, 0x44U};
     const std::vector<std::uint8_t> chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(registry.ValidateImagesChunk(chunk, parsed));
 
     registry.RestoreInstalledImages(parsed);
@@ -330,16 +339,16 @@ void CheckDataOnlyOverlay()
     const std::array<std::uint8_t, 16> payload_a = {1, 2, 3, 4, 5, 6, 7, 8};
     const std::array<std::uint8_t, 16> payload_b = {9, 8, 7, 6, 5, 4, 3, 2};
     const std::array binds_a = {
-        OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
+        machine::OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
     };
     const std::array binds_b = {
-        OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
+        machine::OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
     };
     const std::array images = {
-        ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
-        ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
+        machine::ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
+        machine::ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &registry.All()[1]);
 
@@ -365,23 +374,23 @@ void TestProgramImages()
     s_slot_first = nullptr;
     s_slot_second = nullptr;
     const std::array functions_a = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
     };
     const std::array functions_b = {
-        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
-                      &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
+                               &s_slot_second},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "a", "", functions_a, {}, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
+        machine::ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
     registry.SetIdentity(1, kWindow, kFirstWordB);
 
@@ -427,7 +436,7 @@ void CheckBasicOptions()
     CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
     CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -625,7 +634,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
 
 void CheckSettingsTableDocsAndCli()
 {
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -926,7 +935,7 @@ void CheckDiscSentence()
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
     CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00422",
@@ -1191,7 +1200,7 @@ void CheckControlsDocMatchesRegistry()
 }
 
 #ifdef BOF3_WITH_SIM
-class CFakeSimSetup final : public ISimSetup
+class CFakeSimSetup final : public machine::ISimSetup
 {
 public:
     bool Load(const fs::path& path, std::string& error) override
@@ -1230,7 +1239,7 @@ void CheckSimSetupToml()
                         << "video_mode = \"PAL\"\n"
                         << "rng_seed = 42\n";
     CFakeSimSetup fake;
-    ISimSetup& iface = fake;
+    machine::ISimSetup& iface = fake;
     std::string error;
     CHECK(iface.Load(file, error) && error.empty() && iface.Active());
     const sim::SimSetup& parsed = fake.applied;
@@ -1487,9 +1496,9 @@ CheatHookSpy& ActiveCheatSpy()
     return s_spy;
 }
 
-const GameCheats& SpyCheatHooks()
+const machine::GameCheats& SpyCheatHooks()
 {
-    static constexpr GameCheats kHooks{
+    static constexpr machine::GameCheats kHooks{
         .set_no_encounters = [](bool on) { ActiveCheatSpy().no_enc = on; },
         .restore_party_hp_ap = []() { ++ActiveCheatSpy().restore; },
         .grant_max_zenny = []() { ++ActiveCheatSpy().zenny_req; },
@@ -1544,11 +1553,11 @@ void CheckCheatsAndFastStory()
 
 void CheckAreaAutoSaveAndBackup()
 {
-    const std::array<ProgramImage, 2> imgs = {{
+    const std::array<machine::ProgramImage, 2> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
     }};
-    OverlayRegistry ov(imgs);
+    machine::OverlayRegistry ov(imgs);
     CBattleFastForwardFeature battle_ff;
     battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
     Settings s{};

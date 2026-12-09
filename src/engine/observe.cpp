@@ -98,10 +98,10 @@ toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
                        {"vblanks_per_tick", std::move(histogram)}};
 }
 
-std::string FormatActiveImages(const OverlayRegistry& registry)
+std::string FormatActiveImages(const machine::OverlayRegistry& registry)
 {
     std::string active;
-    for (const ProgramImage& image : registry.All())
+    for (const machine::ProgramImage& image : registry.All())
     {
         if (!registry.IsInstalled(image))
         {
@@ -187,7 +187,7 @@ void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
     m_hang_stack.assign(stack.begin(), stack.end());
 }
 
-void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
+void SessionObserver::Start(const Options& options, std::span<const machine::ProgramImage> images,
                             AudioRecorder* audio_out, psx::DigestLogger* digest_log)
 {
     m_options = &options;
@@ -279,7 +279,7 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
     return m_display.Resolve(event);
 }
 
-void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
+void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     m_registry = &registry;
     const auto images = registry.All();
@@ -289,7 +289,7 @@ void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
     }
     for (std::size_t i = 0; i < images.size(); ++i)
     {
-        const ProgramImage& image = images[i];
+        const machine::ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
         if (now && !m_installed[i])
         {

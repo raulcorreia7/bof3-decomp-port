@@ -23,6 +23,7 @@ level = "info"  # Log error, warn, info or debug and above (default: info; [log]
 [video]
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "display"  # Viewport aspect ratio (display, integer, fill, or crop_16_9)
+widescreen = "off"  # Render extra horizontal columns (off, 16_10, 16_9, or 21_9)
 fullscreen = false  # Borderless fullscreen window
 metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)
 filter = "nearest"  # Output presentation filter (nearest or bilinear)

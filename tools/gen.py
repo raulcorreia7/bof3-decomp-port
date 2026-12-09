@@ -33,12 +33,6 @@ BSS_SLABS: tuple[tuple[int, int, str, int], ...] = (
     (0x80195800, 0x801CE400, "bof3_game_bss", 0x38C00),
     (0x801CE400, 0x801FF000, "bof3_overlay_bss", 0x30C00),
 )
-KNOWN_WINDOW_BINDINGS: dict[str, tuple[tuple[str, str], ...]] = {
-    "emi/scenario/scena16/00": (
-        ("D_801F8570", "g_Scenario16RunHandlers"),
-        ("D_801F8574", "g_Scenario16DispatchHandlers"),
-    ),
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -733,7 +727,7 @@ def _collect_window_bindings(decomp: Path, manifest: Manifest) -> dict[str, list
         m = re.search(r"/area(\d{3})/", img.id)
         if m:
             area_imgs.setdefault(int(m.group(1)), []).append(img)
-    bindings = {k: list(v) for k, v in KNOWN_WINDOW_BINDINGS.items()}
+    bindings: dict[str, list[tuple[str, str]]] = {}
     _collect_area_load_windows(decomp, area_imgs, bindings)
     _collect_worldmap_windows(decomp, area_imgs, bindings)
     return bindings
@@ -926,15 +920,22 @@ def _partition_overlay_symbols(
     return unpref_funcs, pref_funcs, unpref_vars, pref_vars
 
 
-def _select_split_units(img_id: str, active: list[Unit]) -> tuple[list[Unit], list[Unit]]:
+def _select_split_units(
+    decomp: Path,
+    active: list[Unit],
+    unit_cache: dict[Path, UnitSymbols],
+    sub_parents: AbstractSet[str],
+) -> tuple[list[Unit], list[Unit]]:
     split_units = [
         u
         for u in active
         if len(active) > 1
         and (
             Path(u.file).name == "overlay_header.c"
-            or (img_id == "emi/world03/area125/13" and Path(u.file).name == "overlay_data.c")
-            or (img_id == "emi/world03/area151/13" and Path(u.file).name == "overlay_data_2.c")
+            or (
+                Path(u.file).name.startswith("overlay_data")
+                and bool(unit_cache[decomp / u.file].all_vars & sub_parents)
+            )
         )
     ]
     unity_units = sorted(
@@ -1012,7 +1013,9 @@ def _emit_overlay_unity_tu(
     prefix_hdr.append("")
 
     active = [u for u in img.units if not u.key.startswith(SDK_PREFIX)]
-    split_units, unity_units = _select_split_units(img_id, active)
+    split_units, unity_units = _select_split_units(
+        decomp, active, unit_cache, {parent for _, parent, _ in sub_list} | local_macros
+    )
     inc_dirs = _collect_include_dirs(decomp, active)
 
     tu_lines = [

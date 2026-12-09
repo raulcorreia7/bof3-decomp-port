@@ -211,8 +211,3 @@ int RunSnapshotTest()
     return g_failures == 0 ? 0 : 1;
 }
 }
-
-int main()
-{
-    return psx::test::RunSnapshotTest();
-}

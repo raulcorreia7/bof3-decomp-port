@@ -9,7 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,7 +27,7 @@ inline constexpr int kObserveTimeout = 2;
 class SessionObserver
 {
 public:
-    SessionObserver() = default;
+    SessionObserver();
     ~SessionObserver();
 
     SessionObserver(const SessionObserver&) = delete;
@@ -74,10 +74,8 @@ private:
     std::int64_t m_display_off_run = 0;
     std::vector<std::int64_t> m_display_edges;
     std::vector<bool> m_shot_taken;
-    double m_wall_since_present_ms = 0;
-    std::vector<double> m_wall_ms_per_frame;
-    std::vector<double> m_sim_ms_per_vblank;
-    std::map<unsigned, std::int64_t> m_vblanks_per_tick;
+    struct FrametimeHistory;
+    std::unique_ptr<FrametimeHistory> m_frametime;
     std::vector<Shot> m_shots;
     std::filesystem::path m_log;
     std::string m_vram;

@@ -179,4 +179,50 @@ std::string_view MetricsTracker::ActiveOverlay() const noexcept
     return {m_active_overlay.data(), m_active_overlay_len};
 }
 
+void FrametimeRing::Reset() noexcept
+{
+    m_ring.fill(0.0);
+    m_head = 0U;
+    m_count = 0U;
+}
+
+void FrametimeRing::Push(double sample) noexcept
+{
+    m_ring[m_head] = sample;
+    m_head = (m_head + 1U) % kCapacity;
+    if (m_count < kCapacity)
+    {
+        ++m_count;
+    }
+}
+
+double FrametimeRing::SampleAt(std::size_t chronological_index) const noexcept
+{
+    if (m_count == 0U)
+    {
+        return 0.0;
+    }
+    const std::size_t clamped = std::min(chronological_index, m_count - 1U);
+    const std::size_t oldest = (m_head + kCapacity - m_count) % kCapacity;
+    return m_ring[(oldest + clamped) % kCapacity];
+}
+
+double FrametimeRing::Percentile(double fraction) const noexcept
+{
+    if (m_count == 0U)
+    {
+        return 0.0;
+    }
+    std::array<double, kCapacity> scratch{};
+    for (std::size_t i = 0U; i < m_count; ++i)
+    {
+        scratch[i] = SampleAt(i);
+    }
+    const auto clamped = std::clamp(fraction, 0.0, 1.0);
+    const auto at = static_cast<std::size_t>(clamped * static_cast<double>(m_count - 1U));
+    auto* const end_it = scratch.begin() + static_cast<std::ptrdiff_t>(m_count);
+    std::nth_element(scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(at), end_it);
+    return scratch[at];
+}
+
 }

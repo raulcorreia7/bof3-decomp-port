@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -96,24 +97,13 @@ bool WriteVramPng(const std::filesystem::path& path)
     return SavePng(path, std::move(rgb), width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
 }
 
-double Percentile(std::vector<double> samples, double p)
+toml::table PercentileTable(const FrametimeRing& samples)
 {
-    if (samples.empty())
-    {
-        return 0;
-    }
-    const auto at = static_cast<std::size_t>(p * static_cast<double>(samples.size() - 1));
-    std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(at));
-    return samples[at];
+    return toml::table{{"p50", samples.Percentile(kP50)}, {"p99", samples.Percentile(kP99)}};
 }
 
-toml::table PercentileTable(const std::vector<double>& samples)
-{
-    return toml::table{{"p50", Percentile(samples, kP50)}, {"p99", Percentile(samples, kP99)}};
-}
-
-toml::table FrametimeTable(const std::vector<double>& wall_ms_per_frame,
-                           const std::vector<double>& sim_ms_per_vblank,
+toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
+                           const FrametimeRing& sim_ms_per_vblank,
                            const std::map<unsigned, std::int64_t>& vblanks_per_tick)
 {
     toml::table histogram;
@@ -145,6 +135,16 @@ std::string FormatActiveImages(const OverlayRegistry& registry)
 }
 
 } // namespace
+
+struct SessionObserver::FrametimeHistory
+{
+    double wall_since_present_ms = 0.0;
+    FrametimeRing wall_ms_per_frame;
+    FrametimeRing sim_ms_per_vblank;
+    std::map<unsigned, std::int64_t> vblanks_per_tick;
+};
+
+SessionObserver::SessionObserver() = default;
 
 SessionObserver::~SessionObserver()
 {
@@ -220,6 +220,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
     m_digest_log = digest_log;
     m_installed.assign(images.size(), false);
     m_hang_stack.clear();
+    m_frametime = !options.report.empty() ? std::make_unique<FrametimeHistory>() : nullptr;
     core::RecordObservedThread();
     if (options.headless)
     {
@@ -280,17 +281,17 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 
 void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 {
-    if (sample.vblanks == 0U)
+    if (m_frametime == nullptr || sample.vblanks == 0U)
     {
         return;
     }
-    ++m_vblanks_per_tick[sample.vblanks];
-    m_sim_ms_per_vblank.push_back(sample.sim_ms / static_cast<double>(sample.vblanks));
-    m_wall_since_present_ms += sample.total_ms;
+    ++m_frametime->vblanks_per_tick[sample.vblanks];
+    m_frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
+    m_frametime->wall_since_present_ms += sample.total_ms;
     if (presented)
     {
-        m_wall_ms_per_frame.push_back(m_wall_since_present_ms);
-        m_wall_since_present_ms = 0;
+        m_frametime->wall_ms_per_frame.Push(m_frametime->wall_since_present_ms);
+        m_frametime->wall_since_present_ms = 0.0;
     }
 }
 
@@ -374,7 +375,10 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                          {"name", s.name},
                                          {"calls", static_cast<std::int64_t>(s.calls)}};
                                  })},
-        {"frametime", FrametimeTable(m_wall_ms_per_frame, m_sim_ms_per_vblank, m_vblanks_per_tick)},
+        {"frametime", m_frametime != nullptr ? FrametimeTable(m_frametime->wall_ms_per_frame,
+                                                              m_frametime->sim_ms_per_vblank,
+                                                              m_frametime->vblanks_per_tick)
+                                             : toml::table{}},
         {"stack",
          MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
         {"log_tail", MapToTomlArray(LogTail(), id)},

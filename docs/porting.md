@@ -32,7 +32,7 @@ bisect to the first diverging VBlank and fix the root cause in the layer that ow
 1. **Reproduce with soak or input scripts.** `make soak DISC=GAME.cue` runs seeded random input
    headless and writes reports under `build/observe/soak` ([observe.md](observe.md)).
 1. **Fix in the right layer.**
-   - A decomp portability defect (`AVOID_UB` or `PSX_ADDR` seam): fix upstream in `bof3-decomp`.
+   - A decomp portability defect (`TARGET_PSX` or `BOF3_PORT` seam): fix upstream in `bof3-decomp`.
    - A PS1 hardware or PsyQ behavior gap (GPU, SPU, CD, kernel events, memcard): fix in `src/psx/`
      with a unit test.
    - An engine pacing, snapshot, or loader bug: fix in `src/engine/` or `src/game/` with a unit

@@ -11,7 +11,6 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from collections.abc import Set as AbstractSet
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -2045,33 +2044,9 @@ def cmd_check_symbols(args: argparse.Namespace) -> int:
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
-    build = args.build.resolve()
-    commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
-    roots = tuple(str(ROOT / folder) + "/" for folder in ("src", "tests"))
-    sources = sorted(
-        {
-            str((Path(e["directory"]) / e["file"]).resolve())
-            for e in commands
-            if str((Path(e["directory"]) / e["file"]).resolve()).startswith(roots)
-            and not e["file"].endswith(".c")
-        }
-    )
+    import lint
 
-    def tidy(source: str) -> tuple[int, str]:
-        res = subprocess.run(
-            [*CLANG_TIDY, "-p", str(build), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode, res.stdout
-
-    with ThreadPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(tidy, sources))
-    failed = [out for rc, out in results if rc != 0]
-    for out in failed:
-        sys.stdout.write(out)
-    print(f"lint: {len(sources)} files, {len(failed)} with findings")
-    return 1 if failed else 0
+    return lint.run_lint(args.build, args.jobs)
 
 
 def cmd_compare(args: argparse.Namespace) -> int:

@@ -555,6 +555,31 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     return AllocRgb888Region(target, 0, 0, cap_w, cap_h, IsBgraFormat(fmt));
 }
 
+unsigned char* AllocCapturedPresentFrame(int width, int height)
+{
+    if (!ActiveGpu().device || width <= 0 || height <= 0)
+    {
+        return nullptr;
+    }
+    constexpr SDL_GPUTextureFormat kFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_GPUTexture* target =
+        EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), kFmt);
+    if (target == nullptr)
+    {
+        return nullptr;
+    }
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(true);
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (cmd == nullptr)
+    {
+        return nullptr;
+    }
+    PresentToSwapchain(cmd, target, kFmt, static_cast<Uint32>(width), static_cast<Uint32>(height),
+                       rgb24);
+    SubmitCmdAndWait();
+    return AllocRgb888Region(target, 0, 0, width, height, false);
+}
+
 }
 
 // NOLINTBEGIN(readability-identifier-naming)

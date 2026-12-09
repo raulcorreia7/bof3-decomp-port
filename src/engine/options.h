@@ -59,7 +59,6 @@ struct Options
     bool dev_mode = false;
     unsigned turbo = 0;
     int hud_mode = -1;
-    int ui_style = -1;
     std::string ui_open;
     std::int64_t frames = 0;
     std::string until_image;
@@ -117,7 +116,6 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    int ui_style = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

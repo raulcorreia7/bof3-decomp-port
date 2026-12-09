@@ -282,10 +282,6 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
-    if (app.options.ui_style >= 0)
-    {
-        app.settings.ui_style = std::clamp(app.options.ui_style, 0, 1);
-    }
     if (app.options.dev_mode)
     {
         app.settings.developer_mode = true;
@@ -343,6 +339,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
         .on_settings_changed =
             [&app]()
         {

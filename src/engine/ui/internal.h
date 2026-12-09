@@ -116,7 +116,6 @@ struct OverlayState
     RuntimeMetrics metrics{};
     std::vector<OsdToast> toasts;
 
-    core::RewindBuffer rewind{core::RewindConfig{}};
     std::uint64_t last_rewind_vsync = 0;
     std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;
@@ -133,7 +132,6 @@ struct OverlayState
 namespace overlay_detail
 {
 
-inline constexpr float kNtscVBlanksPerSec = 59.94F;
 inline constexpr float kHalf = 0.5F;
 
 [[nodiscard]] OverlayState* ActiveOverlay() noexcept;
@@ -165,6 +163,14 @@ void CancelRewindBar();
 [[nodiscard]] RewindBarViewData RewindView();
 void ApplyRewindView(const RewindBarViewData& bar);
 void MaybeCaptureRewindSnapshot();
+/// The live rewind buffer (owned by the rewind feature), or null when rewind is off.
+[[nodiscard]] core::RewindBuffer* ActiveRewind();
+/// Frames held in the rewind buffer (0 when rewind is off).
+[[nodiscard]] std::size_t RewindFrameCount();
+/// Seconds between two vblank counts at the current video region's rate (0 when `to` < `from`).
+[[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to);
+/// Seconds of history the rewind buffer holds right now, read live from the buffer.
+[[nodiscard]] float RewindBufferedSeconds();
 
 enum class OverlayCommand : std::uint8_t
 {

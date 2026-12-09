@@ -481,8 +481,10 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
     case OverlayCommand::ToggleFastStory:
         return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
     case OverlayCommand::OpenRewind:
-        return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
-                                                : "";
+    {
+        const float sec = RewindBufferedSeconds();
+        return sec > 0.0F ? std::format("{:.0f}s", sec) : "";
+    }
     default:
         return CheatBadgeText(ov.cfg.settings, cmd);
     }

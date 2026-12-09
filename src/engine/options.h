@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/cheats.h"
 #include "engine/game.h"
 
 #include <cstdint>
@@ -112,6 +113,8 @@ struct Settings
     bool input_display = false;
     bool suspend_on_quit = false;
     bool fast_cd_load = false;
+    bool intro_fade = true;
+    CheatSettings cheats{};
 };
 
 Settings ReadSettings(const std::filesystem::path& file);

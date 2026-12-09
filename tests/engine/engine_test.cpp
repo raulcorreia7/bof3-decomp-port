@@ -4,6 +4,7 @@
 
 #include "core/endian.h"
 #include "core/log.h"
+#include "engine/cheats.h"
 #include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
@@ -12,6 +13,7 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_registry.h"
+#include "engine/plugin.h"
 #include "engine/save_states.h"
 #include "engine/sim_setup.h"
 
@@ -997,6 +999,72 @@ void CheckDecoupledHostLoopMetrics()
     CHECK(std::fabs(s.sim_avg_ms - kSimCostMs) < 0.05F);
 }
 
+void CheckTurboConfirmAndDefaults()
+{
+    const Settings vanilla{};
+    CHECK(vanilla.cheats.IsVanilla());
+    CHECK(vanilla.intro_fade);
+    CHECK(!vanilla.turbo_confirm);
+    CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
+    CHECK(ClampCheatMultiplier(99) == kMaxCheatMultiplier);
+    CHECK(ClampCheatMultiplier(4) == 4);
+
+    constexpr std::uint16_t kCross = 0x4000U;
+    constexpr std::uint16_t kUp = 0x0010U;
+    CHECK(ApplyTurboConfirmBit(kCross | kUp, false, 1, kCross) == (kCross | kUp));
+    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 0, kCross) == (kCross | kUp));
+    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 1, kCross) == kUp);
+    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 2, kCross) == (kCross | kUp));
+    CHECK(ApplyTurboConfirmBit(kUp, true, 1, kCross) == kUp);
+}
+
+void CheckCheatsPlugin()
+{
+    static bool s_no_enc = false;
+    static int s_restore_count = 0;
+    static int s_zenny_count = 0;
+    static int s_exp = 0;
+    static int s_zenny = 0;
+    static int s_drop = 0;
+    s_no_enc = false;
+    s_restore_count = 0;
+    s_zenny_count = 0;
+    s_exp = 0;
+    s_zenny = 0;
+    s_drop = 0;
+
+    const GameCheats hooks{
+        .set_no_encounters = [](bool on) { s_no_enc = on; },
+        .restore_party_hp_ap = []() { ++s_restore_count; },
+        .grant_max_zenny = []() { ++s_zenny_count; },
+        .apply_multipliers =
+            [](int exp_m, int zen_m, int drop_m)
+        {
+            s_exp = exp_m;
+            s_zenny = zen_m;
+            s_drop = drop_m;
+        },
+    };
+    CCheats cheats(&hooks);
+    CPluginRegistry reg;
+    reg.Register(cheats);
+    reg.AttachAll();
+    cheats.SetSettings(CheatSettings{
+        .no_random_encounters = true,
+        .exp_multiplier = 25,
+        .zenny_multiplier = 3,
+        .drop_rate_multiplier = 0,
+    });
+    cheats.RequestRestoreParty();
+    cheats.RequestMaxZenny();
+    reg.BeforeFrameAll();
+    CHECK(s_no_enc && s_restore_count == 1 && s_zenny_count == 1);
+    CHECK(s_exp == kMaxCheatMultiplier && s_zenny == 3 && s_drop == kMinCheatMultiplier);
+    reg.BeforeFrameAll();
+    CHECK(s_restore_count == 1 && s_zenny_count == 1);
+    reg.DetachAll();
+}
+
 }
 
 void TestOptions()
@@ -1014,6 +1082,8 @@ void TestOptions()
     CheckSaveStateSlotsAndRewind();
     CheckSimSetupToml();
     CheckDecoupledHostLoopMetrics();
+    CheckTurboConfirmAndDefaults();
+    CheckCheatsPlugin();
 }
 
 }

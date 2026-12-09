@@ -16,14 +16,14 @@ union SDL_Event;
 namespace engine
 {
 
-class CSdlInput final : public IInput
+class CSDLInput final : public IInput
 {
 public:
-    CSdlInput() = default;
-    ~CSdlInput() override;
+    CSDLInput() = default;
+    ~CSDLInput() override;
 
-    CSdlInput(const CSdlInput&) = delete;
-    CSdlInput& operator=(const CSdlInput&) = delete;
+    CSDLInput(const CSDLInput&) = delete;
+    CSDLInput& operator=(const CSDLInput&) = delete;
 
     void Install(std::filesystem::path file) override;
     void Close() override;

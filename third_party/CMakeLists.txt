@@ -121,3 +121,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/imgui/imgui.cpp")
     )
     target_link_libraries(bof3_imgui PUBLIC SDL3::SDL3-static)
 endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
+    add_library(bof3_lz4 STATIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
+    set_target_properties(
+        bof3_lz4
+        PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        target_compile_options(bof3_lz4 PRIVATE /W0)
+    else()
+        target_compile_options(bof3_lz4 PRIVATE -w)
+    endif()
+    target_include_directories(bof3_lz4 SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4")
+endif()

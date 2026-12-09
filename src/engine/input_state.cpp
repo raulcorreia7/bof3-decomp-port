@@ -34,7 +34,7 @@ constexpr float kNsPerUs = 1000.0F;
 
 using KeyChord = Chord<int>;
 
-CSdlInput* s_host_listener_owner = nullptr;
+CSDLInput* s_host_listener_owner = nullptr;
 
 const char* GamepadNameOrDefault(SDL_Gamepad* pad)
 {
@@ -209,12 +209,12 @@ bool MatchesShellKeyPass(const KeyChord& chord, const bool* state, int key_count
 
 } // namespace
 
-CSdlInput::~CSdlInput()
+CSDLInput::~CSDLInput()
 {
     Close();
 }
 
-void CSdlInput::CompileBindings(const Keybindings& bindings)
+void CSDLInput::CompileBindings(const Keybindings& bindings)
 {
     m_current_bindings = bindings;
     CompileChords(
@@ -228,7 +228,7 @@ void CSdlInput::CompileBindings(const Keybindings& bindings)
     m_router.Configure(bindings);
 }
 
-void CSdlInput::LoadOrReload(bool log_reload)
+void CSDLInput::LoadOrReload(bool log_reload)
 {
     Keybindings parsed;
     std::string error;
@@ -245,7 +245,7 @@ void CSdlInput::LoadOrReload(bool log_reload)
     }
 }
 
-void CSdlInput::MaybeReloadFile()
+void CSDLInput::MaybeReloadFile()
 {
     if (m_file.empty() || !SharedDiskWorker().ConsumeWatchedFileChanged())
     {
@@ -254,7 +254,7 @@ void CSdlInput::MaybeReloadFile()
     LoadOrReload(true);
 }
 
-bool CSdlInput::HasPadId(std::uint32_t id) const noexcept
+bool CSDLInput::HasPadId(std::uint32_t id) const noexcept
 {
     for (std::size_t i = 0; i < m_pad_count; ++i)
     {
@@ -266,7 +266,7 @@ bool CSdlInput::HasPadId(std::uint32_t id) const noexcept
     return false;
 }
 
-bool CSdlInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
+bool CSDLInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
 {
     for (std::size_t i = 0; i < m_pending_hotplug_count; ++i)
     {
@@ -278,7 +278,7 @@ bool CSdlInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
     return false;
 }
 
-void CSdlInput::ErasePendingAt(std::size_t index) noexcept
+void CSDLInput::ErasePendingAt(std::size_t index) noexcept
 {
     for (std::size_t j = index + 1U; j < m_pending_hotplug_count; ++j)
     {
@@ -287,7 +287,7 @@ void CSdlInput::ErasePendingAt(std::size_t index) noexcept
     --m_pending_hotplug_count;
 }
 
-bool CSdlInput::CancelPendingAdd(std::uint32_t id) noexcept
+bool CSDLInput::CancelPendingAdd(std::uint32_t id) noexcept
 {
     bool cancelled = false;
     for (std::size_t i = 0; i < m_pending_hotplug_count;)
@@ -303,7 +303,7 @@ bool CSdlInput::CancelPendingAdd(std::uint32_t id) noexcept
     return cancelled;
 }
 
-void CSdlInput::EnqueueHotplug(std::uint32_t id, bool added)
+void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
 {
     if (!added)
     {
@@ -327,7 +327,7 @@ void CSdlInput::EnqueueHotplug(std::uint32_t id, bool added)
     }
 }
 
-void CSdlInput::DrainHotplug(bool one_add_limit)
+void CSDLInput::DrainHotplug(bool one_add_limit)
 {
     for (std::size_t i = 0; i < m_pending_hotplug_count;)
     {
@@ -353,7 +353,7 @@ void CSdlInput::DrainHotplug(bool one_add_limit)
     }
 }
 
-void CSdlInput::AddGamepad(std::uint32_t id)
+void CSDLInput::AddGamepad(std::uint32_t id)
 {
     if (HasPadId(id))
     {
@@ -378,12 +378,12 @@ void CSdlInput::AddGamepad(std::uint32_t id)
     RefreshConnectedCount();
 }
 
-void CSdlInput::GamepadDeleter::operator()(SDL_Gamepad* pad) const noexcept
+void CSDLInput::GamepadDeleter::operator()(SDL_Gamepad* pad) const noexcept
 {
     SDL_CloseGamepad(pad);
 }
 
-void CSdlInput::RemoveGamepad(std::uint32_t id)
+void CSDLInput::RemoveGamepad(std::uint32_t id)
 {
     for (std::size_t i = 0; i < m_pad_count; ++i)
     {
@@ -403,7 +403,7 @@ void CSdlInput::RemoveGamepad(std::uint32_t id)
     }
 }
 
-void CSdlInput::RefreshConnectedCount() noexcept
+void CSDLInput::RefreshConnectedCount() noexcept
 {
     int connected = 0;
     for (std::size_t i = 0; i < m_pad_count; ++i)
@@ -416,7 +416,7 @@ void CSdlInput::RefreshConnectedCount() noexcept
     m_connected_pad_count = connected;
 }
 
-void CSdlInput::HandleSdlEvent(const SDL_Event* event)
+void CSDLInput::HandleSdlEvent(const SDL_Event* event)
 {
     if (!m_active || event == nullptr)
     {
@@ -432,15 +432,15 @@ void CSdlInput::HandleSdlEvent(const SDL_Event* event)
     }
 }
 
-void CSdlInput::OnSdlEvent(const SDL_Event* event, void* userdata)
+void CSDLInput::OnSdlEvent(const SDL_Event* event, void* userdata)
 {
-    if (auto* self = static_cast<CSdlInput*>(userdata))
+    if (auto* self = static_cast<CSDLInput*>(userdata))
     {
         self->HandleSdlEvent(event);
     }
 }
 
-std::uint32_t CSdlInput::ReadShellKeyboardActions(const bool* state, int key_count,
+std::uint32_t CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
                                                   HiddenKeys& hidden) const
 {
     std::uint32_t mask = 0;
@@ -463,7 +463,7 @@ std::uint32_t CSdlInput::ReadShellKeyboardActions(const bool* state, int key_cou
     return mask;
 }
 
-std::uint32_t CSdlInput::ReadKeyboardActions() const
+std::uint32_t CSDLInput::ReadKeyboardActions() const
 {
     int key_count = 0;
     const bool* state = SDL_GetKeyboardState(&key_count);
@@ -490,7 +490,7 @@ std::uint32_t CSdlInput::ReadKeyboardActions() const
     return mask;
 }
 
-PadDeviceState CSdlInput::ReadGamepadState()
+PadDeviceState CSDLInput::ReadGamepadState()
 {
     const std::uint64_t t0 = SDL_GetTicksNS();
     PadDeviceState out;
@@ -510,7 +510,7 @@ PadDeviceState CSdlInput::ReadGamepadState()
     return out;
 }
 
-void CSdlInput::Install(std::filesystem::path file)
+void CSDLInput::Install(std::filesystem::path file)
 {
     Close();
     m_file = std::move(file);
@@ -534,7 +534,7 @@ void CSdlInput::Install(std::filesystem::path file)
     RefreshConnectedCount();
     s_host_listener_owner = this;
     m_registered_listener = true;
-    psx::SetHostEventListener(psx::HostEventPriority::Input, &CSdlInput::OnSdlEvent, this);
+    psx::SetHostEventListener(psx::HostEventPriority::Input, &CSDLInput::OnSdlEvent, this);
 
     if (!m_file.empty())
     {
@@ -544,7 +544,7 @@ void CSdlInput::Install(std::filesystem::path file)
     }
 }
 
-void CSdlInput::Close()
+void CSDLInput::Close()
 {
     if (m_registered_listener)
     {
@@ -572,17 +572,17 @@ void CSdlInput::Close()
     m_active = false;
 }
 
-void CSdlInput::SetLayer(InputLayer layer)
+void CSDLInput::SetLayer(InputLayer layer)
 {
     m_router.SetLayer(layer);
 }
 
-const Keybindings& CSdlInput::CurrentBindings() const noexcept
+const Keybindings& CSDLInput::CurrentBindings() const noexcept
 {
     return m_current_bindings;
 }
 
-void CSdlInput::ApplyBindings(const Keybindings& bindings)
+void CSDLInput::ApplyBindings(const Keybindings& bindings)
 {
     CompileBindings(bindings);
     if (m_watching_file)
@@ -591,17 +591,17 @@ void CSdlInput::ApplyBindings(const Keybindings& bindings)
     }
 }
 
-PadDeviceState CSdlInput::GamepadState() const noexcept
+PadDeviceState CSDLInput::GamepadState() const noexcept
 {
     return m_active ? m_last_pad_state : PadDeviceState{};
 }
 
-int CSdlInput::ConnectedGamepadCount() const noexcept
+int CSDLInput::ConnectedGamepadCount() const noexcept
 {
     return m_active ? m_connected_pad_count : 0;
 }
 
-RouterOutput CSdlInput::PollRouter()
+RouterOutput CSDLInput::PollRouter()
 {
     if (!m_active)
     {

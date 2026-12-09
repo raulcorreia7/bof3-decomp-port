@@ -7,8 +7,8 @@
 #include "core/log.h"
 #include "core/platform.h"
 #include "core/raii.h"
+#include "engine/crash_reporter.h"
 #include "engine/digest_log.h"
-#include "engine/flight_recorder.h"
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
@@ -251,7 +251,7 @@ void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
         }
         m_installed[i] = now;
     }
-    if (FlightRecorder* recorder = FlightRecorder::Active())
+    if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->SetLoadedImages(FormatActiveImages(registry));
     }
@@ -316,7 +316,7 @@ void SessionObserver::WriteReport(int status, const char* reason)
 void SessionObserver::Finish(int status, const char* reason)
 {
     core::Log::Info("game", "{} after {} frames", reason, m_frame.load());
-    if (FlightRecorder* recorder = FlightRecorder::Active())
+    if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->Stop();
     }

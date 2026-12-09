@@ -1,6 +1,7 @@
 #include "psx/snapshot.h"
 
 #include "core/endian.h"
+#include <lz4.h>
 
 #include <algorithm>
 #include <array>
@@ -524,6 +525,130 @@ bool XorRleDecode(std::span<const std::uint8_t> base, std::span<const std::uint8
     return true;
 }
 
+CLZ4DeltaCodec::CLZ4DeltaCodec()
+{
+    const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
+    m_lz4_state.resize((state_bytes + sizeof(std::uint64_t) - 1U) / sizeof(std::uint64_t), 0U);
+}
+
+void CLZ4DeltaCodec::Reserve(std::size_t raw_bytes)
+{
+    if (m_xor_scratch.capacity() < raw_bytes)
+    {
+        m_xor_scratch.reserve(raw_bytes);
+    }
+}
+
+bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
+                            std::span<const std::uint8_t> target,
+                            std::vector<std::uint8_t>& out_delta)
+{
+    out_delta.clear();
+    if (base.size() != target.size())
+    {
+        return false;
+    }
+    if (base.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    {
+        return false;
+    }
+
+    const std::size_t total = base.size();
+    m_xor_scratch.resize(total);
+    std::size_t i = 0;
+    for (; i + sizeof(std::uint64_t) <= total; i += sizeof(std::uint64_t))
+    {
+        std::uint64_t a = 0;
+        std::uint64_t b = 0;
+        std::memcpy(&a, base.data() + i, sizeof(a));
+        std::memcpy(&b, target.data() + i, sizeof(b));
+        const std::uint64_t diff = a ^ b;
+        std::memcpy(m_xor_scratch.data() + i, &diff, sizeof(diff));
+    }
+    for (; i < total; ++i)
+    {
+        m_xor_scratch[i] = static_cast<std::uint8_t>(base[i] ^ target[i]);
+    }
+
+    constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
+    const int max_dst = LZ4_compressBound(static_cast<int>(total));
+    if (max_dst <= 0)
+    {
+        return false;
+    }
+    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(max_dst));
+    core::WriteInt<std::uint32_t, false>(out_delta.data(), static_cast<std::uint32_t>(total));
+
+    const int written = LZ4_compress_fast_extState(
+        m_lz4_state.data(), reinterpret_cast<const char*>(m_xor_scratch.data()),
+        reinterpret_cast<char*>(out_delta.data() + kDeltaHeaderBytes), static_cast<int>(total),
+        max_dst, 1);
+    if (written <= 0)
+    {
+        out_delta.clear();
+        return false;
+    }
+    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(written));
+    return true;
+}
+
+bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
+                                  std::span<const std::uint8_t> delta) const
+{
+    constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
+    if (delta.size() < kDeltaHeaderBytes)
+    {
+        return false;
+    }
+    const auto expected = core::ReadInt<std::uint32_t, false>(delta.data());
+    if (expected != state.size())
+    {
+        return false;
+    }
+    if (expected == 0U)
+    {
+        return delta.size() == kDeltaHeaderBytes;
+    }
+
+    m_xor_scratch.resize(expected);
+    const int decoded = LZ4_decompress_safe(
+        reinterpret_cast<const char*>(delta.data() + kDeltaHeaderBytes),
+        reinterpret_cast<char*>(m_xor_scratch.data()),
+        static_cast<int>(delta.size() - kDeltaHeaderBytes), static_cast<int>(expected));
+    if (decoded < 0 || std::cmp_not_equal(decoded, expected))
+    {
+        return false;
+    }
+
+    std::size_t i = 0;
+    for (; i + sizeof(std::uint64_t) <= state.size(); i += sizeof(std::uint64_t))
+    {
+        std::uint64_t s = 0;
+        std::uint64_t x = 0;
+        std::memcpy(&s, state.data() + i, sizeof(s));
+        std::memcpy(&x, m_xor_scratch.data() + i, sizeof(x));
+        const std::uint64_t out = s ^ x;
+        std::memcpy(state.data() + i, &out, sizeof(out));
+    }
+    for (; i < state.size(); ++i)
+    {
+        state[i] = static_cast<std::uint8_t>(state[i] ^ m_xor_scratch[i]);
+    }
+    return true;
+}
+
+bool CLZ4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,
+                            std::vector<std::uint8_t>& out_target) const
+{
+    out_target.assign(base.begin(), base.end());
+    if (!ApplyInPlace(out_target, delta))
+    {
+        out_target.clear();
+        return false;
+    }
+    return true;
+}
+
 RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
 {
     if (m_config.keyframe_interval == 0U)
@@ -535,35 +660,8 @@ RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
 void RewindBuffer::Clear()
 {
     m_gops.clear();
-    m_latest.clear();
-    m_latest_valid = false;
     m_frame_count = 0;
     m_stored_bytes = 0;
-}
-
-void RewindBuffer::EnsureLatest()
-{
-    if (m_latest_valid || m_gops.empty() || m_gops.back().deltas.empty())
-    {
-        return;
-    }
-    const Gop& top = m_gops.back();
-    m_latest = top.keyframe;
-    for (const DeltaFrame& entry : top.deltas)
-    {
-        (void)XorRleApplyInPlace(m_latest, entry.delta);
-    }
-    m_latest_valid = true;
-}
-
-std::span<const std::uint8_t> RewindBuffer::CurrentTopBytes()
-{
-    if (m_gops.back().deltas.empty())
-    {
-        return m_gops.back().keyframe;
-    }
-    EnsureLatest();
-    return m_latest;
 }
 
 void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
@@ -575,8 +673,6 @@ void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_
     m_stored_bytes += gop.total_bytes;
     ++m_frame_count;
     m_gops.push_back(std::move(gop));
-    m_latest.clear();
-    m_latest_valid = false;
 }
 
 void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
@@ -602,21 +698,21 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     {
         return false;
     }
+    m_codec.Reserve(raw_bytes.size());
     const bool can_delta = !m_gops.empty() &&
                            (1U + m_gops.back().deltas.size() < m_config.keyframe_interval) &&
                            (raw_bytes.size() == m_gops.back().keyframe.size());
     if (can_delta)
     {
         std::vector<std::uint8_t> delta;
-        if (XorRleEncode(CurrentTopBytes(), raw_bytes, delta) && delta.size() <= raw_bytes.size())
+        if (m_codec.Encode(m_gops.back().keyframe, raw_bytes, delta) &&
+            delta.size() <= raw_bytes.size())
         {
             const std::size_t delta_bytes = delta.size();
             m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
             m_gops.back().total_bytes += delta_bytes;
             m_stored_bytes += delta_bytes;
             ++m_frame_count;
-            m_latest.assign(raw_bytes.begin(), raw_bytes.end());
-            m_latest_valid = true;
             EvictToBudget(vsync, raw_bytes);
             return true;
         }
@@ -640,29 +736,16 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         m_stored_bytes -= top.total_bytes;
         --m_frame_count;
         m_gops.pop_back();
-        m_latest.clear();
-        m_latest_valid = false;
         return true;
     }
 
-    EnsureLatest();
     const DeltaFrame popped = std::move(top.deltas.back());
     top.deltas.pop_back();
     out_vsync = popped.vsync;
-    out_bytes = m_latest;
     top.total_bytes -= popped.delta.size();
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
-    if (top.deltas.empty())
-    {
-        m_latest.clear();
-        m_latest_valid = false;
-    }
-    else
-    {
-        (void)XorRleApplyInPlace(m_latest, popped.delta);
-    }
-    return true;
+    return m_codec.Decode(top.keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -690,22 +773,15 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     {
         return false;
     }
-    out_bytes = target_gop->keyframe;
     if (local == 0U)
     {
         out_vsync = target_gop->keyframe_vsync;
+        out_bytes = target_gop->keyframe;
         return true;
     }
-    for (std::size_t i = 0; i < local; ++i)
-    {
-        if (!XorRleApplyInPlace(out_bytes, target_gop->deltas[i].delta))
-        {
-            out_bytes.clear();
-            return false;
-        }
-    }
-    out_vsync = target_gop->deltas[local - 1U].vsync;
-    return true;
+    const DeltaFrame& frame = target_gop->deltas[local - 1U];
+    out_vsync = frame.vsync;
+    return m_codec.Decode(target_gop->keyframe, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

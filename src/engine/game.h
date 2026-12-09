@@ -13,6 +13,7 @@ class IDiscSource;
 
 namespace engine
 {
+struct GameCheats;
 class ISimSetup;
 class OverlayRegistry;
 
@@ -33,6 +34,7 @@ struct Game
     bool (*on_boot)(psx::IDiscSource& disc, OverlayRegistry& overlays) = nullptr;
     void (*main)() = nullptr;
     ISimSetup* sim_setup = nullptr;
+    const GameCheats* cheats = nullptr;
 };
 
 int Run(int argc, char** argv, const Game& game);

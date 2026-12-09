@@ -3,6 +3,7 @@
 #include "psx/audio.h"
 #include "psx/video.h"
 
+#include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -135,6 +136,8 @@ void SyncGamepadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, bool has_pad,
 [[nodiscard]] bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
                                             const RuntimeMetrics* metrics);
 
+[[nodiscard]] bool DrawCheatsView(const UiFonts& fonts, CheatSettings& cheats, CCheats* plugin);
+
 [[nodiscard]] bool DrawControlsAndHelpView(const UiFonts& fonts, Keybindings& bindings,
                                            RebindState& rebind, bool& reset_requested);
 
@@ -164,4 +167,4 @@ void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const Metri
 void DrawAudioLatencyGraph(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);
 void DrawStageBudgetBar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsSummary& summary);
 
-} // namespace engine
+}

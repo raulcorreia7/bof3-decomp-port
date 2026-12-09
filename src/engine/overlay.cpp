@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "core/raii.h"
 #include "core/sys_stats.h"
+#include "engine/cheats.h"
 #include "engine/disk_worker.h"
 #include "engine/game.h"
 #include "engine/input_state.h"
@@ -20,6 +21,7 @@
 #include "engine/overlay_views.h"
 #include "engine/save_states.h"
 #include "engine/ui_fonts.h"
+#include "engine/ui_nav.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
 #include <SDL3/SDL_clipboard.h>
@@ -29,6 +31,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_messagebox.h>
+#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
@@ -104,6 +107,8 @@ constexpr float kSectionGap = 6.0F;
 constexpr float kModalGap = 12.0F;
 constexpr std::uint64_t kSettingsDebounceNs = 300000000ULL;
 constexpr std::uint64_t kMetricsRefreshNs = 250000000ULL;
+constexpr float kIntroHoldSec = 0.25F;
+constexpr float kIntroFadeSec = 0.40F;
 
 struct SdlSurfaceDeleter
 {
@@ -124,29 +129,29 @@ using GpuTransferBufferHandle =
 enum class OverlayTab : std::uint8_t
 {
     Resume = 0,
-    SaveStates = 1,
+    Saves = 1,
     Video = 2,
     Audio = 3,
-    Controls = 4,
-    Performance = 5,
-    System = 6,
+    Gameplay = 4,
+    Cheats = 5,
+    ControlsSystem = 6,
     Count = 7,
 };
 
 enum class RadialAction : std::uint8_t
 {
-    Resume = 0,
-    QuickSave = 1,
-    QuickLoad = 2,
-    Rewind = 3,
-    FastForward = 4,
+    QuickSave = 0,
+    QuickLoad = 1,
+    Rewind = 2,
+    FastForward = 3,
+    Cheats = 4,
     Screenshot = 5,
-    VideoSettings = 6,
-    Controls = 7,
+    Video = 6,
+    Menu = 7,
 };
 
 constexpr std::array<const char*, static_cast<std::size_t>(OverlayTab::Count)> kTabNames = {
-    "Resume Game", "Save States", "Video", "Audio", "Controls & Help", "Performance", "System",
+    "Resume Game", "Saves", "Video", "Audio", "Gameplay", "Cheats", "Controls & System",
 };
 
 enum class OverlayMode : std::uint8_t
@@ -191,8 +196,10 @@ struct OverlayState
     psx::OverlayDestroyFn prev_destroy = nullptr;
 
     OverlayMode mode = OverlayMode::Hidden;
-    OverlayTab tab = OverlayTab::SaveStates;
+    OverlayTab tab = OverlayTab::Saves;
     float menu_alpha = 0.0F;
+    float intro_fade_elapsed_sec = 0.0F;
+    bool intro_fade_active = false;
     bool window_focused = true;
     bool focus_paused = false;
     bool fast_forward_toggled = false;
@@ -819,8 +826,6 @@ void ExecuteRadialSelection(int index)
     CloseAllMenus();
     switch (static_cast<RadialAction>(index))
     {
-    case RadialAction::Resume:
-        break;
     case RadialAction::QuickSave:
         DoSaveSlot(Ov().active_slot);
         break;
@@ -832,14 +837,17 @@ void ExecuteRadialSelection(int index)
         break;
     case RadialAction::FastForward:
         break;
+    case RadialAction::Cheats:
+        OpenMenuOnTab(OverlayTab::Cheats);
+        break;
     case RadialAction::Screenshot:
         Ov().pending_screenshot = true;
         break;
-    case RadialAction::VideoSettings:
+    case RadialAction::Video:
         OpenMenuOnTab(OverlayTab::Video);
         break;
-    case RadialAction::Controls:
-        OpenMenuOnTab(OverlayTab::Controls);
+    case RadialAction::Menu:
+        OpenMenuOnTab(OverlayTab::Saves);
         break;
     }
 }
@@ -878,19 +886,19 @@ bool HandleMenuAndHelpHotkeys(std::uint32_t trig)
         }
         else
         {
-            OpenMenuOnTab(OverlayTab::SaveStates);
+            OpenMenuOnTab(OverlayTab::Saves);
         }
         return true;
     }
     if (ActionHit(trig, InputAction::Help))
     {
-        if (Ov().mode == OverlayMode::MainMenu && Ov().tab == OverlayTab::Controls)
+        if (Ov().mode == OverlayMode::MainMenu && Ov().tab == OverlayTab::ControlsSystem)
         {
             CloseAllMenus();
         }
         else
         {
-            OpenMenuOnTab(OverlayTab::Controls);
+            OpenMenuOnTab(OverlayTab::ControlsSystem);
         }
         return true;
     }
@@ -991,7 +999,7 @@ void HandleSessionHotkeys(std::uint32_t trig)
     }
     if (ActionHit(trig, InputAction::SoftReset))
     {
-        OpenMenuOnTab(OverlayTab::System);
+        OpenMenuOnTab(OverlayTab::ControlsSystem);
         Ov().confirm_reset_open = true;
     }
     if (ActionHit(trig, InputAction::FastForwardCycle))
@@ -1130,15 +1138,74 @@ void UpdateRewindScrubInput(float dt_sec)
     }
 }
 
-void DrawSystemView()
+void OpenConfigFolder()
 {
-    DrawSectionHeader(Ov().fonts, "System & Session",
-                      "Fast-forward, rewind history, screenshots, soft reset and exit.");
-    if (Ov().cfg.settings != nullptr &&
-        DrawGameplaySettingsCard(Ov().fonts, *Ov().cfg.settings, &Ov().metrics))
+    const std::filesystem::path dir =
+        !Ov().cfg.settings_file.empty() ? Ov().cfg.settings_file.parent_path() : Ov().cfg.save_dir;
+    if (dir.empty())
     {
+        return;
+    }
+    const std::string url = "file://" + dir.string();
+    if (!SDL_OpenURL(url.c_str()))
+    {
+        PushToast("Could not open config folder", theme::kDanger);
+    }
+}
+
+void ResetAllToVanillaDefaults()
+{
+    if (Ov().cfg.settings != nullptr)
+    {
+        const std::filesystem::path saved_disc = Ov().cfg.settings->disc;
+        *Ov().cfg.settings = Settings{};
+        Ov().cfg.settings->disc = saved_disc;
+        if (Ov().cfg.cheats != nullptr)
+        {
+            Ov().cfg.cheats->SetSettings(Ov().cfg.settings->cheats);
+        }
         SaveCurrentSettings();
     }
+    Ov().bindings = DefaultKeybindings();
+    Ov().rebind.Cancel();
+    SaveCurrentKeybindings();
+    PushToast("Reset to vanilla defaults", theme::kAccent);
+}
+
+void DrawSessionActionButtons()
+{
+    if (DrawSecondaryButton("Take PNG Screenshot (F12)"))
+    {
+        Ov().pending_screenshot = true;
+    }
+    ImGui::SameLine();
+    if (DrawSecondaryButton("Open Rewind Timeline (F4)"))
+    {
+        OpenRewindBar();
+    }
+    ImGui::SameLine();
+    if (DrawSecondaryButton("Open Config Folder"))
+    {
+        OpenConfigFolder();
+    }
+    if (DrawSecondaryButton("Reset to Vanilla Defaults"))
+    {
+        ResetAllToVanillaDefaults();
+    }
+    ImGui::SameLine();
+    if (DrawDangerButton("Soft Reset (Ctrl+R)"))
+    {
+        Ov().confirm_reset_open = true;
+    }
+    ImGui::SameLine();
+    if (DrawDangerButton("Exit Game"))
+    {
+        psx::RequestQuit();
+    }
+}
+
+void DrawSessionActionsCard()
+{
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kSystemCardPad, kSystemCardPad));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, kSystemCardRounding);
     if (ImGui::BeginChild("##sys_actions", ImVec2(0.0F, 0.0F),
@@ -1146,31 +1213,24 @@ void DrawSystemView()
                               ImGuiChildFlags_NavFlattened))
     {
         PushUiFont(Ov().fonts.semibold);
-        ImGui::TextColored(theme::kAccent, "SESSION ACTIONS");
+        ImGui::TextColored(theme::kAccent, "SESSION & SYSTEM");
         PopUiFont(Ov().fonts.semibold);
         ImGui::Dummy(ImVec2(0.0F, kSectionGap));
-        if (DrawSecondaryButton("Take PNG Screenshot (F12)"))
-        {
-            Ov().pending_screenshot = true;
-        }
-        ImGui::SameLine();
-        if (DrawSecondaryButton("Open Rewind Timeline (F4)"))
-        {
-            OpenRewindBar();
-        }
-        ImGui::SameLine();
-        if (DrawDangerButton("Soft Reset (Ctrl+R)"))
-        {
-            Ov().confirm_reset_open = true;
-        }
-        ImGui::SameLine();
-        if (DrawDangerButton("Exit Game"))
-        {
-            psx::RequestQuit();
-        }
+        DrawSessionActionButtons();
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+}
+
+void DrawGameplayTab()
+{
+    DrawSectionHeader(Ov().fonts, "Gameplay",
+                      "Fast-forward, rewind history, quality of life, and startup behavior.");
+    if (Ov().cfg.settings != nullptr &&
+        DrawGameplaySettingsCard(Ov().fonts, *Ov().cfg.settings, &Ov().metrics))
+    {
+        SaveCurrentSettings();
+    }
 }
 
 void DrawResetConfirmModal()
@@ -1223,7 +1283,7 @@ void SelectOverlayTab(OverlayTab t)
         Ov().tab = t;
         Ov().focus_first_item = true;
     }
-    if (t == OverlayTab::SaveStates)
+    if (t == OverlayTab::Saves)
     {
         RefreshSlotSummaries();
     }
@@ -1320,7 +1380,7 @@ void DrawSaveStatesTab()
     }
 }
 
-void DrawControlsTab()
+void DrawControlsSystemTab()
 {
     bool reset_req = false;
     if (DrawControlsAndHelpView(Ov().fonts, Ov().bindings, Ov().rebind, reset_req))
@@ -1334,13 +1394,16 @@ void DrawControlsTab()
         SaveCurrentKeybindings();
         PushToast("Controls reset to defaults", theme::kAccent);
     }
+    DrawSessionActionsCard();
+    ImGui::Dummy(ImVec2(0.0F, kSectionGap));
+    DrawPerformanceView(Ov().fonts, Ov().metrics);
 }
 
 void DrawCurrentTabBody()
 {
     switch (Ov().tab)
     {
-    case OverlayTab::SaveStates:
+    case OverlayTab::Saves:
         DrawSaveStatesTab();
         break;
     case OverlayTab::Video:
@@ -1355,14 +1418,18 @@ void DrawCurrentTabBody()
             SaveCurrentSettings();
         }
         break;
-    case OverlayTab::Controls:
-        DrawControlsTab();
+    case OverlayTab::Gameplay:
+        DrawGameplayTab();
         break;
-    case OverlayTab::Performance:
-        DrawPerformanceView(Ov().fonts, Ov().metrics);
+    case OverlayTab::Cheats:
+        if (Ov().cfg.settings != nullptr &&
+            DrawCheatsView(Ov().fonts, Ov().cfg.settings->cheats, Ov().cfg.cheats))
+        {
+            SaveCurrentSettings();
+        }
         break;
-    case OverlayTab::System:
-        DrawSystemView();
+    case OverlayTab::ControlsSystem:
+        DrawControlsSystemTab();
         break;
     case OverlayTab::Resume:
     case OverlayTab::Count:
@@ -1471,7 +1538,7 @@ void StepMenuTab(int delta)
     const int tab_count = static_cast<int>(OverlayTab::Count);
     const int cur = static_cast<int>(Ov().tab);
     const auto target = static_cast<OverlayTab>((cur + delta + tab_count) % tab_count);
-    const OverlayTab wrapped = (delta < 0) ? OverlayTab::System : OverlayTab::SaveStates;
+    const OverlayTab wrapped = (delta < 0) ? OverlayTab::ControlsSystem : OverlayTab::Saves;
     SelectOverlayTab(target == OverlayTab::Resume ? wrapped : target);
 }
 
@@ -1518,13 +1585,13 @@ void UpdateMenuGamepadShortcuts()
     const bool r1_hit = PadRising(pad, PadToken::RightShoulder, Ov().prev_r1_down);
     const bool start_hit = PadRising(pad, PadToken::Start, Ov().prev_start_down);
     HandleMenuCloseShortcuts(circle_hit, start_hit);
-    if (l1_hit || ImGui::IsKeyPressed(ImGuiKey_Q, false))
+    const bool prev_tab_hit = l1_hit || ImGui::IsKeyPressed(ImGuiKey_Q, false);
+    const bool next_tab_hit = r1_hit || ImGui::IsKeyPressed(ImGuiKey_E, false);
+    const int step =
+        CImGuiNav::TabStepDelta(prev_tab_hit, next_tab_hit, ImGui::GetIO().WantTextInput);
+    if (step != 0)
     {
-        StepMenuTab(-1);
-    }
-    if (r1_hit || ImGui::IsKeyPressed(ImGuiKey_E, false))
-    {
-        StepMenuTab(1);
+        StepMenuTab(step);
     }
 }
 
@@ -1556,7 +1623,7 @@ void RefreshMetricsTracker()
 
 bool IsMetricsOverlayVisible()
 {
-    if (Ov().mode == OverlayMode::MainMenu && Ov().tab == OverlayTab::Performance)
+    if (Ov().mode == OverlayMode::MainMenu && Ov().tab == OverlayTab::ControlsSystem)
     {
         return true;
     }
@@ -1637,7 +1704,7 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    CImGuiNav::ConfigureIO(io);
     Ov().fonts = LoadUiFonts(io);
     if (Ov().cfg.settings != nullptr && Ov().cfg.settings->window_width > 0U &&
         Ov().cfg.settings->window_height > 0U && !psx::IsFullscreen())
@@ -1773,6 +1840,14 @@ void TickTimersAndToasts(float dt_sec)
     else if (Ov().menu_alpha > target_alpha)
     {
         Ov().menu_alpha = std::max(target_alpha, Ov().menu_alpha - step);
+    }
+    if (Ov().intro_fade_active)
+    {
+        Ov().intro_fade_elapsed_sec += dt_sec;
+        if (Ov().intro_fade_elapsed_sec >= kIntroHoldSec + kIntroFadeSec)
+        {
+            Ov().intro_fade_active = false;
+        }
     }
     for (OsdToast& toast : Ov().toasts)
     {
@@ -2001,6 +2076,21 @@ void DrawHudOverlays()
         DrawInputDisplayHud(Ov().fonts, Ov().last_game_pad);
     }
     DrawOsdToasts(Ov().fonts, Ov().toasts);
+    if (Ov().intro_fade_active)
+    {
+        float alpha = 1.0F;
+        if (Ov().intro_fade_elapsed_sec > kIntroHoldSec)
+        {
+            const float t = std::clamp(
+                (Ov().intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
+            const float inv = 1.0F - t;
+            alpha = inv * inv;
+        }
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        ImGui::GetForegroundDrawList()->AddRectFilled(
+            ImVec2(0.0F, 0.0F), display,
+            ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha)));
+    }
 }
 
 void DrawActiveOverlayLayers(float dt)
@@ -2180,9 +2270,11 @@ void OverlayController::Install(const OverlayConfig& config)
     Ov().cfg = config;
     Ov().installed = true;
     Ov().mode = OverlayMode::Hidden;
-    Ov().tab = OverlayTab::SaveStates;
+    Ov().tab = OverlayTab::Saves;
     Ov().active_slot = 1;
     Ov().menu_alpha = 0.0F;
+    Ov().intro_fade_elapsed_sec = 0.0F;
+    Ov().intro_fade_active = config.settings == nullptr || config.settings->intro_fade;
     Ov().fast_forward_toggled = false;
     Ov().fast_forward_active = false;
     Ov().bindings =
@@ -2272,6 +2364,16 @@ void OverlayController::StepPaused()
     {
         psx::PresentPausedFrame();
     }
+}
+
+void OverlayController::PollFastForward(const RouterOutput& router)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    s_active_ov = m_state.get();
+    UpdateFastForward(router);
 }
 
 void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,

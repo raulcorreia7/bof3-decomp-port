@@ -1,9 +1,11 @@
 #include "engine/overlay_views.h"
 
+#include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/save_states.h"
 #include "engine/ui_fonts.h"
+#include "engine/ui_nav.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
@@ -225,6 +227,22 @@ std::string JoinBindings(std::span<const std::string> list, bool as_pad)
         out += as_pad ? FormatPadSpecWithGlyphs(list[i]) : list[i];
     }
     return out;
+}
+
+bool DrawIntSliderRow(const char* label, int* value, int min_v, int max_v, const char* fmt)
+{
+    ImGui::PushID(label);
+    const float avail_w = ImGui::GetContentRegionAvail().x;
+    const float slider_w = std::max(kSliderMinWidth, avail_w * kSliderRightFrac);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::kTextPrimary, "%s", label);
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                         std::max(0.0F, ImGui::GetContentRegionAvail().x - slider_w));
+    ImGui::SetNextItemWidth(slider_w);
+    const bool changed = ImGui::SliderInt("##int_slider", value, min_v, max_v, fmt);
+    ImGui::PopID();
+    return changed;
 }
 
 bool DrawSliderRow(const char* label, float* value, float min_v, float max_v, const char* fmt)
@@ -799,11 +817,13 @@ bool DrawQolSettingsCard(const UiFonts& fonts, Settings& settings)
         changed |= DrawToggleRow("Fast CD Loading",
                                  "Accelerate non-streaming disc loads (off = original PS1 speed)",
                                  &settings.fast_cd_load);
+        changed |= DrawToggleRow("Intro Fade-In", "Smooth black-to-game fade-in on startup",
+                                 &settings.intro_fade);
     }
     EndCard();
     return changed;
 }
-} // namespace
+}
 
 bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
                               const RuntimeMetrics* metrics)
@@ -851,6 +871,75 @@ bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
     EndCard();
 
     changed |= DrawQolSettingsCard(fonts, settings);
+    return changed;
+}
+
+namespace
+{
+bool DrawCheatsExplorationCard(const UiFonts& fonts, CheatSettings& cheats, CCheats* plugin)
+{
+    bool changed = false;
+    if (BeginCard("##cheats_toggles", fonts, "EXPLORATION & PARTY"))
+    {
+        changed |= DrawToggleRow("No Random Encounters",
+                                 "Suppress random field and dungeon battles while active",
+                                 &cheats.no_random_encounters);
+        ImGui::Dummy(ImVec2(0.0F, kRowGapY));
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float btn_w = (avail - kSlotBtnGap) * kHalf;
+        if (DrawSecondaryButton("Restore Party HP / AP", ImVec2(btn_w, 0.0F)) && plugin != nullptr)
+        {
+            plugin->RequestRestoreParty();
+        }
+        ImGui::SameLine(0.0F, kSlotBtnGap);
+        if (DrawSecondaryButton("Grant Max Zenny", ImVec2(btn_w, 0.0F)) && plugin != nullptr)
+        {
+            plugin->RequestMaxZenny();
+        }
+    }
+    EndCard();
+    return changed;
+}
+
+bool DrawCheatsMultipliersCard(const UiFonts& fonts, CheatSettings& cheats)
+{
+    bool changed = false;
+    if (BeginCard("##cheats_multipliers", fonts, "BATTLE MULTIPLIERS"))
+    {
+        if (DrawIntSliderRow("EXP Multiplier", &cheats.exp_multiplier, kMinCheatMultiplier,
+                             kMaxCheatMultiplier, "%dx"))
+        {
+            cheats.exp_multiplier = ClampCheatMultiplier(cheats.exp_multiplier);
+            changed = true;
+        }
+        if (DrawIntSliderRow("Zenny Multiplier", &cheats.zenny_multiplier, kMinCheatMultiplier,
+                             kMaxCheatMultiplier, "%dx"))
+        {
+            cheats.zenny_multiplier = ClampCheatMultiplier(cheats.zenny_multiplier);
+            changed = true;
+        }
+        if (DrawIntSliderRow("Drop Rate Multiplier", &cheats.drop_rate_multiplier,
+                             kMinCheatMultiplier, kMaxCheatMultiplier, "%dx"))
+        {
+            cheats.drop_rate_multiplier = ClampCheatMultiplier(cheats.drop_rate_multiplier);
+            changed = true;
+        }
+    }
+    EndCard();
+    return changed;
+}
+}
+
+bool DrawCheatsView(const UiFonts& fonts, CheatSettings& cheats, CCheats* plugin)
+{
+    DrawSectionHeader(fonts, "Cheats & Gameplay Modifiers",
+                      "All modifiers default to OFF / 1x (vanilla). Changes apply immediately.");
+    bool changed = DrawCheatsExplorationCard(fonts, cheats, plugin);
+    changed |= DrawCheatsMultipliersCard(fonts, cheats);
+    if (changed && plugin != nullptr)
+    {
+        plugin->SetSettings(cheats);
+    }
     return changed;
 }
 
@@ -937,8 +1026,9 @@ void DrawPerformanceView(const UiFonts& fonts, const RuntimeMetrics& metrics)
 void DrawSaveStatesView(const UiFonts& fonts, std::span<const SaveSlotCard> slots, int& active_slot,
                         int& save_slot_req, int& load_slot_req, int& delete_slot_req)
 {
-    DrawSectionHeader(fonts, "Save States",
-                      "Instant slots (1-10) stored separately from PlayStation .mcr memory cards.");
+    DrawSectionHeader(
+        fonts, "Saves",
+        "Session-local quick-states (1-10); .mcr memory cards persist across restarts.");
 
     const std::string quick_label =
         std::format("Active Quick Slot: {}  (F5 Save  •  F7 Load)", active_slot);
@@ -1043,12 +1133,14 @@ void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, float stick_deadz
     {
         return;
     }
-    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, nav.up);
-    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, nav.down);
-    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, nav.left);
-    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, nav.right);
-    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, nav.confirm);
-    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, nav.back);
+    CImGuiNav::FeedAction(io, UINavAction::Up, nav.up);
+    CImGuiNav::FeedAction(io, UINavAction::Down, nav.down);
+    CImGuiNav::FeedAction(io, UINavAction::Left, nav.left);
+    CImGuiNav::FeedAction(io, UINavAction::Right, nav.right);
+    CImGuiNav::FeedAction(io, UINavAction::Confirm, nav.confirm);
+    CImGuiNav::FeedAction(io, UINavAction::Cancel, nav.back);
+    CImGuiNav::FeedAction(io, UINavAction::TabPrev, PadButtonDown(pad, PadToken::LeftShoulder));
+    CImGuiNav::FeedAction(io, UINavAction::TabNext, PadButtonDown(pad, PadToken::RightShoulder));
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, false, 0.0F);
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, false, 0.0F);
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, false, 0.0F);

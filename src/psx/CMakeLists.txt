@@ -76,7 +76,7 @@ target_sources(
 target_link_libraries(
     bof3_psx
     PUBLIC bof3_core
-    PRIVATE bof3_warnings
+    PRIVATE bof3_warnings bof3_lz4
 )
 if(BOF3_HAS_SDL)
     target_link_libraries(

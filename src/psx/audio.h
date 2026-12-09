@@ -47,4 +47,51 @@ void PumpAudioVBlank(unsigned ff_substeps = 1U);
 void ArmAudioSmoothRamp();
 void ShutdownAudio();
 
+class IAudio
+{
+public:
+    virtual ~IAudio() = default;
+
+    virtual void SetVolume(float volume) = 0;
+    virtual void SetMusicVolume(float volume) = 0;
+    virtual void SetSfxVolume(float volume) = 0;
+    virtual void SetLatencyTargetMs(int target_ms) = 0;
+    virtual void SetMuted(bool muted) = 0;
+    virtual void SetOutputMuted(bool muted) = 0;
+    virtual void SetPaused(bool paused) = 0;
+    virtual void PumpVBlank(unsigned ff_substeps = 1U) = 0;
+    virtual void ArmSmoothRamp() = 0;
+    [[nodiscard]] virtual AudioStats GetStats() const = 0;
+};
+
+class CSDLAudio final : public IAudio
+{
+public:
+    void SetVolume(float volume) override { psx::SetAudioVolume(volume); }
+
+    void SetMusicVolume(float volume) override { psx::SetAudioMusicVolume(volume); }
+
+    void SetSfxVolume(float volume) override { psx::SetAudioSfxVolume(volume); }
+
+    void SetLatencyTargetMs(int target_ms) override { psx::SetAudioLatencyTargetMs(target_ms); }
+
+    void SetMuted(bool muted) override { psx::SetAudioMuted(muted); }
+
+    void SetOutputMuted(bool muted) override { psx::SetAudioOutputMuted(muted); }
+
+    void SetPaused(bool paused) override { psx::SetAudioPaused(paused); }
+
+    void PumpVBlank(unsigned ff_substeps = 1U) override { psx::PumpAudioVBlank(ff_substeps); }
+
+    void ArmSmoothRamp() override { psx::ArmAudioSmoothRamp(); }
+
+    [[nodiscard]] AudioStats GetStats() const override { return psx::GetAudioStats(); }
+};
+
+[[nodiscard]] inline IAudio& DefaultAudio() noexcept
+{
+    static CSDLAudio s_audio;
+    return s_audio;
+}
+
 }

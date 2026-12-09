@@ -3,7 +3,7 @@ if(BOF3_HAS_SDL)
     add_library(
         bof3_game
         STATIC
-        bof3_game.cpp
+        game.cpp
         emi_loader.cpp
     )
     target_sources(
@@ -12,7 +12,7 @@ if(BOF3_HAS_SDL)
             FILE_SET HEADERS
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES
-                bof3_game.h
+                game.h
                 bof3_sim_setup.h
                 emi_loader.h
     )
@@ -208,6 +208,7 @@ add_library(
     "${_resident_bss_c}"
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
+    bof3_cheats.c
 )
 add_dependencies(bof3_native_glue bof3_game_gen)
 set_target_properties(
@@ -219,6 +220,9 @@ set_target_properties(
 )
 target_link_libraries(bof3_native_glue PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_glue PRIVATE $<$<COMPILE_LANGUAGE:C>:${_game_c_args}>)
+if(BOF3_OVERLAYS)
+    target_compile_definitions(bof3_native_glue PRIVATE BOF3_HAS_OVERLAYS=1)
+endif()
 
 set(_decomp_objs "")
 foreach(_t IN LISTS _decomp_targets)

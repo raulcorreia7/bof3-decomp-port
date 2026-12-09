@@ -1,4 +1,4 @@
-#include "game/bof3_game.h"
+#include "game/game.h"
 
 #include "game/emi_loader.h"
 #include "psx/address_space.h"
@@ -77,7 +77,7 @@ void RunMain()
     SYS_Main();
 }
 
-} // namespace
+}
 
 const engine::Game& GameDescriptor()
 {
@@ -100,4 +100,4 @@ const engine::Game& GameDescriptor()
     return kGame;
 }
 
-} // namespace bof3
+}

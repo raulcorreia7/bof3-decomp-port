@@ -113,4 +113,63 @@ OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback);
 OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback);
 OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback);
 
+class IGPU
+{
+public:
+    virtual ~IGPU() = default;
+
+    virtual void PresentVBlank() = 0;
+    virtual void PresentDisplay(bool flush_pending = true) = 0;
+    virtual void PresentPausedFrame() = 0;
+    virtual void SetInternalResolution(std::uint32_t scale) = 0;
+    virtual void SetAspectMode(int mode) = 0;
+    virtual void SetPresentLinearFilter(bool linear) = 0;
+    virtual void SetPresentShader(int preset) = 0;
+    virtual void SetDitherMode(int mode) = 0;
+    virtual void SetColor24Bit(bool enabled) = 0;
+    virtual void SetTexture3DFilter(int mode) = 0;
+    virtual void SetFlashReduction(bool enabled) = 0;
+    virtual void SetVsyncMode(int mode) = 0;
+    virtual void SetDebugShowVram(bool show) = 0;
+    [[nodiscard]] virtual VideoStats GetStats() const = 0;
+};
+
+class CSDL3GPU final : public IGPU
+{
+public:
+    void PresentVBlank() override { psx::PresentVBlank(); }
+
+    void PresentDisplay(bool flush_pending = true) override { psx::PresentDisplay(flush_pending); }
+
+    void PresentPausedFrame() override { psx::PresentPausedFrame(); }
+
+    void SetInternalResolution(std::uint32_t scale) override { psx::SetInternalResolution(scale); }
+
+    void SetAspectMode(int mode) override { psx::SetAspectMode(mode); }
+
+    void SetPresentLinearFilter(bool linear) override { psx::SetPresentLinearFilter(linear); }
+
+    void SetPresentShader(int preset) override { psx::SetPresentShader(preset); }
+
+    void SetDitherMode(int mode) override { psx::SetDitherMode(mode); }
+
+    void SetColor24Bit(bool enabled) override { psx::SetColor24Bit(enabled); }
+
+    void SetTexture3DFilter(int mode) override { psx::SetTexture3DFilter(mode); }
+
+    void SetFlashReduction(bool enabled) override { psx::SetFlashReduction(enabled); }
+
+    void SetVsyncMode(int mode) override { psx::SetVsyncMode(mode); }
+
+    void SetDebugShowVram(bool show) override { psx::SetDebugShowVram(show); }
+
+    [[nodiscard]] VideoStats GetStats() const override { return psx::GetVideoStats(); }
+};
+
+[[nodiscard]] inline IGPU& DefaultGPU() noexcept
+{
+    static CSDL3GPU s_gpu;
+    return s_gpu;
+}
+
 }

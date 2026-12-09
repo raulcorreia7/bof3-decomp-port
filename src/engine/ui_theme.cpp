@@ -484,15 +484,7 @@ bool DrawToggleRow(const char* label, const char* hint, bool* value)
         ImGui::InvisibleButton("##toggle_row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsItemFocused();
-    if (focused)
-    {
-        ImGui::SetItemKeyOwner(ImGuiKey_LeftArrow);
-        ImGui::SetItemKeyOwner(ImGuiKey_RightArrow);
-        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadLeft);
-        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadRight);
-    }
-    const bool toggled =
-        clicked || (focused && (ConfirmKeyPressed() || StepKeyLeft() || StepKeyRight()));
+    const bool toggled = clicked || (focused && ConfirmKeyPressed());
     if (toggled)
     {
         *value = !*value;

@@ -95,10 +95,9 @@ constexpr int kHudModeCompact = 2;
 constexpr int kHudModeGraph = 3;
 constexpr int kHudModeFull = 4;
 
-// Minimal-color DuckStation charcoal + warm-stone palette with muted amber spike highlight.
-constexpr ImVec4 kGraphBg{0.055F, 0.063F, 0.075F, 0.94F}; // #0E1013
-constexpr ImVec4 kGraphBorder{0.165F, 0.184F, 0.220F, 1.00F}; // #2A2F38
-constexpr ImVec4 kStoneAccent{0.784F, 0.737F, 0.659F, 1.00F}; // #C8BCA8
+constexpr ImVec4 kGraphBg{0.055F, 0.063F, 0.075F, 0.94F};
+constexpr ImVec4 kGraphBorder{0.165F, 0.184F, 0.220F, 1.00F};
+constexpr ImVec4 kStoneAccent{0.784F, 0.737F, 0.659F, 1.00F};
 constexpr ImVec4 kStoneShade{0.784F, 0.737F, 0.659F, 0.14F};
 constexpr ImVec4 kTargetLineCol{0.58F, 0.61F, 0.66F, 0.35F};
 constexpr ImVec4 kAmberSpike{0.84F, 0.63F, 0.34F, 0.95F};
@@ -109,8 +108,7 @@ constexpr ImVec4 kAudioLineCol{0.68F, 0.74F, 0.78F, 0.95F};
 constexpr ImVec4 kAudioShadeCol{0.68F, 0.74F, 0.78F, 0.14F};
 
 constexpr std::array<const char*, kRadialMainCount> kRadialMainLabels = {
-    "Resume",       "Quick Save", "Quick Load", "Rewind",
-    "Fast-Forward", "Screenshot", "Settings",   "Controls",
+    "Quick Save", "Quick Load", "Rewind", "Fast-Forward", "Cheats", "Screenshot", "Video", "Menu",
 };
 
 constexpr std::array<const char*, kRadialSpeedCount> kRadialSpeedLabels = {

@@ -3,6 +3,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "engine/cheats.h"
 #include "engine/game.h"
 
 #include <algorithm>
@@ -320,6 +321,15 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     out.input_display = table["gameplay"]["input_display"].value_or(false);
     out.suspend_on_quit = table["gameplay"]["suspend_on_quit"].value_or(false);
     out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(false);
+    out.intro_fade = table["gameplay"]["intro_fade"].value_or(true);
+
+    out.cheats.no_random_encounters = table["cheats"]["no_random_encounters"].value_or(false);
+    out.cheats.exp_multiplier = ClampCheatMultiplier(
+        static_cast<int>(table["cheats"]["exp_multiplier"].value_or<std::int64_t>(1)));
+    out.cheats.zenny_multiplier = ClampCheatMultiplier(
+        static_cast<int>(table["cheats"]["zenny_multiplier"].value_or<std::int64_t>(1)));
+    out.cheats.drop_rate_multiplier = ClampCheatMultiplier(
+        static_cast<int>(table["cheats"]["drop_rate_multiplier"].value_or<std::int64_t>(1)));
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -645,6 +655,16 @@ void WriteGameplayTable(toml::table& table, const Settings& settings)
     gameplay.insert_or_assign("input_display", settings.input_display);
     gameplay.insert_or_assign("suspend_on_quit", settings.suspend_on_quit);
     gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
+    gameplay.insert_or_assign("intro_fade", settings.intro_fade);
+
+    toml::table& cheats = SubTable(table, "cheats");
+    cheats.insert_or_assign("no_random_encounters", settings.cheats.no_random_encounters);
+    cheats.insert_or_assign("exp_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
+                                                  settings.cheats.exp_multiplier)));
+    cheats.insert_or_assign("zenny_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
+                                                    settings.cheats.zenny_multiplier)));
+    cheats.insert_or_assign("drop_rate_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
+                                                        settings.cheats.drop_rate_multiplier)));
 }
 } // namespace
 

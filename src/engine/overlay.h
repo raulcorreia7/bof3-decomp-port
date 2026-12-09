@@ -20,6 +20,7 @@ class IDiscSource;
 
 namespace engine
 {
+class CCheats;
 class IInput;
 class Machine;
 struct OverlayState;
@@ -37,6 +38,7 @@ struct OverlayConfig
     Machine* machine = nullptr;
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
+    CCheats* cheats = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
     std::filesystem::path settings_file;
@@ -62,6 +64,7 @@ public:
     [[nodiscard]] bool IsUncappedFastForward() const;
 
     void StepPaused();
+    void PollFastForward(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
 private:

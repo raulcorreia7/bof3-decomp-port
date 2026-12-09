@@ -5,8 +5,8 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay_views.h"
-#include "engine/ui_canvas.h"
-#include "engine/ui_prompts.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui/prompts.h"
 #include <imgui.h>
 
 #include <algorithm>

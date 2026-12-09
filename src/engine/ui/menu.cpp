@@ -1,4 +1,4 @@
-#include "engine/ui_menu.h"
+#include "engine/ui/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -425,6 +425,7 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st)
 
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse)
 {
+    SwitchTab(st, model, st.tab);
     const Layout lay = ComputeLayout(c, model, st);
     Result res = HandleMouse(lay, model, st, mouse);
     const Result nav = Navigate(model, st, fired);

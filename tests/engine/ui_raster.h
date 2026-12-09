@@ -107,8 +107,8 @@ private:
                            c0.z * w0 + c1.z * w1 + c2.z * w2, c0.w * w0 + c1.w * w1 + c2.w * w2);
                 if (tex != nullptr && tex->Pixels != nullptr)
                 {
-                    const float u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2) * tex->Width;
-                    const float v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2) * tex->Height;
+                    const float u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2) * static_cast<float>(tex->Width);
+                    const float v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2) * static_cast<float>(tex->Height);
                     const int tx = std::clamp(static_cast<int>(u), 0, tex->Width - 1);
                     const int ty = std::clamp(static_cast<int>(v), 0, tex->Height - 1);
                     const unsigned char* t = static_cast<const unsigned char*>(tex->GetPixelsAt(tx, ty));

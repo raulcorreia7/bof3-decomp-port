@@ -1,7 +1,7 @@
 #pragma once
 
-#include "engine/ui_canvas.h"
-#include "engine/ui_prompts.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui/prompts.h"
 
 #include <array>
 #include <cstdint>

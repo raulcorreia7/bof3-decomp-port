@@ -144,6 +144,11 @@ if(BOF3_HAS_SDL)
     add_test(NAME input_hotplug_test COMMAND input_hotplug_test)
     set_tests_properties(input_hotplug_test PROPERTIES LABELS small)
 
+    add_executable(overlay_ui_test engine/overlay_ui_test.cpp)
+    target_link_libraries(overlay_ui_test PRIVATE bof3_engine bof3_imgui ${_engine_psx_link} bof3_warnings)
+    add_test(NAME overlay_ui_test COMMAND overlay_ui_test)
+    set_tests_properties(overlay_ui_test PROPERTIES LABELS small)
+
     add_executable(memcard_test psx/memcard_test.cpp)
     target_link_libraries(
         memcard_test

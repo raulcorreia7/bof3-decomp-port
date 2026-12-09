@@ -8,8 +8,8 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/save_states.h"
-#include "engine/ui_canvas.h"
-#include "engine/ui_prompts.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui/prompts.h"
 #include "engine/ui_theme.h"
 #include <imgui.h>
 

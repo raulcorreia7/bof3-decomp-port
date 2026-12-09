@@ -41,16 +41,16 @@ if(BOF3_HAS_SDL)
         overlay_boot.cpp
         overlay_hud.cpp
         overlay_radial.cpp
-        overlay_menu.cpp
         overlay_saves.cpp
-        overlay_rebind.cpp
+        overlay_views.cpp
+        overlay_settings.cpp
         run.cpp
         spu_log.cpp
         ui_fonts.cpp
         ui_fonts_data.cpp
-        ui_canvas.cpp
-        ui_menu.cpp
-        ui_prompts.cpp
+        ui/canvas.cpp
+        ui/menu.cpp
+        ui/prompts.cpp
         ui_theme.cpp
     )
     list(

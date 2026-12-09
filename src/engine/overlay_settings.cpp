@@ -8,7 +8,7 @@
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay_internal.h"
-#include "engine/ui_menu.h"
+#include "engine/ui/menu.h"
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>
 #include <imgui.h>

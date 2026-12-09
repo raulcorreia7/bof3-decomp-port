@@ -1,4 +1,4 @@
-#include "engine/ui_prompts.h"
+#include "engine/ui/prompts.h"
 
 #include "core/strings.h"
 #include <SDL3/SDL_keyboard.h>

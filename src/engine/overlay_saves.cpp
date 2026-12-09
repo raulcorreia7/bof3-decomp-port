@@ -8,7 +8,7 @@
 #include "engine/keybindings.h"
 #include "engine/overlay_internal.h"
 #include "engine/overlay_views.h"
-#include "engine/ui_prompts.h"
+#include "engine/ui/prompts.h"
 #include "engine/save_states.h"
 #include "engine/ui_theme.h"
 #include "machine.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/keybindings.h"
-#include "engine/ui_canvas.h"
+#include "engine/ui/canvas.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
 

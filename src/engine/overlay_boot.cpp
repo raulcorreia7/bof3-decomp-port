@@ -7,7 +7,7 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_internal.h"
-#include "engine/ui_prompts.h"
+#include "engine/ui/prompts.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>

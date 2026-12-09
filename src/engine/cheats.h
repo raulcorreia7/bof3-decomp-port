@@ -3,6 +3,7 @@
 #include "engine/features.h"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace engine
@@ -98,4 +99,16 @@ private:
     bool m_max_zenny_pending = false;
 };
 
-}
+struct CheatActionSpec
+{
+    std::string_view id;
+    std::string_view label;
+};
+
+[[nodiscard]] std::span<const CheatActionSpec> CheatActions() noexcept;
+
+[[nodiscard]] const CheatActionSpec* FindCheatAction(std::string_view id) noexcept;
+
+bool InvokeCheatAction(std::string_view id, CCheats* cheats, Settings* settings) noexcept;
+
+} // namespace engine

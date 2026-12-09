@@ -788,6 +788,10 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
 
 bool Machine::PlayLogoMovieImpl()
 {
+    if (m_skip_logo)
+    {
+        return true;
+    }
     if (m_game.logo_movie_path.empty() || psx::AttachedDisc() == nullptr)
     {
         return false;

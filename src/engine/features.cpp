@@ -6,7 +6,11 @@
 #include "engine/crash.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/saves.h"
 #include "engine/worker.h"
+#include "machine/images.h"
+#include "machine/machine.h"
+#include "machine/overlay_registry.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,6 +19,7 @@
 #include <memory>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -245,6 +250,53 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
     m_aspect_mode = settings.aspect_mode;
 }
 
+std::size_t SnapshotFileWriter::HeapBytes() const noexcept
+{
+    if (!m_scratch)
+    {
+        return 0U;
+    }
+    return sizeof(std::vector<std::uint8_t>) + m_scratch->capacity();
+}
+
+std::vector<std::uint8_t>& SnapshotFileWriter::ScratchBuffer()
+{
+    if (!m_scratch)
+    {
+        m_scratch = std::make_unique<std::vector<std::uint8_t>>();
+    }
+    return *m_scratch;
+}
+
+void SnapshotFileWriter::DiscardScratch() noexcept
+{
+    if (m_scratch)
+    {
+        std::vector<std::uint8_t>().swap(*m_scratch);
+        m_scratch.reset();
+    }
+}
+
+bool SnapshotFileWriter::Commit(const std::filesystem::path& path, IFileWorker* worker,
+                                std::span<const std::uint8_t> bytes)
+{
+    auto& buf = ScratchBuffer();
+    buf.assign(bytes.begin(), bytes.end());
+    return CommitScratch(path, worker);
+}
+
+bool SnapshotFileWriter::CommitScratch(const std::filesystem::path& path, IFileWorker* worker)
+{
+    if (!m_scratch || m_scratch->empty() || path.empty())
+    {
+        return false;
+    }
+    const bool ok = (worker != nullptr) ? worker->EnqueueAtomicWrite(path, std::move(*m_scratch))
+                                        : core::WriteFileAtomic(path, *m_scratch);
+    DiscardScratch();
+    return ok;
+}
+
 void CCrashBackupFeature::Configure(std::filesystem::path dir)
 {
     m_dir = std::move(dir);
@@ -256,7 +308,7 @@ void CCrashBackupFeature::Disable()
 {
     m_enabled = false;
     m_pending_prompt = false;
-    m_scratch.reset();
+    m_writer.DiscardScratch();
 }
 
 void CCrashBackupFeature::OnSettings(const Settings& settings)
@@ -274,11 +326,7 @@ void CCrashBackupFeature::OnSettings(const Settings& settings)
 
 std::size_t CCrashBackupFeature::HeapBytes() const noexcept
 {
-    if (!m_scratch)
-    {
-        return 0U;
-    }
-    return sizeof(std::vector<std::uint8_t>) + m_scratch->capacity();
+    return m_writer.HeapBytes();
 }
 
 void CCrashBackupFeature::BeginSession(bool windowed, bool vanilla)
@@ -335,50 +383,24 @@ bool CCrashBackupFeature::ShouldCapture(std::uint64_t vsync, std::size_t image_c
     return vsync >= m_last_capture_vsync + interval_vblanks;
 }
 
-std::vector<std::uint8_t>& CCrashBackupFeature::ScratchBuffer()
-{
-    if (!m_scratch)
-    {
-        m_scratch = std::make_unique<std::vector<std::uint8_t>>();
-    }
-    return *m_scratch;
-}
-
-void CCrashBackupFeature::DiscardScratch() noexcept
-{
-    if (m_scratch)
-    {
-        std::vector<std::uint8_t>().swap(*m_scratch);
-        m_scratch.reset();
-    }
-}
-
 bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync,
                                         std::size_t image_count)
 {
-    if (!m_enabled || !m_scratch || m_scratch->empty() || m_backup_path.empty())
+    if (!m_enabled || !m_writer.CommitScratch(m_backup_path, worker))
     {
         return false;
     }
-    bool ok = false;
-    if (worker != nullptr)
-    {
-        ok = worker->EnqueueAtomicWrite(m_backup_path, std::move(*m_scratch));
-    }
-    else
-    {
-        ok = core::WriteFileAtomic(m_backup_path, *m_scratch);
-    }
-    DiscardScratch();
-    if (ok)
-    {
-        m_has_captured = true;
-        m_pending_image_capture = false;
-        m_last_capture_vsync = vsync;
-        m_last_image_count = image_count;
-        m_seen_image_count = image_count;
-    }
-    return ok;
+    RecordCapture(vsync, image_count);
+    return true;
+}
+
+void CCrashBackupFeature::RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept
+{
+    m_has_captured = true;
+    m_pending_image_capture = false;
+    m_last_capture_vsync = vsync;
+    m_last_image_count = image_count;
+    m_seen_image_count = image_count;
 }
 
 void CFastStoryFeature::Disable()
@@ -411,6 +433,184 @@ void CFastStoryFeature::OnSettings(const Settings& settings)
     {
         Disable();
     }
+}
+
+void CBattleFastForwardFeature::ConfigurePrefixes(std::string_view battle_prefix,
+                                                  std::string_view boss_prefix) noexcept
+{
+    m_battle_prefix = battle_prefix;
+    m_boss_prefix = boss_prefix;
+}
+
+void CBattleFastForwardFeature::Disable()
+{
+    m_enabled = false;
+    m_in_battle = false;
+}
+
+void CBattleFastForwardFeature::OnSettings(const Settings& settings)
+{
+    m_speed = settings.fast_forward_speed;
+    if (settings.battle_fast_forward)
+    {
+        Enable();
+    }
+    else
+    {
+        Disable();
+    }
+}
+
+void CBattleFastForwardFeature::OnImagesChanged(const OverlayRegistry& registry)
+{
+    if (!m_enabled)
+    {
+        m_in_battle = false;
+        return;
+    }
+    bool found = false;
+    for (const ProgramImage* img : registry.Installed())
+    {
+        if (img == nullptr || img->name == nullptr)
+        {
+            continue;
+        }
+        const std::string_view name(img->name);
+        if ((!m_battle_prefix.empty() && name.starts_with(m_battle_prefix)) ||
+            (!m_boss_prefix.empty() && name.starts_with(m_boss_prefix)))
+        {
+            found = true;
+            break;
+        }
+    }
+    m_in_battle = found;
+}
+
+unsigned CBattleFastForwardFeature::ActiveSteps() const noexcept
+{
+    if (!IsBattleActive())
+    {
+        return 0U;
+    }
+    if (m_speed == kUncappedFastForwardSpeed)
+    {
+        return kMaxFastForwardSpeed;
+    }
+    return std::clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
+}
+
+bool CBattleFastForwardFeature::IsUncapped() const noexcept
+{
+    return IsBattleActive() && m_speed == kUncappedFastForwardSpeed;
+}
+
+void CLogoSkipFeature::BindMachine(Machine* machine) noexcept
+{
+    m_machine = machine;
+    if (m_machine != nullptr)
+    {
+        m_machine->SetSkipLogo(m_enabled);
+    }
+}
+
+void CLogoSkipFeature::Enable()
+{
+    m_enabled = true;
+    if (m_machine != nullptr)
+    {
+        m_machine->SetSkipLogo(true);
+    }
+}
+
+void CLogoSkipFeature::Disable()
+{
+    m_enabled = false;
+    if (m_machine != nullptr)
+    {
+        m_machine->SetSkipLogo(false);
+    }
+}
+
+void CLogoSkipFeature::OnSettings(const Settings& settings)
+{
+    if (settings.skip_logo)
+    {
+        Enable();
+    }
+    else
+    {
+        Disable();
+    }
+}
+
+void CAutoSaveAreaFeature::Configure(const std::filesystem::path& data_dir,
+                                     std::string_view area_prefix)
+{
+    m_save_path = AutoSaveStatePath(data_dir);
+    m_area_prefix = area_prefix;
+}
+
+void CAutoSaveAreaFeature::Disable()
+{
+    m_enabled = false;
+    m_pending_capture = false;
+    m_active_area.clear();
+    m_settle_target_vsync = 0U;
+    m_writer.DiscardScratch();
+}
+
+void CAutoSaveAreaFeature::OnSettings(const Settings& settings)
+{
+    if (settings.auto_save_area)
+    {
+        Enable();
+    }
+    else
+    {
+        Disable();
+    }
+}
+
+std::size_t CAutoSaveAreaFeature::HeapBytes() const noexcept
+{
+    return m_writer.HeapBytes();
+}
+
+void CAutoSaveAreaFeature::OnImagesChanged(const OverlayRegistry& registry)
+{
+    if (!m_enabled || m_area_prefix.empty())
+    {
+        return;
+    }
+    std::string_view area;
+    for (const ProgramImage* img : registry.Installed())
+    {
+        if (img != nullptr && img->name != nullptr &&
+            std::string_view(img->name).starts_with(m_area_prefix))
+        {
+            area = img->name;
+            break;
+        }
+    }
+    if (!area.empty() && area != m_active_area)
+    {
+        m_active_area = std::string(area);
+        m_pending_capture = true;
+        m_settle_target_vsync = 0U;
+    }
+}
+
+bool CAutoSaveAreaFeature::ShouldCapture(std::uint64_t vsync) noexcept
+{
+    if (!m_enabled || !m_pending_capture || m_save_path.empty())
+    {
+        return false;
+    }
+    if (m_settle_target_vsync == 0U)
+    {
+        m_settle_target_vsync = vsync + kAreaSettleVBlanks;
+    }
+    return vsync >= m_settle_target_vsync;
 }
 
 }

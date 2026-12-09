@@ -119,12 +119,15 @@ struct Settings
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
+    bool battle_fast_forward = false;
     bool mute_fast_forward = false;
     bool rewind_enabled = true;
     int glyph_style = 0;
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
+    bool auto_save_area = false;
+    bool skip_logo = false;
     int crash_backup_minutes = 5;
     bool fast_cd_load = false;
     bool fast_story = false;

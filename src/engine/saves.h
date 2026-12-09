@@ -47,6 +47,8 @@ struct SaveSlotSummary
 
 [[nodiscard]] std::filesystem::path SuspendStatePath(const std::filesystem::path& save_dir);
 
+[[nodiscard]] std::filesystem::path AutoSaveStatePath(const std::filesystem::path& save_dir);
+
 [[nodiscard]] std::vector<std::uint8_t> DownscaleRgb24(std::span<const std::uint8_t> src_rgb,
                                                        int src_w, int src_h, std::uint32_t dst_w,
                                                        std::uint32_t dst_h);

@@ -1530,6 +1530,81 @@ void CheckFastStoryFeature()
     CHECK(s_true_calls == 1 && s_false_calls == 1);
 }
 
+void CheckBattleFastForwardAndLogoSkip()
+{
+    const std::array<ProgramImage, 2> imgs = {{
+        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
+        MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
+    }};
+    OverlayRegistry reg(imgs);
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
+
+    Settings s{};
+    s.battle_fast_forward = true;
+    s.skip_logo = true;
+    s.fast_forward_speed = kMaxFastForwardSpeed;
+
+    CFeatureRegistry features;
+    features.Register(battle_ff);
+    features.Register(logo_skip);
+    features.OnSettingsAll(s, true);
+    CHECK(!battle_ff.IsEnabled() && !logo_skip.IsEnabled() && battle_ff.ActiveSteps() == 0U);
+
+    features.OnSettingsAll(s, false);
+    CHECK(battle_ff.IsEnabled() && logo_skip.IsEnabled());
+    reg.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(reg);
+    CHECK(!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U);
+    reg.Activate(imgs[1]);
+    battle_ff.OnImagesChanged(reg);
+    CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
+}
+
+void CheckAreaAutoSaveAndCheatActions()
+{
+    const std::array<ProgramImage, 1> imgs = {{
+        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
+    }};
+    OverlayRegistry reg(imgs);
+    reg.Activate(imgs[0]);
+
+    const fs::path data_dir = fs::temp_directory_path() / "bof3-area-autosave-test";
+    fs::remove_all(data_dir);
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(data_dir, "emi/world");
+    Settings s{};
+    area_save.OnSettings(s);
+    CHECK(!area_save.IsEnabled() && area_save.HeapBytes() == 0U);
+
+    constexpr std::uint64_t kAreaEnterVsync = 10U;
+    constexpr std::uint64_t kPostCaptureVsync = 500U;
+    constexpr std::size_t kMinCheatActions = 6U;
+    s.auto_save_area = true;
+    area_save.OnSettings(s);
+    area_save.OnImagesChanged(reg);
+    CHECK(area_save.ShouldCapture(kAreaEnterVsync) == false);
+    CHECK(area_save.ShouldCapture(kAreaEnterVsync + CAutoSaveAreaFeature::kAreaSettleVBlanks));
+    const std::array<std::uint8_t, 4> payload = {1U, 2U, 3U, 4U};
+    CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, payload));
+    area_save.MarkCaptured();
+    CHECK(fs::exists(AutoSaveStatePath(data_dir)) && !area_save.ShouldCapture(kPostCaptureVsync));
+    area_save.Disable();
+    CHECK(area_save.HeapBytes() == 0U);
+    fs::remove_all(data_dir);
+
+    CCheats cheats;
+    CHECK(CheatActions().size() >= kMinCheatActions &&
+          FindCheatAction("cheats.max_zenny") != nullptr);
+    CHECK(!InvokeCheatAction("cheats.no_random_encounters", &cheats, &s));
+    cheats.Enable();
+    CHECK(InvokeCheatAction("cheats.no_random_encounters", &cheats, &s));
+    CHECK(s.cheats.no_random_encounters);
+    CHECK(InvokeCheatAction("cheats.cycle_exp_multiplier", &cheats, &s));
+    CHECK(s.cheats.exp_multiplier == 2);
+}
+
 }
 
 void TestOptions()
@@ -1556,6 +1631,8 @@ void TestOptions()
     CheckFastStoryFeature();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
+    CheckBattleFastForwardAndLogoSkip();
+    CheckAreaAutoSaveAndCheatActions();
 }
 
 int RunEngineTest()

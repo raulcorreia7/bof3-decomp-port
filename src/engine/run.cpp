@@ -289,6 +289,9 @@ struct Session
     CAsyncCardStore async_card_store;
     InputScript script;
     CCrashBackupFeature crash_backup;
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    CAutoSaveAreaFeature auto_save_area;
     Settings settings;
     CCrashRecorderFeature flight;
     SessionObserver observer;
@@ -335,6 +338,7 @@ void Shutdown(int status, const char* why)
         {
             s_session->crash_backup.EndSession();
         }
+        s_session->logo_skip.BindMachine(nullptr);
         s_session->features.DisableAll();
         s_session->overlay.Close();
     }
@@ -789,16 +793,28 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
+void OnSessionImagesChanged(const OverlayRegistry& registry)
+{
+    ObserveImagesChanged(registry);
+    if (s_session != nullptr)
+    {
+        s_session->battle_ff.OnImagesChanged(registry);
+        s_session->auto_save_area.OnImagesChanged(registry);
+    }
+}
+
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
+    app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
     app.machine = Machine::Create(disc, *app.game, video);
     if (!app.machine)
     {
         return false;
     }
-    app.machine->SetOnImagesChanged(&ObserveImagesChanged);
-    ObserveImagesChanged(app.machine->Images());
+    app.machine->SetOnImagesChanged(&OnSessionImagesChanged);
+    OnSessionImagesChanged(app.machine->Images());
+    app.logo_skip.BindMachine(app.machine.get());
     psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
     {
@@ -904,10 +920,15 @@ void RegisterAndEnableFeatures(Session& app)
         app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
     app.cheats.BindHooks(hooks);
     app.fast_story.BindHooks(hooks);
-    for (IFeature* f :
-         std::array<IFeature*, 11>{&app.cheats, &app.fast_story, &app.rewind, &app.fast_forward,
-                                   &app.hud, &app.flight, &app.input_display, &app.digest_log,
-                                   &app.screenshot, &app.widescreen, &app.crash_backup})
+    if (app.game != nullptr)
+    {
+        app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
+        app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+    }
+    for (IFeature* f : std::array<IFeature*, 14>{
+             &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
+             &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
+             &app.crash_backup, &app.battle_ff, &app.logo_skip, &app.auto_save_area})
     {
         app.features.Register(*f);
     }
@@ -921,9 +942,12 @@ void RegisterAndEnableFeatures(Session& app)
         app.screenshot.Enable();
     }
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
-    if (app.crash_backup.IsEnabled())
+    if (app.crash_backup.IsEnabled() || app.auto_save_area.IsEnabled())
     {
         SharedDiskWorker().Start();
+    }
+    if (app.crash_backup.IsEnabled())
+    {
         app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
         MaybePromptAndRestoreCrashBackup(app);
     }
@@ -1017,6 +1041,25 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
     }
 }
 
+bool CaptureMachineSnapshot(const Machine& machine, SnapshotFileWriter& writer,
+                            const std::filesystem::path& path, IFileWorker* worker)
+{
+    if (path.empty())
+    {
+        return false;
+    }
+    core::ScratchLease lease;
+    lease.Acquire();
+    core::ArenaScope scope(core::SharedScratchArena());
+    std::span<const std::uint8_t> view;
+    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    {
+        writer.DiscardScratch();
+        return false;
+    }
+    return writer.Commit(path, worker, view);
+}
+
 void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankStep& step)
 {
     if (!step.presented || !machine.CanSnapshot())
@@ -1028,18 +1071,24 @@ void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankS
     {
         return;
     }
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
-    std::span<const std::uint8_t> view;
-    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    if (CaptureMachineSnapshot(machine, app.crash_backup.Writer(), app.crash_backup.BackupPath(),
+                               &SharedDiskWorker()))
     {
-        app.crash_backup.DiscardScratch();
+        app.crash_backup.RecordCapture(step.vsync, img_count);
+    }
+}
+
+void MaybeCaptureAreaAutoSave(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    if (!step.presented || !machine.CanSnapshot() || !app.auto_save_area.ShouldCapture(step.vsync))
+    {
         return;
     }
-    auto& buf = app.crash_backup.ScratchBuffer();
-    buf.assign(view.begin(), view.end());
-    (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
+    if (CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
+                               &SharedDiskWorker()))
+    {
+        app.auto_save_area.MarkCaptured();
+    }
 }
 
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
@@ -1146,6 +1195,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     {
         MaybeCaptureFlightSnapshot(app, machine, step);
         MaybeCaptureCrashBackup(app, machine, step);
+        MaybeCaptureAreaAutoSave(app, machine, step);
     }
     return step;
 }
@@ -1183,7 +1233,16 @@ void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool unc
 unsigned FastForwardSpeed(const Session& app)
 {
     const unsigned turbo = TurboSpeed(app);
-    return turbo != 0U ? turbo : app.overlay.FastForwardSteps();
+    if (turbo != 0U)
+    {
+        return turbo;
+    }
+    return std::max(app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps());
+}
+
+bool IsFastForwardUncapped(const Session& app)
+{
+    return app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped();
 }
 
 unsigned AudioDecimationFor(const Session& app, bool uncapped)
@@ -1293,7 +1352,7 @@ void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latche
 
 bool IsUncappedPacedMode(const Session& app)
 {
-    return app.options.unthrottled || app.overlay.IsUncappedFastForward() ||
+    return app.options.unthrottled || IsFastForwardUncapped(app) ||
            app.settings.vsync_mode == psx::kVsyncLimitless;
 }
 
@@ -1442,7 +1501,7 @@ public:
 private:
     void SyncFastForwardVsync(const Session& app)
     {
-        const bool want_limitless = app.overlay.IsUncappedFastForward();
+        const bool want_limitless = IsFastForwardUncapped(app);
         if (want_limitless && !m_state.ff_vsync_overridden)
         {
             m_saved_vsync_mode = app.settings.vsync_mode;

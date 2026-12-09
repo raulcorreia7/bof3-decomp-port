@@ -1,7 +1,7 @@
 #include "psx/host_platform.h"
 
 #include "psx/audio.h"
-#include "psx/backend.h"
+#include "psx/backend_sdl3.h"
 
 #include "core/log.h"
 #include "core/raii.h"

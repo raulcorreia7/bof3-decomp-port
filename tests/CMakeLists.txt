@@ -91,13 +91,15 @@ foreach(
     set_tests_properties("${_psx_suite}" PROPERTIES LABELS small)
 endforeach()
 
-add_executable(memcard_test psx/memcard_test.cpp)
-target_link_libraries(memcard_test PRIVATE bof3_psx bof3_warnings)
 if(BOF3_HAS_SDL)
-    target_link_libraries(memcard_test PRIVATE bof3_psx_backend_headers)
+    add_executable(memcard_test psx/memcard_test.cpp)
+    target_link_libraries(
+        memcard_test
+        PRIVATE bof3_psx bof3_psx_backend_headers bof3_warnings
+    )
+    add_test(NAME memcard_test COMMAND memcard_test)
+    set_tests_properties(memcard_test PROPERTIES LABELS small)
 endif()
-add_test(NAME memcard_test COMMAND memcard_test)
-set_tests_properties(memcard_test PROPERTIES LABELS small)
 
 add_executable(
     engine_tests

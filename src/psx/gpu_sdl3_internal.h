@@ -1,6 +1,6 @@
 #pragma once
 
-#include "psx/backend.h"
+#include "psx/backend_sdl3.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
 

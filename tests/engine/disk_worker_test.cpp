@@ -108,8 +108,3 @@ int RunDiskWorkerTest()
 }
 
 } // namespace engine::test
-
-int main()
-{
-    return engine::test::RunDiskWorkerTest();
-}

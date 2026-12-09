@@ -347,8 +347,3 @@ int RunFlightRecorderTest()
 }
 
 } // namespace engine::test
-
-int main()
-{
-    return engine::test::RunFlightRecorderTest();
-}

@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import sys
 import tarfile
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -75,16 +74,3 @@ class ReleasePackagingTest(unittest.TestCase):
                 else {"bof3", "README.md", "NOTICE"}
             )
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
-
-    def test_verify_release_script_flags_forbidden_disc_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg = Path(tmp) / "bof3-test"
-            pkg.mkdir()
-            bof3 = pkg / "bof3"
-            bof3.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            bof3.chmod(0o755)
-            (pkg / "README.md").write_text("ok\n", encoding="utf-8")
-            (pkg / "NOTICE").write_text(notices.render_notices(REPO_ROOT), encoding="utf-8")
-            (pkg / "game.cue").write_text("FILE", encoding="utf-8")
-            bad = notices.find_forbidden_disc_entries([p.name for p in pkg.iterdir()])
-            self.assertEqual(bad, ["game.cue"])

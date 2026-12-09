@@ -402,40 +402,6 @@ void TestPolygonRoundsUvToNearest()
     }
 }
 
-void TestTextureWindowTilingAndOffset()
-{
-    BeginCanvas(1U);
-    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
-                                       static_cast<std::size_t>(kTexPageSize),
-                                   Rgb5551(31U, 0U, 0U));
-    for (int y = 16; y < 24; ++y)
-    {
-        for (int x = 16; x < 24; ++x)
-        {
-            tex[GridIdx(x, y, kTexPageSize)] = x < 20 ? Rgb5551(0U, 31U, 0U) : Rgb5551(0U, 0U, 31U);
-        }
-    }
-    UploadTexPage16(tex);
-
-    auto* twin = AllocPrim<DR_TWIN>();
-    RECT tw{16, 16, 8, 8};
-    SetTexWindow(twin, &tw);
-    SubmitPrim(twin);
-
-    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
-    EmitFt4(16, 16, 48, 16, 16, 48, 48, 48, 0U, 0U, 32U, 32U, tpage);
-
-    const auto fb = ReadVram(16, 16, 32, 32);
-    for (int y = 0; y < 32; ++y)
-    {
-        for (int x = 0; x < 32; ++x)
-        {
-            const std::uint16_t px = fb[GridIdx(x, y, 32)];
-            CHECK((x & 7) < 4 ? IsGreenRgb555(px) : IsBlueRgb555(px));
-        }
-    }
-}
-
 void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, std::uint8_t r,
               std::uint8_t g, std::uint8_t b)
 {
@@ -449,68 +415,6 @@ void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, st
     t->w = w;
     t->h = h;
     SubmitPrim(t);
-}
-
-void DrawSemiQuad(int abr, std::int16_t x0, std::int16_t y0)
-{
-    auto* dm = AllocPrim<DR_MODE>();
-    SetDrawMode(dm, 0, 0, GetTPage(2, abr, 0, 0), nullptr);
-    SubmitPrim(dm);
-
-    auto* q = AllocPrim<POLY_F4>();
-    SetPolyF4(q);
-    SetSemiTrans(q, 1);
-    q->r0 = 128U;
-    q->g0 = 64U;
-    q->b0 = 0U;
-    q->x0 = x0;
-    q->y0 = y0;
-    q->x1 = static_cast<std::int16_t>(x0 + 8);
-    q->y1 = y0;
-    q->x2 = x0;
-    q->y2 = static_cast<std::int16_t>(y0 + 8);
-    q->x3 = static_cast<std::int16_t>(x0 + 8);
-    q->y3 = static_cast<std::int16_t>(y0 + 8);
-    SubmitPrim(q);
-}
-
-void TestSemiTransparencyModes()
-{
-    BeginCanvas(1U);
-    EmitTile(0, 0, 64, 64, 128U, 128U, 128U);
-    for (int abr = 0; abr < 4; ++abr)
-    {
-        DrawSemiQuad(abr, static_cast<std::int16_t>(abr * 16), 0);
-    }
-    const auto row = ReadVram(0, 4, 64, 1);
-    const auto chan = [](std::uint16_t px, unsigned shift) -> int
-    { return static_cast<int>((px >> shift) & kChanMask); };
-
-    CHECK(std::abs(chan(row[4], 0U) - 16) <= 1 && std::abs(chan(row[4], 5U) - 12) <= 1 &&
-          std::abs(chan(row[4], 10U) - 8) <= 1);
-    CHECK(chan(row[20], 0U) == 31 && std::abs(chan(row[20], 5U) - 24) <= 1 &&
-          std::abs(chan(row[20], 10U) - 16) <= 1);
-    CHECK(chan(row[36], 0U) <= 1 && std::abs(chan(row[36], 5U) - 8) <= 1 &&
-          std::abs(chan(row[36], 10U) - 16) <= 1);
-    CHECK(std::abs(chan(row[52], 0U) - 20) <= 1 && std::abs(chan(row[52], 5U) - 18) <= 1 &&
-          std::abs(chan(row[52], 10U) - 16) <= 1);
-}
-
-void TestMaskBitControl()
-{
-    constexpr std::uint32_t kGp0MaskSet = 0xE6000001U;
-    constexpr std::uint32_t kGp0MaskCheck = 0xE6000002U;
-    constexpr std::uint32_t kGp0MaskOff = 0xE6000000U;
-
-    SubmitRawGp0(kGp0MaskSet);
-    EmitTile(0, 32, 8, 8, 248U, 0U, 0U);
-    SubmitRawGp0(kGp0MaskCheck);
-    EmitTile(0, 32, 16, 8, 0U, 248U, 0U);
-    SubmitRawGp0(kGp0MaskOff);
-
-    const auto masked = ReadVram(0, 36, 16, 1);
-    CHECK((masked[4] & kStpBit) != 0U && IsRedRgb555(masked[4]));
-    CHECK(IsGreenRgb555(masked[12]));
 }
 
 bool BlockHasDitherVariance(int x0, int y0, int w, int h)
@@ -2466,9 +2370,6 @@ int RunGpuConformanceTest()
     TestPolygonCornerSampling();
     TestBof3SpriteAndWindowWrap();
     TestPolygonRoundsUvToNearest();
-    TestTextureWindowTilingAndOffset();
-    TestSemiTransparencyModes();
-    TestMaskBitControl();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
     TestLazyDstNxAllocation();

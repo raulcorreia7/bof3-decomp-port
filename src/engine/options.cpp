@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 49> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -109,6 +109,15 @@ constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
     {"--hang-timeout", 1, [](Options& o, std::span<const char* const> a)
      { o.hang_timeout = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--log-level", 1, [](Options& o, std::span<const char* const> a) { o.log_level = a[0]; }},
+    {"--log-channel", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         if (!o.log_channels.empty())
+         {
+             o.log_channels += ',';
+         }
+         o.log_channels += a[0];
+     }},
     {"--slot", 1, [](Options& o, std::span<const char* const> a)
      { o.save_slot = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--format", 1, [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},

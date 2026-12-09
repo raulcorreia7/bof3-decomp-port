@@ -438,9 +438,10 @@ void CheckBasicOptions()
     const std::string temp_dir = fs::temp_directory_path().string();
     CHECK(Parse({"bof3", temp_dir}).disc == temp_dir);
 
-    const Options quiet =
-        Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-file", "/l.log"});
-    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" && quiet.log_file == "/l.log");
+    const Options quiet = Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-channel",
+                                 "cd=debug,spu=off", "--log-file", "/l.log"});
+    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" &&
+          quiet.log_channels == "cd=debug,spu=off" && quiet.log_file == "/l.log");
     CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
 
     const Options none = Parse({"bof3", "notes.txt"});

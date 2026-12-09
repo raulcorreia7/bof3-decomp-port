@@ -26,6 +26,7 @@ struct Options
     std::filesystem::path config;
     std::filesystem::path log_file;
     std::string log_level;
+    std::string log_channels;
     int verbosity = 0;
     bool help = false;
     bool help_all = false;
@@ -82,6 +83,7 @@ struct Settings
     unsigned window_width = 0;
     unsigned window_height = 0;
     std::string log_level = {};
+    std::string log_channels = {};
 
     bool fullscreen = false;
     int aspect_mode = 0;

@@ -540,7 +540,31 @@ std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path, 
     return problem.empty() ? std::move(disc) : nullptr;
 }
 
-void ConfigureLogging(const Session& app, const std::filesystem::path& settings_dir)
+void OpenLogSink(const Session& app, const std::filesystem::path& exe_dir,
+                 const std::filesystem::path& settings_dir)
+{
+    if (!app.options.log_file.empty())
+    {
+        core::Log::Open(app.options.log_file);
+        return;
+    }
+    if (!Windowed(app.options))
+    {
+        return;
+    }
+    const std::string log_name = std::format("{}.log", app.game->config_name);
+    if (!exe_dir.empty() && core::Log::Open(exe_dir / log_name))
+    {
+        return;
+    }
+    if (!settings_dir.empty())
+    {
+        core::Log::Open(settings_dir / log_name);
+    }
+}
+
+void ConfigureLogging(const Session& app, const std::filesystem::path& exe_dir,
+                      const std::filesystem::path& settings_dir)
 {
     auto level = core::Log::Level::Info;
     for (const std::string& name : {app.settings.log_level, app.options.log_level})
@@ -549,27 +573,29 @@ void ConfigureLogging(const Session& app, const std::filesystem::path& settings_
         {
             continue;
         }
-        if (const auto parsed = core::Log::ParseLevel(name))
+        if (const auto parsed = core::Log::ParseChannelLevel(name))
         {
             level = *parsed;
         }
         else
         {
-            core::Log::Warn("settings",
-                            R"("{}" is not a log level (error, warn, info or debug); using "info")",
-                            name);
+            core::Log::Warn(
+                "settings",
+                R"("{}" is not a log level (off, error, warn, info, debug, trace); using "info")",
+                name);
         }
     }
     core::Log::SetLevel(core::Log::Shift(level, app.options.verbosity));
-    std::filesystem::path file = app.options.log_file;
-    if (file.empty() && Windowed(app.options) && !settings_dir.empty())
+    core::Log::ClearChannelLevels();
+    for (const std::string& spec : {app.settings.log_channels, app.options.log_channels})
     {
-        file = settings_dir / std::format("{}.log", app.game->config_name);
+        std::string err;
+        if (!spec.empty() && !core::Log::ApplyChannelSpec(spec, &err))
+        {
+            core::Log::Warn("settings", R"(invalid log channel filter "{}": {})", spec, err);
+        }
     }
-    if (!file.empty())
-    {
-        core::Log::Open(file);
-    }
+    OpenLogSink(app, exe_dir, settings_dir);
 }
 
 std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
@@ -678,7 +704,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
-    ConfigureLogging(app, settings_dir);
+    ConfigureLogging(app, exe_dir, settings_dir);
     app.settings_file = WritableSettingsFile(app.options, game, settings_path,
                                              exe_dir.empty() ? settings_dir : exe_dir);
 

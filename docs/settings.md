@@ -19,6 +19,7 @@ height = 0  # Saved window height in pixels
 
 [log]
 level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)
+channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
 [video]
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)

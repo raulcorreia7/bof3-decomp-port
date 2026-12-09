@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -43,6 +42,9 @@ constexpr std::uint32_t kHBlankNtscHz = 15734U;
 constexpr std::uint32_t kHBlankPalHz = 15625U;
 constexpr std::uint32_t kMinPeriodUs = 32U;
 constexpr std::int32_t kMaxCatchupUs = 200000;
+constexpr std::uint64_t kPalVBlankUs = 20000U;
+constexpr std::uint64_t kNtscVBlankUsNum = 1001000U;
+constexpr std::uint64_t kNtscVBlankUsDen = 60U;
 constexpr std::uint32_t kScaleBase = 15625U;
 constexpr std::uint32_t kScaleShift = 64U;
 constexpr std::uint32_t kQ15Mul = 512U;
@@ -87,21 +89,15 @@ Console& DefaultConsole()
 
 std::uint32_t EventKernel::NowUs() const
 {
-    if (m_clock_us != nullptr)
-    {
-        return m_clock_us();
-    }
-    const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<std::uint32_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+    const bool pal = m_video_mode != nullptr && m_video_mode() == kModePal;
+    return static_cast<std::uint32_t>(pal ? m_vsync_count * kPalVBlankUs
+                                          : m_vsync_count * kNtscVBlankUsNum / kNtscVBlankUsDen);
 }
 
 void EventKernel::Reset()
 {
-    const ClockUsFn saved_clock = m_clock_us;
     const VideoModeFn saved_video = m_video_mode;
     *this = EventKernel{};
-    m_clock_us = saved_clock;
     m_video_mode = saved_video;
 }
 

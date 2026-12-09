@@ -24,12 +24,9 @@ public:
 
     using EventHandlerFn = std::int32_t (*)();
     using CallbackFn = void (*)();
-    using ClockUsFn = std::uint32_t (*)();
     using VideoModeFn = std::int32_t (*)();
 
     EventKernel() = default;
-
-    void SetClockSource(ClockUsFn clock_us) noexcept { m_clock_us = clock_us; }
 
     void SetVideoModeSource(VideoModeFn video_mode) noexcept { m_video_mode = video_mode; }
 
@@ -176,7 +173,6 @@ private:
     std::array<char*, kPadPortCount> m_pad_buffers{};
     std::array<int, kPadPortCount> m_pad_lens{};
 
-    ClockUsFn m_clock_us = nullptr;
     VideoModeFn m_video_mode = nullptr;
 };
 

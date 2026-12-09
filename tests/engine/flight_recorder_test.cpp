@@ -64,7 +64,8 @@ std::string ReadText(const std::filesystem::path& path)
 void TestInputRoundTrip()
 {
     const std::filesystem::path dir = MakeTempDir("roundtrip");
-    CCrashReporter recorder;
+    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
+    CCrashReporter& recorder = *recorder_owner;
     recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
@@ -143,7 +144,8 @@ void TestDumpBundleAndIdempotency()
 {
     const std::filesystem::path dir = MakeTempDir("bundle");
     const std::filesystem::path record_out = dir / "clean_input.txt";
-    CCrashReporter recorder;
+    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
+    CCrashReporter& recorder = *recorder_owner;
     recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "/opt/bof3/bof3",
@@ -200,7 +202,8 @@ void TestHangWatchdog()
 {
     const std::filesystem::path dir = MakeTempDir("hang");
     s_hang_called.store(false, std::memory_order_relaxed);
-    CCrashReporter recorder;
+    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
+    CCrashReporter& recorder = *recorder_owner;
     recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
@@ -249,7 +252,8 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     CHECK(raw_bt.find("Symbols:") == std::string::npos);
 
 #if CORE_PLATFORM_LINUX
-    CCrashReporter next_launch;
+    auto next_launch_owner = test_util::MakeOnHeap<CCrashReporter>();
+    CCrashReporter& next_launch = *next_launch_owner;
     next_launch.Start(CrashReporterConfig{
         .crash_root = dir,
         .hang_timeout_seconds = 0,
@@ -287,7 +291,8 @@ void TestSignalCrashDump()
     const auto pid = fork();
     if (pid == 0)
     {
-        CCrashReporter recorder;
+        auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
+        CCrashReporter& recorder = *recorder_owner;
         recorder.Start(CrashReporterConfig{
             .crash_root = dir,
             .executable = "bof3",

@@ -199,3 +199,42 @@ def explain(text: str, installs: list[tuple[int, str]]) -> str:
         else:
             spans.append((buttons, "", start, length))
     return "\n".join(emit(spans)) + "\n"
+
+
+LEGACY_BUTTONS = (
+    "select",
+    "l3",
+    "r3",
+    "start",
+    "up",
+    "right",
+    "down",
+    "left",
+    "l2",
+    "r2",
+    "l1",
+    "r1",
+    "triangle",
+    "circle",
+    "cross",
+    "square",
+)
+
+
+def to_at_script(text: str) -> str:
+    """Normalize a recording to 'at N hold ...' lines, converting legacy MASK@FROM-UNTIL."""
+    words = [word for raw in text.splitlines() for word in split_words(raw)]
+    if not words or "@" not in words[0]:
+        return text
+    spans: list[Span] = []
+    for word in words:
+        mask_text, rest = word.split("@", 1)
+        match = re.fullmatch(r"((?:image|display):.+?\+)?(\d+)-(\d+)", rest)
+        if match is None:
+            raise RouteError(f"cannot read {word!r}")
+        mask = int(mask_text, 16)
+        names = tuple(n for bit, n in enumerate(LEGACY_BUTTONS) if mask >> bit & 1)
+        start, until = int(match.group(2)), int(match.group(3))
+        spans.append((names, (match.group(1) or "").rstrip("+"), start, until - start))
+    lines = emit(spans)
+    return ("\n".join(lines) + "\n") if lines else ""

@@ -4,6 +4,8 @@
 #include "psx/memcard.h"
 #include "psx/vsync.h"
 
+#include "../test_util.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -104,8 +106,10 @@ void TestIndependentCdDrives()
 
 void TestIndependentMemoryCards()
 {
-    MemoryCards mc_a;
-    MemoryCards mc_b;
+    auto mc_a_owner = test_util::MakeOnHeap<MemoryCards>();
+    auto mc_b_owner = test_util::MakeOnHeap<MemoryCards>();
+    MemoryCards& mc_a = *mc_a_owner;
+    MemoryCards& mc_b = *mc_b_owner;
     mc_a.Configure({});
     mc_b.Configure({});
 
@@ -175,7 +179,8 @@ void TestIndependentEventKernelsAndConsole()
     CHECK(k2.CloseEvent(ev) == 1);
 
     // Console owns all hardware subsystems cleanly and supports binding/unbinding.
-    Console c1;
+    auto c1_owner = test_util::MakeOnHeap<Console>();
+    Console& c1 = *c1_owner;
     c1.Init();
     Console* prev = SetActiveConsole(&c1);
     CHECK(ActiveConsole() == &c1);

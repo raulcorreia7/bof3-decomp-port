@@ -2,9 +2,11 @@
 
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace test_util
 {
@@ -18,6 +20,12 @@ namespace test_util
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
     return dir;
+}
+
+template <typename T, typename... Args>
+[[nodiscard]] inline std::unique_ptr<T> MakeOnHeap(Args&&... args)
+{
+    return std::make_unique<T>(std::forward<Args>(args)...);
 }
 
 }

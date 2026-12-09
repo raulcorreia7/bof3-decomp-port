@@ -60,8 +60,8 @@ source line, so a failure reports the route file and line.
 ## Recordings and replaying a crash bundle
 
 A crash bundle's `input.txt` and `--record-input` files hold `at N hold B... for N` lines (or legacy
-`MASK@FROM-UNTIL` lines, which `tools/simulate.py` converts automatically via
-`tools/route_legacy.py`): exact VBlanks, no waits.
+`MASK@FROM-UNTIL` lines, which `tools/simulate.py` converts automatically via `route.to_at_script`):
+exact VBlanks, no waits.
 
 To **replay a crash bundle as a simulation** in one command (reads `input.txt`, applies
 `fast_cd_load: true` and `vsync:` from `backtrace.txt`, and reports any fault, hang, sanitizer hit,
@@ -84,8 +84,7 @@ python3 tools/simulate.py route explain build/linux-x64/saves/crashes/crash-... 
 ```
 
 Edit the output (add `step` headings, `shot` and `expect` lines), add a case in
-`tests/sim/suite.toml`, and run `python3 tools/simulate.py --case my-bug`. Legacy `MASK@FROM-UNTIL`
-files can also be converted standalone with `python3 tools/route_legacy.py FILE`.
+`tests/sim/suite.toml`, and run `python3 tools/simulate.py --case my-bug`.
 
 ## Cases
 

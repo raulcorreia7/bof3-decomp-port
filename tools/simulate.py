@@ -17,37 +17,36 @@ import fnmatch
 import functools
 import itertools
 import json
-import math
 import os
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
-import wave
-import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import route as routes
-import route_legacy
+from media import (
+    AudioMetrics,
+    SceneDiff,
+    ShotMetrics,
+    analyze_audio,
+    analyze_shot,
+    compare_adjacent_shots,
+)
+from media import (
+    wav_rms as _wav_rms,
+)
 
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SUITE = REPO_ROOT / "tests/sim/suite.toml"
 DEFAULT_BINARY = Path("build/linux-x64/bof3")
 DEFAULT_OUT = Path("build/simulate")
-SAMPLE_GRID_SIDE = 128
-
-MIN_MEAN_LUMA = 1.0
-MIN_UNIQUE_RATIO = 0.001
-MIN_SCENE_DIFF_RATIO = 0.005
-MIN_SCENE_MEAN_DIFF = 0.1
 
 SANITIZER_MARKERS = (
     "ERROR: AddressSanitizer",
@@ -56,52 +55,6 @@ SANITIZER_MARKERS = (
     "SUMMARY: AddressSanitizer",
     "SUMMARY: UndefinedBehaviorSanitizer",
 )
-
-
-@dataclass(frozen=True)
-class PngImage:
-    width: int
-    height: int
-    bit_depth: int
-    color_type: int
-    channels: int
-    pixels: bytes
-
-
-@dataclass(frozen=True)
-class ShotMetrics:
-    at: str
-    path: str
-    exists: bool
-    valid_png: bool
-    width: int
-    height: int
-    mean_luma: float
-    unique_sample_ratio: float
-    not_black: bool
-    error: str | None = None
-
-
-@dataclass(frozen=True)
-class SceneDiff:
-    from_at: str
-    to_at: str
-    changed_ratio: float
-    mean_abs_diff: float
-    differ: bool
-    error: str | None = None
-
-
-@dataclass(frozen=True)
-class AudioMetrics:
-    path: str
-    frames: int
-    sample_rate: int
-    channels: int
-    peak: int
-    rms: float
-    passed: bool
-    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -275,234 +228,6 @@ def auto_detect_disc(binary_path: Path) -> Path | None:
     return None
 
 
-def _paeth_predictor(a: int, b: int, c: int) -> int:
-    p = a + b - c
-    pa = abs(p - a)
-    pb = abs(p - b)
-    pc = abs(p - c)
-    if pa <= pb and pa <= pc:
-        return a
-    if pb <= pc:
-        return b
-    return c
-
-
-def _unfilter_scanlines(raw: bytes, height: int, stride: int, bpp: int) -> bytes:
-    expected_len = height * (1 + stride)
-    if len(raw) != expected_len:
-        raise ValueError(f"Decompressed PNG size mismatch: expected {expected_len}, got {len(raw)}")
-    out = bytearray(height * stride)
-    prev = bytearray(stride)
-    raw_view = memoryview(raw)
-    paeth = _paeth_predictor
-    for row in range(height):
-        src_off = row * (1 + stride)
-        filt = raw[src_off]
-        src = raw_view[src_off + 1 : src_off + 1 + stride]
-        dst = bytearray(stride)
-        if filt == 0:
-            dst[:] = src
-        elif filt == 1:
-            for i in range(stride):
-                dst[i] = (src[i] + (dst[i - bpp] if i >= bpp else 0)) & 0xFF
-        elif filt == 2:
-            for i in range(stride):
-                dst[i] = (src[i] + prev[i]) & 0xFF
-        elif filt == 3:
-            for i in range(stride):
-                left = dst[i - bpp] if i >= bpp else 0
-                dst[i] = (src[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif filt == 4:
-            for i in range(stride):
-                left = dst[i - bpp] if i >= bpp else 0
-                up = prev[i]
-                up_left = prev[i - bpp] if i >= bpp else 0
-                dst[i] = (src[i] + paeth(left, up, up_left)) & 0xFF
-        else:
-            raise ValueError(f"Unsupported PNG filter type: {filt}")
-        out_off = row * stride
-        out[out_off : out_off + stride] = dst
-        prev = dst
-    return bytes(out)
-
-
-def _decode_to_rgb(
-    raw_pixels: bytes, width: int, height: int, color_type: int, channels: int, palette: bytes
-) -> bytes:
-    if color_type == 2:
-        return raw_pixels
-    rgb = bytearray(width * height * 3)
-    if color_type == 6:
-        for i in range(width * height):
-            rgb[i * 3 : i * 3 + 3] = raw_pixels[i * 4 : i * 4 + 3]
-    elif color_type in (0, 4):
-        for i in range(width * height):
-            g = raw_pixels[i * channels]
-            rgb[i * 3 : i * 3 + 3] = bytes((g, g, g))
-    elif color_type == 3:
-        if len(palette) < 3:
-            raise ValueError("Indexed PNG missing PLTE chunk")
-        for i, idx in enumerate(raw_pixels):
-            p_off = idx * 3
-            rgb[i * 3 : i * 3 + 3] = palette[p_off : p_off + 3]
-    return bytes(rgb)
-
-
-def parse_png(path: Path) -> PngImage:
-    data = path.read_bytes()
-    if len(data) < 8 or data[:8] != PNG_SIGNATURE:
-        raise ValueError("Invalid PNG signature")
-    offset = 8
-    ihdr_data: bytes | None = None
-    palette = b""
-    idat_chunks: list[bytes] = []
-    seen_iend = False
-    while offset + 12 <= len(data):
-        length, chunk_type = struct.unpack(">I4s", data[offset : offset + 8])
-        payload_start = offset + 8
-        payload_end = payload_start + length
-        crc_end = payload_end + 4
-        if crc_end > len(data):
-            raise ValueError(f"Truncated PNG chunk: {chunk_type!r}")
-        payload = data[payload_start:payload_end]
-        (expected_crc,) = struct.unpack(">I", data[payload_end:crc_end])
-        if (zlib.crc32(chunk_type + payload) & 0xFFFFFFFF) != expected_crc:
-            raise ValueError(f"CRC mismatch in PNG chunk {chunk_type!r}")
-        if chunk_type == b"IHDR":
-            ihdr_data = payload
-        elif chunk_type == b"PLTE":
-            palette = payload
-        elif chunk_type == b"IDAT":
-            idat_chunks.append(payload)
-        elif chunk_type == b"IEND":
-            seen_iend = True
-            break
-        offset = crc_end
-    if ihdr_data is None or len(ihdr_data) != 13 or not seen_iend or not idat_chunks:
-        raise ValueError("Malformed PNG chunks")
-    width, height, bit_depth, color_type, compression, filter_method, interlace = struct.unpack(
-        ">IIBBBBB", ihdr_data
-    )
-    if (
-        width == 0
-        or height == 0
-        or bit_depth != 8
-        or compression != 0
-        or filter_method != 0
-        or interlace != 0
-    ):
-        raise ValueError("Unsupported PNG format")
-    channels_map = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
-    if color_type not in channels_map:
-        raise ValueError(f"Unsupported PNG color type: {color_type}")
-    channels = channels_map[color_type]
-    decompressed = zlib.decompress(b"".join(idat_chunks))
-    unfiltered = _unfilter_scanlines(decompressed, height, width * channels, channels)
-    rgb = _decode_to_rgb(unfiltered, width, height, color_type, channels, palette)
-    return PngImage(width, height, bit_depth, color_type, 3, rgb)
-
-
-def analyze_shot(at: str, path: Path) -> tuple[ShotMetrics, list[tuple[int, int, int]] | None]:
-    if not path.is_file():
-        return ShotMetrics(at, str(path), False, False, 0, 0, 0.0, 0.0, False, "file missing"), None
-    try:
-        img = parse_png(path)
-    except (OSError, ValueError, zlib.error, struct.error) as exc:
-        return ShotMetrics(at, str(path), True, False, 0, 0, 0.0, 0.0, False, str(exc)), None
-    cols = min(img.width, SAMPLE_GRID_SIDE)
-    rows = min(img.height, SAMPLE_GRID_SIDE)
-    pixels = img.pixels
-    samples = [
-        (
-            pixels[((gy * img.height // rows) * img.width + (gx * img.width // cols)) * 3],
-            pixels[((gy * img.height // rows) * img.width + (gx * img.width // cols)) * 3 + 1],
-            pixels[((gy * img.height // rows) * img.width + (gx * img.width // cols)) * 3 + 2],
-        )
-        for gy in range(rows)
-        for gx in range(cols)
-    ]
-    mean_luma = sum(0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in samples) / len(samples)
-    unique_ratio = len(set(samples)) / len(samples)
-    not_black = mean_luma >= MIN_MEAN_LUMA and unique_ratio >= MIN_UNIQUE_RATIO
-    err = None if not_black else "frame appears solid black or uniform"
-    return (
-        ShotMetrics(
-            at,
-            str(path),
-            True,
-            True,
-            img.width,
-            img.height,
-            round(mean_luma, 3),
-            round(unique_ratio, 6),
-            not_black,
-            err,
-        ),
-        samples,
-    )
-
-
-def compare_adjacent_shots(
-    frames: list[str], samples_by_frame: dict[str, list[tuple[int, int, int]] | None]
-) -> list[SceneDiff]:
-    diffs: list[SceneDiff] = []
-    for prev_f, next_f in zip(frames, frames[1:], strict=False):
-        a = samples_by_frame.get(prev_f)
-        b = samples_by_frame.get(next_f)
-        if a is None or b is None:
-            diffs.append(SceneDiff(prev_f, next_f, 0.0, 0.0, False, "missing or invalid shot"))
-            continue
-        if len(a) != len(b):
-            diffs.append(SceneDiff(prev_f, next_f, 1.0, 255.0, True))
-            continue
-        changed = 0
-        total_diff = 0
-        for (r1, g1, b1), (r2, g2, b2) in zip(a, b, strict=True):
-            dr, dg, db = abs(r1 - r2), abs(g1 - g2), abs(b1 - b2)
-            total_diff += dr + dg + db
-            if dr > 2 or dg > 2 or db > 2:
-                changed += 1
-        ratio = changed / len(a)
-        mean_diff = total_diff / (len(a) * 3)
-        differ = ratio >= MIN_SCENE_DIFF_RATIO and mean_diff >= MIN_SCENE_MEAN_DIFF
-        diffs.append(
-            SceneDiff(
-                prev_f,
-                next_f,
-                round(ratio, 6),
-                round(mean_diff, 3),
-                differ,
-                None if differ else "adjacent shots are identical or nearly frozen",
-            )
-        )
-    return diffs
-
-
-def analyze_audio(path: Path, expect_audio: dict[str, Any]) -> AudioMetrics:
-    if not path.is_file():
-        return AudioMetrics(str(path), 0, 0, 0, 0, 0.0, False, "audio file missing")
-    try:
-        with wave.open(str(path), "rb") as w:
-            frames = w.getnframes()
-            channels = w.getnchannels()
-            sample_rate = w.getframerate()
-            raw = w.readframes(frames)
-    except (OSError, wave.Error) as exc:
-        return AudioMetrics(str(path), 0, 0, 0, 0, 0.0, False, str(exc))
-    if frames == 0:
-        return AudioMetrics(str(path), 0, sample_rate, channels, 0, 0.0, False, "audio file empty")
-    samples = struct.unpack(f"<{frames * channels}h", raw)
-    peak = max(abs(s) for s in samples)
-    rms = math.sqrt(sum(s * s for s in samples) / len(samples))
-    min_peak = int(expect_audio.get("min_peak", 1))
-    min_rms = float(expect_audio.get("min_rms", 0.0))
-    ok = peak >= min_peak and rms >= min_rms
-    err = (
-        None if ok else f"audio below threshold (peak={peak}<{min_peak} or rms={rms:.1f}<{min_rms})"
-    )
-    return AudioMetrics(str(path), frames, sample_rate, channels, peak, round(rms, 2), ok, err)
-
-
 def write_sim_setup_toml(path: Path, setup: dict[str, Any]) -> None:
     lines: list[str] = []
     for key, val in setup.items():
@@ -561,10 +286,39 @@ def distinct_at(checks: list[routes.Check]) -> list[str]:
     return list(dict.fromkeys(c.at for c in checks))
 
 
+def _build_base_cmd(
+    binary: Path,
+    disc: Path,
+    work_dir: Path,
+    *,
+    extra_args: list[str] | None = None,
+    snapshot: Path | None = None,
+    input_path: Path | None = None,
+    frames: int = 0,
+    headless: bool = False,
+    mute_audio: bool = False,
+    report: Path | None = None,
+) -> list[str]:
+    obs_dir = work_dir / "obs"
+    obs_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [str(binary), "--disc", str(disc), "--vanilla", *(extra_args or [])]
+    if snapshot is not None:
+        cmd.extend(["--load-snapshot", str(snapshot)])
+    if headless:
+        cmd.append("--headless")
+    if mute_audio:
+        cmd.append("--mute-audio")
+    if frames > 0:
+        cmd.extend(["--frames", str(frames)])
+    if input_path is not None:
+        cmd.extend(["--input", str(input_path)])
+    cmd.extend(["--out", str(obs_dir), "--crash-dir", str(work_dir / "crashes")])
+    if report is not None:
+        cmd.extend(["--report", str(report)])
+    return cmd
+
+
 def _append_mode_args(cmd: list[str], case: SimCase, *, watch: bool) -> None:
-    cmd.append("--vanilla")
-    route = load_route(case.route)
-    cmd.extend(routes.REQUIRES[name] for name in (route.requires if route else []))
     if not watch:
         if case.headless:
             cmd.append("--headless")
@@ -604,14 +358,13 @@ def build_case_command(
     watch: bool,
     snapshot_override: Path | None,
 ) -> tuple[list[str], Path | None]:
-    cmd: list[str] = [str(binary), "--disc", str(disc)]
-    _append_mode_args(cmd, case, watch=watch)
-
+    route = load_route(case.route)
+    requires_args = [routes.REQUIRES[name] for name in (route.requires if route else [])]
     snap_path = snapshot_override if case.start == "snapshot" and snapshot_override else None
     if snap_path is None and case.snapshot:
         snap_path = Path(case.snapshot)
-    if snap_path is not None:
-        cmd.extend(["--load-snapshot", str(snap_path)])
+    cmd = _build_base_cmd(binary, disc, case_dir, extra_args=requires_args, snapshot=snap_path)
+    _append_mode_args(cmd, case, watch=watch)
 
     if case.setup:
         setup_path = case_dir / "sim_setup.toml"
@@ -619,10 +372,6 @@ def build_case_command(
         cmd.extend(["--sim-setup", str(setup_path)])
 
     _append_input_args(cmd, case, case_dir)
-
-    out_dir = case_dir / "obs"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cmd.extend(["--out", str(out_dir), "--crash-dir", str(case_dir / "crashes")])
     shots = distinct_at(case_checks(case, "shot"))
     if shots:
         cmd.extend(["--shot", ",".join(shots)])
@@ -661,16 +410,6 @@ def _run_no_disc_case(case: SimCase, binary: Path, case_dir: Path) -> CaseResult
 def _read_digest_rows(path: Path) -> list[list[str]]:
     rows = [line.rstrip("\n").split("\t") for line in path.read_text(encoding="utf-8").splitlines()]
     return rows[1:]
-
-
-def _wav_rms(path: Path) -> float:
-    with wave.open(str(path), "rb") as w:
-        data = w.readframes(w.getnframes())
-    count = len(data) // 2
-    if count == 0:
-        return 0.0
-    samples = struct.unpack(f"<{count}h", data[: count * 2])
-    return math.sqrt(sum(v * v for v in samples) / count)
 
 
 def _vblanks_per_tick(run_dir: Path) -> dict[str, int]:
@@ -1284,28 +1023,22 @@ def _run_bundle(
     snapshot: Path | None,
     game_args: list[str],
 ) -> tuple[subprocess.CompletedProcess[str], Path, str, str]:
-    obs_dir = work / "obs"
-    obs_dir.mkdir(parents=True, exist_ok=True)
     input_path = work / "input.txt"
     input_path.write_text(at_text, encoding="utf-8")
     report = work / "report.json"
-    cmd = [str(binary), "--disc", str(disc), "--vanilla", *game_args]
-    if snapshot is not None:
-        cmd.extend(["--load-snapshot", str(snapshot)])
-    cmd += [
-        "--headless",
-        "--mute-audio",
-        "--frames",
-        str(frames),
-        "--input",
-        str(input_path),
-        "--out",
-        str(obs_dir),
-        "--report",
-        str(report),
-        "--crash-dir",
-        str(work / "crashes"),
-    ]
+    cmd = _build_base_cmd(
+        binary,
+        disc,
+        work,
+        extra_args=game_args,
+        snapshot=snapshot,
+        input_path=input_path,
+        frames=frames,
+        headless=True,
+        mute_audio=True,
+        report=report,
+    )
+    obs_dir = work / "obs"
     env = build_isolated_env(work, watch=False)
     replay = format_replay_cmd(cmd, work / "xdg", watch=False)
     proc = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
@@ -1337,7 +1070,7 @@ def route_main(argv: list[str]) -> int:
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    at_text = route_legacy.to_at_script(input_file.read_text(encoding="utf-8"))
+    at_text = routes.to_at_script(input_file.read_text(encoding="utf-8"))
     extra = list(args.game_args)
     if fast_cd and "--fast-cd-load" not in extra:
         extra.append("--fast-cd-load")

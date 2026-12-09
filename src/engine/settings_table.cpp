@@ -335,9 +335,10 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_right", "Bottom Right", 3},
 }};
 
-constexpr std::array<ChoiceOption, 2> kUiStyleChoices = {{
+// Only the game-skinned overlay ships; with a single choice the menu hides the row. Saved
+// "modern" values load as the default.
+constexpr std::array<ChoiceOption, 1> kUiStyleChoices = {{
     {"game", "Game", 0},
-    {"modern", "Modern", 1},
 }};
 
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
@@ -821,7 +822,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Advanced,
         .label = "Overlay Style",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Overlay visual style (game or modern)",
+        .help = "Overlay visual style",
         .default_int = 0,
         .choices = kUiStyleChoices,
         .get_int = &GetIntField<&Settings::ui_style>,

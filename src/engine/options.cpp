@@ -295,8 +295,8 @@ constexpr SettingOptionBinding kSettingOptionBindings[] = {
     {"video.ui_style",
      [](Options& o, std::string_view sv)
      {
-         const std::string lower = core::LowerAscii(sv);
-         o.ui_style = (lower == "modern" || lower == "neutral") ? 1 : 0;
+         (void)sv; // only the game style ships
+         o.ui_style = 0;
      }},
     {"audio.mute_output",
      [](Options& o, std::string_view sv) { o.mute_audio = ParseBoolText(sv).value_or(true); }},

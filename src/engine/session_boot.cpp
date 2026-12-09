@@ -284,7 +284,7 @@ void ApplyRuntimeCliHints(Session& app)
     }
     if (app.options.ui_style >= 0)
     {
-        app.settings.ui_style = std::clamp(app.options.ui_style, 0, 1);
+        app.settings.ui_style = 0; // only the game style ships
     }
     if (app.options.dev_mode)
     {

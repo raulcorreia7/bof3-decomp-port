@@ -885,6 +885,11 @@ std::vector<DynamicChoice> MockAudioDevices()
     };
 }
 
+std::vector<DynamicChoice> MockDefaultAudioDeviceOnly()
+{
+    return {{"", "Default"}};
+}
+
 void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     ov.menu.advanced_open[1] = true;
@@ -895,8 +900,17 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[1], "Output Filter"));
     CHECK(HasRowLabel(model[1], "Texture Filter"));
     CHECK(HasRowLabel(model[1], "Post Filter"));
+    // One overlay style ships, so there is nothing to pick and the row is hidden.
+    CHECK(!HasRowLabel(model[1], "Overlay Style"));
     ov.menu.advanced_open[1] = false;
 
+    // Choice rows track their live options: a lone default device hides the picker, and it
+    // returns as soon as a second device appears.
+    ov.menu.advanced_open[2] = true;
+    RegisterDynamicChoices("audio.device", &MockDefaultAudioDeviceOnly);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(!HasRowLabel(model[2], "Output Device"));
+    CHECK(HasRowLabel(model[2], "Low-Pass Filter"));
     RegisterDynamicChoices("audio.device", &MockAudioDevices);
     ov.menu.advanced_open[2] = true;
     overlay_detail::BuildMenuModel(ov, model);

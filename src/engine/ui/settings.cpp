@@ -237,6 +237,22 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
 }
 
+/// A choice the player cannot change is noise: show choice rows only when there is more than one
+/// option. Dynamic lists (audio devices, radial commands) are re-read every frame, so the row
+/// appears or disappears as options come and go.
+bool HasRealChoice(const SettingSpec& spec, const Settings& st)
+{
+    if (spec.type == SettingType::Choice)
+    {
+        return spec.choices.size() > 1U;
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return EffectiveDynamicChoices(spec, st).size() > 1U;
+    }
+    return true;
+}
+
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
     const SettingSpec* const p = &spec;
@@ -276,7 +292,7 @@ void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage pag
         {
             continue;
         }
-        if (skip_cheats && spec.section == "cheats")
+        if ((skip_cheats && spec.section == "cheats") || !HasRealChoice(spec, st))
         {
             continue;
         }
@@ -550,7 +566,7 @@ void BuildBoostersSubView(Settings& st, ui::Model& m)
     m.sub_title = "Boosters & Cheats";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "cheats")
+        if (spec.section == "cheats" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }
@@ -798,7 +814,7 @@ void BuildRadialSlotsSubView(Settings& st, ui::Model& m)
     m.sub_title = "Radial Menu Slots";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "radial")
+        if (spec.section == "radial" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }

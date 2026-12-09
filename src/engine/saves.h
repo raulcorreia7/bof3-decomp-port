@@ -15,6 +15,7 @@ class IVideo;
 
 namespace engine
 {
+class IFileWorker;
 
 inline constexpr int kSaveStateSlotCount = 10;
 inline constexpr std::uint32_t kSaveThumbWidth = 160U;
@@ -59,6 +60,11 @@ struct SaveSlotSummary
 
 [[nodiscard]] bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes,
                                           psx::IVideo& video);
+
+[[nodiscard]] bool WriteSnapshotBytes(const std::filesystem::path& path,
+                                      std::vector<std::uint8_t> bytes,
+                                      IFileWorker* worker = nullptr,
+                                      std::string* error_out = nullptr);
 
 [[nodiscard]] psx::SnapshotError WriteSaveSlotArchive(const std::filesystem::path& path,
                                                       const psx::SnapshotArchive& archive,

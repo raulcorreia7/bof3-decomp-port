@@ -1275,6 +1275,9 @@ void RowLinesDiagonal(RefGpu& ref)
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefLine(ref, 4, 4, 14, 5, 240U, 120U, 32U);
     EmitAndRefLine(ref, 4, 12, 11, 19, 32U, 200U, 240U);
+    EmitAndRefLine(ref, 14, 28, 4, 25, 240U, 64U, 200U);
+    EmitAndRefLine(ref, 30, 4, 26, 18, 64U, 240U, 96U);
+    EmitAndRefLine(ref, 40, 20, 45, 5, 240U, 224U, 64U);
 }
 
 void UploadSemiBandTexture(RefGpu& ref)
@@ -1610,7 +1613,6 @@ struct ConformanceRow
 {
     const char* name = nullptr;
     void (*run)(RefGpu&) = nullptr;
-    const char* expected_fail = nullptr;
 };
 
 void RunConformanceRow(const ConformanceRow& row)
@@ -1626,15 +1628,7 @@ void RunConformanceRow(const ConformanceRow& row)
     row.run(ref4);
     const DiffSummary d4 = CompareCapturedNx(ref4);
 
-    const bool failed = d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0;
-    if (row.expected_fail != nullptr)
-    {
-        std::fprintf(stderr, "conformance [%s]: XFAIL (1x_vram=%d 1x_cap=%d 4x=%d): %s\n", row.name,
-                     d1_vram.count, d1_cap.count, d4.count, row.expected_fail);
-        CHECK(failed);
-        return;
-    }
-    if (failed)
+    if (d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0)
     {
         std::fprintf(
             stderr,
@@ -1650,19 +1644,17 @@ void RunConformanceRow(const ConformanceRow& row)
 void TestPs1RuleConformanceTable()
 {
     static constexpr std::array<ConformanceRow, 11> kRows = {{
-        {"poly_flat_and_tex", &RowPolyFlatAndTex, nullptr},
-        {"sprites_and_rects", &RowSpritesAndRects, nullptr},
-        {"lines", &RowLines, nullptr},
-        {"lines_diagonal", &RowLinesDiagonal,
-         "EmitLineSegment draws a quad of slope dy/(dx+1) instead of PS1 DDA (1px off at 1x, "
-         "smooth ribbon at 4x)"},
-        {"semi_transparency", &RowSemiTransparency, nullptr},
-        {"texture_window", &RowTextureWindow, nullptr},
-        {"mask_bit", &RowMaskBit, nullptr},
-        {"dithering", &RowDithering, nullptr},
-        {"offset_and_clip", &RowOffsetAndClip, nullptr},
-        {"clut_formats", &RowClutFormats, nullptr},
-        {"sprite_bounds_clip", &RowSpriteBoundsClip, nullptr},
+        {"poly_flat_and_tex", &RowPolyFlatAndTex},
+        {"sprites_and_rects", &RowSpritesAndRects},
+        {"lines", &RowLines},
+        {"lines_diagonal", &RowLinesDiagonal},
+        {"semi_transparency", &RowSemiTransparency},
+        {"texture_window", &RowTextureWindow},
+        {"mask_bit", &RowMaskBit},
+        {"dithering", &RowDithering},
+        {"offset_and_clip", &RowOffsetAndClip},
+        {"clut_formats", &RowClutFormats},
+        {"sprite_bounds_clip", &RowSpriteBoundsClip},
     }};
     for (const ConformanceRow& row : kRows)
     {
@@ -1857,6 +1849,392 @@ void TestPresentAspectModes()
     psx::SetPresentShader(0);
 }
 
+std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
+{
+    unsigned char* raw = psx::AllocCapturedFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+std::vector<unsigned char> CapturePresentVec(int w, int h)
+{
+    unsigned char* raw = psx::AllocCapturedPresentFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+struct GreenBandStats
+{
+    int mid_greens = 0;
+    int red_leaks = 0;
+};
+
+GreenBandStats AnalyzeGreenBand(const std::vector<unsigned char>& rgb, int stride, int x0, int y0,
+                                int w, int h)
+{
+    GreenBandStats stats{};
+    for (int y = y0; y < y0 + h; ++y)
+    {
+        for (int x = x0; x < x0 + w; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, stride) * 3U;
+            const unsigned r = rgb[off];
+            const unsigned g = rgb[off + 1U];
+            const unsigned b = rgb[off + 2U];
+            if (IsRedRgb8(r, g, b))
+            {
+                ++stats.red_leaks;
+            }
+            if (g > 48U && g < 210U && r < 24U && b < 24U)
+            {
+                ++stats.mid_greens;
+            }
+        }
+    }
+    return stats;
+}
+
+std::vector<std::uint16_t> BuildFilterTestTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 0U, 0U));
+    const auto fill_stripes = [&](int x0, int y0, int w, int h)
+    {
+        for (int y = y0; y < y0 + h; ++y)
+        {
+            for (int x = x0; x < x0 + w; ++x)
+            {
+                tex[GridIdx(x, y, kTexPageSize)] =
+                    ((x & 1) == 0) ? Rgb5551(0U, 31U, 0U) : Rgb5551(0U, 4U, 0U);
+            }
+        }
+    };
+    fill_stripes(32, 32, 8, 8);
+    fill_stripes(248, 0, 8, 8);
+    return tex;
+}
+
+std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
+                                                psx::TextureFilter mode, int& cw, int& ch)
+{
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    BeginCanvas(4U);
+    UploadTexPage16(tex);
+    psx::SetTextureFilter(static_cast<int>(mode));
+
+    EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
+
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 0, tpage, nullptr);
+    SubmitPrim(dm);
+
+    const auto draw_sprt = [](std::int16_t x0, std::uint8_t u0, std::uint8_t v0)
+    {
+        auto* sp = AllocPrim<SPRT>();
+        SetSprt(sp);
+        SetShadeTex(sp, 1);
+        sp->x0 = x0;
+        sp->y0 = 8;
+        sp->w = 8;
+        sp->h = 8;
+        sp->u0 = u0;
+        sp->v0 = v0;
+        SubmitPrim(sp);
+    };
+    draw_sprt(40, 32U, 32U);
+    draw_sprt(64, 248U, 0U);
+    return CaptureFrameVec(cw, ch);
+}
+
+void CheckTexFilterBand(const std::vector<unsigned char>& rgb, int cw, bool expect_blended)
+{
+    const auto poly = AnalyzeGreenBand(rgb, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto sprt = AnalyzeGreenBand(rgb, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto edge = AnalyzeGreenBand(rgb, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(poly.red_leaks == 0 && sprt.red_leaks == 0 && edge.red_leaks == 0);
+    if (expect_blended)
+    {
+        CHECK(poly.mid_greens > 0 && sprt.mid_greens > 0 && edge.mid_greens > 0);
+    }
+    else
+    {
+        CHECK(poly.mid_greens == 0 && sprt.mid_greens == 0 && edge.mid_greens == 0);
+    }
+}
+
+void TestTextureFilterSelectors()
+{
+    const auto tex = BuildFilterTestTexture();
+    int cw = 0;
+    int ch = 0;
+    const auto nearest = RenderTexFilterScene(tex, psx::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, psx::TextureFilter::Bilinear, cw, ch);
+    const auto sharp = RenderTexFilterScene(tex, psx::TextureFilter::SharpBilinear, cw, ch);
+    psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
+
+    CheckTexFilterBand(nearest, cw, false);
+    CheckTexFilterBand(bilinear, cw, true);
+    CheckTexFilterBand(sharp, cw, true);
+    CHECK(sharp != nearest && sharp != bilinear);
+}
+
+void UploadStripePatternFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if ((x & 1) == 0)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestOutputFilterSelectors()
+{
+    BeginCanvas(1U);
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    UploadStripePatternFrame();
+
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    const auto out_nearest = CapturePresentVec(kOutW, kOutH);
+    const auto game_nearest = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bilinear));
+    const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
+    const auto game_bilinear = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    const auto out_sharp = CapturePresentVec(kOutW, kOutH);
+    const auto game_sharp = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bicubic));
+    const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
+    const auto game_bicubic = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+
+    // Each output filter pass produces a distinct result.
+    CHECK(out_nearest != out_bilinear);
+    CHECK(out_sharp != out_nearest && out_sharp != out_bilinear);
+    CHECK(out_bicubic != out_nearest && out_bicubic != out_bilinear && out_bicubic != out_sharp);
+
+    // Game-frame capture stays completely unfiltered across every output scaling filter.
+    CHECK(game_nearest == base_game);
+    CHECK(game_bilinear == base_game);
+    CHECK(game_sharp == base_game);
+    CHECK(game_bicubic == base_game);
+}
+
+void UploadDiagonalEdgeFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x > y + 40)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestPostFilterChainAndLazyMemory()
+{
+    BeginCanvas(1U);
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 640;
+    constexpr int kOutH = 480;
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    const auto out_none = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Fxaa));
+    const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_fxaa = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_fxaa != out_none);
+    CHECK(bytes_fxaa > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Crt));
+    const auto out_crt = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_crt = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_crt != out_none && out_crt != out_fxaa);
+    CHECK(bytes_crt > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::FxaaCrt));
+    const auto out_both = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_both = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
+    CHECK(bytes_both > bytes_crt);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+}
+
+void EmitWidescreenTestScene()
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1;
+    draw.r0 = 0;
+    draw.g0 = 0;
+    draw.b0 = 0;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+
+    auto emit_tile =
+        [](int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b, bool semi)
+    {
+        auto* t = AllocPrim<TILE>();
+        SetTile(t);
+        SetSemiTrans(t, semi ? 1 : 0);
+        t->x0 = static_cast<std::int16_t>(x);
+        t->y0 = static_cast<std::int16_t>(y);
+        t->w = static_cast<std::int16_t>(w);
+        t->h = static_cast<std::int16_t>(h);
+        t->r0 = r;
+        t->g0 = g;
+        t->b0 = b;
+        SubmitPrim(t);
+    };
+    // Left extra-column marker, right extra-column marker, centred UI marker, fullscreen dim fade.
+    emit_tile(-40, 20, 20, 20, 240U, 0U, 0U, false);
+    emit_tile(330, 20, 20, 20, 0U, 0U, 240U, false);
+    emit_tile(10, 100, 20, 20, 0U, 240U, 0U, false);
+    emit_tile(0, 0, 320, 240, 64U, 64U, 64U, true);
+    DrawSync(0);
+}
+
+void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int cw, int extra)
+{
+    const auto px_at = [&](int x, int y)
+    {
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(cw) +
+                                 static_cast<std::size_t>(x)) *
+                                3U;
+        return std::array<unsigned char, 3>{wide_rgb[off], wide_rgb[off + 1U], wide_rgb[off + 2U]};
+    };
+    const auto left_red = px_at(extra - 30, 30);
+    const auto right_blue = px_at(extra + 340, 30);
+    const auto center_green = px_at(extra + 20, 110);
+    const auto left_fade = px_at(4, 200);
+    const auto right_fade = px_at(cw - 5, 200);
+    CHECK(left_red[0] > 120U && left_red[2] < 60U);
+    CHECK(right_blue[2] > 120U && right_blue[0] < 60U);
+    CHECK(center_green[1] > 120U && center_green[0] < 60U);
+    CHECK(left_fade[0] > 16U && left_fade[1] > 16U && left_fade[2] > 16U);
+    CHECK(right_fade[0] == left_fade[0] && right_fade[1] == left_fade[1] &&
+          right_fade[2] == left_fade[2]);
+}
+
+void TestWidescreenWideTargetAndSnapshot()
+{
+    constexpr int kExtra16x9 = 54;
+    constexpr int kWideW = 320 + (2 * kExtra16x9);
+    constexpr int kDispH = 240;
+    constexpr std::size_t kSentinelPixels = std::size_t{16U} * std::size_t{16U};
+
+    BeginCanvas(1U);
+    psx::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+
+    std::vector<std::uint16_t> sentinel(kSentinelPixels, Rgb5551(31U, 0U, 31U));
+    RECT tex_r{320, 0, 16, 16};
+    LoadImage(&tex_r, reinterpret_cast<std::uint32_t*>(sentinel.data()));
+    EmitWidescreenTestScene();
+
+    std::vector<std::uint8_t> vram_43;
+    std::vector<std::uint8_t> gpu_43;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+
+    psx::SetWidescreenExtraCols(kExtra16x9);
+    CHECK(psx::GetWidescreenExtraCols() == kExtra16x9);
+    EmitWidescreenTestScene();
+    CHECK(psx::GetVideoStats().vram_used_bytes > bytes_off);
+
+    int cw = 0;
+    int ch = 0;
+    const auto wide_rgb = CaptureFrameVec(cw, ch);
+    CHECK(cw == kWideW && ch == kDispH);
+    CheckWidescreenFramePixels(wide_rgb, cw, kExtra16x9);
+
+    std::vector<std::uint8_t> vram_wide;
+    std::vector<std::uint8_t> gpu_wide;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
+    CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
+    CHECK(psx::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
+
+    psx::SetWidescreenExtraCols(0);
+    CHECK(psx::GetWidescreenExtraCols() == 0);
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -1883,6 +2261,10 @@ int RunGpuConformanceTest()
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
     TestPresentAspectModes();
+    TestTextureFilterSelectors();
+    TestOutputFilterSelectors();
+    TestPostFilterChainAndLazyMemory();
+    TestWidescreenWideTargetAndSnapshot();
     ShutdownPlatform();
 
     if (s_failures != 0)

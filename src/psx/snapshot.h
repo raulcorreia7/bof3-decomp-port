@@ -23,6 +23,21 @@ inline constexpr std::size_t kSnapshotHeaderSize = 32;
 inline constexpr std::size_t kSnapshotChunkHeaderSize = 12;
 inline constexpr std::size_t kMaxSnapshotChunkBytes = 64U * 1024U * 1024U;
 inline constexpr std::uint32_t kMaxSnapshotChunkCount = 1024U;
+inline constexpr std::uint32_t kSnapshotMetaVersion = 1U;
+inline constexpr std::size_t kSnapshotMetaBytes = 16U;
+
+struct SnapshotMeta
+{
+    std::uint32_t abi_version = kSnapshotMetaVersion;
+    std::uint32_t pointer_width = static_cast<std::uint32_t>(sizeof(void*));
+    std::uint32_t image_count = 0U;
+    std::uint32_t frame = 0U;
+};
+
+[[nodiscard]] std::array<std::uint8_t, kSnapshotMetaBytes>
+EncodeSnapshotMeta(const SnapshotMeta& meta) noexcept;
+[[nodiscard]] bool DecodeSnapshotMeta(std::span<const std::uint8_t> data,
+                                      SnapshotMeta& out) noexcept;
 
 struct ChunkId
 {

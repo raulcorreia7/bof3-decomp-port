@@ -51,6 +51,13 @@ uvec2 resolveTexelAt(ivec2 coord)
     return (wrapped & texWindow.xy) | texWindow.zw;
 }
 
+ivec2 clampTapToPage(ivec2 tap, ivec2 refCoord)
+{
+    ivec2 clamped = clamp(tap, uvBounds.xy, uvBounds.zw);
+    ivec2 pageOrigin = refCoord & ~255;
+    return clamp(clamped, pageOrigin, pageOrigin + ivec2(255));
+}
+
 vec4 fetchTexelAt(ivec2 coord)
 {
     ivec2 texel = ivec2(resolveTexelAt(coord));
@@ -69,33 +76,40 @@ vec4 fetchTexelAt(ivec2 coord)
 void main()
 {
     bool color24 = (fragCtrl.z & 1u) != 0u;
-    uint tex3dFilter = (fragCtrl.z >> 1u) & 3u;
-    bool use3dFilter = (tex3dFilter != 0u) && ((tpage & 0x2000u) != 0u) && (textureMode != 0u);
+    uint texFilter = (fragCtrl.z >> 1u) & 3u;
+    bool useTexFilter = (texFilter != 0u) && (textureMode != 0u);
 
     vec4 texColor = vec4(1.0, 1.0, 1.0, 0.0);
     if (textureMode != 0u)
     {
+        bool isPoly = (tpage & 0x2000u) != 0u;
+        float rscale = float(max(fragCtrl.w, 1u));
         vec2 stableUV = rawUV + vec2(1.0 / 512.0);
-        if ((tpage & 0x2000u) != 0u)
+        if (isPoly)
         {
-            float extra = float(max(fragCtrl.w, 1u) - 1u);
+            float extra = rscale - 1.0;
             stableUV = rawUV + vec2(0.5 + 1.0 / 4096.0) - 0.5 * extra * (dFdx(rawUV) + dFdy(rawUV));
         }
         ivec2 nearestCoord = ivec2(floor(stableUV));
         texColor = fetchTexelAt(nearestCoord);
-        if (use3dFilter)
+        if (useTexFilter)
         {
-            vec2 uvPos = rawUV;
-            ivec2 baseUV = ivec2(floor(uvPos));
-            vec2 f = clamp(uvPos - vec2(baseUV), vec2(0.0), vec2(1.0));
-            if (tex3dFilter == 2u)
+            vec2 filterUV = isPoly
+                ? (stableUV - vec2(0.5 + 1.0 / 4096.0))
+                : (rawUV + vec2(0.5 / rscale - 0.5));
+            ivec2 baseUV = ivec2(floor(filterUV));
+            vec2 f = clamp(filterUV - vec2(baseUV), vec2(0.0), vec2(1.0));
+            if (texFilter == 2u)
             {
-                f = smoothstep(vec2(0.25), vec2(0.75), f);
+                vec2 footprint = max(fwidth(filterUV), vec2(1.0 / 64.0));
+                vec2 sharpness = clamp(vec2(0.5) / footprint, vec2(1.0), vec2(16.0));
+                f = clamp((f - 0.5) * sharpness + 0.5, 0.0, 1.0);
             }
-            vec4 c00 = fetchTexelAt(baseUV);
-            vec4 c10 = fetchTexelAt(baseUV + ivec2(1, 0));
-            vec4 c01 = fetchTexelAt(baseUV + ivec2(0, 1));
-            vec4 c11 = fetchTexelAt(baseUV + ivec2(1, 1));
+            ivec2 refCoord = clamp(nearestCoord, uvBounds.xy, uvBounds.zw);
+            vec4 c00 = fetchTexelAt(clampTapToPage(baseUV, refCoord));
+            vec4 c10 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 0), refCoord));
+            vec4 c01 = fetchTexelAt(clampTapToPage(baseUV + ivec2(0, 1), refCoord));
+            vec4 c11 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 1), refCoord));
             float w00 = rgb5551ToU16(c00) != 0u ? (1.0 - f.x) * (1.0 - f.y) : 0.0;
             float w10 = rgb5551ToU16(c10) != 0u ? f.x * (1.0 - f.y) : 0.0;
             float w01 = rgb5551ToU16(c01) != 0u ? (1.0 - f.x) * f.y : 0.0;
@@ -106,7 +120,16 @@ void main()
                 discard;
             }
             vec3 blended = (c00.rgb * w00 + c10.rgb * w10 + c01.rgb * w01 + c11.rgb * w11) / totalW;
-            texColor = vec4(blended, texColor.a);
+            float outAlpha = texColor.a;
+            if (rgb5551ToU16(texColor) == 0u)
+            {
+                float bestW = w00;
+                outAlpha = c00.a;
+                if (w10 > bestW) { bestW = w10; outAlpha = c10.a; }
+                if (w01 > bestW) { bestW = w01; outAlpha = c01.a; }
+                if (w11 > bestW) { outAlpha = c11.a; }
+            }
+            texColor = vec4(blended, outAlpha);
         }
         else if (rgb5551ToU16(texColor) == 0u)
         {

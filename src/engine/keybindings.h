@@ -140,6 +140,12 @@ struct ActionSpec
     bool is_pad_button = false;
 };
 
+struct PadChipSpec
+{
+    std::uint16_t bit = 0;
+    std::string_view label;
+};
+
 struct StickConfig
 {
     float left_deadzone = kDefaultLeftDeadzone;
@@ -323,6 +329,8 @@ using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event);
 using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
+
+[[nodiscard]] std::span<const PadChipSpec> PadInputChips();
 
 [[nodiscard]] std::span<const InputSettingSpec> InputSettingsRegistry();
 

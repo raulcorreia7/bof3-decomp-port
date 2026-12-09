@@ -15,7 +15,6 @@
 #include "psx/vsync.h"
 
 #include "core/arena.h"
-#include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
 #include "machine/game.h"
@@ -38,11 +37,6 @@ namespace engine
 namespace
 {
 constexpr std::size_t kPort1HighButtonsByte = 3;
-constexpr std::uint32_t kSnapshotMetaVersion = 1U;
-constexpr std::size_t kSnapshotMetaBytes = 16U;
-constexpr std::size_t kMetaPointerWidthOffset = 4U;
-constexpr std::size_t kMetaImageCountOffset = 8U;
-constexpr std::size_t kMetaFrameOffset = 12U;
 constexpr int kMainLoopYieldMode = 2;
 
 Machine* s_active_machine = nullptr;
@@ -81,33 +75,17 @@ std::int32_t RunProgram(const psx::ExecHeader& header)
     return 1;
 }
 
-std::vector<std::uint8_t> EncodeSnapshotMeta(std::uint32_t image_count, std::uint32_t frame)
-{
-    std::vector<std::uint8_t> bytes;
-    bytes.reserve(kSnapshotMetaBytes);
-    core::AppendLe<std::uint32_t>(bytes, kSnapshotMetaVersion);
-    core::AppendLe<std::uint32_t>(bytes, static_cast<std::uint32_t>(sizeof(void*)));
-    core::AppendLe<std::uint32_t>(bytes, image_count);
-    core::AppendLe<std::uint32_t>(bytes, frame);
-    return bytes;
-}
-
 bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expected_images,
                           std::uint32_t& out_frame)
 {
-    if (data.size() != kSnapshotMetaBytes)
+    psx::SnapshotMeta meta{};
+    if (!psx::DecodeSnapshotMeta(data, meta) || meta.abi_version != psx::kSnapshotMetaVersion ||
+        meta.pointer_width != static_cast<std::uint32_t>(sizeof(void*)) ||
+        meta.image_count != expected_images)
     {
         return false;
     }
-    const std::uint32_t abi = core::ReadLe32(data.data());
-    const std::uint32_t ptr_width = core::ReadLe32(data.data() + kMetaPointerWidthOffset);
-    const std::uint32_t image_count = core::ReadLe32(data.data() + kMetaImageCountOffset);
-    if (abi != kSnapshotMetaVersion || ptr_width != static_cast<std::uint32_t>(sizeof(void*)) ||
-        image_count != expected_images)
-    {
-        return false;
-    }
-    out_frame = core::ReadLe32(data.data() + kMetaFrameOffset);
+    out_frame = meta.frame;
     return true;
 }
 
@@ -668,7 +646,8 @@ psx::SnapshotError AddMachineSnapshotChunks(psx::SnapshotWriter& sink, std::uint
                                             const Game& game, psx::IVideo& video,
                                             std::vector<std::uint8_t>& scratch)
 {
-    const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(overlays.All().size()), frame);
+    const auto meta = psx::EncodeSnapshotMeta(
+        {.image_count = static_cast<std::uint32_t>(overlays.All().size()), .frame = frame});
     if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkMeta, meta);
         err != psx::SnapshotError::Ok)
     {

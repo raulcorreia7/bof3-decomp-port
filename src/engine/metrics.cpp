@@ -67,6 +67,14 @@ float ComputeJitterMs(const std::array<float, MetricsTracker::kHistorySize>& tot
     return static_cast<float>(std::sqrt(var_sum / static_cast<double>(count)));
 }
 
+std::size_t RingChronologicalIndex(std::size_t head, std::size_t count, std::size_t capacity,
+                                   std::size_t chronological_index) noexcept
+{
+    const std::size_t clamped = std::min(chronological_index, count - 1U);
+    const std::size_t oldest = (head + capacity - count) % capacity;
+    return (oldest + clamped) % capacity;
+}
+
 }
 
 void MetricsTracker::Reset() noexcept
@@ -95,9 +103,7 @@ const FrameSample& MetricsTracker::SampleAt(std::size_t chronological_index) con
     {
         return m_ring[0];
     }
-    const std::size_t clamped = std::min(chronological_index, m_count - 1U);
-    const std::size_t oldest = (m_head + kHistorySize - m_count) % kHistorySize;
-    return m_ring[(oldest + clamped) % kHistorySize];
+    return m_ring[RingChronologicalIndex(m_head, m_count, kHistorySize, chronological_index)];
 }
 
 const FrameSample& MetricsTracker::Latest() const noexcept
@@ -202,9 +208,7 @@ double FrametimeRing::SampleAt(std::size_t chronological_index) const noexcept
     {
         return 0.0;
     }
-    const std::size_t clamped = std::min(chronological_index, m_count - 1U);
-    const std::size_t oldest = (m_head + kCapacity - m_count) % kCapacity;
-    return m_ring[(oldest + clamped) % kCapacity];
+    return m_ring[RingChronologicalIndex(m_head, m_count, kCapacity, chronological_index)];
 }
 
 double FrametimeRing::Percentile(double fraction) const noexcept

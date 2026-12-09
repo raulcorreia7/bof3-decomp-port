@@ -59,6 +59,7 @@ deny psx -> sim
 deny psx -> game
 deny psx -> frontend
 deny psx -> engine
+deny path ^src/psx/ -> ^SDL3/
 
 # machine may depend only on psx, psyq, core, platform (never frontend, engine, sim, game)
 deny machine -> sim
@@ -89,6 +90,11 @@ deny engine -> chocolate
 deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
 deny path ^src/engine/ -> ^src/frontend/shaders/
 deny path ^src/engine/ -> ^third_party/psyz/
+
+# Pure-drawing UI modules stay decoupled from SDL UI2D backend, machine, and low-level PSX headers
+deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/frontend/ui2d_sdl3\.h$
+deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/machine/machine\.h$
+deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/psx/(audio|cd|disc|pad_bits|snapshot|vsync)\.h$
 
 # chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, or third_party
 deny chocolate -> engine

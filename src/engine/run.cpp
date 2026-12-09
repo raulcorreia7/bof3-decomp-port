@@ -273,6 +273,8 @@ struct Session
     CInputDisplayFeature input_display;
     CScreenshotFeature screenshot;
     CWidescreenFeature widescreen;
+    CVideoFiltersFeature video_filters;
+    CAudioFiltersFeature audio_filters;
     AudioRecorder audio_out;
     CFeatureRegistry features;
     CFastForwardFeature fast_forward;
@@ -303,6 +305,25 @@ struct Session
 
 Session* s_session = nullptr;
 
+bool CaptureAndWriteSnapshot(const Machine& machine, const std::filesystem::path& path,
+                             std::string* error_out = nullptr)
+{
+    if (path.empty() || !machine.CanSnapshot())
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> bytes;
+    if (const psx::SnapshotError err = machine.Snapshot(bytes); err != psx::SnapshotError::Ok)
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = std::string(SnapshotErrorString(err));
+        }
+        return false;
+    }
+    return WriteSnapshotBytes(path, std::move(bytes), nullptr, error_out);
+}
+
 void TryWriteSaveSnapshot(const Session& app, int status)
 {
     if (status != 0 || app.options.save_snapshot.empty() || app.machine == nullptr ||
@@ -310,15 +331,8 @@ void TryWriteSaveSnapshot(const Session& app, int status)
     {
         return;
     }
-    std::vector<std::uint8_t> bytes;
-    if (app.machine->Snapshot(bytes) != psx::SnapshotError::Ok)
-    {
-        core::Log::Warn("snapshot", "failed to capture snapshot for \"{}\"",
-                        app.options.save_snapshot.string());
-        return;
-    }
     std::string error;
-    if (!core::WriteFileAtomic(app.options.save_snapshot, bytes, &error))
+    if (!CaptureAndWriteSnapshot(*app.machine, app.options.save_snapshot, &error))
     {
         core::Log::Warn("snapshot", "cannot write \"{}\": {}", app.options.save_snapshot.string(),
                         error);
@@ -633,23 +647,14 @@ bool TryRestoreSuspendState(Session& app, Machine& machine)
 
 void TrySaveSuspendState(const Session& app, const Machine& machine)
 {
-    if (!Windowed(app.options) || !app.settings.suspend_on_quit || !machine.CanSnapshot())
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
         return;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
-    if (path.empty())
+    if (CaptureAndWriteSnapshot(machine, path))
     {
-        return;
-    }
-    std::vector<std::uint8_t> bytes;
-    if (machine.Snapshot(bytes) == psx::SnapshotError::Ok)
-    {
-        std::string err;
-        if (core::WriteFileAtomic(path, bytes, &err))
-        {
-            core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
-        }
+        core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
     }
 }
 
@@ -876,16 +881,39 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
                     app.crash_backup.BackupPath().string());
 }
 
+void SyncPresentationFeatures(Session& app)
+{
+    if (app.options.vanilla)
+    {
+        app.widescreen.Disable();
+        app.video_filters.Disable();
+        app.audio_filters.Disable();
+    }
+    else
+    {
+        app.widescreen.OnSettings(app.settings);
+        app.video_filters.OnSettings(app.settings);
+        app.audio_filters.OnSettings(app.settings);
+    }
+    psx::SetAspectMode(app.widescreen.AspectMode());
+    psx::SetWidescreenExtraCols(app.widescreen.ExtraCols());
+    psx::SetTextureFilter(app.video_filters.TextureFilter());
+    psx::SetOutputFilter(app.video_filters.OutputFilter());
+    psx::SetPostFilter(app.video_filters.PostFilter());
+    app.live_audio.SetLowPassEnabled(app.audio_filters.LowPass());
+    app.live_audio.SetDeviceName(app.settings.audio_device);
+}
+
 void RegisterAndEnableFeatures(Session& app)
 {
     const GameCheats* hooks =
         app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
     app.cheats.BindHooks(hooks);
     app.fast_story.BindHooks(hooks);
-    for (IFeature* f :
-         std::array<IFeature*, 11>{&app.cheats, &app.fast_story, &app.rewind, &app.fast_forward,
-                                   &app.hud, &app.flight, &app.input_display, &app.digest_log,
-                                   &app.screenshot, &app.widescreen, &app.crash_backup})
+    for (IFeature* f : std::array<IFeature*, 13>{
+             &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
+             &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
+             &app.video_filters, &app.audio_filters, &app.crash_backup})
     {
         app.features.Register(*f);
     }
@@ -937,7 +965,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
-    psx::SetAspectMode(app.widescreen.AspectMode());
+    SyncPresentationFeatures(app);
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -1346,6 +1374,7 @@ public:
         }
         StepPausedPacedFrame(app, m_state.clock, m_state.latched_port1, m_state.prev_clock_tp,
                              m_state.prev_frame_tp);
+        SyncPresentationFeatures(app);
         return true;
     }
 
@@ -1397,6 +1426,7 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
+        SyncPresentationFeatures(app);
         return PresentPacedFrame(app, m_video, m_state.clock, m_plan, m_uncapped_ff, vblanks,
                                  step.presented, m_sim_start, m_state.prev_frame_tp);
     }

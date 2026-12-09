@@ -48,6 +48,18 @@ public:
 
     virtual void Disable() {}
 
+    void SetEnabled(bool enabled)
+    {
+        if (enabled)
+        {
+            Enable();
+        }
+        else
+        {
+            Disable();
+        }
+    }
+
     virtual void OnInput(const FeatureInputContext& ctx) { (void)ctx; }
 
     virtual void OnVBlank(const FeatureVBlankContext& ctx) { (void)ctx; }
@@ -167,20 +179,28 @@ private:
     std::unique_ptr<MetricsTracker> m_metrics;
 };
 
-class CFastForwardFeature final : public IFeature
+class CFlagFeature : public IFeature
+{
+public:
+    [[nodiscard]] bool IsEnabled() const noexcept final { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override { m_enabled = false; }
+
+protected:
+    void SetFlag(bool enabled) noexcept { m_enabled = enabled; }
+
+private:
+    bool m_enabled = false;
+};
+
+class CFastForwardFeature final : public CFlagFeature
 {
 public:
     CFastForwardFeature() noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_forward"; }
-
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
-
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
-
-    void Enable() override { m_enabled = true; }
-
-    void Disable() override { m_enabled = false; }
 
     void OnSettings(const Settings& settings) override;
 
@@ -189,69 +209,111 @@ public:
     [[nodiscard]] bool ToggleMode() const noexcept { return m_toggle; }
 
 private:
-    bool m_enabled = false;
     unsigned m_speed = 0U;
     bool m_toggle = false;
 };
 
-class CInputDisplayFeature final : public IFeature
+class CInputDisplayFeature final : public CFlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "input_display"; }
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
-
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
-
-    void Enable() override { m_enabled = true; }
-
-    void Disable() override { m_enabled = false; }
-
     void OnSettings(const Settings& settings) override;
-
-private:
-    bool m_enabled = false;
 };
 
-class CScreenshotFeature final : public IFeature
+class CScreenshotFeature final : public CFlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "screenshot"; }
 
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
-
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
-
-    void Enable() override { m_enabled = true; }
-
-    void Disable() override { m_enabled = false; }
-
-private:
-    bool m_enabled = false;
 };
 
 class CWidescreenFeature final : public IFeature
 {
 public:
+    static constexpr int kExtraColsOff = 0;
+    static constexpr int kExtraCols16x10 = 32;
+    static constexpr int kExtraCols16x9 = 54;
+    static constexpr int kExtraCols21x9 = 120;
+
+    [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_aspect_mode != 0 || m_widescreen_mode != 0;
+    }
 
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_aspect_mode != 0; }
-
-    void Enable() override {}
-
-    void Disable() override { m_aspect_mode = 0; }
+    void Disable() override
+    {
+        m_aspect_mode = 0;
+        m_widescreen_mode = 0;
+    }
 
     void OnSettings(const Settings& settings) override;
 
     [[nodiscard]] int AspectMode() const noexcept { return m_aspect_mode; }
 
+    [[nodiscard]] int WidescreenMode() const noexcept { return m_widescreen_mode; }
+
+    [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
+
 private:
     int m_aspect_mode = 0;
+    int m_widescreen_mode = 0;
 };
 
-class CCrashBackupFeature final : public IFeature
+class CVideoFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
+    }
+
+    void Disable() override
+    {
+        m_texture_filter = 0;
+        m_output_filter = 0;
+        m_post_filter = 0;
+    }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] int TextureFilter() const noexcept { return m_texture_filter; }
+
+    [[nodiscard]] int OutputFilter() const noexcept { return m_output_filter; }
+
+    [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
+
+private:
+    int m_texture_filter = 0;
+    int m_output_filter = 0;
+    int m_post_filter = 0;
+};
+
+class CAudioFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_low_pass; }
+
+    void Disable() override { m_low_pass = false; }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
+
+private:
+    bool m_low_pass = false;
+};
+
+class CCrashBackupFeature final : public CFlagFeature
 {
 public:
     static constexpr std::uint64_t kVBlanksPerMinute = 3600U;
@@ -261,11 +323,7 @@ public:
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "crash_backup"; }
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
-
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
-
-    void Enable() override { m_enabled = m_interval_minutes > 0; }
+    void Enable() override { SetFlag(m_interval_minutes > 0); }
 
     void Disable() override;
 
@@ -303,26 +361,19 @@ private:
     std::uint64_t m_pending_image_vsync = 0U;
     std::size_t m_last_image_count = 0U;
     std::size_t m_seen_image_count = 0U;
-    bool m_enabled = false;
     bool m_has_captured = false;
     bool m_pending_image_capture = false;
     bool m_pending_prompt = false;
 };
 
-class CFastStoryFeature final : public IFeature
+class CFastStoryFeature final : public CFlagFeature
 {
 public:
     explicit CFastStoryFeature(const GameCheats* hooks = nullptr) noexcept : m_hooks(hooks) {}
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_story"; }
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
-
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
-
     void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
-
-    void Enable() override { m_enabled = true; }
 
     void Disable() override;
 
@@ -332,7 +383,6 @@ public:
 
 private:
     const GameCheats* m_hooks = nullptr;
-    bool m_enabled = false;
 };
 
 }

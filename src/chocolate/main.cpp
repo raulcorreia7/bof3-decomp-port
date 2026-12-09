@@ -17,9 +17,7 @@
 #include "machine/machine.h"
 #include "machine/overlay_registry.h"
 #include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -55,13 +53,6 @@ struct SDLFreeDeleter
 {
     void operator()(void* ptr) const noexcept { SDL_free(ptr); }
 };
-
-struct SurfaceDeleter
-{
-    void operator()(SDL_Surface* surface) const noexcept { SDL_DestroySurface(surface); }
-};
-
-using UniqueSurface = core::UniqueHandle<SDL_Surface, SurfaceDeleter>;
 
 std::filesystem::path ExecutableDir()
 {
@@ -168,9 +159,10 @@ bool WriteShotPng(const std::filesystem::path& out_dir, std::int64_t vblank)
     const std::filesystem::path dir = out_dir.empty() ? std::filesystem::path(".") : out_dir;
     std::filesystem::create_directories(dir, ec);
     const std::filesystem::path path = dir / std::format("shot-{}.png", vblank);
-    const UniqueSurface surface(SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24,
-                                                      rgb.get(), width * kRgb24BytesPerPixel));
-    if (!surface || !SDL_SavePNG(surface.get(), path.string().c_str()))
+    const std::size_t bytes =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kRgb24BytesPerPixel;
+    if (!psx::SaveRgb24Png(path, std::span<const std::uint8_t>(rgb.get(), bytes), width, 0, 0,
+                           width, height))
     {
         core::Log::Error("video", "cannot write screenshot \"{}\"", path.string());
         return false;

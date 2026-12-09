@@ -153,8 +153,31 @@ inline constexpr std::uint32_t kWidth384 = 384;
 inline constexpr std::uint32_t kWidth512 = 512;
 inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
-inline constexpr int kPresentShaderMax = 3;
+inline constexpr int kWideBaseWidth = 320;
+inline constexpr int kWideBaseHeight = 480;
+inline constexpr int kMaxWidescreenExtraCols = 120;
+inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Bicubic);
+inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::SharpBilinear);
+inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::FxaaCrt);
 inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+
+struct PostPassResource
+{
+    GpuPipelineHandle pipe;
+    SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    GpuTextureHandle target;
+    unsigned target_w = 0;
+    unsigned target_h = 0;
+
+    void Reset() noexcept
+    {
+        pipe.Reset();
+        pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        target.Reset();
+        target_w = 0;
+        target_h = 0;
+    }
+};
 
 struct VramUploadEntry
 {
@@ -259,7 +282,9 @@ struct GpuContext
     bool debug_show_vram = false;
     bool present_linear = false;
     int present_shader = 0;
+    PostFilter post_filter = PostFilter::None;
     AspectMode present_aspect_mode = AspectMode::FourThree;
+    int widescreen_extra_cols = 0;
     bool dither_force_on = false;
     bool color_24bit = false;
     int tex_3d_filter = 0;
@@ -272,6 +297,10 @@ struct GpuContext
     gpu_detail::GpuTextureHandle vram_sample;
     gpu_detail::GpuTextureHandle display_nx;
     gpu_detail::GpuTextureHandle dst_nx;
+    gpu_detail::GpuTextureHandle wide_target;
+    gpu_detail::GpuTextureHandle wide_dst;
+    unsigned wide_target_w = 0;
+    unsigned wide_target_h = 0;
     gpu_detail::GpuTextureHandle present_tex;
     unsigned present_tex_w = 0;
     unsigned present_tex_h = 0;
@@ -299,6 +328,8 @@ struct GpuContext
     gpu_detail::GpuPipelineHandle clear_pipe;
     gpu_detail::GpuPipelineHandle present_pipe;
     SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    gpu_detail::PostPassResource post_fxaa;
+    gpu_detail::PostPassResource post_crt;
     SDL_GPUCommandBuffer* cmd = nullptr;
     std::array<gpu_detail::GpuFenceHandle, gpu_detail::kMaxFramesInFlight> frame_fences{};
     std::size_t frame_fence_idx = 0;
@@ -315,6 +346,7 @@ struct GpuContext
     bool batch_has_texture = false;
     bool batch_has_semitrans = false;
     SDL_Rect pending_box{0, 0, 0, 0};
+    SDL_Rect wide_pending_box{0, 0, 0, 0};
     SDL_Rect vram_dirty{0, 0, 0, 0};
 
     std::uint16_t cur_tpage = 0;
@@ -449,6 +481,10 @@ void SubmitCmd();
 void SubmitCmdAndWait();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
+SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
+                                            std::size_t spv_len, SDL_GPUTextureFormat format);
+SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h);
+void ReleaseUnusedPostPasses();
 void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
@@ -468,6 +504,17 @@ void ClearUploadCache();
 bool CreateBuffersAndTextures();
 bool EnsureDstNx();
 void ReleaseScaledTargets();
+[[nodiscard]] int WideLogicalWidth() noexcept;
+[[nodiscard]] bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept;
+[[nodiscard]] bool IsFullWidthMainDisplayScissor(const SDL_Rect& sc) noexcept;
+[[nodiscard]] SDL_Rect WideScissorRect(const SDL_Rect& sc, int extra_cols) noexcept;
+[[nodiscard]] SDL_Rect ClampToWide(const SDL_Rect& r) noexcept;
+bool EnsureWideTarget();
+bool EnsureWideDst();
+void ReleaseWideTargets();
+void SyncVramDisplayBuffersToWide();
+[[nodiscard]] bool WidePresentActive() noexcept;
+[[nodiscard]] int EffectiveDisplayWidth() noexcept;
 void ApplyPendingInternalRes();
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                     const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b);

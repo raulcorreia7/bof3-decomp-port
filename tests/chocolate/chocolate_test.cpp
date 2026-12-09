@@ -8,6 +8,8 @@
 
 #include "chocolate/config.h"
 #include "core/clock.h"
+#include "core/endian.h"
+#include "core/hash.h"
 #include "frontend/audio_out.h"
 #include "frontend/pad_input.h"
 #include "frontend/video_sdl3.h"
@@ -18,6 +20,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <vector>
 
 #define CHECK(expr) ::chocolate::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -208,6 +211,16 @@ void TestMemCardExplicitPathAndSerial()
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
     CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1").has_value());
+
+    // Endian-independent 16-bit helpers match canonical little-endian byte order.
+    const std::array<std::uint8_t, 4> le_bytes = {0x34U, 0x12U, 0xFEU, 0xCAU};
+    std::array<std::uint16_t, 2> words{};
+    core::CopyLe16ToNative(le_bytes, words);
+    CHECK(words[0] == 0x1234U && words[1] == 0xCAFEU);
+    CHECK(core::Fnv1a64Le16(std::span<const std::uint16_t>(words)) == core::Fnv1a64(le_bytes));
+    const std::array<std::int16_t, 2> s16_words = {static_cast<std::int16_t>(0x1234),
+                                                   static_cast<std::int16_t>(0xCAFE)};
+    CHECK(core::Fnv1a64Le16(std::span<const std::int16_t>(s16_words)) == core::Fnv1a64(le_bytes));
 }
 
 } // namespace

@@ -21,7 +21,6 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
@@ -792,7 +791,7 @@ bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& che
 void ShowFatal(const Game& game, std::string_view sentence)
 {
     const auto log = core::Log::Path();
-    if (!WindowlessVideoDriver())
+    if (!WindowlessVideoDriver() && std::string_view(psx::GetGpuDriverName()) != "none")
     {
         RunBootFatal(game, sentence, log);
         return;
@@ -802,8 +801,7 @@ void ShowFatal(const Game& game, std::string_view sentence)
     {
         text += "\n\nDetails are in " + log.string();
     }
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(game.title).c_str(), text.c_str(),
-                             nullptr);
+    psx::ShowHostErrorDialog(game.title, text);
 }
 
 }

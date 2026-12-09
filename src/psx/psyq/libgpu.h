@@ -585,6 +585,8 @@ typedef struct
 #define PSYQ_OT_ALIGN (sizeof(psyq_ot_align_probe_t) - sizeof(O_TAG))
 #define PSYQ_OT_SIZE(n) (((n) + PSYQ_OT_ALIGN - 1u) & ~(PSYQ_OT_ALIGN - 1u))
 
+PSYQ_ASSERT_SIZE(OT_TYPE, OT_TYPE, 8);
+PSYQ_ASSERT_SIZE(O_TAG, O_TAG, 8);
 PSYQ_ASSERT_SIZE(RECT, RECT, 8);
 PSYQ_ASSERT_SIZE(RECT32, RECT32, 16);
 PSYQ_ASSERT_SIZE(DR_ENV, DR_ENV, PSYQ_OT_SIZE(68));

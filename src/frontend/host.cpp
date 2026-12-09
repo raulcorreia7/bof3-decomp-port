@@ -109,6 +109,7 @@ struct HostPlatformState
     bool event_watch_installed = false;
     int win_w = kDefaultWindowWidth;
     int win_h = kDefaultWindowHeight;
+    std::string last_init_error;
     std::array<char, kTitleCapacity> title{"PSY-Z"};
 
     SDL_AtomicInt quit_requested{0};
@@ -219,12 +220,21 @@ void PollHostEvents()
     }
 }
 
+bool IsWindowlessVideoDriver() noexcept
+{
+    const char* driver = core::GetEnv(SDL_HINT_VIDEO_DRIVER);
+    return driver != nullptr &&
+           (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
+}
+
 bool InitHostVideo(bool headless)
 {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
-        core::Log::Error("psyz", "SDL_Init: {}", SDL_GetError());
+        const char* err = SDL_GetError();
+        core::Log::Error("psyz", "SDL_Init: {}", err);
+        s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
     core::SetHighResolutionTimerSlack();
@@ -239,13 +249,67 @@ bool InitHostVideo(bool headless)
                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
     if (!s_host.window)
     {
-        core::Log::Error("psyz", "SDL_CreateWindow: {}", SDL_GetError());
+        const char* err = SDL_GetError();
+        core::Log::Error("psyz", "SDL_CreateWindow: {}", err);
+        s_host.last_init_error = std::format("Could not create game window ({}).", err);
         return false;
     }
     SDL_SyncWindow(s_host.window.get());
     SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
     s_host.window_visible = true;
     return true;
+}
+
+bool InitHostPlatform()
+{
+    if (ActiveVideo() == nullptr)
+    {
+        SetActiveVideo(&DefaultVideo());
+    }
+    if (s_host.initialized)
+    {
+        return s_host.init_ok;
+    }
+    s_host.initialized = true;
+    if (!InitHostVideo(s_host.headless_mode))
+    {
+        return false;
+    }
+    if (!gpu_detail::InitGpuDevice(s_host.window.get(), s_host.headless_mode))
+    {
+        return false;
+    }
+    s_host.event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
+    s_host.init_ok = true;
+    if (s_host.window)
+    {
+        SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
+        gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+    }
+    if (s_host.pending_fullscreen || s_host.fullscreen)
+    {
+        s_host.fullscreen_dirty = false;
+        ApplyFullscreenState(true);
+    }
+    return true;
+}
+
+std::string_view LastHostInitError() noexcept
+{
+    return s_host.last_init_error;
+}
+
+void ShowHostErrorDialog(std::string_view title, std::string_view message)
+{
+    core::Log::Error("platform", "{}: {}", title, message);
+    if (s_host.headless_mode || IsWindowlessVideoDriver())
+    {
+        return;
+    }
+    const std::string title_str(title);
+    const std::string msg_str(message);
+    (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title_str.c_str(), msg_str.c_str(),
+                                   s_host.window.get());
 }
 
 void ShutdownHostPlatform()
@@ -261,7 +325,16 @@ void ShutdownHostPlatform()
     SDL_Quit();
     s_host.initialized = false;
     s_host.init_ok = false;
+    s_host.last_init_error.clear();
 }
+
+namespace gpu_detail
+{
+void SetHostInitError(std::string_view message)
+{
+    s_host.last_init_error = std::string(message);
+}
+} // namespace gpu_detail
 
 bool IsHeadlessMode() noexcept
 {
@@ -562,37 +635,7 @@ extern "C"
 {
     bool InitPlatform(void)
     {
-        if (psx::ActiveVideo() == nullptr)
-        {
-            psx::SetActiveVideo(&psx::DefaultVideo());
-        }
-        if (psx::s_host.initialized)
-        {
-            return psx::s_host.init_ok;
-        }
-        psx::s_host.initialized = true;
-        if (!psx::InitHostVideo(psx::s_host.headless_mode))
-        {
-            return false;
-        }
-        if (!psx::gpu_detail::InitGpuDevice(psx::s_host.window.get(), psx::s_host.headless_mode))
-        {
-            return false;
-        }
-        psx::s_host.event_watch_installed = SDL_AddEventWatch(psx::OnAppEvent, nullptr);
-        psx::s_host.init_ok = true;
-        if (psx::s_host.window)
-        {
-            SDL_GetWindowSizeInPixels(psx::s_host.window.get(), &psx::s_host.win_w,
-                                      &psx::s_host.win_h);
-            psx::gpu_detail::GpuNotifyWindowResized(psx::s_host.win_w, psx::s_host.win_h);
-        }
-        if (psx::s_host.pending_fullscreen || psx::s_host.fullscreen)
-        {
-            psx::s_host.fullscreen_dirty = false;
-            psx::ApplyFullscreenState(true);
-        }
-        return true;
+        return psx::InitHostPlatform();
     }
 
     void ResetPlatform(void)

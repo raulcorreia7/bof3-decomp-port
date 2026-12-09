@@ -4,6 +4,15 @@
 #include <_backend.h>
 #include <stdint.h>
 
+#ifndef OT_TYPE
+typedef uint64_t OT_TYPE;
+#define OT_TYPE OT_TYPE
+#endif
+#ifndef O_TAG
+typedef uint64_t O_TAG;
+#define O_TAG O_TAG
+#endif
+
 void* bof3_host_ptr(uint32_t address);
 uint32_t bof3_guest_addr(const void* host);
 uint64_t bof3_ot_encode_addr(uintptr_t addr);

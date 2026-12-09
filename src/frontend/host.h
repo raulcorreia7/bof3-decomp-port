@@ -37,6 +37,9 @@ void RemoveHostEventListener(HostEventPriority slot, const IEventListener* liste
 void PollHostEvents();
 
 [[nodiscard]] bool InitHostVideo(bool headless);
+[[nodiscard]] bool InitHostPlatform();
+[[nodiscard]] std::string_view LastHostInitError() noexcept;
+void ShowHostErrorDialog(std::string_view title, std::string_view message);
 void ShutdownHostPlatform();
 
 [[nodiscard]] bool IsHeadlessMode() noexcept;

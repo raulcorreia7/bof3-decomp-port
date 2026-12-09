@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <span>
 #include <vector>
 
@@ -239,7 +240,11 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     ActiveGpu().device.reset(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
     if (!ActiveGpu().device)
     {
-        core::Log::Error("psyz", "SDL_CreateGPUDevice: {}", SDL_GetError());
+        const char* sdl_err = SDL_GetError();
+        core::Log::Error("psyz", "SDL_CreateGPUDevice: {}", sdl_err);
+        SetHostInitError(std::format(
+            "Vulkan graphics driver is unavailable ({}). Install or update Vulkan drivers.",
+            sdl_err));
         return false;
     }
     core::Log::Info("psyz", "SDL_GPU with driver {}",

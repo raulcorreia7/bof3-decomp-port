@@ -1010,6 +1010,10 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     {
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
+    if (!psx::InitHostPlatform())
+    {
+        return false;
+    }
     RegisterAndEnableFeatures(app);
     if (Windowed(app.options))
     {
@@ -1709,6 +1713,18 @@ bool PrepareInitialSimOptions(Session& app)
     return true;
 }
 
+std::string SetupFailureMessage(std::string_view config_name)
+{
+    const std::string_view init_err = psx::LastHostInitError();
+    if (!init_err.empty())
+    {
+        return std::string(init_err);
+    }
+    return std::format("The game could not set up its window or sound. Close other programs that "
+                       "use them and start {} again.",
+                       config_name);
+}
+
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
@@ -1739,10 +1755,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     if (!PrepareToRun(app, *disc, video))
     {
         app.machine.reset();
-        Fatal(app,
-              std::format("The game could not set up its window or sound. Close other programs "
-                          "that use them and start {} again.",
-                          app.game->config_name));
+        Fatal(app, SetupFailureMessage(app.game->config_name));
         return 1;
     }
     if (!PrepareInitialSimOptions(app))

@@ -282,10 +282,6 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
-    if (app.options.ui_style >= 0)
-    {
-        app.settings.ui_style = std::clamp(app.options.ui_style, 0, 1);
-    }
     if (app.options.dev_mode)
     {
         app.settings.developer_mode = true;
@@ -343,6 +339,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
         .on_settings_changed =
             [&app]()
         {
@@ -406,15 +403,22 @@ void BindFeatureCallbacks(Session& app)
                                  frontend::SetAspectMode(aspect_mode);
                                  frontend::SetWidescreenExtraCols(extra_cols);
                              });
-    app.video_filters.BindApply(
-        +[](int texture_filter, int output_filter, int post_filter, bool linear)
-        {
-            frontend::SetTextureFilter(texture_filter);
-            frontend::SetOutputFilter(output_filter);
-            frontend::SetPostFilter(post_filter);
-            frontend::SetPresentLinearFilter(linear);
-        });
-    app.texture_scale.BindApply(&frontend::SetTextureScale);
+    app.video_filters.BindApply(+[](const VideoFilterState& state)
+                                {
+                                    frontend::SetTextureFilter(state.texture_filter);
+                                    frontend::SetOutputFilter(state.output_filter);
+                                    frontend::SetPostFilter(state.post_filter);
+                                    frontend::SetPresentLinearFilter(state.linear_filter);
+                                    frontend::SetAntiAliasMode(state.aa_mode);
+                                    frontend::SetDitherMode(state.dither_mode);
+                                    frontend::SetColor24Bit(state.color_24bit);
+                                    frontend::SetChromaSmoothing(state.chroma_smooth);
+                                });
+    app.texture_scale.BindApply(+[](int scale, int algo)
+                                {
+                                    frontend::SetTextureScaleAlgo(algo);
+                                    frontend::SetTextureScale(scale);
+                                });
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, const std::string& device)
         {

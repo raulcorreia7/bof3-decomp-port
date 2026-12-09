@@ -152,7 +152,8 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
-        SDL_SetAtomicInt(&s_host.timing_reset, 1);
+        SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
+                                                   static_cast<int>(TimingResetConsumer::Gpu));
     }
     return true;
 }
@@ -356,9 +357,19 @@ bool IsHostInBackground() noexcept
     return SDL_GetAtomicInt(&s_host.in_background) != 0;
 }
 
-bool ConsumeHostTimingReset() noexcept
+bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept
 {
-    return SDL_SetAtomicInt(&s_host.timing_reset, 0) != 0;
+    const int bit = static_cast<int>(consumer);
+    int cur = SDL_GetAtomicInt(&s_host.timing_reset);
+    while ((cur & bit) != 0)
+    {
+        if (SDL_CompareAndSwapAtomicInt(&s_host.timing_reset, cur, cur & ~bit))
+        {
+            return true;
+        }
+        cur = SDL_GetAtomicInt(&s_host.timing_reset);
+    }
+    return false;
 }
 
 void ApplyPendingHostFullscreen()
@@ -573,7 +584,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
         out.slept = true;
         return out;
     }
-    if (ConsumeHostTimingReset())
+    if (ConsumeHostTimingReset(TimingResetConsumer::Pacer))
     {
         ResetClock();
     }

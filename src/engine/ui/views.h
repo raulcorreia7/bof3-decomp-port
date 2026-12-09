@@ -24,6 +24,10 @@ union SDL_Event;
 namespace engine
 {
 
+inline constexpr float kNtscVBlankHz = 59.94F;
+inline constexpr float kPalVBlankHz = 50.0F;
+inline constexpr float kFrameSpikeFactor = 1.5F;
+
 struct RuntimeMetrics
 {
     const MetricsTracker* tracker = nullptr;
@@ -53,6 +57,11 @@ struct RuntimeMetrics
     bool warn_audio = false;
     bool warn_frames = false;
     bool warn_rewind = false;
+
+    [[nodiscard]] float VBlankHz() const noexcept { return is_pal ? kPalVBlankHz : kNtscVBlankHz; }
+
+    /// One emulated vblank in ms: the frame-time target for the current video region.
+    [[nodiscard]] float TargetFrameMs() const noexcept { return 1000.0F / VBlankHz(); }
 };
 
 struct RebindState

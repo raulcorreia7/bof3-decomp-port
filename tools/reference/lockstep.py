@@ -7,7 +7,7 @@ interpreter (`tools/reference` `digest` and `bof3-reference`, backed by `bof3-pl
 `scratchpad`, `vram`, `spu_ram`, `audio_pcm`) of two port runs exactly. Reference mode aligns
 both runs on a display event (`display:K`: the K-th time the display turns on after being off
 for two VBlanks), compares SPU RAM and audio digests from there, and compares VRAM at
-checkpoints with the tolerant pixel share `tools/gen.py compare` uses; RAM layouts differ by
+checkpoints with the tolerant pixel share `tools/media.py` uses; RAM layouts differ by
 design and are not compared.
 """
 
@@ -378,26 +378,20 @@ def compare_vram(port_ppm: Path, ref_ppm: Path) -> list[str]:
     """Failures of the tolerant VRAM pixel-share comparison simulate.py also uses."""
     if not port_ppm.is_file() or not ref_ppm.is_file():
         return [f"missing dump {port_ppm.name if not port_ppm.is_file() else ref_ppm.name}"]
+    tools_dir = str(REPO_ROOT / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import media
+
     failures: list[str] = []
     for rect, minimum in VRAM_RECTS:
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / "tools" / "gen.py"),
-                "compare",
-                str(port_ppm),
-                str(ref_ppm),
-                "--rect",
-                rect,
-                "--min",
-                minimum,
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            failures.append(f"rect {rect}: {proc.stdout.strip()} (need {minimum})")
+        try:
+            share, summary = media.compare_vram_ppm(port_ppm, ref_ppm, rect)
+        except (OSError, ValueError) as exc:
+            failures.append(f"rect {rect}: {exc} (need {minimum})")
+            continue
+        if share < float(minimum):
+            failures.append(f"rect {rect}: {summary} (need {minimum})")
     return failures
 
 

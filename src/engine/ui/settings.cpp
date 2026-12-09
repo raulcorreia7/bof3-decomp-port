@@ -46,19 +46,6 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
-constexpr int kPresetFaithful = 0;
-constexpr int kPresetSharp = 1;
-constexpr int kPresetSmooth = 2;
-constexpr int kPresetCrt = 3;
-constexpr int kPresetCount = 4;
-constexpr unsigned kScale1x = 1U;
-constexpr unsigned kScale2x = 2U;
-constexpr unsigned kScale4x = 4U;
-constexpr int kPresentSharp = 0;
-constexpr int kPresentBilinear = 2;
-constexpr int kPostNone = 0;
-constexpr int kPostFxaa = 1;
-constexpr int kPostCrt = 2;
 
 void OpenConfigFolder()
 {
@@ -109,66 +96,6 @@ std::string SlotDetail(int slot)
         return "empty";
     }
     return FormatSlotTimestamp(s.timestamp_sec);
-}
-
-unsigned PresetInternalRes(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kScale2x;
-    }
-    if (preset == kPresetFaithful)
-    {
-        return kScale1x;
-    }
-    return kScale4x;
-}
-
-int PresetPresentShader(int preset)
-{
-    return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
-}
-
-int PresetPostFilter(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kPostCrt;
-    }
-    if (preset == kPresetSmooth)
-    {
-        return kPostFxaa;
-    }
-    return kPostNone;
-}
-
-void ApplyPreset(Settings& s, int preset)
-{
-    s.aspect_mode = 0;
-    s.internal_res = PresetInternalRes(preset);
-    s.linear_filter = preset == kPresetSmooth || preset == kPresetCrt;
-    s.present_shader = PresetPresentShader(preset);
-    s.post_filter = PresetPostFilter(preset);
-    s.tex_3d_filter = preset == kPresetSmooth ? 1 : 0;
-    s.dither_mode = (preset == kPresetSharp || preset == kPresetSmooth) ? 1 : 0;
-    s.color_24bit = preset == kPresetSharp || preset == kPresetSmooth;
-}
-
-int PresetOf(const Settings& s)
-{
-    for (int p = 0; p < kPresetCount; ++p)
-    {
-        Settings t = s;
-        ApplyPreset(t, p);
-        if (t.internal_res == s.internal_res && t.linear_filter == s.linear_filter &&
-            t.present_shader == s.present_shader && t.post_filter == s.post_filter &&
-            t.tex_3d_filter == s.tex_3d_filter && t.dither_mode == s.dither_mode &&
-            t.color_24bit == s.color_24bit && t.aspect_mode == s.aspect_mode)
-        {
-            return p;
-        }
-    }
-    return kPresetCount;
 }
 
 std::string BadgeForApplyMode(ApplyMode mode)
@@ -310,6 +237,22 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
 }
 
+/// A choice the player cannot change is noise: show choice rows only when there is more than one
+/// option. Dynamic lists (audio devices, radial commands) are re-read every frame, so the row
+/// appears or disappears as options come and go.
+bool HasRealChoice(const SettingSpec& spec, const Settings& st)
+{
+    if (spec.type == SettingType::Choice)
+    {
+        return spec.choices.size() > 1U;
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return EffectiveDynamicChoices(spec, st).size() > 1U;
+    }
+    return true;
+}
+
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
     const SettingSpec* const p = &spec;
@@ -349,7 +292,7 @@ void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage pag
         {
             continue;
         }
-        if (skip_cheats && spec.section == "cheats")
+        if ((skip_cheats && spec.section == "cheats") || !HasRealChoice(spec, st))
         {
             continue;
         }
@@ -468,20 +411,6 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.name = "Display";
     t.help = "Resolution, aspect ratio, presentation look, and HUD.";
     t.rows.clear();
-    if (!vanilla)
-    {
-        t.rows.push_back(ui::Choice(
-            "Look Preset", {"Faithful", "Sharp", "Smooth", "CRT", "Custom"},
-            [&st] { return PresetOf(st); },
-            [&st](int p)
-            {
-                if (p < kPresetCount)
-                {
-                    ApplyPreset(st, p);
-                }
-            },
-            "Choose a curated visual preset or customize under Advanced."));
-    }
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, vanilla);
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
@@ -637,7 +566,7 @@ void BuildBoostersSubView(Settings& st, ui::Model& m)
     m.sub_title = "Boosters & Cheats";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "cheats")
+        if (spec.section == "cheats" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }
@@ -885,7 +814,7 @@ void BuildRadialSlotsSubView(Settings& st, ui::Model& m)
     m.sub_title = "Radial Menu Slots";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "radial")
+        if (spec.section == "radial" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }
@@ -943,14 +872,6 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void EnsureSkinAtlasLoaded()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        if (ov.skin_atlas.Loaded())
-        {
-            ov.skin_atlas.Release(ov.active_backend);
-        }
-        return;
-    }
     ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
@@ -981,12 +902,6 @@ void TickSkinIdleEviction(float dt_sec)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && st->ui_style != 0)
-    {
-        ov.skin_atlas.Release(ov.active_backend);
-        ov.skin_idle_sec = 0.0F;
-        return;
-    }
     const bool hud_needs_skin = st != nullptr && (st->metrics_hud_mode > 0 || st->input_display);
     const bool overlay_busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
                               !ov.cfg.initial_surface.empty() || hud_needs_skin;
@@ -1011,7 +926,7 @@ void PlayUiSfx(machine::SkinSfxId id)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output))
+    if (st != nullptr && (st->muted || st->mute_output))
     {
         return;
     }
@@ -1022,10 +937,6 @@ void PlayUiSfx(machine::SkinSfxId id)
 theme::UiTheme ActiveTheme()
 {
     const OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        return theme::MakeNeutralTheme();
-    }
     return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 
@@ -1099,9 +1010,13 @@ void ExecuteSoftReset()
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
-        ov.rewind.Clear();
+        if (core::RewindBuffer* rewind = ActiveRewind(); rewind != nullptr)
+        {
+            rewind->Clear();
+        }
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
         CloseAllMenus();
         PushToast("Game Soft Reset", ActiveTheme().accent);
     }

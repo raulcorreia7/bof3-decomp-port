@@ -531,7 +531,9 @@ def _run_compare_mode(args: argparse.Namespace) -> list[ComparisonResult]:
 def _run_reference_scenario(
     args: argparse.Namespace, ref_dir: Path, name: str, vblanks: int, log_root: Path
 ) -> tuple[ComparisonResult, list[str]]:
-    if args.input_script is not None and "image:" in args.input_script.read_text("utf-8"):
+    if args.input_script is not None and re.search(
+        r"^\s*wait\s", args.input_script.read_text("utf-8"), re.M
+    ):
         raise SystemExit("reference mode needs absolute presses; the reference sees no images")
     port_ppm = log_root / f"{name}.port-{{}}.ppm"
     ref_ppm = log_root / f"{name}.ref-{{}}.ppm"

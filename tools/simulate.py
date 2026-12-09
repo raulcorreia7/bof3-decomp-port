@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import dataclasses
 import fnmatch
+import functools
 import itertools
 import json
 import math
@@ -23,6 +25,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import wave
@@ -30,6 +33,8 @@ import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+import route as routes
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -101,7 +106,12 @@ class AudioMetrics:
 @dataclass(frozen=True)
 class SimCase:
     case_id: str
+    base_id: str
     suite: str
+    tier: str
+    description: str
+    needs: list[str]
+    route: str
     kind: str
     start: str
     frames: int
@@ -112,12 +122,9 @@ class SimCase:
     offscreen: bool
     unthrottled: bool
     mute_audio: bool
-    disc_env: str | None
-    optional: bool
     snapshot: str | None
     save_mcr: str | None
     until_image: str | None
-    non_vanilla: list[str]
     input_cfg: dict[str, Any]
     setup: dict[str, Any]
     expect: dict[str, Any]
@@ -211,7 +218,12 @@ def expand_suite_toml(path: Path) -> list[SimCase]:
             cases.append(
                 SimCase(
                     case_id=case_id,
+                    base_id=str(base["id"]),
                     suite=str(merged.get("suite", "default")),
+                    tier=str(merged.get("tier", "long")),
+                    description=str(merged.get("description", "")),
+                    needs=[str(n) for n in merged.get("needs", ["disc"])],
+                    route=str(merged.get("route", "")),
                     kind=str(merged.get("kind", "run")),
                     start=str(merged.get("start", "boot")),
                     frames=int(merged.get("frames", 300)),
@@ -222,12 +234,9 @@ def expand_suite_toml(path: Path) -> list[SimCase]:
                     offscreen=bool(merged.get("offscreen", False)),
                     unthrottled=bool(merged.get("unthrottled", False)),
                     mute_audio=bool(merged.get("mute_audio", True)),
-                    disc_env=merged.get("disc_env"),
-                    optional=bool(merged.get("optional", False)),
                     snapshot=merged.get("snapshot"),
                     save_mcr=merged.get("save_mcr"),
                     until_image=merged.get("until_image"),
-                    non_vanilla=[str(flag) for flag in merged.get("non_vanilla", [])],
                     input_cfg=input_cfg,
                     setup=_build_setup_dict(merged),
                     expect=dict(merged.get("expect", {})),
@@ -537,9 +546,24 @@ def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
     return " ".join(prefix + [shlex.quote(c) for c in cmd])
 
 
+@functools.cache
+def load_route(name: str) -> routes.Route | None:
+    return routes.load(routes.ROUTES_DIR / f"{name}.txt") if name else None
+
+
+def case_checks(case: SimCase, kind: str) -> list[routes.Check]:
+    route = load_route(case.route)
+    return [c for c in route.checks if c.kind == kind] if route else []
+
+
+def distinct_at(checks: list[routes.Check]) -> list[str]:
+    return list(dict.fromkeys(c.at for c in checks))
+
+
 def _append_mode_args(cmd: list[str], case: SimCase, *, watch: bool) -> None:
     cmd.append("--vanilla")
-    cmd.extend(case.non_vanilla)
+    route = load_route(case.route)
+    cmd.extend(routes.REQUIRES[name] for name in (route.requires if route else []))
     if not watch:
         if case.headless:
             cmd.append("--headless")
@@ -561,18 +585,12 @@ def _append_mode_args(cmd: list[str], case: SimCase, *, watch: bool) -> None:
 
 
 def _append_input_args(cmd: list[str], case: SimCase, case_dir: Path) -> None:
-    policy = case.input_cfg.get("policy", "none")
-    if policy == "route":
-        route = Path(case.input_cfg["route"])
-        if not route.is_absolute():
-            route = REPO_ROOT / route
-        cmd.extend(["--input", str(route)])
-    elif policy == "script":
-        script_path = case_dir / "input_script.txt"
-        steps = case.input_cfg.get("steps", [])
-        script_path.write_text("\n".join(steps) + "\n", encoding="utf-8")
-        cmd.extend(["--input", str(script_path)])
-    elif policy == "random":
+    route = load_route(case.route)
+    if route:
+        flat = case_dir / "route.txt"
+        flat.write_text(route.flat, encoding="utf-8")
+        cmd.extend(["--input", str(flat)])
+    elif case.input_cfg.get("policy") == "random":
         cmd.extend(["--seed", str(int(case.input_cfg.get("seed", 1)))])
 
 
@@ -604,11 +622,14 @@ def build_case_command(
     out_dir = case_dir / "obs"
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd.extend(["--out", str(out_dir), "--crash-dir", str(case_dir / "crashes")])
-    shots = case.expect.get("shots")
+    shots = distinct_at(case_checks(case, "shot"))
     if shots:
-        cmd.extend(["--shot", ",".join(str(f) for f in shots)])
+        cmd.extend(["--shot", ",".join(shots)])
+    compares = distinct_at(case_checks(case, "compare"))
+    if compares:
+        cmd.extend(["--dump-vram", ",".join(compares), str(case_dir / "vram_{}.ppm")])
     audio_path: Path | None = None
-    if case.expect.get("audio") and not watch:
+    if case_checks(case, "digest") and not watch:
         audio_path = case_dir / "audio.wav"
         cmd.extend(["--audio-out", str(audio_path)])
     return cmd, audio_path
@@ -687,7 +708,6 @@ def _run_turbo_equivalence_case(
         run_dir.mkdir(parents=True, exist_ok=True)
         cmd = [
             str(binary),
-            *case.non_vanilla,
             "--headless",
             "--turbo",
             str(speed),
@@ -736,7 +756,6 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     cmd = [
         str(binary),
         "--vanilla",
-        *case.non_vanilla,
         "--headless",
         "--mute-audio",
         "--frames",
@@ -814,131 +833,70 @@ def dump_file(pattern: str, at: str) -> Path:
     return Path(pattern.replace("{}", at.replace("/", "_")))
 
 
-def _ensure_reference_ppm(disc: Path, at: str, ref_dir: Path) -> Path | None:
-    if shutil.which("cargo") is None:
-        return None
-    pattern = str(ref_dir / "title_{}.ppm")
+def ensure_reference_ppm(disc: Path, name: str, at: str) -> Path:
+    ref_dir = REPO_ROOT / "build/reference"
+    pattern = str(ref_dir / f"{name}_{{}}.ppm")
     ref_ppm = dump_file(pattern, at)
     if ref_ppm.is_file():
         return ref_ppm
     ref_dir.mkdir(parents=True, exist_ok=True)
+    manifest = REPO_ROOT / "tools/reference/Cargo.toml"
     subprocess.run(
-        [
-            "cargo",
-            "build",
-            "-q",
-            "--release",
-            "--manifest-path",
-            str(REPO_ROOT / "tools/reference/Cargo.toml"),
-            "--target-dir",
-            str(ref_dir),
-        ],
+        ["cargo", "build", "-q", "--release", "--manifest-path", str(manifest)]
+        + ["--target-dir", str(ref_dir)],
         check=True,
     )
     subprocess.run([str(ref_dir / "release/bof3-reference"), str(disc), at, pattern], check=True)
     return ref_ppm
 
 
-def _run_vram_reference_case(case: SimCase, binary: Path, disc: Path, case_dir: Path) -> CaseResult:
-    if case.disc_env:
-        env_disc = os.environ.get(case.disc_env, "").strip()
-        if not env_disc:
-            return CaseResult(
-                case.case_id,
-                case.suite,
-                "SKIP",
-                0,
-                0.0,
-                str(case_dir),
-                "",
-                error=f"{case.disc_env} unset",
-            )
-        disc = Path(env_disc)
-    at = str(case.expect.get("reference_at", case.frames))
-    pattern = str(case_dir / "vram_{}.ppm")
-    ppm = dump_file(pattern, at)
-    cmd = [
-        str(binary),
-        "--disc",
-        str(disc),
-        "--vanilla",
-        *case.non_vanilla,
-        "--mute-audio",
-        "--frames",
-        str(case.frames),
-        "--dump-vram",
-        at,
-        pattern,
-    ]
-    env = build_isolated_env(case_dir, watch=False)
-    t0 = time.monotonic()
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False, timeout=180)
-    elapsed = round(time.monotonic() - t0, 3)
-    replay = format_replay_cmd(cmd, case_dir / "xdg", watch=False)
-    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    if proc.returncode != 0 or not ppm.is_file():
-        return CaseResult(
-            case.case_id,
-            case.suite,
-            "FAIL",
-            proc.returncode,
-            elapsed,
-            str(case_dir),
-            replay,
-            error=f"exit {proc.returncode} or missing VRAM dump",
+COMPARE_RECTS = {
+    "display": ("0,0,320,240", "0,240,320,240"),
+    "textures": ("320,0,704,512",),
+}
+
+
+def check_compare(check: routes.Check, disc: Path, case_dir: Path) -> str | None:
+    target, name = check.args[0], check.args[3]
+    minimum = check.args[5]
+    ppm = dump_file(str(case_dir / "vram_{}.ppm"), check.at)
+    if not ppm.is_file():
+        return f"expected a VRAM dump at {check.at}; none was written"
+    ref = ensure_reference_ppm(disc, name, check.at)
+    for rect in COMPARE_RECTS[target]:
+        cmd = [sys.executable, str(REPO_ROOT / "tools/gen.py"), "compare", str(ppm), str(ref)]
+        done = subprocess.run(
+            cmd + ["--rect", rect, "--min", minimum], capture_output=True, text=True, check=False
         )
-    if "the game called" in combined or "memory fault" in combined:
-        return CaseResult(
-            case.case_id,
-            case.suite,
-            "FAIL",
-            proc.returncode,
-            elapsed,
-            str(case_dir),
-            replay,
-            error="unserved call or memory fault",
-        )
-    ref_ppm = _ensure_reference_ppm(disc, at, REPO_ROOT / "build/reference")
-    if ref_ppm is not None:
-        for rect, minimum in (
-            ("320,0,704,512", "1.0"),
-            ("0,0,320,240", "0.98"),
-            ("0,240,320,240", "0.98"),
-        ):
-            cmp_proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "tools/gen.py"),
-                    "compare",
-                    str(ppm),
-                    str(ref_ppm),
-                    "--rect",
-                    rect,
-                    "--min",
-                    minimum,
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if cmp_proc.returncode != 0:
-                return CaseResult(
-                    case.case_id,
-                    case.suite,
-                    "FAIL",
-                    cmp_proc.returncode,
-                    elapsed,
-                    str(case_dir),
-                    replay,
-                    error=f"VRAM diff failed on rect {rect}",
-                )
-    return CaseResult(case.case_id, case.suite, "PASS", 0, elapsed, str(case_dir), replay)
+        if done.returncode != 0:
+            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {done.stdout.strip() or done.stderr.strip()}"
+    return None
+
+
+def missing_need(case: SimCase, disc: Path | None, snapshot: Path | None) -> str | None:
+    reasons = {
+        "disc": (disc is None, "needs a disc image (set BOF3_DISC or pass --disc)"),
+        "tree": (
+            not os.environ.get("BOF3_TREE", "").strip(),
+            "needs BOF3_TREE (an extracted tree)",
+        ),
+        "snapshot": (
+            snapshot is None and not case.snapshot,
+            "needs a start snapshot (pass --snapshot PATH)",
+        ),
+        "cargo": (shutil.which("cargo") is None, "needs cargo to build the reference renderer"),
+    }
+    for need in case.needs:
+        missing, reason = reasons[need]
+        if missing:
+            return reason
+    return None
 
 
 def run_case(
     case: SimCase,
     binary: Path,
-    disc: Path,
+    disc: Path | None,
     out_root: Path,
     *,
     watch: bool = False,
@@ -947,14 +905,17 @@ def run_case(
 ) -> CaseResult:
     case_dir = out_root / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
-    if case.kind == "no_disc":
+    if "tree" in case.needs and os.environ.get("BOF3_TREE", "").strip():
+        disc = Path(os.environ["BOF3_TREE"])
+    reason = missing_need(case, disc, snapshot_override)
+    if reason:
+        res = CaseResult(case.case_id, case.suite, "SKIP", 0, 0.0, str(case_dir), "", error=reason)
+    elif case.kind == "no_disc":
         res = _run_no_disc_case(case, binary, case_dir)
     elif case.kind == "golden_log":
         res = _run_golden_log_case(case, binary, disc, case_dir)
     elif case.kind == "turbo_equivalence":
         res = _run_turbo_equivalence_case(case, binary, disc, case_dir)
-    elif case.kind == "vram_reference":
-        res = _run_vram_reference_case(case, binary, disc, case_dir)
     else:
         res = _run_standard_case(
             case,
@@ -971,12 +932,66 @@ def run_case(
     return res
 
 
-def shot_paths_from_report(report: Path) -> dict[str, Path]:
+def read_report(path: Path) -> dict[str, Any]:
     try:
-        shots = json.loads(report.read_text(encoding="utf-8"))["artifacts"]["shots"]
-    except (OSError, ValueError, KeyError):
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
+
+
+def shot_paths_from_report(report: dict[str, Any]) -> dict[str, Path]:
+    shots = report.get("artifacts", {}).get("shots", [])
     return {str(s["at"]): Path(s["path"]) for s in shots}
+
+
+def shot_problems(
+    case: SimCase,
+    shots: list[ShotMetrics],
+    diffs: list[SceneDiff],
+    named: dict[str, routes.Check],
+) -> list[str]:
+    problems = []
+    for metrics in shots if case.expect.get("shots_not_black") else []:
+        if not (metrics.valid_png and metrics.not_black):
+            check = named[metrics.at]
+            problems.append(
+                f"shot {check.args[0]} ({check.line.where()}): "
+                f"expected a lit frame; saw {metrics.error}"
+            )
+    for diff in diffs:
+        if not diff.differ:
+            first, second = named[diff.from_at], named[diff.to_at]
+            problems.append(
+                f"shots {first.args[0]} -> {second.args[0]} ({second.line.where()}): "
+                f"expected the screen to change; saw {diff.error}"
+            )
+    return problems
+
+
+ROUTE_FAILURE = re.compile(r'route failed at line (\d+) \(step "(.*)"\): (.*)')
+
+
+def route_problems(
+    case: SimCase, case_dir: Path, log: str, report: dict[str, Any], disc: Path
+) -> list[str]:
+    route = load_route(case.route)
+    if route is None:
+        return []
+    problems = []
+    for match in ROUTE_FAILURE.finditer(log):
+        line = route.source_line(int(match.group(1)))
+        where = f'step "{match.group(2)}" ({line.where() if line else "?"})'
+        wanted = " ".join(line.words) if line else "?"
+        problems.append(f"{where}: expected `{wanted}` to finish; saw {match.group(3)}")
+    loaded = [image["image"] for image in report.get("images", [])]
+    for check in route.checks:
+        where = f'step "{check.line.step}" ({check.line.where()})'
+        if check.kind == "expect" and check.args[0] == "image" and check.args[1] not in loaded:
+            seen = f"the last image loaded was {loaded[-1]}" if loaded else "no image loaded"
+            problems.append(f"{where}: expected image {check.args[1]} loaded; saw {seen}")
+        elif check.kind == "compare" and (message := check_compare(check, disc, case_dir)):
+            problems.append(f"{where}: {message}")
+    return problems
 
 
 def _run_standard_case(
@@ -989,17 +1004,6 @@ def _run_standard_case(
     snapshot_override: Path | None,
     timeout_sec: int,
 ) -> CaseResult:
-    if case.start == "snapshot" and snapshot_override is None and not case.snapshot:
-        return CaseResult(
-            case.case_id,
-            case.suite,
-            "SKIP",
-            0,
-            0.0,
-            str(case_dir),
-            "",
-            error="requires --snapshot <path> (no snapshot configured)",
-        )
     mcr_path = Path(case.save_mcr) if case.save_mcr else None
     cmd, audio_path = build_case_command(
         case, binary, disc, case_dir, watch=watch, snapshot_override=snapshot_override
@@ -1042,7 +1046,10 @@ def _run_standard_case(
         rc = -9
         timed_out = True
     elapsed = round(time.monotonic() - t0, 3)
+    game_log = case_dir / "obs" / "log.txt"
     combined = stdout_text + "\n" + stderr_text
+    if game_log.is_file():
+        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
     (case_dir / "run.log").write_text(combined, encoding="utf-8")
     sanitizer_hit = any(marker in combined for marker in SANITIZER_MARKERS)
     crashes_dir = case_dir / "crashes"
@@ -1051,8 +1058,11 @@ def _run_standard_case(
 
     shots: list[ShotMetrics] = []
     samples_by_frame: dict[str, list[tuple[int, int, int]] | None] = {}
-    shot_frames = [str(f) for f in case.expect.get("shots", [])]
-    shot_paths = shot_paths_from_report(case_dir / "obs" / "report.json")
+    shot_checks = case_checks(case, "shot")
+    shot_frames = distinct_at(shot_checks)
+    shot_names = {c.at: c for c in shot_checks}
+    report = read_report(case_dir / "obs" / "report.json")
+    shot_paths = shot_paths_from_report(report)
     for at in shot_frames:
         metrics, samples = analyze_shot(at, shot_paths.get(at, case_dir / "obs" / f"shot-{at}"))
         shots.append(metrics)
@@ -1062,27 +1072,23 @@ def _run_standard_case(
         if case.expect.get("shots_progress")
         else []
     )
-    audio_metrics = (
-        analyze_audio(audio_path, case.expect["audio"])
-        if (audio_path and case.expect.get("audio"))
-        else None
-    )
+    audio_metrics = analyze_audio(audio_path, case.expect.get("audio", {})) if audio_path else None
 
     errors: list[str] = []
     if timed_out:
         errors.append(f"timed out after {timeout_sec}s")
-    if rc != 0:
+    if rc != 0 and not timed_out:
         errors.append(f"exit code {rc}")
     if sanitizer_hit:
-        errors.append("sanitizer report detected")
+        errors.append("expect no crash: a sanitizer report was printed")
     if crash_bundle:
-        errors.append(f"crash bundle {Path(crash_bundle).name}")
-    if case.expect.get("shots_not_black") and not all(s.valid_png and s.not_black for s in shots):
-        errors.append("one or more shots black or missing")
-    if case.expect.get("shots_progress") and not all(d.differ for d in diffs):
-        errors.append("adjacent shots did not progress")
+        errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
+    errors.extend(route_problems(case, case_dir, combined, report, disc))
+    errors.extend(shot_problems(case, shots, diffs, shot_names))
     if audio_metrics is not None and not audio_metrics.passed:
-        errors.append(audio_metrics.error or "audio check failed")
+        errors.append(f"digest audio: {audio_metrics.error}")
+    if errors:
+        errors.append(f"screenshots {case_dir / 'obs'}; log {case_dir / 'run.log'}")
 
     return CaseResult(
         case_id=case.case_id,
@@ -1097,14 +1103,55 @@ def _run_standard_case(
         shots=shots,
         scene_diffs=diffs,
         audio=audio_metrics,
-        error="; ".join(errors) if errors else None,
+        error="\n    ".join(errors) if errors else None,
     )
 
 
+def last_results(cases: list[SimCase], out_root: Path) -> str:
+    seen: dict[str, int] = {}
+    for case in cases:
+        try:
+            status = json.loads((out_root / case.case_id / "result.json").read_text("utf-8"))[
+                "status"
+            ]
+        except (OSError, ValueError, KeyError):
+            continue
+        seen[status] = seen.get(status, 0) + 1
+    return " ".join(f"{count} {status.lower()}" for status, count in sorted(seen.items())) or "-"
+
+
+def print_case_table(cases: list[SimCase], out_root: Path) -> None:
+    groups: dict[str, list[SimCase]] = {}
+    for case in cases:
+        groups.setdefault(case.base_id, []).append(case)
+    rows = [
+        (
+            name,
+            group[0].tier,
+            str(len(group)),
+            last_results(group, out_root),
+            group[0].description,
+        )
+        for name, group in groups.items()
+    ]
+    heads = ("NAME", "TIER", "RUNS", "LAST", "WHAT IT PROVES")
+    widths = [max(len(r[i]) for r in [heads, *rows]) for i in range(4)]
+    for row in [heads, *rows]:
+        print(
+            "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=False))
+            + "  "
+            + row[4]
+        )
+
+
 def filter_cases(
-    cases: list[SimCase], suites: list[str] | None, case_patterns: list[str] | None, limit: int
+    cases: list[SimCase],
+    suites: list[str] | None,
+    case_patterns: list[str] | None,
+    limit: int,
+    tier: str = "all",
 ) -> list[SimCase]:
-    selected = cases
+    selected = [c for c in cases if tier == "all" or c.tier == tier]
     if suites and "all" not in suites:
         suite_set = set(suites)
         selected = [c for c in selected if c.suite in suite_set]
@@ -1140,7 +1187,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run one selected case visibly with rendering and live audio on",
     )
-    p.add_argument("--list", action="store_true", help="List expanded case IDs and exit")
+    p.add_argument("--list", action="store_true", help="List the cases with tier and last result")
+    p.add_argument(
+        "--tier",
+        choices=("quick", "long", "all"),
+        default="all",
+        help="quick runs on every commit; long takes minutes",
+    )
     p.add_argument("--limit", type=int, default=0, help="Run at most N expanded cases (0 = all)")
     p.add_argument(
         "--jobs",
@@ -1182,48 +1235,66 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def result_line(res: CaseResult) -> str:
+    head = f"[{res.status}] {res.case_id} ({res.elapsed_sec:.2f}s)"
+    return f"{head}\n    {res.error}" if res.error else head
+
+
+def route_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="simulate.py route")
+    parser.add_argument("action", choices=("explain",))
+    parser.add_argument("file", type=Path, help="a recording such as a crash bundle input.txt")
+    parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
+    parser.add_argument("--disc", type=Path, default=None)
+    parser.add_argument("--report", type=Path, default=None, help="reuse a report.json of a replay")
+    parser.add_argument("game_args", nargs="*", help="extra game flags such as --fast-cd-load")
+    args = parser.parse_args(argv)
+    text = args.file.read_text(encoding="utf-8")
+    report = args.report
+    if report is None:
+        disc = args.disc or auto_detect_disc(args.binary)
+        if disc is None:
+            print("error: replaying needs --disc or BOF3_DISC (or pass --report)", file=sys.stderr)
+            return 2
+        last = max((s + n for _, s, n in routes.parse_recording(text)), default=0)
+        work = Path(tempfile.mkdtemp(prefix="bof3-explain-"))
+        report = work / "report.json"
+        cmd = [str(args.binary), "--disc", str(disc), "--vanilla", *args.game_args]
+        cmd += ["--headless", "--mute-audio", "--frames", str(last + 30), "--input", str(args.file)]
+        cmd += ["--out", str(work), "--report", str(report)]
+        subprocess.run(cmd, check=False, capture_output=True, env=build_isolated_env(work, False))
+    images = read_report(report).get("images", [])
+    print(routes.explain(text, [(i["vblank"], i["image"]) for i in images]), end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["route"]:
+        return route_main(argv[1:])
     args = build_parser().parse_args(argv)
     if args.soak_seeds:
         parts = args.soak_seeds.split("..")
         start_seed = int(parts[0])
         end_seed = int(parts[1]) if len(parts) > 1 else start_seed
+        soak = next(c for c in expand_suite_toml(args.suite_file) if c.base_id == "soak-boot")
         selected = [
-            SimCase(
-                case_id=f"soak-seed-{s}",
-                suite="soak",
-                kind="run",
-                start="boot",
+            dataclasses.replace(
+                soak,
+                case_id=f"soak-seed-{seed}",
                 frames=args.soak_frames,
-                hang_timeout=20,
-                internal_res=1,
-                hud_mode=-1,
-                headless=True,
-                offscreen=False,
-                unthrottled=False,
-                mute_audio=True,
-                disc_env=None,
-                optional=False,
-                snapshot=None,
-                save_mcr=None,
-                until_image=None,
-                non_vanilla=[],
-                input_cfg={"policy": "random", "seed": s},
-                setup={},
-                expect={"no_fault": True, "no_sanitizer": True, "no_hang": True},
-                params={"seed": s},
+                input_cfg={"policy": "random", "seed": seed},
+                params={"seed": seed},
             )
-            for s in range(start_seed, end_seed + 1)
+            for seed in range(start_seed, end_seed + 1)
         ]
     else:
         all_cases = expand_suite_toml(args.suite_file)
         suites = [s.strip() for s in args.suite.split(",") if s.strip()] if not args.case else None
-        selected = filter_cases(all_cases, suites, args.case, args.limit)
+        selected = filter_cases(all_cases, suites, args.case, args.limit, args.tier)
 
     if args.list:
-        for c in selected:
-            print(f"{c.suite:10s} {c.case_id}")
-        print(f"Total: {len(selected)} case(s)")
+        print_case_table(selected, args.out.resolve())
         return 0
 
     if not selected:
@@ -1239,10 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     binary = args.binary.resolve()
     disc = args.disc or auto_detect_disc(binary)
-    if disc is None or not disc.exists():
-        print("error: --disc is required (or set BOF3_DISC)", file=sys.stderr)
-        return 2
-    disc = disc.resolve()
+    disc = disc.resolve() if disc is not None and disc.exists() else None
     out_root = args.out.resolve()
     snapshot_override = args.snapshot.resolve() if args.snapshot is not None else None
 
@@ -1260,9 +1328,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_sec=args.timeout,
             )
             results.append(res)
-            print(
-                f"[{res.status}] {res.case_id} ({res.elapsed_sec:.2f}s) {res.error or ''}".rstrip()
-            )
+            print(result_line(res))
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             futs = {
@@ -1281,9 +1347,7 @@ def main(argv: list[str] | None = None) -> int:
             for fut in concurrent.futures.as_completed(futs):
                 res = fut.result()
                 results.append(res)
-                print(
-                    f"[{res.status}] {res.case_id} ({res.elapsed_sec:.2f}s) {res.error or ''}".rstrip()
-                )
+                print(result_line(res))
         order = {c.case_id: i for i, c in enumerate(selected)}
         results.sort(key=lambda r: order[r.case_id])
 

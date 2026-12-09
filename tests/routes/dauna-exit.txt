@@ -1,31 +1,76 @@
-# Dauna mine to its exit. Recorded with --fast-cd-load: battle and load lengths differ without it.
-0008@image:emi/etc/game/01+253-283
-0008@image:emi/etc/game/01+553-583
-4000@image:emi/etc/start/09+431-461
-0008@image:emi/etc/start/09+591-621
-4000@image:emi/etc/start/09+871-901
-4000@image:emi/world00/area024/14+81-111
-4000@image:emi/world00/area024/14+381-411
-4000@image:emi/world00/area024/14+4381-4397
-4000@image:emi/boss/boss001/13+65-81
-4000@image:emi/boss/boss001/13+115-131
-0040@image:emi/bmagic/magic120/03+639-779
-0060@image:emi/bmagic/magic120/03+779-959
-0030@image:emi/bmagic/magic120/03+959-1239
-0060@image:emi/bmagic/magic120/03+1239-1639
-4000@image:emi/bmagic/magic120/03+2389-2405
-4000@image:emi/bmagic/magic120/03+2539-2555
-4000@image:emi/bmagic/magic120/03+2639-2655
-4000@image:emi/bmagic/magic120/03+2689-2705
-0060@image:emi/bmagic/magic120/03+3039-3389
-4060@image:emi/bmagic/magic120/03+3389-3405
-0060@image:emi/bmagic/magic120/03+3405-3439
-4060@image:emi/bmagic/magic120/03+3439-3455
-0060@image:emi/bmagic/magic120/03+3455-3689
-4060@image:emi/boss/boss004/13+65-81
-0060@image:emi/boss/boss004/13+81-115
-4060@image:emi/boss/boss004/13+115-131
-0060@image:emi/boss/boss004/13+131-415
-0030@image:emi/boss/boss004/13+815-865
-0060@image:emi/boss/boss004/13+865-1565
-00C0@image:emi/boss/boss004/13+1565-1770
+# Dauna mine to its exit, through two boss fights. Battle and load lengths differ without
+# fast-cd-load, so the route states it.
+require fast-cd-load
+include boot-to-title
+
+step "Leave the title"
+wait vblanks 253
+hold start for 30
+wait vblanks 270
+hold start for 30
+
+step "Start screen"
+wait image emi/etc/start/09
+wait vblanks 431
+hold cross for 30
+wait vblanks 130
+hold start for 30
+wait vblanks 250
+hold cross for 30
+
+step "Area 024"
+wait image emi/world00/area024/14
+wait vblanks 81
+hold cross for 30
+wait vblanks 270
+hold cross for 30
+wait vblanks 3970
+hold cross for 16
+wait vblanks 184
+shot area_exit
+
+step "Boss 001"
+wait image emi/boss/boss001/13
+wait vblanks 65
+hold cross for 16
+wait vblanks 34
+hold cross for 16
+
+step "Magic 120 summon"
+wait image emi/bmagic/magic120/03
+wait vblanks 639
+hold down for 140
+hold right down for 180
+hold up right for 280
+shot summon
+hold right down for 400
+wait vblanks 750
+hold cross for 16
+wait vblanks 134
+hold cross for 16
+wait vblanks 84
+hold cross for 16
+wait vblanks 34
+hold cross for 16
+wait vblanks 334
+hold right down for 350
+hold right down cross for 16
+hold right down for 34
+hold right down cross for 16
+hold right down for 234
+
+step "Boss 004"
+wait image emi/boss/boss004/13
+wait vblanks 15
+shot boss_start
+wait vblanks 50
+hold right down cross for 16
+hold right down for 34
+hold right down cross for 16
+hold right down for 284
+wait vblanks 400
+hold up right for 50
+hold right down for 700
+hold down left for 135
+shot boss_end
+hold down left for 70

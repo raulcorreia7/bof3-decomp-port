@@ -327,7 +327,7 @@ void TestSignalCrashDump()
     CHECK(std::filesystem::exists(bundle / "snapshot.bin"));
     CHECK(std::filesystem::exists(bundle / "log.txt"));
     CHECK(std::filesystem::exists(bundle / "replay.txt"));
-    CHECK(ReadText(bundle / "input.txt").find("4000@10-11") != std::string::npos);
+    CHECK(ReadText(bundle / "input.txt").find("at 10 hold cross for 1") != std::string::npos);
     VerifySymbolizedFaultBundle(dir, bundle, ReadText(bundle / "backtrace.txt"));
 
     std::error_code ec;

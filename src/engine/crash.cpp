@@ -1,5 +1,7 @@
 #include "engine/crash.h"
 
+#include "psx/pad_bits.h"
+
 #include "core/fs.h"
 #include "core/log.h"
 #include "engine/build_info.h"
@@ -36,13 +38,12 @@ namespace
 constexpr int kHangExitStatus = 2;
 constexpr int kWatchdogPollMs = 100;
 constexpr int kPollsPerSecond = 10;
-constexpr std::size_t kHexMaskWidth = 4U;
 constexpr std::size_t kHexPtrWidth = sizeof(std::uintptr_t) * 2U;
 constexpr std::size_t kHexBase = 16U;
 constexpr unsigned kHexShiftBits = 4U;
 constexpr std::uint16_t kHexNibbleMask = 0xFU;
 constexpr std::string_view kHexDigits = "0123456789abcdef";
-constexpr std::size_t kSpanLineBufSize = 64U;
+constexpr std::size_t kSpanLineBufSize = 192U;
 constexpr std::size_t kDecBufSize = 32U;
 constexpr std::size_t kJoinPathBufSize = 640U;
 constexpr std::size_t kBacktraceHeaderBufSize = 2048U;
@@ -106,15 +107,23 @@ struct FixedWriter
         }
     }
 
-    void PutHex16(std::uint16_t value) noexcept
+    void PutPress(const RoutePress& press) noexcept
     {
-        std::array<char, kHexMaskWidth> hex{};
-        for (std::size_t i = 0; i < kHexMaskWidth; ++i)
+        Put("at ");
+        PutInt(press.from);
+        Put(" hold");
+        for (std::size_t i = 0; i < kPadButtonCount; ++i)
         {
-            const unsigned shift = static_cast<unsigned>(kHexMaskWidth - 1U - i) * kHexShiftBits;
-            hex[i] = kHexDigits[(value >> shift) & kHexNibbleMask];
+            const auto bit = psx::PadBit::FromPsyqMask(static_cast<std::uint16_t>(1U << i));
+            if ((press.mask & bit) != 0U)
+            {
+                Put(" ");
+                Put(PadButtonName(static_cast<PadButton>(i)));
+            }
         }
-        Put(std::string_view(hex.data(), hex.size()));
+        Put(" for ");
+        PutInt(press.until - press.from);
+        Put("\n");
     }
 
     void PutHexPtr(std::uintptr_t value) noexcept
@@ -138,12 +147,7 @@ void WritePressLineRaw(int fd, const RoutePress& press) noexcept
 {
     std::array<char, kSpanLineBufSize> buf{};
     FixedWriter out{.data = buf.data(), .cap = buf.size(), .len = 0U};
-    out.PutHex16(press.mask);
-    out.Put("@");
-    out.PutInt(press.from);
-    out.Put("-");
-    out.PutInt(press.until);
-    out.Put("\n");
+    out.PutPress(press);
     core::WriteTextRaw(fd, out.View());
 }
 
@@ -658,12 +662,7 @@ std::string CCrashReporter::FormatInputScript() const
     {
         const RoutePress& press = m_spans[(start + i) % kSpanRingCapacity];
         FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutHex16(press.mask);
-        w.Put("@");
-        w.PutInt(press.from);
-        w.Put("-");
-        w.PutInt(press.until);
-        w.Put("\n");
+        w.PutPress(press);
         out.append(w.View());
     }
     const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
@@ -671,12 +670,7 @@ std::string CCrashReporter::FormatInputScript() const
     {
         const RoutePress& open = m_open_span_bufs[static_cast<std::size_t>(open_slot)];
         FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutHex16(open.mask);
-        w.Put("@");
-        w.PutInt(open.from);
-        w.Put("-");
-        w.PutInt(open.until);
-        w.Put("\n");
+        w.PutPress(open);
         out.append(w.View());
     }
     return out;

@@ -420,7 +420,7 @@ constexpr HelpLine kHelp[] = {
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
     {"--input FILE", "Developer",
-     "Press the buttons FILE schedules (MASK@FROM-UNTIL or MASK@EVENT+FROM-UNTIL words, VBlanks)"},
+     "Play the route FILE (press, hold, wait statements; see docs/routes.md)"},
     {"--shot V[,V...]", "Developer",
      "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N"},
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},

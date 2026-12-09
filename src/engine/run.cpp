@@ -150,8 +150,7 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
     std::string bad_word;
     if (!ParseInputScript(text, script, bad_word))
     {
-        core::Log::Error("input", R"("{}" holds "{}" where MASK@FROM-UNTIL was expected)",
-                         path.string(), bad_word);
+        core::Log::Error("input", R"("{}": {})", path.string(), bad_word);
         return std::nullopt;
     }
     return script;

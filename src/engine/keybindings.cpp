@@ -13,8 +13,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -472,34 +474,203 @@ std::size_t EventLength(std::string_view text)
     return plus == std::string_view::npos ? text.size() : plus;
 }
 
-bool ParseRouteWord(std::string_view word, RoutePress& out, std::vector<std::string>& events)
+constexpr std::uint16_t kAllButtons = std::numeric_limits<std::uint16_t>::max();
+
+using Words = std::span<const std::string>;
+
+struct RouteParser
 {
-    const auto at = word.find('@');
-    if (at == std::string_view::npos)
+    InputScript& script;
+    std::size_t line = 0;
+    std::string error;
+
+    bool Fail(std::string message)
+    {
+        error = std::move(message);
+        return false;
+    }
+
+    bool Add(RouteStatement statement)
+    {
+        statement.line = line;
+        statement.step = script.steps.size() - 1;
+        script.statements.push_back(statement);
+        return true;
+    }
+
+    bool Buttons(Words& words, std::uint16_t& mask)
+    {
+        mask = 0;
+        while (!words.empty())
+        {
+            const std::string_view word = words.front();
+            std::uint16_t bit = word == "all" ? kAllButtons : std::uint16_t{0};
+            for (std::size_t i = 0; i < kPadButtonCount && bit == 0; ++i)
+            {
+                const auto button = static_cast<PadButton>(i);
+                bit = PadButtonName(button) == word
+                          ? psx::PadBit::FromPsyqMask(static_cast<std::uint16_t>(1U << i))
+                          : std::uint16_t{0};
+            }
+            if (bit == 0)
+            {
+                break;
+            }
+            mask = static_cast<std::uint16_t>(mask | bit);
+            words = words.subspan(1);
+        }
+        return mask != 0 || Fail("expected a button name");
+    }
+
+    bool Number(Words& words, std::int64_t& value)
+    {
+        if (words.empty() || !ParseExact(words.front(), value, kDecimalBase) || value < 0)
+        {
+            return Fail("expected a number");
+        }
+        words = words.subspan(1);
+        return true;
+    }
+
+    static bool Keyword(Words& words, std::string_view keyword)
+    {
+        if (words.empty() || words.front() != keyword)
+        {
+            return false;
+        }
+        words = words.subspan(1);
+        return true;
+    }
+
+    bool Event(Words& words, RouteStatement& out)
+    {
+        const bool image = Keyword(words, "image");
+        if (!image && !Keyword(words, "display"))
+        {
+            return Fail("expected image or display");
+        }
+        if (words.empty())
+        {
+            return Fail("expected an event name");
+        }
+        script.events.push_back((image ? "image:" : "display:") + words.front());
+        out.event = script.events.size();
+        words = words.subspan(1);
+        return true;
+    }
+
+    bool Timeout(Words& words, RouteStatement& out)
+    {
+        return !Keyword(words, "timeout") || Number(words, out.timeout);
+    }
+
+    bool End(Words words) { return words.empty() || Fail("unexpected \"" + words.front() + "\""); }
+
+    bool ParseWait(Words words)
+    {
+        RouteStatement s{.op = RouteOp::WaitEvent};
+        Keyword(words, "until");
+        if (Keyword(words, "vblanks"))
+        {
+            s.op = RouteOp::WaitVBlanks;
+            return Number(words, s.amount) && End(words) && Add(s);
+        }
+        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+    }
+
+    bool ParsePress(Words words)
+    {
+        RouteStatement s{.op = RouteOp::Press};
+        if (!Buttons(words, s.mask))
+        {
+            return false;
+        }
+        if (words.empty())
+        {
+            return Add(s);
+        }
+        s.op = RouteOp::Every;
+        if (!Keyword(words, "every") || !Number(words, s.period) || s.period < kTapVBlanks)
+        {
+            return Fail("expected \"every\" with a period of at least 8");
+        }
+        if (Keyword(words, "for"))
+        {
+            return Number(words, s.amount) && End(words) && Add(s);
+        }
+        if (!Keyword(words, "until"))
+        {
+            return Fail(R"(expected "for N" or "until image NAME")");
+        }
+        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+    }
+
+    bool ParseRelease(Words words)
+    {
+        RouteStatement s{.op = RouteOp::Release};
+        return Buttons(words, s.mask) && End(words) && Add(s);
+    }
+
+    bool ParseHold(Words words)
+    {
+        RouteStatement s{.op = RouteOp::Hold};
+        return Buttons(words, s.mask) && (Keyword(words, "for") || Fail("expected \"for\"")) &&
+               Number(words, s.amount) && End(words) && Add(s);
+    }
+
+    bool ParseTap(Words words)
+    {
+        RouteStatement s{.op = RouteOp::Hold, .amount = kTapVBlanks};
+        return Buttons(words, s.mask) && End(words) && Add(s);
+    }
+
+    bool ParseStep(Words words)
+    {
+        std::string name;
+        for (const std::string& word : words)
+        {
+            name += (name.empty() ? "" : " ") + word;
+        }
+        std::erase(name, '"');
+        script.steps.push_back(name);
+        return !name.empty() || Fail("expected a step name");
+    }
+
+    bool ParseAt(Words words);
+};
+
+struct RouteVerb
+{
+    std::string_view word;
+    bool (RouteParser::*parse)(Words);
+};
+
+constexpr std::array<RouteVerb, 7> kRouteVerbs = {{
+    {"at", &RouteParser::ParseAt},
+    {"wait", &RouteParser::ParseWait},
+    {"press", &RouteParser::ParsePress},
+    {"release", &RouteParser::ParseRelease},
+    {"hold", &RouteParser::ParseHold},
+    {"tap", &RouteParser::ParseTap},
+    {"step", &RouteParser::ParseStep},
+}};
+
+bool RouteParser::ParseAt(Words words)
+{
+    RouteStatement wait{.op = RouteOp::WaitAt};
+    if (!Number(words, wait.amount))
     {
         return false;
     }
-    const std::string_view span = word.substr(at + 1);
-    const std::size_t event = EventLength(span);
-    if (event == span.size())
+    Add(wait);
+    for (const RouteVerb& verb : kRouteVerbs)
     {
-        return false;
+        if (!words.empty() && words.front() == verb.word && verb.word != "at")
+        {
+            return (this->*verb.parse)(words.subspan(1));
+        }
     }
-    const std::string_view range = span.substr(event == 0 ? 0 : event + 1);
-    const auto dash = range.find('-');
-    if (dash == std::string_view::npos)
-    {
-        return false;
-    }
-    out = RoutePress{};
-    if (event > 0)
-    {
-        events.emplace_back(span.substr(0, event));
-        out.event = events.size();
-    }
-    return ParseExact(word.substr(0, at), out.mask, kHexBase) &&
-           ParseExact(range.substr(0, dash), out.from, kDecimalBase) &&
-           ParseExact(range.substr(dash + 1), out.until, kDecimalBase);
+    return Fail("expected a statement after the time");
 }
 
 }
@@ -784,26 +955,28 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error)
 {
     out = InputScript{};
+    RouteParser parser{.script = out, .line = 0, .error = {}};
     std::istringstream lines{std::string(text)};
-    std::string line;
-    while (std::getline(lines, line))
+    std::string raw;
+    while (std::getline(lines, raw))
     {
-        const auto hash = line.find('#');
-        if (hash != std::string::npos)
+        ++parser.line;
+        raw.resize(std::min(raw.find('#'), raw.size()));
+        std::istringstream tokens(raw);
+        std::vector<std::string> words{std::istream_iterator<std::string>(tokens),
+                                       std::istream_iterator<std::string>()};
+        if (words.empty())
         {
-            line.resize(hash);
+            continue;
         }
-        std::istringstream words(line);
-        std::string word;
-        while (words >> word)
+        const auto* const verb = std::ranges::find(kRouteVerbs, words.front(), &RouteVerb::word);
+        const bool ok = verb != kRouteVerbs.end()
+                            ? (parser.*verb->parse)(Words(words).subspan(1))
+                            : parser.Fail("unknown statement \"" + words.front() + "\"");
+        if (!ok)
         {
-            RoutePress press{};
-            if (!ParseRouteWord(word, press, out.events))
-            {
-                error = word;
-                return false;
-            }
-            out.presses.push_back(press);
+            error = "line " + std::to_string(parser.line) + ": " + parser.error;
+            return false;
         }
     }
     return true;
@@ -820,21 +993,156 @@ bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
     return ParseExact(text.substr(event == 0 ? 0 : event + 1), out.offset, kDecimalBase);
 }
 
+namespace
+{
+struct RouteCursor
+{
+    std::uint16_t held = 0;
+    std::int64_t now = 0;
+    std::optional<std::uint16_t> result;
+};
+
+void FailRoute(const InputScript& script, const RouteStatement& s, std::string_view what)
+{
+    if (!script.failed)
+    {
+        script.failed = true;
+        core::Log::Error("input", R"(route failed at line {} (step "{}"): {})", s.line,
+                         script.steps[s.step], what);
+    }
+}
+
+std::uint16_t WithMask(const RouteCursor& cursor, const RouteStatement& s)
+{
+    return static_cast<std::uint16_t>(cursor.held | s.mask);
+}
+
+void StepHold(RouteCursor& cursor, const RouteStatement& s, std::int64_t vblank)
+{
+    if (vblank < cursor.now + s.amount)
+    {
+        cursor.result = WithMask(cursor, s);
+        return;
+    }
+    cursor.now += s.amount;
+}
+
+void StepWaitEvent(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+                   std::int64_t vblank, std::optional<std::int64_t> at)
+{
+    const std::int64_t limit = cursor.now + s.timeout;
+    const bool expired = s.timeout > 0 && vblank > limit;
+    if (!at && !expired)
+    {
+        cursor.result = cursor.held;
+        return;
+    }
+    if (!at || (s.timeout > 0 && *at > limit))
+    {
+        FailRoute(script, s, std::format("the event did not happen within {} VBlanks", s.timeout));
+        cursor.result = cursor.held;
+        return;
+    }
+    cursor.now = std::max(cursor.now, *at);
+}
+
+void StepEveryFor(RouteCursor& cursor, const RouteStatement& s, std::int64_t vblank)
+{
+    const std::int64_t taps =
+        s.amount < kTapVBlanks ? 0 : ((s.amount - kTapVBlanks) / s.period) + 1;
+    const std::int64_t k = std::min(taps - 1, (vblank - cursor.now) / s.period);
+    if (k >= 0 && vblank < cursor.now + k * s.period + kTapVBlanks)
+    {
+        cursor.result = WithMask(cursor, s);
+        return;
+    }
+    cursor.now += s.amount;
+}
+
+void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+                    std::int64_t vblank, std::optional<std::int64_t> at)
+{
+    for (std::int64_t tick = cursor.now; tick <= vblank; tick += s.period)
+    {
+        if (at && *at <= tick)
+        {
+            cursor.now = tick;
+            return;
+        }
+        if (s.timeout > 0 && tick - cursor.now >= s.timeout)
+        {
+            FailRoute(script, s,
+                      std::format("the event did not happen within {} VBlanks", s.timeout));
+            break;
+        }
+        if (vblank < tick + kTapVBlanks)
+        {
+            cursor.result = WithMask(cursor, s);
+            return;
+        }
+    }
+    cursor.result = cursor.held;
+}
+
+void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+          std::int64_t vblank, EventVBlankFn event_vblank)
+{
+    std::optional<std::int64_t> at;
+    if (s.event != 0)
+    {
+        at = event_vblank(script.events[s.event - 1]);
+    }
+    switch (s.op)
+    {
+    case RouteOp::Press:
+        cursor.held = static_cast<std::uint16_t>(cursor.held | s.mask);
+        break;
+    case RouteOp::Release:
+        cursor.held = static_cast<std::uint16_t>(cursor.held & ~s.mask);
+        break;
+    case RouteOp::Hold:
+        StepHold(cursor, s, vblank);
+        break;
+    case RouteOp::WaitVBlanks:
+        cursor.now += s.amount;
+        break;
+    case RouteOp::WaitAt:
+        cursor.now = s.amount;
+        break;
+    case RouteOp::WaitEvent:
+        StepWaitEvent(script, cursor, s, vblank, at);
+        break;
+    case RouteOp::Every:
+        if (s.event == 0)
+        {
+            StepEveryFor(cursor, s, vblank);
+        }
+        else
+        {
+            StepEveryUntil(script, cursor, s, vblank, at);
+        }
+        break;
+    }
+}
+}
+
 std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
                                 EventVBlankFn event_vblank)
 {
-    std::uint16_t buttons = 0;
-    for (const RoutePress& press : script.presses)
+    RouteCursor cursor;
+    for (const RouteStatement& s : script.statements)
     {
-        const std::optional<std::int64_t> base = press.event == 0
-                                                     ? std::optional<std::int64_t>(0)
-                                                     : event_vblank(script.events[press.event - 1]);
-        if (base && vblank - *base >= press.from && vblank - *base < press.until)
+        if (cursor.now > vblank)
         {
-            buttons = static_cast<std::uint16_t>(buttons | press.mask);
+            break;
+        }
+        Step(script, cursor, s, vblank, event_vblank);
+        if (cursor.result)
+        {
+            return *cursor.result;
         }
     }
-    return buttons;
+    return cursor.held;
 }
 
 }

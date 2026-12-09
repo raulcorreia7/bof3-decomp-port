@@ -155,7 +155,6 @@ inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
 inline constexpr int kWideBaseWidth = 320;
 inline constexpr int kWideBaseHeight = 480;
-inline constexpr int kMaxWidescreenExtraCols = 120;
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Bicubic);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::SharpBilinear);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::FxaaCrt);

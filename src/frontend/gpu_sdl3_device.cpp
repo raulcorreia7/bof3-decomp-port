@@ -648,6 +648,7 @@ void SetAspectMode(int mode)
 void SetWidescreenExtraCols(int extra_cols)
 {
     const int clamped = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+    SetWidescreenHostExtraCols(clamped);
     if (ActiveGpu().widescreen_extra_cols == clamped)
     {
         return;

@@ -4,10 +4,12 @@
 #include "game/save_codec.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
+#include "psx/video.h"
 
 #include "machine/game.h"
 #include "machine/images.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -39,6 +41,32 @@ extern "C"
     void bof3_zero_resident_bss(void);
     void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
+
+    int Port_WidescreenExtraCols(void)
+    {
+        return psx::WidescreenHostExtraCols();
+    }
+
+    int Port_WidescreenRingInset(int inset)
+    {
+        constexpr int kColsPerTile = 40;
+        const int extra = psx::WidescreenHostExtraCols();
+        if (extra <= 0)
+        {
+            return inset;
+        }
+        return std::max(0, inset - ((extra + kColsPerTile - 1) / kColsPerTile));
+    }
+
+    int Port_WidescreenCellCullX(int sx)
+    {
+        constexpr int kCellMargin = 0x32;
+        constexpr std::uint32_t kCellSpan = 0x1A5U;
+        const int extra = psx::WidescreenHostExtraCols();
+        const auto shifted = static_cast<std::uint16_t>(sx + kCellMargin + extra);
+        const std::uint32_t limit = kCellSpan + (2U * static_cast<std::uint32_t>(extra));
+        return shifted >= limit ? 1 : 0;
+    }
 }
 
 // NOLINTEND(readability-identifier-naming)

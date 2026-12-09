@@ -536,7 +536,6 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive, psx::Console& co
     if (const psx::SnapshotChunk* spu = archive.FindChunk(psx::kChunkSpu); spu != nullptr)
     {
         (void)psx::RestoreSpuSnapshot(spu->data);
-        psx::ArmAudioSmoothRamp();
     }
     if (const psx::SnapshotChunk* snd = archive.FindChunk(psx::kChunkSnd); snd != nullptr)
     {
@@ -629,6 +628,8 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     }
     std::unique_ptr<Machine> machine{new Machine(game)};
     machine->m_console.arenas.Reset();
+    psx::InitSpu();
+    psx::ResetAudioClock();
     machine->m_overlays.SetOnChange(&ObserveImagesChanged);
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
@@ -650,10 +651,11 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     return machine;
 }
 
-VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display, unsigned ff_substeps)
+VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display)
 {
     if (!m_running || psx::QuitRequested())
     {
+        m_audio.clear();
         m_running = false;
         return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
     }
@@ -666,6 +668,7 @@ VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display, unsigned f
         m_running = psx::ResumeGame();
         if (!m_running)
         {
+            m_audio.clear();
             return {.vsync = m_vsync, .frame = m_frame, .presented = false, .running = false};
         }
         presented = true;
@@ -674,7 +677,7 @@ VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display, unsigned f
 
     psx::DeliverCdSectors();
     psx::RunKernelVBlank();
-    psx::PumpAudioVBlank(ff_substeps);
+    psx::PumpAudioVBlank(m_audio);
     psx::ConsumeOneVBlank();
     if (present_display)
     {
@@ -697,7 +700,8 @@ bool Machine::SoftReset(psx::IDiscSource& disc)
     m_console.SoftReset();
     psx::ResetGpuForSoftReset();
     psx::FlushSpuCdRing();
-    psx::ArmAudioSmoothRamp();
+    psx::ResetAudioClock();
+    m_audio.clear();
     if ((m_game.on_boot != nullptr && !m_game.on_boot(disc, m_overlays)) ||
         !psx::AttachDisc(disc) || !psx::StartGame(RunGameTrampoline))
     {

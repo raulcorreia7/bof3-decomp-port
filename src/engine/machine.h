@@ -51,7 +51,9 @@ public:
     Machine& operator=(const Machine&) = delete;
     ~Machine();
 
-    VBlankStep RunVBlank(const Pads& pads, bool present_display = true, unsigned ff_substeps = 1U);
+    VBlankStep RunVBlank(const Pads& pads, bool present_display = true);
+
+    [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept { return m_audio; }
 
     [[nodiscard]] bool SoftReset(psx::IDiscSource& disc);
 
@@ -85,6 +87,7 @@ private:
     psx::Console* m_prev_console = nullptr;
     const Game& m_game;
     OverlayRegistry m_overlays;
+    std::vector<std::int16_t> m_audio;
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;
     bool m_running = true;

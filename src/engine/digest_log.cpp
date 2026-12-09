@@ -1,17 +1,14 @@
 #include "engine/digest_log.h"
 
 #include "psx/arena.h"
-#include "psx/audio.h"
 #include "psx/spu.h"
 #include "psx/video.h"
 
 #include "core/fs.h"
-#include "core/hash.h"
 #include "core/log.h"
 
 #include <array>
 #include <cinttypes>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -20,39 +17,10 @@
 
 namespace engine
 {
-namespace
-{
-constexpr std::size_t kStereoChannels = 2U;
-
-std::uint64_t HashDomainOrZero(std::span<const std::uint8_t> data) noexcept
-{
-    return data.empty() ? 0ULL : core::Fnv1a64(data);
-}
-} // namespace
 
 DigestLogger::~DigestLogger()
 {
     Close();
-}
-
-void DigestLogger::OnAudioTap(const std::int16_t* samples, int frames, void* userdata)
-{
-    if (auto* self = static_cast<DigestLogger*>(userdata))
-    {
-        self->AccumulateAudio(samples, frames);
-    }
-}
-
-void DigestLogger::AccumulateAudio(const std::int16_t* samples, int frames) noexcept
-{
-    if (samples == nullptr || frames <= 0)
-    {
-        return;
-    }
-    const std::size_t byte_count =
-        static_cast<std::size_t>(frames) * kStereoChannels * sizeof(std::int16_t);
-    m_audio_hash = core::Fnv1a64Update(
-        m_audio_hash, {reinterpret_cast<const std::uint8_t*>(samples), byte_count});
 }
 
 bool DigestLogger::Open(const std::filesystem::path& file)
@@ -71,13 +39,10 @@ bool DigestLogger::Open(const std::filesystem::path& file)
     }
     std::fputs("vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n", m_log.get());
     m_vram_buf.resize(psx::kCanonicalVramBytes);
-    m_audio_hash = core::kFnv1a64OffsetBasis;
-    psx::InitSpu();
-    psx::SetAudioDigestTap(&DigestLogger::OnAudioTap, this);
     return true;
 }
 
-void DigestLogger::RecordVBlank(std::uint64_t frame)
+void DigestLogger::RecordVBlank(std::uint64_t frame, std::span<const std::int16_t> audio_pcm)
 {
     if (!m_log)
     {
@@ -95,24 +60,18 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
         vram_ok ? std::span<const std::uint8_t>(m_vram_buf) : std::span<const std::uint8_t>{};
     const std::span<const std::uint8_t> spu_ram(psx::GlobalSpu().Ram(), psx::kSpuRamSize);
 
-    const std::uint64_t ram_hash = HashDomainOrZero(ram);
-    const std::uint64_t sp_hash = HashDomainOrZero(scratchpad);
-    const std::uint64_t vram_hash = HashDomainOrZero(vram);
-    const std::uint64_t spu_hash = HashDomainOrZero(spu_ram);
-    const std::uint64_t audio_hash = m_audio_hash;
-    m_audio_hash = core::kFnv1a64OffsetBasis;
+    const VBlankDigests digests =
+        ComputeVBlankDigests(frame, ram, scratchpad, vram, spu_ram, audio_pcm);
 
     std::fprintf(m_log.get(),
                  "%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
                  "\t%016" PRIx64 "\t%d\n",
-                 frame, ram_hash, sp_hash, vram_hash, spu_hash, audio_hash,
-                 psx::GetVideoStats().display_on ? 1 : 0);
+                 digests.frame, digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
+                 digests.audio_pcm, psx::GetVideoStats().display_on ? 1 : 0);
 }
 
 void DigestLogger::Close()
 {
-    psx::SetAudioDigestTap(nullptr, nullptr);
-    m_audio_hash = core::kFnv1a64OffsetBasis;
     m_vram_buf.clear();
     if (m_log)
     {
@@ -121,4 +80,4 @@ void DigestLogger::Close()
     }
 }
 
-}
+} // namespace engine

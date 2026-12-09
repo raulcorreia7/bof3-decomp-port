@@ -1,6 +1,5 @@
 #include "psx/host.h"
 
-#include "psx/audio.h"
 #include "psx/backend.h"
 
 #include "core/log.h"
@@ -75,7 +74,6 @@ struct HostPlatformState
     SDL_AtomicInt quit_requested{0};
     SDL_AtomicInt in_background{0};
     SDL_AtomicInt timing_reset{0};
-    SDL_AtomicInt resume_audio{0};
 
     std::array<IEventListener*, static_cast<std::size_t>(HostEventPriority::Count)> listeners{};
 };
@@ -104,26 +102,16 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
     if (event->type == SDL_EVENT_TERMINATING)
     {
         SDL_SetAtomicInt(&s_host.quit_requested, 1);
-        SetAudioPaused(true);
     }
     else if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
              event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
     {
-        if (SDL_GetAtomicInt(&s_host.in_background) == 0)
-        {
-            SDL_SetAtomicInt(&s_host.resume_audio, IsAudioPaused() ? 0 : 1);
-        }
         SDL_SetAtomicInt(&s_host.in_background, 1);
-        SetAudioPaused(true);
     }
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
         SDL_SetAtomicInt(&s_host.timing_reset, 1);
-        if (SDL_SetAtomicInt(&s_host.resume_audio, 0) != 0)
-        {
-            SetAudioPaused(false);
-        }
     }
     return true;
 }
@@ -230,7 +218,6 @@ void ShutdownHostPlatform()
     gpu_detail::ShutdownGpuDevice();
     s_host.window.reset();
     s_host.window_visible = false;
-    ShutdownAudio();
     SDL_Quit();
     s_host.initialized = false;
     s_host.init_ok = false;

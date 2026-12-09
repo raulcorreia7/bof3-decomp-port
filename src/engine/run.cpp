@@ -218,6 +218,7 @@ struct Session
     DigestLogger digest_log;
     Settings settings;
     SessionObserver observer;
+    AudioOut live_audio;
     AudioRecorder audio_out;
     Options options;
     CSDLInput input;
@@ -272,6 +273,7 @@ void Shutdown(int status, const char* why)
     SharedDiskWorker().Shutdown();
     if (s_session != nullptr)
     {
+        s_session->live_audio.Close();
         s_session->audio_out.Close();
         s_session->spu_log.Close();
         s_session->digest_log.Close();
@@ -536,7 +538,7 @@ std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
     return disc;
 }
 
-bool TryRestoreSuspendState(const Session& app, Machine& machine)
+bool TryRestoreSuspendState(Session& app, Machine& machine)
 {
     if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
@@ -556,6 +558,7 @@ bool TryRestoreSuspendState(const Session& app, Machine& machine)
     if (const auto bytes = core::ReadFileBytes(path, &err);
         bytes && machine.Restore(*bytes) == psx::SnapshotError::Ok)
     {
+        app.live_audio.ArmSmoothRamp();
         core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
     }
     (void)DeleteSaveSlotFile(path);
@@ -687,7 +690,7 @@ void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& d
         psx::SetMemCardStore(&app.async_card_store);
     }
     app.input.Install(app.settings_file);
-    psx::InitAudio();
+    (void)app.live_audio.Open();
     app.overlay.Install(OverlayConfig{
         .game = app.game,
         .machine = &machine,
@@ -696,6 +699,7 @@ void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& d
         .cheats = &app.cheats,
         .metrics = &app.metrics,
         .input = &app.input,
+        .audio = &app.live_audio,
         .settings_file = app.settings_file,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
@@ -729,8 +733,8 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     psx::SetHeadlessMode(!Windowed(app.options));
-    psx::SetAudioOutputMuted(app.options.mute_audio || app.options.headless ||
-                             app.settings.mute_output);
+    app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
+                                  app.settings.mute_output);
     psx::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {
@@ -743,10 +747,6 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, machine, disc);
-    }
-    else if (!app.options.save_snapshot.empty() || !app.options.load_snapshot.empty())
-    {
-        psx::InitSpu();
     }
     if (!OpenTelemetryOutputs(app))
     {
@@ -787,6 +787,10 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
                              app.options.load_snapshot.string());
             Shutdown(1, "failed to restore snapshot");
         }
+        else
+        {
+            app.live_audio.ArmSmoothRamp();
+        }
     }
     if (!app.load_snapshot_pending && app.sim_setup_pending && machine.CanSnapshot())
     {
@@ -820,7 +824,7 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
     app.spu_log.Advance();
     if (app.digest_log.IsOpen())
     {
-        app.digest_log.RecordVBlank(step.vsync);
+        app.digest_log.RecordVBlank(step.vsync, machine.Audio());
     }
     if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
         vblank >= app.options.frames)
@@ -853,12 +857,21 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
                     .presented = false,
                     .running = true};
     bool any_presented = false;
+    constexpr float kNsPerUs = 1000.0F;
     for (unsigned s = 0; s < substeps; ++s)
     {
         app.flight.RecordVBlank(machine.VSync(), pads.port1);
-        step = machine.RunVBlank(pads, present_last && ((s + 1U) == substeps), audio_factor);
+        const auto step_t0 = std::chrono::steady_clock::now();
+        step = machine.RunVBlank(pads, present_last && ((s + 1U) == substeps));
+        const auto step_t1 = std::chrono::steady_clock::now();
+        const auto step_ns =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(step_t1 - step_t0).count();
+        app.live_audio.SetStepStats(static_cast<float>(step_ns) / kNsPerUs, psx::ActiveSpuVoices());
         if (step.running)
         {
+            const std::span<const std::int16_t> pcm = machine.Audio();
+            app.live_audio.PushVBlank(pcm, audio_factor);
+            app.audio_out.Write(pcm);
             MaybeApplyStartSnapshotAndSimSetup(app, machine);
         }
         app.flight.NoteFrame(step.frame);
@@ -937,11 +950,11 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
     return plan.vblanks;
 }
 
-FrameSample CaptureFrameSample(float total_ms, float sim_ms, float present_wall_ms, float pace_ms,
-                               unsigned vblanks)
+FrameSample CaptureFrameSample(const Session& app, float total_ms, float sim_ms,
+                               float present_wall_ms, float pace_ms, unsigned vblanks)
 {
     const psx::VideoStats vs = psx::GetVideoStats();
-    const psx::AudioStats as = psx::GetAudioStats();
+    const psx::AudioStats as = app.live_audio.Stats();
     const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
     const float present_overhead_ms = std::max(0.0F, present_wall_ms - gpu_ms);
     return FrameSample{
@@ -965,8 +978,8 @@ bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPl
            plan.time_to_next_tick_ns > 0;
 }
 
-FrameSample PresentPacedFrame(FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
-                              unsigned vblanks, bool flush_pending,
+FrameSample PresentPacedFrame(const Session& app, FrameClock& clock, const StepPlan& plan,
+                              bool uncapped_ff, unsigned vblanks, bool flush_pending,
                               std::chrono::steady_clock::time_point sim_start,
                               std::chrono::steady_clock::time_point& prev_frame_tp)
 {
@@ -985,7 +998,7 @@ FrameSample PresentPacedFrame(FrameClock& clock, const StepPlan& plan, bool unca
         std::chrono::duration<double, std::milli>(after_tp - present_end).count());
     prev_frame_tp = after_tp;
     BOF3_FRAME_MARK();
-    return CaptureFrameSample(total_ms, sim_ms, present_wall_ms, pace_ms, vblanks);
+    return CaptureFrameSample(app, total_ms, sim_ms, present_wall_ms, pace_ms, vblanks);
 }
 
 std::int64_t PacedClockDeltaNs(bool first_frame, const FrameClock& clock,
@@ -1136,8 +1149,7 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
-        (void)app;
-        return PresentPacedFrame(m_state.clock, m_plan, m_uncapped_ff, vblanks, step.presented,
+        return PresentPacedFrame(app, m_state.clock, m_plan, m_uncapped_ff, vblanks, step.presented,
                                  m_sim_start, m_state.prev_frame_tp);
     }
 
@@ -1236,7 +1248,6 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
-        (void)app;
         (void)step;
         const auto after_tp = std::chrono::steady_clock::now();
         const auto total_ms = static_cast<float>(
@@ -1245,7 +1256,7 @@ public:
             std::chrono::duration<double, std::milli>(after_tp - m_sim_start).count());
         m_prev_frame_tp = after_tp;
         const psx::VideoStats vs = psx::GetVideoStats();
-        const psx::AudioStats as = psx::GetAudioStats();
+        const psx::AudioStats as = app.live_audio.Stats();
         const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
         const float present_ms = std::max(0.0F, total_ms - gpu_ms);
         const float sim_ms = std::max(0.0F, step_ms - present_ms);

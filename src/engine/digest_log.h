@@ -65,18 +65,14 @@ public:
     DigestLogger& operator=(const DigestLogger&) = delete;
 
     bool Open(const std::filesystem::path& file);
-    void RecordVBlank(std::uint64_t frame);
+    void RecordVBlank(std::uint64_t frame, std::span<const std::int16_t> audio_pcm = {});
     void Close();
 
     [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_log); }
 
 private:
-    static void OnAudioTap(const std::int16_t* samples, int frames, void* userdata);
-    void AccumulateAudio(const std::int16_t* samples, int frames) noexcept;
-
     core::UniqueFile m_log;
     std::vector<std::uint8_t> m_vram_buf;
-    std::uint64_t m_audio_hash = core::kFnv1a64OffsetBasis;
 };
 
 }

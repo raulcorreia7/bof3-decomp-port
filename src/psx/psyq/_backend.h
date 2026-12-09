@@ -6,13 +6,6 @@
  * PsxBackend_* names; each maps here to the symbol the provider (PsyZ today)
  * exports or expects. Changing provider means changing this file. */
 
-#define PsxBackend_AudioDestroy Psyz_AudioDestroy
-#define PsxBackend_AudioInit Psyz_AudioInit
-#define PsxBackend_AudioIsPaused Psyz_AudioIsPaused
-#define PsxBackend_AudioLock Psyz_AudioLock
-#define PsxBackend_AudioPause Psyz_AudioPause
-#define PsxBackend_AudioUnlock Psyz_AudioUnlock
-#define PsxBackend_AudioUnpause Psyz_AudioUnpause
 #define PsxBackend_CdPullSamples Psyz_CdPullSamples
 #define PsxBackend_GteCommand Psyz_GteCommand
 #define PsxBackend_GteDataRead Psyz_GteDataRead

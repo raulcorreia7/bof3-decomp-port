@@ -1,6 +1,7 @@
 #include "psx/host.h"
 #include "psx/video.h"
 
+#include "engine/audio_out.h"
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/machine.h"
@@ -61,6 +62,10 @@ void ExecuteSoftReset()
     }
     if (ov.cfg.machine->SoftReset(*ov.cfg.disc))
     {
+        if (ov.cfg.audio != nullptr)
+        {
+            ov.cfg.audio->ArmSmoothRamp();
+        }
         ov.rewind.Clear();
         ov.last_rewind_vsync = 0;
         CloseAllMenus();

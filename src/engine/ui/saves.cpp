@@ -6,6 +6,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
+#include "engine/audio_out.h"
 #include "engine/machine.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
@@ -191,6 +192,10 @@ void ConfirmRewindBar()
         CancelRewindBar();
         return;
     }
+    if (ov.cfg.audio != nullptr)
+    {
+        ov.cfg.audio->ArmSmoothRamp();
+    }
     const auto newest_vsync = ov.rewind.VSyncAt(ov.rewind.Size() - 1U).value_or(vsync);
     const float rewound_sec =
         static_cast<float>(newest_vsync >= vsync ? newest_vsync - vsync : 0U) / kNtscVBlanksPerSec;
@@ -363,6 +368,10 @@ void DoLoadSlot(int slot)
         PushToast(std::format("Load Slot {} failed: {}", slot, SnapshotErrorString(rerr)),
                   theme::kDanger);
         return;
+    }
+    if (ov.cfg.audio != nullptr)
+    {
+        ov.cfg.audio->ArmSmoothRamp();
     }
     ov.rewind.Clear();
     ov.last_rewind_vsync = ov.cfg.machine->VSync();

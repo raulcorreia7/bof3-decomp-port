@@ -20,6 +20,7 @@ class IDiscSource;
 
 namespace engine
 {
+class AudioOut;
 class CCheats;
 class IInput;
 class Machine;
@@ -41,6 +42,7 @@ struct OverlayConfig
     CCheats* cheats = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
+    AudioOut* audio = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
@@ -71,7 +73,7 @@ private:
     std::unique_ptr<OverlayState> m_state;
 };
 
-void ApplyRuntimeSettings(const Settings& settings);
+void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 

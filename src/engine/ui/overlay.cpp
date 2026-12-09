@@ -8,6 +8,7 @@
 
 #include "core/rewind.h"
 #include "core/sys_stats.h"
+#include "engine/audio_out.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/machine.h"
@@ -76,7 +77,7 @@ void ApplyOverlayRuntimeSettings()
     {
         return;
     }
-    ApplyRuntimeSettings(*ov.cfg.settings);
+    ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
     overlay_detail::SyncEffectiveAudio();
     SyncEffectiveFastCdLoad();
 }
@@ -177,7 +178,7 @@ void RefreshLiveMetrics(std::uint64_t now_ns)
     ov.last_metrics_refresh_ns = now_ns;
     const psx::VideoStats vs = psx::GetVideoStats();
     const psx::DisplayViewport vp = psx::GetDisplayViewport();
-    ov.metrics.audio = psx::GetAudioStats();
+    ov.metrics.audio = ov.cfg.audio != nullptr ? ov.cfg.audio->Stats() : psx::AudioStats{};
     ov.metrics.internal_res = vs.internal_res;
     ov.metrics.display_w = static_cast<std::uint32_t>(std::max(1, vp.disp_w));
     ov.metrics.display_h = static_cast<std::uint32_t>(std::max(1, vp.disp_h));
@@ -665,9 +666,12 @@ void SyncEffectiveAudio()
     const Settings& st = *ov.cfg.settings;
     const bool ff_mute = ov.fast_forward_active && st.mute_fast_forward;
     const bool focus_mute = !ov.window_focused && st.mute_on_focus_loss;
-    psx::SetAudioVolume(st.volume);
-    psx::SetAudioMuted(st.muted || ff_mute || focus_mute);
-    psx::SetAudioPaused(OverlayIsPaused());
+    if (ov.cfg.audio != nullptr)
+    {
+        ov.cfg.audio->SetVolume(st.volume);
+        ov.cfg.audio->SetMuted(st.muted || ff_mute || focus_mute);
+        ov.cfg.audio->SetPaused(OverlayIsPaused());
+    }
 }
 
 void SyncEffectiveVsync()
@@ -911,7 +915,7 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     }
 }
 
-void ApplyRuntimeSettings(const Settings& settings)
+void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
 {
     constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
     const std::size_t lat_idx =
@@ -927,11 +931,14 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetFlashReduction(settings.flash_reduction);
     psx::SetVsyncMode(settings.vsync_mode);
     psx::SetDebugShowVram(settings.debug_vram);
-    psx::SetAudioVolume(settings.volume);
     psx::SetAudioMusicVolume(settings.music_volume);
     psx::SetAudioSfxVolume(settings.sfx_volume);
-    psx::SetAudioLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
-    psx::SetAudioMuted(settings.muted);
+    if (audio != nullptr)
+    {
+        audio->SetVolume(settings.volume);
+        audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
+        audio->SetMuted(settings.muted);
+    }
     psx::SetFastCdLoad(settings.fast_cd_load);
 }
 

@@ -1199,10 +1199,9 @@ ProcessBinaryInfo ReadProcessBinaryInfo()
     info.status = "ok";
     return info;
 #else
-    return ProcessBinaryInfo{
-        .supported = false,
-        .status = "not supported yet",
-    };
+    ProcessBinaryInfo info;
+    info.status = "not supported yet";
+    return info;
 #endif
 }
 
@@ -1247,11 +1246,9 @@ SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_p
     (void)expected_build_id;
     (void)module_base;
     (void)addresses;
-    return SymbolizeResult{
-        .supported = false,
-        .ok = false,
-        .status = "not supported yet",
-    };
+    SymbolizeResult result;
+    result.status = "not supported yet";
+    return result;
 #endif
 }
 

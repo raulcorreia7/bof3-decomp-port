@@ -405,7 +405,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
         "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
+        [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
         "Reveal rewind, CD speed, reset, and developer options."));
     if (open)
     {
@@ -427,7 +427,7 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
         "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
+        [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
         "Fine-tune shaders, filtering, dithering, VSync, theme, and HUD."));
     if (open)
     {
@@ -446,7 +446,7 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
         "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
+        [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
         "Adjust audio latency, fast-forward mute, and focus behavior."));
     if (open)
     {
@@ -488,7 +488,7 @@ void AddControlsTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
         "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
+        [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
         "Tune analog stick dead zones, diagonals, and trigger thresholds."));
     if (open)
     {

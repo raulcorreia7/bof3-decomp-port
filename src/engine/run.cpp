@@ -20,14 +20,15 @@
 #include "engine/crash.h"
 #include "engine/digest_log.h"
 #include "engine/doctor.h"
+#include "engine/features.h"
 #include "engine/input_sdl.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
-#include "engine/plugin.h"
 #include "engine/save_cli.h"
 #include "engine/saves.h"
+#include "engine/settings_table.h"
 #include "engine/worker.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
@@ -202,6 +203,57 @@ private:
     IFileWorker* m_worker = nullptr;
 };
 
+class CDigestLogFeature final : public IFeature
+{
+public:
+    void SetPath(std::filesystem::path path) { m_path = std::move(path); }
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "digest_log"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_logger != nullptr && m_logger->IsOpen();
+    }
+
+    void Enable() override
+    {
+        if (m_path.empty())
+        {
+            return;
+        }
+        if (!m_logger)
+        {
+            m_logger = std::make_unique<DigestLogger>();
+        }
+        if (!m_logger->IsOpen() && !m_logger->Open(m_path))
+        {
+            m_logger.reset();
+        }
+    }
+
+    void Disable() override
+    {
+        if (m_logger)
+        {
+            m_logger->Close();
+            m_logger.reset();
+        }
+    }
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override
+    {
+        return m_logger ? sizeof(DigestLogger) : 0U;
+    }
+
+    [[nodiscard]] DigestLogger* Logger() noexcept { return m_logger.get(); }
+
+private:
+    std::filesystem::path m_path;
+    std::unique_ptr<DigestLogger> m_logger;
+};
+
 struct Session
 {
     CAsyncCardStore async_card_store;
@@ -212,23 +264,28 @@ struct Session
     std::int64_t next_flight_snapshot_frame = 1;
     OverlayController overlay;
     SpuLogger spu_log;
-    CPluginRegistry plugins;
+    CFeatureRegistry features;
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     std::vector<bool> dumped;
     CCheats cheats;
+    CRewindFeature rewind;
+    CFastForwardFeature fast_forward;
+    CHudFeature hud;
+    CInputDisplayFeature input_display;
+    CScreenshotFeature screenshot;
+    CWidescreenFeature widescreen;
     InputScript script;
-    DigestLogger digest_log;
+    CDigestLogFeature digest_log;
     Settings settings;
     SessionObserver observer;
     AudioOut live_audio;
     AudioRecorder audio_out;
     Options options;
     CSDLInput input;
-    MetricsTracker metrics;
-    CCrashReporter flight;
+    CCrashRecorderFeature flight;
     std::uint32_t soak_state = 0;
     int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
@@ -266,7 +323,7 @@ void Shutdown(int status, const char* why)
     if (s_session != nullptr)
     {
         TryWriteSaveSnapshot(*s_session, status);
-        s_session->flight.Stop();
+        s_session->features.DisableAll();
         s_session->overlay.Close();
     }
     psx::ShutdownKernel();
@@ -281,7 +338,7 @@ void Shutdown(int status, const char* why)
         s_session->live_audio.Close();
         s_session->audio_out.Close();
         s_session->spu_log.Close();
-        s_session->digest_log.Close();
+        s_session->digest_log.Disable();
     }
     psx::ShutdownPlatform();
     psx::ReportStubs();
@@ -424,16 +481,6 @@ void ReportMissingBodies(const OverlayRegistry& overlays, bool list)
             core::Log::Info("game", "no native body for \"{}\" at 0x{:08X}", f->name, f->address);
         }
     }
-}
-
-std::filesystem::path SettingsIn(const Options& options, const Game& game,
-                                 const std::filesystem::path& dir)
-{
-    if (!options.config.empty())
-    {
-        return options.config;
-    }
-    return dir.empty() ? dir : dir / std::format("{}.toml", game.config_name);
 }
 
 void Fatal(const Session& app, std::string_view sentence)
@@ -595,8 +642,7 @@ void TrySaveSuspendState(const Session& app, const Machine& machine)
 Settings VanillaSettings()
 {
     Settings settings;
-    settings.rewind_enabled = false;
-    settings.intro_fade = false;
+    ApplyVanillaSettings(settings);
     return settings;
 }
 
@@ -609,15 +655,17 @@ std::filesystem::path WritableSettingsFile(const Options& options, const Game& g
         return {};
     }
     std::error_code ec;
-    return std::filesystem::exists(settings_path, ec) ? settings_path
-                                                      : SettingsIn(options, game, preferred_dir);
+    return std::filesystem::exists(settings_path, ec)
+               ? settings_path
+               : ResolveConfigPath(options, preferred_dir, game.config_name);
 }
 
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     const Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
-    const std::filesystem::path settings_path = SettingsIn(app.options, game, settings_dir);
+    const std::filesystem::path settings_path =
+        ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
     ConfigureLogging(app, settings_dir);
     app.settings_file = WritableSettingsFile(app.options, game, settings_path,
@@ -665,9 +713,16 @@ bool OpenTelemetryOutputs(Session& app)
     {
         return false;
     }
-    if (!app.options.digest_log.empty() && !app.digest_log.Open(app.options.digest_log))
+    if (!app.options.digest_log.empty())
     {
-        return false;
+        app.digest_log.SetPath(app.options.digest_log);
+        app.digest_log.Enable();
+        if (!app.digest_log.IsEnabled())
+        {
+            return false;
+        }
+        app.observer.Start(app.options, app.game->overlays, &app.audio_out,
+                           app.digest_log.Logger());
     }
     return true;
 }
@@ -723,7 +778,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .disc = &disc,
         .settings = &app.settings,
         .cheats = &app.cheats,
-        .metrics = &app.metrics,
+        .metrics = app.hud.Metrics(),
         .input = &app.input,
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> Machine*
@@ -737,8 +792,13 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
 
 void UpdateFlightRuntimeSettings(Session& app) noexcept
 {
+    CCrashReporter* reporter = app.flight.Reporter();
+    if (reporter == nullptr)
+    {
+        return;
+    }
     const CheatSettings cheats = app.cheats.Settings();
-    app.flight.SetRuntimeSettings(CrashRuntimeSettings{
+    reporter->SetRuntimeSettings(CrashRuntimeSettings{
         .internal_res = psx::GetInternalResolution(),
         .fast_cd_load = psx::IsFastCdLoadEnabled(),
         .vanilla = app.options.vanilla,
@@ -769,9 +829,25 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
     app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
-    app.cheats.SetSettings(app.settings.cheats);
-    app.plugins.Register(app.cheats);
-    app.plugins.AttachAll();
+    app.features.Register(app.cheats);
+    app.features.Register(app.rewind);
+    app.features.Register(app.fast_forward);
+    app.features.Register(app.hud);
+    app.features.Register(app.flight);
+    app.features.Register(app.input_display);
+    app.features.Register(app.digest_log);
+    app.features.Register(app.screenshot);
+    app.features.Register(app.widescreen);
+    if (!app.options.vanilla)
+    {
+        app.cheats.Enable();
+        app.fast_forward.Enable();
+    }
+    if (!app.options.shots.empty() || app.options.vram_dump)
+    {
+        app.screenshot.Enable();
+    }
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, disc, video);
@@ -782,6 +858,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    psx::SetAspectMode(app.widescreen.AspectMode());
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -834,15 +911,16 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
 
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
 {
-    if (!app.flight.CapturesSnapshots() || !step.presented ||
+    CCrashReporter* reporter = app.flight.Reporter();
+    if (reporter == nullptr || !reporter->CapturesSnapshots() || !step.presented ||
         step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
     {
         return;
     }
-    auto& buf = app.flight.NextSnapshotBuffer();
+    auto& buf = reporter->NextSnapshotBuffer();
     if (machine.Snapshot(buf) == psx::SnapshotError::Ok)
     {
-        app.flight.PublishSnapshot(step.vsync, step.frame);
+        reporter->PublishSnapshot(step.vsync, step.frame);
         app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
     }
 }
@@ -851,9 +929,9 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
 {
     const auto vblank = static_cast<std::int64_t>(step.vsync);
     app.spu_log.Advance();
-    if (app.digest_log.IsOpen())
+    if (DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
     {
-        app.digest_log.RecordVBlank(step.vsync, machine.Audio());
+        digest->RecordVBlank(step.vsync, machine.Audio());
     }
     if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
         vblank >= app.options.frames)
@@ -877,6 +955,22 @@ unsigned TurboSpeed(const Session& app)
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
 }
 
+void RecordFlightVBlank(Session& app, std::uint64_t vsync, std::uint16_t port1)
+{
+    if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+    {
+        reporter->RecordVBlank(vsync, port1);
+    }
+}
+
+void NoteFlightFrame(Session& app, std::int64_t frame)
+{
+    if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+    {
+        reporter->NoteFrame(frame);
+    }
+}
+
 VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
                      unsigned audio_factor)
 {
@@ -889,7 +983,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     constexpr float kNsPerUs = 1000.0F;
     for (unsigned s = 0; s < substeps; ++s)
     {
-        app.flight.RecordVBlank(machine.VSync(), pads.port1);
+        RecordFlightVBlank(app, machine.VSync(), pads.port1);
         const auto step_t0 = std::chrono::steady_clock::now();
         step = machine.RunVBlank(pads);
         const auto step_t1 = std::chrono::steady_clock::now();
@@ -903,7 +997,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
             app.audio_out.Write(pcm);
             MaybeApplyStartSnapshotAndSimSetup(app, machine);
         }
-        app.flight.NoteFrame(step.frame);
+        NoteFlightFrame(app, step.frame);
         if (step.running)
         {
             ObserveVBlank(app, machine, step);
@@ -1122,12 +1216,18 @@ public:
     {
         if (!app.overlay.IsPaused())
         {
-            app.flight.SetPaused(false);
+            if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+            {
+                reporter->SetPaused(false);
+            }
             m_state.clock.SetPaused(false);
             return false;
         }
         RestoreVsyncIfOverridden();
-        app.flight.SetPaused(true);
+        if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+        {
+            reporter->SetPaused(true);
+        }
         StepPausedPacedFrame(app, m_state.clock, m_state.latched_port1, m_state.prev_clock_tp,
                              m_state.prev_frame_tp);
         return true;
@@ -1368,19 +1468,9 @@ public:
             .presented = false,
             .running = true,
         };
-        if (vblanks > 0U)
+        if (vblanks > 0U && !StepVBlanks(step_pads, vblanks, step))
         {
-            step_pads.port1 = m_turbo_confirm.Apply(
-                step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
-                m_app.frame, psx::PadBit::kCross);
-            m_app.plugins.BeforeFrameAll();
-            step = StepBatch(m_app, *m_app.machine, step_pads, vblanks, m_host.AudioDecimation());
-            m_app.plugins.AfterFrameAll();
-            if (!step.running)
-            {
-                return false;
-            }
-            m_host.AfterStep(m_app, *m_app.machine, step);
+            return false;
         }
         const FrameSample sample = m_host.Present(m_app, vblanks, step);
         m_host.AfterTick(m_app, step, vblanks, sample);
@@ -1388,6 +1478,37 @@ public:
     }
 
 private:
+    bool StepVBlanks(Pads& step_pads, unsigned vblanks, VBlankStep& step)
+    {
+        step_pads.port1 = m_turbo_confirm.Apply(
+            step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm, m_app.frame,
+            psx::PadBit::kCross);
+        m_app.features.OnInputAll(FeatureInputContext{
+            .port1 = &step_pads.port1,
+            .frame = m_app.frame,
+            .windowed = Windowed(m_app.options),
+        });
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = m_app.frame,
+            .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
+            .presented = false,
+            .before_step = true,
+        });
+        step = StepBatch(m_app, *m_app.machine, step_pads, vblanks, m_host.AudioDecimation());
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = step.frame,
+            .vsync = step.vsync,
+            .presented = step.presented,
+            .before_step = false,
+        });
+        if (!step.running)
+        {
+            return false;
+        }
+        m_host.AfterStep(m_app, *m_app.machine, step);
+        return true;
+    }
+
     Session& m_app;
     IHost& m_host;
     TurboConfirm m_turbo_confirm{};
@@ -1427,7 +1548,7 @@ std::filesystem::path ResolveCrashRoot(const Session& app)
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
 {
     const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
-    app.flight.Start(CrashReporterConfig{
+    app.flight.Configure(CrashReporterConfig{
         .crash_root = ResolveCrashRoot(app),
         .executable = app.executable,
         .disc = disc_path,
@@ -1437,6 +1558,7 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
         .capture_snapshots = !app.options.vanilla,
         .on_hang_exit = &ObserveFinish,
     });
+    app.flight.Enable();
 }
 
 bool PrepareInitialSimOptions(Session& app)
@@ -1506,7 +1628,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     RunGame(app, video, started);
-    app.plugins.DetachAll();
+    app.features.DisableAll();
     if (app.machine)
     {
         TrySaveSuspendState(app, *app.machine);
@@ -1579,7 +1701,7 @@ int Run(int argc, char** argv, const Game& game)
         return kUsageExitCode;
     }
     InstallSDLLog();
-    app->observer.Start(app->options, game.overlays, &app->audio_out, &app->digest_log);
+    app->observer.Start(app->options, game.overlays, &app->audio_out, nullptr);
     return RunSession(*app, started);
 }
 

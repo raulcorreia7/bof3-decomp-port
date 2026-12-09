@@ -4,11 +4,13 @@ set(_engine_sources
     cheats.cpp
     crash.cpp
     clock.cpp
+    features.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_table.cpp
 )
 
 set(_engine_headers
@@ -16,7 +18,7 @@ set(_engine_headers
     worker.h
     cheats.h
     crash.h
-    plugin.h
+    features.h
     clock.h
     input.h
     keybindings.h
@@ -25,6 +27,7 @@ set(_engine_headers
     run.h
     save_cli.h
     saves.h
+    settings_table.h
 )
 
 if(BOF3_HAS_SDL)

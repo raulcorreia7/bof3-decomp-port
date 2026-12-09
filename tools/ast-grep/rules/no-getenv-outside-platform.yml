@@ -1,0 +1,22 @@
+id: no-getenv-outside-platform
+language: cpp
+severity: error
+message: Use core::GetEnv from platform/platform.h instead of std::getenv / getenv outside src/platform/.
+files:
+  - "src/core/**"
+  - "src/psx/**"
+  - "src/machine/**"
+  - "src/frontend/**"
+  - "src/engine/**"
+  - "src/game/**"
+ignores:
+  - "src/psx/psyq/**"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - kind: identifier
+        regex: '^getenv$'
+      - kind: qualified_identifier
+        regex: '^std::getenv$'

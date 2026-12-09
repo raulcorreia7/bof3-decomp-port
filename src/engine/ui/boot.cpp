@@ -9,6 +9,7 @@
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_events.h>
@@ -354,7 +355,7 @@ bool FitsSerial(std::string_view text, std::size_t at)
 
 bool WindowlessVideoDriver()
 {
-    const char* driver = std::getenv("SDL_VIDEO_DRIVER");
+    const char* driver = core::GetEnv("SDL_VIDEO_DRIVER");
     return driver != nullptr &&
            (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
 }

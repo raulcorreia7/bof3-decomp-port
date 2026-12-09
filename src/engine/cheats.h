@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/plugin.h"
+#include "engine/features.h"
 
 #include <cstdint>
 #include <string_view>
@@ -53,12 +53,25 @@ struct GameCheats
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
 
-class CCheats final : public IPlugin
+class CCheats final : public IFeature
 {
 public:
     explicit CCheats(const GameCheats* hooks = nullptr) noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override
+    {
+        m_enabled = false;
+        m_restore_party_pending = false;
+        m_max_zenny_pending = false;
+    }
 
     void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
 
@@ -70,11 +83,16 @@ public:
 
     void RequestMaxZenny() noexcept { m_max_zenny_pending = true; }
 
-    void BeforeFrame() override;
+    void BeforeFrame();
+
+    void OnVBlank(const FeatureVBlankContext& ctx) override;
+
+    void OnSettings(const engine::Settings& settings) override;
 
 private:
     const GameCheats* m_hooks = nullptr;
     CheatSettings m_settings{};
+    bool m_enabled = false;
     bool m_restore_party_pending = false;
     bool m_max_zenny_pending = false;
 };

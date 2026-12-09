@@ -19,6 +19,36 @@ inline constexpr int kVsyncOff = 1;
 inline constexpr int kVsyncOn = 2;
 inline constexpr int kVsyncLimitless = 3;
 
+enum class AspectMode : int
+{
+    FourThree = 0,
+    Integer = 1,
+    Stretch = 2,
+    Crop16x9 = 3,
+};
+
+struct PresentRect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+
+    [[nodiscard]] constexpr bool operator==(const PresentRect&) const noexcept = default;
+};
+
+struct PresentLayout
+{
+    PresentRect src{};
+    PresentRect dst{};
+
+    [[nodiscard]] constexpr bool operator==(const PresentLayout&) const noexcept = default;
+};
+
+[[nodiscard]] PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h,
+                                                 PresentRect full_src, int disp_w, int disp_h,
+                                                 float display_aspect) noexcept;
+
 struct DisplayViewport
 {
     int x = 0;

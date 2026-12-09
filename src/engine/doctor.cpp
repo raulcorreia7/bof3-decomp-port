@@ -121,18 +121,6 @@ void PrintDiscStatus(const Options& options, const Settings& settings,
                 ok ? "OK" : "MISMATCH", serial ? serial->c_str() : "unknown");
 }
 
-std::filesystem::path ResolveConfigPath(const Options& options,
-                                        const std::filesystem::path& settings_dir,
-                                        std::string_view config_name)
-{
-    if (!options.config.empty())
-    {
-        return options.config;
-    }
-    return settings_dir.empty() ? std::filesystem::path{}
-                                : settings_dir / std::format("{}.toml", config_name);
-}
-
 std::filesystem::path ResolveDoctorCrashDir(const Options& options,
                                             const std::filesystem::path& settings_dir)
 {

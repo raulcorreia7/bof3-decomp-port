@@ -259,7 +259,7 @@ struct GpuContext
     bool debug_show_vram = false;
     bool present_linear = false;
     int present_shader = 0;
-    bool aspect_fill = false;
+    AspectMode present_aspect_mode = AspectMode::FourThree;
     bool dither_force_on = false;
     bool color_24bit = false;
     int tex_3d_filter = 0;

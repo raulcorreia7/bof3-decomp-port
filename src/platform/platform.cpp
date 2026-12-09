@@ -1408,4 +1408,9 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
     view = {};
 }
 
+const char* GetEnv(const char* name) noexcept
+{
+    return name != nullptr ? std::getenv(name) : nullptr;
+}
+
 }

@@ -3,14 +3,6 @@
 
 #include <stdint.h>
 
-#ifndef OT_TYPE
-typedef uint64_t OT_TYPE;
-#define OT_TYPE OT_TYPE
-#endif
-#ifndef O_TAG
-typedef uint64_t O_TAG;
-#define O_TAG O_TAG
-#endif
 void* bof3_host_ptr(uint32_t address);
 uint32_t bof3_guest_addr(const void* host);
 void bof3_unbound_call(uint32_t address, const char* name);
@@ -26,10 +18,6 @@ int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
 
 #include <psx/mem.h>
-#include <sys/actor.h>
-
-#undef ACTOR_SIZE
-#define ACTOR_SIZE sizeof(Actor)
 
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))

@@ -95,6 +95,10 @@ add_subdirectory(src/game)
 include(src/frontend/app.cmake)
 add_subdirectory(src/chocolate)
 
+foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
+    bof3_enable_hot_opt(${_hot_target})
+endforeach()
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

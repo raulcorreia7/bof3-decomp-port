@@ -5,6 +5,7 @@
 #include "core/strings.h"
 #include "engine/cheats.h"
 #include "engine/game.h"
+#include "engine/keybindings.h"
 
 #include <algorithm>
 #include <array>

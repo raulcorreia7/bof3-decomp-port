@@ -553,21 +553,28 @@ Settings VanillaSettings()
     return settings;
 }
 
+std::filesystem::path WritableSettingsFile(const Options& options, const Game& game,
+                                           const std::filesystem::path& settings_path,
+                                           const std::filesystem::path& preferred_dir)
+{
+    if (options.vanilla)
+    {
+        return {};
+    }
+    std::error_code ec;
+    return std::filesystem::exists(settings_path, ec) ? settings_path
+                                                      : SettingsIn(options, game, preferred_dir);
+}
+
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
-    std::error_code ec;
     const Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
     const std::filesystem::path settings_path = SettingsIn(app.options, game, settings_dir);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
     ConfigureLogging(app, settings_dir);
-    const std::filesystem::path preferred_dir = exe_dir.empty() ? settings_dir : exe_dir;
-    if (!app.options.vanilla)
-    {
-        app.settings_file = std::filesystem::exists(settings_path, ec)
-                                ? settings_path
-                                : SettingsIn(app.options, game, preferred_dir);
-    }
+    app.settings_file = WritableSettingsFile(app.options, game, settings_path,
+                                             exe_dir.empty() ? settings_dir : exe_dir);
 
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);

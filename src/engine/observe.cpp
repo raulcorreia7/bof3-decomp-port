@@ -9,6 +9,8 @@
 #include "engine/crash_reporter.h"
 #include "engine/digest_log.h"
 #include "engine/images.h"
+#include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
 #include "platform/platform.h"
@@ -27,6 +29,7 @@
 #include <format>
 #include <fstream>
 #include <ios>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,6 +105,25 @@ double Percentile(std::vector<double> samples, double p)
     const auto at = static_cast<std::size_t>(p * static_cast<double>(samples.size() - 1));
     std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(at));
     return samples[at];
+}
+
+toml::table PercentileTable(const std::vector<double>& samples)
+{
+    return toml::table{{"p50", Percentile(samples, kP50)}, {"p99", Percentile(samples, kP99)}};
+}
+
+toml::table FrametimeTable(const std::vector<double>& wall_ms_per_frame,
+                           const std::vector<double>& sim_ms_per_vblank,
+                           const std::map<unsigned, std::int64_t>& vblanks_per_tick)
+{
+    toml::table histogram;
+    for (const auto& [vblanks, ticks] : vblanks_per_tick)
+    {
+        histogram.insert(std::to_string(vblanks), ticks);
+    }
+    return toml::table{{"wall_ms_per_presented_frame", PercentileTable(wall_ms_per_frame)},
+                       {"sim_ms_per_vblank", PercentileTable(sim_ms_per_vblank)},
+                       {"vblanks_per_tick", std::move(histogram)}};
 }
 
 std::string FormatActiveImages(const OverlayRegistry& registry)
@@ -337,24 +359,7 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                          {"name", s.name},
                                          {"calls", static_cast<std::int64_t>(s.calls)}};
                                  })},
-        {"frametime",
-         toml::table{
-             {"wall_ms_per_presented_frame",
-              toml::table{{"p50", Percentile(m_wall_ms_per_frame, kP50)},
-                          {"p99", Percentile(m_wall_ms_per_frame, kP99)}}},
-             {"sim_ms_per_vblank", toml::table{{"p50", Percentile(m_sim_ms_per_vblank, kP50)},
-                                               {"p99", Percentile(m_sim_ms_per_vblank, kP99)}}},
-             {"vblanks_per_tick",
-              [this]
-              {
-                  toml::table out;
-                  for (const auto& [vblanks, ticks] : m_vblanks_per_tick)
-                  {
-                      out.insert(std::to_string(vblanks), ticks);
-                  }
-                  return out;
-              }()},
-         }},
+        {"frametime", FrametimeTable(m_wall_ms_per_frame, m_sim_ms_per_vblank, m_vblanks_per_tick)},
         {"stack",
          MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
         {"log_tail", MapToTomlArray(LogTail(), id)},

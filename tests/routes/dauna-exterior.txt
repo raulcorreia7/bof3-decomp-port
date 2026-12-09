@@ -1,0 +1,13 @@
+# Dauna Mine exit into the exterior bridge and mid-landing stairs (emi/world00/area002/09).
+require fast-cd-load
+include dauna-exit
+
+step "Dauna exterior deck"
+wait image emi/world00/area002/09
+press cross every 40 for 1400
+hold down left for 140
+hold up left for 220
+hold up right for 120
+shot dauna_exterior
+expect image emi/world00/area002/09 loaded
+expect no crash

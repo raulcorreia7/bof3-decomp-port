@@ -1035,9 +1035,10 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
         if (!bytes || machine.Restore(*bytes) != psx::SnapshotError::Ok)
         {
-            core::Log::Error("snapshot", "failed to restore snapshot \"{}\"",
+            core::Log::Error("snapshot", R"(failed to restore snapshot "{}")",
                              app.options.load_snapshot.string());
             Shutdown(1, "failed to restore snapshot");
+            std::_Exit(1);
         }
         else
         {
@@ -1049,9 +1050,10 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         app.sim_setup_pending = false;
         if (app.game->sim_setup == nullptr || !app.game->sim_setup->Apply())
         {
-            core::Log::Error("sim", "failed to apply simulation setup \"{}\"",
+            core::Log::Error("sim", R"(failed to apply simulation setup "{}")",
                              app.options.sim_setup.string());
             Shutdown(1, "failed to apply simulation setup");
+            std::_Exit(1);
         }
     }
 }

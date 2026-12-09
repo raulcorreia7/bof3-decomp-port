@@ -651,7 +651,14 @@ def _wav_rms(path: Path) -> float:
     return math.sqrt(sum(v * v for v in samples) / count)
 
 
-def _turbo_mismatch(base_dir: Path, turbo_dir: Path) -> str | None:
+def _vblanks_per_tick(run_dir: Path) -> dict[str, int]:
+    report = json.loads((run_dir / "obs" / "report.json").read_text(encoding="utf-8"))
+    return report["frametime"]["vblanks_per_tick"]
+
+
+def _turbo_mismatch(base_dir: Path, turbo_dir: Path, speed: int) -> str | None:
+    if set(_vblanks_per_tick(turbo_dir)) != {str(speed)}:
+        return f"VBlanks per tick {_vblanks_per_tick(turbo_dir)}, expected only {speed}"
     base = _read_digest_rows(base_dir / "digest.log")
     turbo = _read_digest_rows(turbo_dir / "digest.log")
     if len(base) != len(turbo):
@@ -707,7 +714,7 @@ def _run_turbo_equivalence_case(
                 error = "baseline audio is silent"
                 break
             continue
-        error = _turbo_mismatch(case_dir / "turbo-1", run_dir)
+        error = _turbo_mismatch(case_dir / "turbo-1", run_dir, speed)
         if error is not None:
             error = f"turbo {speed}: {error}"
             break

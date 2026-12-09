@@ -51,9 +51,11 @@ extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char
 
 namespace engine::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (ok)
     {
@@ -62,6 +64,7 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
     ++g_failures;
 }
+} // namespace
 
 void TestPsxExe();
 void TestProgramImages();
@@ -1117,17 +1120,17 @@ void TestOptions()
     CheckCheatsPlugin();
 }
 
-}
-
-int main()
+int RunEngineTest()
 {
-    engine::test::TestProgramImages();
-    engine::test::TestOptions();
+    TestProgramImages();
+    TestOptions();
 
-    if (engine::test::g_failures != 0)
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("core tests: all passed\n");
     return 0;
 }
+
+} // namespace engine::test

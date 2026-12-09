@@ -185,17 +185,18 @@ void TestIndependentEventKernelsAndConsole()
 }
 
 } // namespace
-} // namespace psx::test
 
-int main()
+int RunConsoleTest()
 {
-    psx::test::TestIndependentCdDrives();
-    psx::test::TestIndependentMemoryCards();
-    psx::test::TestIndependentEventKernelsAndConsole();
-    if (psx::test::g_failures != 0)
+    TestIndependentCdDrives();
+    TestIndependentMemoryCards();
+    TestIndependentEventKernelsAndConsole();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("console tests: all passed\n");
     return 0;
 }
+
+} // namespace psx::test

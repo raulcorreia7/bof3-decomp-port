@@ -173,13 +173,14 @@ void TestCoalescedAndPacedHotplug()
 }
 
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunInputHotplugTest()
 {
-    engine::test::TestFakeInputSeam();
-    engine::test::TestHotplugKeepsFramesWithinBudget();
-    engine::test::TestCoalescedAndPacedHotplug();
+    TestFakeInputSeam();
+    TestHotplugKeepsFramesWithinBudget();
+    TestCoalescedAndPacedHotplug();
     SDL_Quit();
-    return engine::test::s_failures == 0 ? 0 : 1;
+    return s_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

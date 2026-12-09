@@ -368,16 +368,17 @@ void TestForcedFaultSymbolized()
 #endif
 
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunFlightRecorderTest()
 {
-    engine::test::TestInputRoundTrip();
-    engine::test::TestDumpBundleAndIdempotency();
-    engine::test::TestHangWatchdog();
+    TestInputRoundTrip();
+    TestDumpBundleAndIdempotency();
+    TestHangWatchdog();
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-    engine::test::TestSignalCrashDump();
-    engine::test::TestForcedFaultSymbolized();
+    TestSignalCrashDump();
+    TestForcedFaultSymbolized();
 #endif
-    return engine::test::s_failures == 0 ? 0 : 1;
+    return s_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

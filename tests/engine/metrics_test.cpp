@@ -125,17 +125,18 @@ void TestOverlayNameAndFormatStack()
 }
 
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunMetricsTest()
 {
-    engine::test::TestEmptyAndConstantFrames();
-    engine::test::TestPercentilesOnePctLowAndRingWrap();
-    engine::test::TestOverlayNameAndFormatStack();
-    if (engine::test::g_failures != 0)
+    TestEmptyAndConstantFrames();
+    TestPercentilesOnePctLowAndRingWrap();
+    TestOverlayNameAndFormatStack();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("metrics tests: all passed\n");
     return 0;
 }
+
+} // namespace engine::test

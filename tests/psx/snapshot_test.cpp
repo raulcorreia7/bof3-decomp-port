@@ -173,14 +173,14 @@ void TestLz4DeltaCodec()
     CHECK(!codec.Decode(base, bad_hdr, decoded));
 }
 }
-}
 
-int main()
+int RunSnapshotTest()
 {
-    psx::test::TestChunksAndCorruption();
-    psx::test::TestXorRle();
-    psx::test::TestLz4DeltaCodec();
-    psx::test::RunRewind(std::size_t{1024} * 1024U, 14U, false);
-    psx::test::RunRewind(10000U, 30U, true);
-    return psx::test::g_failures == 0 ? 0 : 1;
+    TestChunksAndCorruption();
+    TestXorRle();
+    TestLz4DeltaCodec();
+    RunRewind(std::size_t{1024} * 1024U, 14U, false);
+    RunRewind(10000U, 30U, true);
+    return g_failures == 0 ? 0 : 1;
+}
 }

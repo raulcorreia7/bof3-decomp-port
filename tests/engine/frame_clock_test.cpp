@@ -143,12 +143,12 @@ void TestTurboVBlankRateAtDisplayRates()
 }
 } // namespace
 
-} // namespace engine::test
-
-int main()
+int RunFrameClockTest()
 {
-    engine::test::TestCadenceAndZeroDrift();
-    engine::test::TestSpeedPauseClampAndReset();
-    engine::test::TestTurboVBlankRateAtDisplayRates();
-    return engine::test::g_failures == 0 ? 0 : 1;
+    TestCadenceAndZeroDrift();
+    TestSpeedPauseClampAndReset();
+    TestTurboVBlankRateAtDisplayRates();
+    return g_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

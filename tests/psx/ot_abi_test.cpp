@@ -171,19 +171,20 @@ void TestGteLp64Abi()
     CHECK(mat.m[2][0] == 4096);
 }
 
-}
-}
+} // namespace
 
-int main()
+int RunOtAbiTest()
 {
-    psx::test::TestDrawOTagChain();
-    psx::test::TestPortableMacros();
-    psx::test::TestArenaOrderingTableUsesGuestAddresses();
-    psx::test::TestGteLp64Abi();
-    if (psx::test::g_failures != 0)
+    TestDrawOTagChain();
+    TestPortableMacros();
+    TestArenaOrderingTableUsesGuestAddresses();
+    TestGteLp64Abi();
+    if (g_failures != 0)
     {
-        std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", psx::test::g_failures);
+        std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", g_failures);
         return 1;
     }
     return 0;
 }
+
+} // namespace psx::test

@@ -772,6 +772,7 @@ def run_case(
 ) -> CaseResult:
     case_dir = out_root / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
+    image = disc
     if "tree" in case.needs and os.environ.get("BOF3_TREE", "").strip():
         disc = Path(os.environ["BOF3_TREE"])
     reason = missing_need(case, disc, snapshot_override)
@@ -791,6 +792,7 @@ def run_case(
             binary,
             disc,
             case_dir,
+            image=image,
             watch=watch,
             snapshot_override=snapshot_override,
             timeout_sec=timeout_sec,
@@ -842,7 +844,7 @@ ROUTE_FAILURE = re.compile(r'route failed at line (\d+) \(step "(.*)"\): (.*)')
 
 
 def route_problems(
-    case: SimCase, case_dir: Path, log: str, report: dict[str, Any], disc: Path
+    case: SimCase, case_dir: Path, log: str, report: dict[str, Any], image: Path
 ) -> list[str]:
     route = load_route(case.route)
     if route is None:
@@ -859,7 +861,7 @@ def route_problems(
         if check.kind == "expect" and check.args[0] == "image" and check.args[1] not in loaded:
             seen = f"the last image loaded was {loaded[-1]}" if loaded else "no image loaded"
             problems.append(f"{where}: expected image {check.args[1]} loaded; saw {seen}")
-        elif check.kind == "compare" and (message := check_compare(check, disc, case_dir)):
+        elif check.kind == "compare" and (message := check_compare(check, image, case_dir)):
             problems.append(f"{where}: {message}")
     return problems
 
@@ -870,6 +872,7 @@ def _run_standard_case(
     disc: Path,
     case_dir: Path,
     *,
+    image: Path,
     watch: bool,
     snapshot_override: Path | None,
     timeout_sec: int,
@@ -967,7 +970,7 @@ def _run_standard_case(
         errors.append("expect no crash: a sanitizer report was printed")
     if crash_bundle:
         errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
-    errors.extend(route_problems(case, case_dir, combined, report, disc))
+    errors.extend(route_problems(case, case_dir, combined, report, image))
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     if audio_metrics is not None and not audio_metrics.passed:
         errors.append(f"digest audio: {audio_metrics.error}")

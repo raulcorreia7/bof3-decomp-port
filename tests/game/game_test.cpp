@@ -102,6 +102,38 @@ std::vector<std::uint8_t> MakeSyntheticFirstEmi()
     return buf;
 }
 
+void CheckRealDiscSkin(const char* disc_env)
+{
+    auto disc = psx::OpenCueImage(disc_env);
+    CHECK(disc != nullptr);
+    if (disc == nullptr)
+    {
+        return;
+    }
+    machine::BakedUiSkin real_skin;
+    CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
+    CHECK(real_skin.Valid());
+    CHECK(real_skin.window_frame.Valid());
+    CHECK(real_skin.scrollbar_thumb.Valid());
+    CHECK(real_skin.cursor_alt.Valid());
+    CHECK(real_skin.icons8[0].Valid());
+    CHECK(real_skin.icons16[0].Valid());
+    CHECK(real_skin.font_symbols[0].Valid());
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - machine::kSkinAsciiStart].ink_w >
+          0U);
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - machine::kSkinAsciiStart].ink_w >
+          0U);
+    CHECK(real_skin.SfxBytes() > 0U);
+    for (const machine::SkinSfxClip& clip : real_skin.sfx)
+    {
+        CHECK(clip.Valid());
+    }
+    const std::size_t border_px = ((3U * static_cast<std::size_t>(real_skin.width)) + 6U) * 4U;
+    CHECK(real_skin.rgba[border_px + 3U] == 255U);
+    const std::size_t center_px = ((12U * static_cast<std::size_t>(real_skin.width)) + 14U) * 4U;
+    CHECK(real_skin.rgba[center_px + 3U] == 0U);
+}
+
 void TestEmiSkinBaker()
 {
     const std::vector<std::uint8_t> emi = MakeSyntheticFirstEmi();
@@ -125,20 +157,7 @@ void TestEmiSkinBaker()
     }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
     {
-        auto disc = psx::OpenCueImage(disc_env);
-        CHECK(disc != nullptr);
-        if (disc != nullptr)
-        {
-            machine::BakedUiSkin real_skin;
-            CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
-            CHECK(real_skin.Valid());
-            const std::size_t border_px =
-                ((3U * static_cast<std::size_t>(real_skin.width)) + 6U) * 4U;
-            CHECK(real_skin.rgba[border_px + 3U] == 255U);
-            const std::size_t center_px =
-                ((12U * static_cast<std::size_t>(real_skin.width)) + 14U) * 4U;
-            CHECK(real_skin.rgba[center_px + 3U] == 0U);
-        }
+        CheckRealDiscSkin(disc_env);
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -9,6 +10,8 @@ namespace psx
 {
 
 inline constexpr std::uint32_t kAudioSampleRate = 44100U;
+inline constexpr std::size_t kAdpcmBlockBytes = 16U;
+inline constexpr std::size_t kAdpcmBlockSamples = 28U;
 
 struct AudioStats
 {
@@ -45,5 +48,7 @@ void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture
 [[nodiscard]] bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept;
 [[nodiscard]] bool RestoreSndSnapshot(std::span<const std::uint8_t> in);
 void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user = nullptr);
+void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                      std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept;
 
-} // namespace psx
+}

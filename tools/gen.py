@@ -273,6 +273,7 @@ IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 PROTO_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 FUNC_ADDR_RE = re.compile(r"^func_([0-9A-Fa-f]{8})$")
 DATA_ADDR_RE = re.compile(r"^D_([0-9A-Fa-f]{8})$")
+GAP_ADDR_RE = re.compile(r"^(?:D_|s_gap_)([0-9A-Fa-f]{8})$")
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 STATIC_FN_RE = re.compile(
     r"(?m)^(?:MATCH\s+|NON_MATCHING\s+)?static\s+[^;={}()]+?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*[\{;]"
@@ -604,19 +605,18 @@ def build_defined_spans(
                     row_map[sym] = (ga, gsz)
     for sym in all_defined:
         if sym not in row_map:
-            m = DATA_ADDR_RE.match(sym)
+            m = GAP_ADDR_RE.match(sym)
             if m:
                 row_map[sym] = (int(m.group(1), 16), 0)
     data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
     defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
     spans: list[DataSpan] = []
     for idx, (addr, sym, sz) in enumerate(defined_rows):
-        nxt = (
-            defined_rows[idx + 1][0]
-            if idx + 1 < len(defined_rows)
-            else _subseg_end(sub_ends, addr, addr + 0x400)
-        )
-        end = min(nxt, _subseg_end(sub_ends, addr, nxt)) if sz == 0 else addr + sz
+        seg_end = _subseg_end(sub_ends, addr, 0)
+        if sz == 0 and seg_end == 0:
+            continue
+        nxt = defined_rows[idx + 1][0] if idx + 1 < len(defined_rows) else seg_end
+        end = min(nxt, seg_end) if sz == 0 else addr + sz
         if end > addr:
             spans.append(DataSpan(start=addr, end=end, parent=sym))
     return data_rows, spans

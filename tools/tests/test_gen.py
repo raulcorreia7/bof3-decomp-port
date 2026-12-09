@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ TOOLS_DIR = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("bof3_gen", TOOLS_DIR / "gen.py")
 assert SPEC and SPEC.loader
 gen = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = gen
 SPEC.loader.exec_module(gen)
 
 

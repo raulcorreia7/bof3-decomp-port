@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/platform.h"
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
+#include "platform/platform.h"
 
 #include <atomic>
 #include <cstdint>

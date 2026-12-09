@@ -1,7 +1,7 @@
 #include "psx/arena.h"
 #include "psx/console.h"
 
-#include "core/platform.h"
+#include "platform/platform.h"
 #if !CORE_PTR32
 #include "psx/address_space.h"
 #endif

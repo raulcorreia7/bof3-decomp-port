@@ -5,9 +5,9 @@
 
 #include "core/endian.h"
 #include "core/hash.h"
-#include "core/platform.h"
 #include "core/raii.h"
 #include "engine/images.h"
+#include "platform/platform.h"
 
 #include <cstddef>
 #include <cstdint>

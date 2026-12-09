@@ -1,12 +1,21 @@
-# bof3-decomp-port 4-layer architecture rules
-# Strictly downward DAG: game -> {engine, psx, psyq, core}, engine -> {psx, psyq, core}, psx -> {psyq, core}, core -> STL
+# bof3-decomp-port 5-layer architecture rules
+# Strictly downward DAG: game -> {engine, psx, psyq, core, platform}, engine -> {psx, psyq, core, platform}, psx -> {psyq, core, platform}, core -> {platform, STL}, platform -> OS/STL
 
+layer platform    = src/platform/
 layer core        = src/core/
 layer psyq        = src/psx/psyq/
 layer psx         = src/psx/
 layer engine      = src/engine/
 layer game        = src/game/
 layer third_party = third_party/
+
+# platform is the OS boundary: no dependencies on any other layer or third_party
+deny platform -> core
+deny platform -> psyq
+deny platform -> psx
+deny platform -> engine
+deny platform -> game
+deny platform -> third_party
 
 # core is the foundation: no upward dependencies on any other layer or third_party
 deny core -> psyq
@@ -16,6 +25,7 @@ deny core -> game
 deny core -> third_party
 
 # psyq is pure C ABI headers: no dependencies on any other layer
+deny psyq -> platform
 deny psyq -> core
 deny psyq -> psx
 deny psyq -> engine

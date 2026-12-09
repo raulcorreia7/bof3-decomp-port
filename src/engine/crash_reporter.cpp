@@ -1,8 +1,8 @@
 #include "engine/crash_reporter.h"
 
 #include "core/log.h"
-#include "core/platform.h"
 #include "engine/keybindings.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -155,7 +155,7 @@ void FormatBundleDirRaw(std::span<char> out, std::string_view root, std::string_
     w.PutUint(vsync);
 }
 
-} // namespace
+}
 
 CCrashReporter::~CCrashReporter()
 {
@@ -188,11 +188,9 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     m_images_bufs[0][0] = '\0';
     m_images_bufs[1][0] = '\0';
     m_bundle_dir[0] = '\0';
-    m_spans.clear();
-    m_spans.reserve(kInitialSpanCapacity);
-    m_published_spans.store(0U, std::memory_order_relaxed);
+    m_span_write_index.store(0U, std::memory_order_relaxed);
     m_has_open_span = false;
-    m_open_span_valid.store(false, std::memory_order_relaxed);
+    m_open_span_slot.store(-1, std::memory_order_relaxed);
 
     if (!config.crash_root.empty())
     {
@@ -248,6 +246,21 @@ void CCrashReporter::Stop()
     }
 }
 
+void CCrashReporter::PushSpan(const RoutePress& span) noexcept
+{
+    const std::size_t write_idx = m_span_write_index.load(std::memory_order_relaxed);
+    m_spans[write_idx % kSpanRingCapacity] = span;
+    m_span_write_index.store(write_idx + 1U, std::memory_order_release);
+}
+
+void CCrashReporter::PublishOpenSpan(const RoutePress& span) noexcept
+{
+    const int cur = m_open_span_slot.load(std::memory_order_relaxed);
+    const int next = (cur == 0) ? 1 : 0;
+    m_open_span_bufs[static_cast<std::size_t>(next)] = span;
+    m_open_span_slot.store(next, std::memory_order_release);
+}
+
 void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
 {
     m_last_vsync.store(vsync + 1U, std::memory_order_release);
@@ -256,28 +269,25 @@ void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
     {
         if (m_has_open_span)
         {
-            m_spans.push_back(m_open_span);
-            m_published_spans.store(m_spans.size(), std::memory_order_release);
+            PushSpan(m_open_span);
             m_has_open_span = false;
-            m_open_span_valid.store(false, std::memory_order_release);
+            m_open_span_slot.store(-1, std::memory_order_release);
         }
         return;
     }
     if (m_has_open_span && m_open_span.mask == port1 && m_open_span.until == tick)
     {
         m_open_span.until = tick + 1;
-        m_open_span_published = m_open_span;
+        PublishOpenSpan(m_open_span);
         return;
     }
     if (m_has_open_span)
     {
-        m_spans.push_back(m_open_span);
-        m_published_spans.store(m_spans.size(), std::memory_order_release);
+        PushSpan(m_open_span);
     }
     m_open_span = RoutePress{.mask = port1, .from = tick, .until = tick + 1};
-    m_open_span_published = m_open_span;
     m_has_open_span = true;
-    m_open_span_valid.store(true, std::memory_order_release);
+    PublishOpenSpan(m_open_span);
 }
 
 void CCrashReporter::NoteFrame(std::int64_t frame) noexcept
@@ -316,27 +326,32 @@ void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) no
 std::string CCrashReporter::FormatInputScript() const
 {
     std::string out = "# clock: vsync\n";
-    const std::size_t count = m_published_spans.load(std::memory_order_acquire);
+    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
+    const std::size_t count = std::min(total, kSpanRingCapacity);
+    const std::size_t start = total - count;
     std::array<char, kSpanLineBufSize> buf{};
     for (std::size_t i = 0; i < count; ++i)
     {
+        const RoutePress& press = m_spans[(start + i) % kSpanRingCapacity];
         FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutHex16(m_spans[i].mask);
+        w.PutHex16(press.mask);
         w.Put("@");
-        w.PutInt(m_spans[i].from);
+        w.PutInt(press.from);
         w.Put("-");
-        w.PutInt(m_spans[i].until);
+        w.PutInt(press.until);
         w.Put("\n");
         out.append(w.View());
     }
-    if (m_open_span_valid.load(std::memory_order_acquire))
+    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
+    if (open_slot == 0 || open_slot == 1)
     {
+        const RoutePress& open = m_open_span_bufs[static_cast<std::size_t>(open_slot)];
         FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutHex16(m_open_span_published.mask);
+        w.PutHex16(open.mask);
         w.Put("@");
-        w.PutInt(m_open_span_published.from);
+        w.PutInt(open.from);
         w.Put("-");
-        w.PutInt(m_open_span_published.until);
+        w.PutInt(open.until);
         w.Put("\n");
         out.append(w.View());
     }
@@ -405,14 +420,17 @@ void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
         return;
     }
     core::WriteTextRaw(fd, "# clock: vsync\n");
-    const std::size_t count = m_published_spans.load(std::memory_order_acquire);
+    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
+    const std::size_t count = std::min(total, kSpanRingCapacity);
+    const std::size_t start = total - count;
     for (std::size_t i = 0; i < count; ++i)
     {
-        WritePressLineRaw(fd, m_spans[i]);
+        WritePressLineRaw(fd, m_spans[(start + i) % kSpanRingCapacity]);
     }
-    if (m_open_span_valid.load(std::memory_order_acquire))
+    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
+    if (open_slot == 0 || open_slot == 1)
     {
-        WritePressLineRaw(fd, m_open_span_published);
+        WritePressLineRaw(fd, m_open_span_bufs[static_cast<std::size_t>(open_slot)]);
     }
     core::CloseFileRaw(fd);
 }
@@ -569,8 +587,10 @@ std::string_view CCrashReporter::LastBundleDir() const noexcept
 
 std::size_t CCrashReporter::RecordedSpanCount() const noexcept
 {
-    return m_published_spans.load(std::memory_order_acquire) +
-           (m_open_span_valid.load(std::memory_order_acquire) ? 1U : 0U);
+    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
+    const std::size_t closed = std::min(total, kSpanRingCapacity);
+    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
+    return closed + ((open_slot == 0 || open_slot == 1) ? 1U : 0U);
 }
 
-} // namespace engine
+}

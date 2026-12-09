@@ -1,6 +1,6 @@
 #include "psx/arena.h"
 
-#include "core/platform.h"
+#include "platform/platform.h"
 
 #include <cstddef>
 #include <cstdint>

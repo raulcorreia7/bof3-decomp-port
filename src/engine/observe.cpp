@@ -5,13 +5,13 @@
 
 #include "audio_out.h"
 #include "core/log.h"
-#include "core/platform.h"
 #include "core/raii.h"
 #include "engine/crash_reporter.h"
 #include "engine/digest_log.h"
 #include "engine/images.h"
 #include "engine/options.h"
 #include "engine/overlay_registry.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>

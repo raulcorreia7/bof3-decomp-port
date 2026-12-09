@@ -1,8 +1,8 @@
 #include "core/log.h"
 
 #include "core/fs.h"
-#include "core/platform.h"
 #include "core/raii.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>

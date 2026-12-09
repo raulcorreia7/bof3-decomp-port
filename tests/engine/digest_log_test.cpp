@@ -2,10 +2,10 @@
 
 #include "core/endian.h"
 #include "core/hash.h"
-#include "core/platform.h"
 #include "engine/digest_log.h"
 #include "engine/images.h"
 #include "engine/options.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>

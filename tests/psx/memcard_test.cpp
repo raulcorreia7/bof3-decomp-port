@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/console.h"
 #include "psx/event_sink.h"
 #include "psx/memcard.h"
 #include "psx/psyq/_abi.h"
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <kernel.h>
+#include <optional>
 #include <romio.h>
 #include <span>
 #include <string_view>
@@ -42,6 +44,81 @@ namespace psx::test
 {
 namespace
 {
+
+class CMemoryCardStore final : public ICardStore
+{
+public:
+    CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override
+    {
+        if (port < 0 || port >= kMemCardPortCount)
+        {
+            return CardReadStatus::Error;
+        }
+        const auto& slot = m_cards[static_cast<std::size_t>(port)];
+        if (!slot)
+        {
+            return CardReadStatus::Missing;
+        }
+        out = *slot;
+        return CardReadStatus::Ok;
+    }
+
+    bool Write(int port, std::span<const std::uint8_t> data) override
+    {
+        if (port < 0 || port >= kMemCardPortCount)
+        {
+            return false;
+        }
+        const auto idx = static_cast<std::size_t>(port);
+        m_cards[idx] = std::vector<std::uint8_t>(data.begin(), data.end());
+        ++m_write_counts[idx];
+        return true;
+    }
+
+    void SetRaw(int port, std::vector<std::uint8_t> bytes)
+    {
+        m_cards[static_cast<std::size_t>(port)] = std::move(bytes);
+    }
+
+    const std::optional<std::vector<std::uint8_t>>& Raw(int port) const noexcept
+    {
+        return m_cards[static_cast<std::size_t>(port)];
+    }
+
+    int WriteCount(int port) const noexcept
+    {
+        return m_write_counts[static_cast<std::size_t>(port)];
+    }
+
+private:
+    std::array<std::optional<std::vector<std::uint8_t>>, kMemCardPortCount> m_cards{};
+    std::array<int, kMemCardPortCount> m_write_counts{};
+};
+
+std::span<const std::uint8_t> MemCardData(int port)
+{
+    return ActiveConsole()->memcards.Data(port);
+}
+
+void ResetMemCards()
+{
+    ActiveConsole()->memcards.Reset();
+}
+
+void SetMemCardEventSink(IEventSink* sink)
+{
+    ActiveConsole()->memcards.SetEventSink(sink);
+}
+
+std::uint64_t MemCardPacedVBlanks() noexcept
+{
+    return ActiveConsole()->memcards.PacedVBlanks();
+}
+
+void ResetMemCardPacedVBlanks() noexcept
+{
+    ActiveConsole()->memcards.ResetPacedVBlanks();
+}
 
 int g_failures = 0;
 

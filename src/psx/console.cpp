@@ -34,7 +34,6 @@ constexpr std::uint64_t kNtscVBlankUsDen = 60U;
 constexpr std::uint32_t kScaleBase = 15625U;
 constexpr std::uint32_t kScaleShift = 64U;
 constexpr std::uint32_t kQ15Mul = 512U;
-constexpr unsigned kQ15Shift = 15U;
 constexpr std::uint32_t kDefaultTarget = 0x10000U;
 
 constexpr int kIrqVBlank = 0;

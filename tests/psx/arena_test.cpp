@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -135,6 +136,36 @@ void TestExternalScratchpadBinding()
           ext_sp.data() + kArenaScratchpadBytes);
     CHECK(def.ExternalScratchpad().data() == ext_sp.data());
     CHECK(def.ExternalScratchpad().size() == kArenaScratchpadBytes + kArenaAlign);
+
+    std::array<std::uint8_t, 128> res_a{};
+    std::array<std::uint8_t, 128> res_b{};
+    ClearResidentRegions();
+    RegisterResidentRegion(res_a.data(), res_a.size());
+    const auto area_ptr_a = reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U));
+    const auto self_ptr_a = reinterpret_cast<std::uintptr_t>(res_a.data() + 0x20U);
+    std::memcpy(ext_sp.data() + 0x10U, &area_ptr_a, sizeof(area_ptr_a));
+    std::memcpy(ext_sp.data() + 0x44U + kDelta1, &self_ptr_a, sizeof(self_ptr_a));
+    ext_sp[0x3FFU + kDelta2] = 0xE7U;
+
+    std::vector<std::uint8_t> snap;
+    CHECK(def.CaptureSnapshot(snap));
+
+    alignas(16) std::array<std::uint8_t, kArenaTotalBytes> ext_slab_b{};
+    alignas(16) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> ext_sp_b{};
+    BindDefaultArenas(ext_slab_b.data(), ext_sp_b.data());
+    ClearResidentRegions();
+    RegisterResidentRegion(res_b.data(), res_b.size());
+    CHECK(def.RestoreSnapshot(snap));
+
+    std::uintptr_t restored_area = 0U;
+    std::uintptr_t restored_self = 0U;
+    std::memcpy(&restored_area, ext_sp_b.data() + 0x10U, sizeof(restored_area));
+    std::memcpy(&restored_self, ext_sp_b.data() + 0x44U + kDelta1, sizeof(restored_self));
+    CHECK(restored_area == reinterpret_cast<std::uintptr_t>(def.Resolve(0x80104100U)));
+    CHECK(restored_self == reinterpret_cast<std::uintptr_t>(res_b.data() + 0x20U));
+    CHECK(ext_sp_b[0x3FFU + kDelta2] == 0xE7U);
+
+    ClearResidentRegions();
     BindDefaultArenas(nullptr, nullptr);
     CHECK(def.ExternalScratchpad().empty());
     SetActiveArenas(prev_active);

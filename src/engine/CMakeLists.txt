@@ -3,12 +3,15 @@ set(_engine_sources
     worker.cpp
     cheats.cpp
     crash.cpp
+    crash_symbolize.cpp
     features.cpp
+    input_script.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_io.cpp
     settings_table.cpp
 )
 

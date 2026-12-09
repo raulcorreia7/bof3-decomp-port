@@ -89,6 +89,10 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_ring.fill(0);
     m_hist = {};
     m_hist_primed = false;
+    m_decim_factor = 0U;
+    m_decim_count = 0U;
+    m_decim_sum_l = 0;
+    m_decim_sum_r = 0;
     m_frac = 0.0;
     m_ema_avail = static_cast<double>(target);
     m_pi_integral = 0.0;
@@ -157,34 +161,47 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
 {
     if (factor <= 1U)
     {
+        m_decim_factor = 0U;
+        m_decim_count = 0U;
         return Push(src, frames);
     }
     if (FillFrames() >= m_target_fill.load(std::memory_order_relaxed) + kFastForwardCapHeadroom)
     {
         return 0U;
     }
+    if (factor != m_decim_factor)
+    {
+        m_decim_factor = factor;
+        m_decim_count = 0U;
+        m_decim_sum_l = 0;
+        m_decim_sum_r = 0;
+    }
     std::array<std::int16_t, kDecimateBatchFrames * kChannels> tmp{};
     std::uint32_t pushed = 0U;
-    std::uint32_t in_idx = 0U;
-    while (in_idx + factor <= frames)
+    std::size_t batch = 0U;
+    for (std::uint32_t i = 0U; i < frames; ++i)
     {
-        std::size_t batch = 0U;
-        while (batch < kDecimateBatchFrames && in_idx + factor <= frames)
+        const std::size_t pos = static_cast<std::size_t>(i) * kChannels;
+        m_decim_sum_l += src[pos];
+        m_decim_sum_r += src[pos + 1U];
+        if (++m_decim_count < factor)
         {
-            std::int32_t sum_l = 0;
-            std::int32_t sum_r = 0;
-            for (unsigned k = 0U; k < factor; ++k)
-            {
-                const std::size_t pos = static_cast<std::size_t>(in_idx + k) * kChannels;
-                sum_l += src[pos];
-                sum_r += src[pos + 1U];
-            }
-            tmp[batch * kChannels] = static_cast<std::int16_t>(sum_l / static_cast<int>(factor));
-            tmp[(batch * kChannels) + 1U] =
-                static_cast<std::int16_t>(sum_r / static_cast<int>(factor));
-            ++batch;
-            in_idx += factor;
+            continue;
         }
+        const auto div = static_cast<std::int32_t>(factor);
+        tmp[batch * kChannels] = static_cast<std::int16_t>(m_decim_sum_l / div);
+        tmp[(batch * kChannels) + 1U] = static_cast<std::int16_t>(m_decim_sum_r / div);
+        m_decim_count = 0U;
+        m_decim_sum_l = 0;
+        m_decim_sum_r = 0;
+        if (++batch == kDecimateBatchFrames)
+        {
+            pushed += Push(tmp.data(), static_cast<std::uint32_t>(batch));
+            batch = 0U;
+        }
+    }
+    if (batch > 0U)
+    {
         pushed += Push(tmp.data(), static_cast<std::uint32_t>(batch));
     }
     return pushed;

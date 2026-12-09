@@ -449,6 +449,52 @@ void TestAudioRingResamplerFastForward()
     }
 }
 
+void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
+{
+    constexpr std::uint32_t kVBlankFrames = 735U;
+    constexpr std::uint32_t kWarmupTicks = 240U;
+    constexpr std::uint32_t kMeasureTicks = 2400U;
+    AudioRingResampler r;
+    r.Configure(48000U, 512U);
+    std::array<std::int16_t, std::size_t{1024U} * 2U> push_buf{};
+    std::array<std::int16_t, std::size_t{1024U} * 2U> pull_buf{};
+    r.Push(push_buf.data(), 1024U);
+    double vblank_accum = 0.0;
+    double pull_accum = 0.0;
+    ResamplerStats base{};
+    for (std::uint32_t tick = 0U; tick < kWarmupTicks + kMeasureTicks; ++tick)
+    {
+        vblank_accum += (60.0 * static_cast<double>(speed)) / hz;
+        while (vblank_accum >= 1.0)
+        {
+            vblank_accum -= 1.0;
+            r.PushDecimated(push_buf.data(), kVBlankFrames, speed);
+        }
+        pull_accum += 48000.0 / hz;
+        const auto pull_n = static_cast<std::uint32_t>(pull_accum);
+        pull_accum -= static_cast<double>(pull_n);
+        r.Pull(pull_buf.data(), pull_n, false, 1.0F);
+        if (tick + 1U == kWarmupTicks)
+        {
+            base = r.Stats();
+        }
+    }
+    const ResamplerStats st = r.Stats();
+    CHECK(st.underruns == base.underruns);
+    CHECK(st.overflows == base.overflows);
+    CHECK(st.ring_fill_ms < 45.0F);
+}
+
+void TestAudioRingResamplerFastForwardAtDisplayRates()
+{
+    for (const double hz : {60.0, 120.0, 144.0})
+    {
+        for (const unsigned speed : {1U, 2U, 4U, 8U})
+        {
+            CheckFastForwardAtDisplayRate(hz, speed);
+        }
+    }
+}
 }
 }
 
@@ -463,6 +509,7 @@ int main()
     psx::test::TestXaPolyphaseSineSnr();
     psx::test::TestAudioRingResamplerSteadyState();
     psx::test::TestAudioRingResamplerFastForward();
+    psx::test::TestAudioRingResamplerFastForwardAtDisplayRates();
     if (psx::test::s_failures != 0)
     {
         return 1;

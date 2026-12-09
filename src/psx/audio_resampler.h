@@ -91,6 +91,10 @@ private:
 
     std::array<Frame, 4> m_hist{};
     bool m_hist_primed = false;
+    unsigned m_decim_factor = 0U;
+    unsigned m_decim_count = 0U;
+    std::int32_t m_decim_sum_l = 0;
+    std::int32_t m_decim_sum_r = 0;
     double m_frac = 0.0;
     double m_ema_avail = 1024.0;
     double m_pi_integral = 0.0;

@@ -115,9 +115,9 @@ private:
     static void StepVolumeSweep(VolumeSweep& sweep, std::uint16_t reg);
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
-    [[nodiscard]] std::uint32_t ReverbAddr(std::uint32_t base, std::int64_t offset_bytes) const;
-    [[nodiscard]] std::int16_t ReverbRead(std::uint32_t base, std::int64_t offset_bytes) const;
-    void ReverbWrite(std::uint32_t base, std::int64_t offset_bytes, std::int32_t value);
+    [[nodiscard]] std::uint32_t ReverbAddr(std::uint32_t base, std::int32_t offset_bytes) const;
+    [[nodiscard]] std::int16_t ReverbRead(std::uint32_t base, std::int32_t offset_bytes) const;
+    void ReverbWrite(std::uint32_t base, std::int32_t offset_bytes, std::int32_t value);
     [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input);
     [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre) const;
     [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame) const;

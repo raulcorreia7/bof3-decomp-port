@@ -238,6 +238,12 @@ consteval std::array<std::array<std::int16_t, kGaussTaps>, kGaussEntries> BuildG
 
 alignas(64) constexpr auto kGauss = BuildGaussTable();
 
+std::int32_t WrapReverbSlow(std::int32_t rel, std::int32_t span) noexcept
+{
+    rel %= span;
+    return (rel < 0) ? (rel + span) : rel;
+}
+
 std::int16_t Clamp16(std::int32_t value)
 {
     return static_cast<std::int16_t>(std::clamp<std::int32_t>(
@@ -886,57 +892,65 @@ std::uint32_t Spu::ReverbBase() const
     return std::min(raw, kLastPair) & ~1U;
 }
 
-std::uint32_t Spu::ReverbAddr(std::uint32_t base, std::int64_t offset_bytes) const
+std::uint32_t Spu::ReverbAddr(std::uint32_t base, std::int32_t offset_bytes) const
 {
-    const std::int64_t span =
-        static_cast<std::int64_t>(kSpuRamSize) - static_cast<std::int64_t>(base);
-    std::int64_t rel =
-        (static_cast<std::int64_t>(m_reverb.cursor) - static_cast<std::int64_t>(base)) +
+    const auto span = static_cast<std::int32_t>(kSpuRamSize - base);
+    std::int32_t rel =
+        (static_cast<std::int32_t>(m_reverb.cursor) - static_cast<std::int32_t>(base)) +
         offset_bytes;
     if (rel < 0)
     {
         rel += span;
-        if (rel < 0)
-        {
-            rel = (rel % span) + span;
-            if (rel == span)
-            {
-                rel = 0;
-            }
-        }
     }
     else if (rel >= span)
     {
         rel -= span;
-        if (rel >= span)
-        {
-            rel %= span;
-        }
+    }
+    if (static_cast<std::uint32_t>(rel) >= static_cast<std::uint32_t>(span)) [[unlikely]]
+    {
+        rel = WrapReverbSlow(rel, span);
     }
     return (base + static_cast<std::uint32_t>(rel)) & ~1U;
 }
 
-std::int16_t Spu::ReverbRead(std::uint32_t base, std::int64_t offset_bytes) const
+std::int16_t Spu::ReverbRead(std::uint32_t base, std::int32_t offset_bytes) const
 {
-    constexpr unsigned kByteShift = 8U;
     const std::uint32_t addr = ReverbAddr(base, offset_bytes);
-    const std::uint16_t lo = m_ram[addr];
-    const std::uint16_t hi = m_ram[(addr + 1U) & kRamMask];
-    return static_cast<std::int16_t>(lo | (hi << kByteShift));
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        std::int16_t val = 0;
+        std::memcpy(&val, &m_ram[addr], sizeof(val));
+        return val;
+    }
+    else
+    {
+        constexpr unsigned kByteShift = 8U;
+        const std::uint16_t lo = m_ram[addr];
+        const std::uint16_t hi = m_ram[addr + 1U];
+        return static_cast<std::int16_t>(lo | (hi << kByteShift));
+    }
 }
 
-void Spu::ReverbWrite(std::uint32_t base, std::int64_t offset_bytes, std::int32_t value)
+void Spu::ReverbWrite(std::uint32_t base, std::int32_t offset_bytes, std::int32_t value)
 {
     if ((m_regs[kRegSpuCnt] & kCntRevMasterEnable) == 0U)
     {
         return;
     }
-    constexpr std::uint16_t kByteMask = 0xFFU;
-    constexpr unsigned kByteShift = 8U;
     const std::uint32_t addr = ReverbAddr(base, offset_bytes);
-    const auto clamped = static_cast<std::uint16_t>(Clamp16(value));
-    m_ram[addr] = static_cast<std::uint8_t>(clamped & kByteMask);
-    m_ram[(addr + 1U) & kRamMask] = static_cast<std::uint8_t>((clamped >> kByteShift) & kByteMask);
+    const std::int16_t clamped = Clamp16(value);
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        std::memcpy(&m_ram[addr], &clamped, sizeof(clamped));
+    }
+    else
+    {
+        constexpr std::uint16_t kByteMask = 0xFFU;
+        constexpr unsigned kByteShift = 8U;
+        const auto u = static_cast<std::uint16_t>(clamped);
+        m_ram[addr] = static_cast<std::uint8_t>(u & kByteMask);
+        m_ram[addr + 1U] = static_cast<std::uint8_t>((u >> kByteShift) & kByteMask);
+    }
 }
 
 std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input)
@@ -944,7 +958,7 @@ std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input)
     const std::uint32_t base = ReverbBase();
     const auto reg = [&](std::size_t idx) { return m_regs[kRegRevBaseIdx + idx]; };
     const auto to_bytes = [](std::uint16_t v)
-    { return static_cast<std::int64_t>(v) << kAddrShift; };
+    { return static_cast<std::int32_t>(v) << kAddrShift; };
 
     const std::uint16_t m_same = reg(ch != 0 ? kRevMRSame : kRevMLSame);
     const std::uint16_t d_same = reg(ch != 0 ? kRevDRSame : kRevDLSame);
@@ -979,8 +993,8 @@ std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input)
     const auto all_pass = [&](std::int32_t val, std::uint16_t m_reg, std::uint16_t d_reg,
                               std::uint16_t v_apf) -> std::int32_t
     {
-        const std::int64_t delay_off =
-            (static_cast<std::int64_t>(m_reg) - static_cast<std::int64_t>(d_reg)) << kAddrShift;
+        const std::int32_t delay_off =
+            (static_cast<std::int32_t>(m_reg) - static_cast<std::int32_t>(d_reg)) << kAddrShift;
         const std::int32_t delayed = ReverbRead(base, delay_off);
         const std::int32_t next = val - Mul15(delayed, v_apf);
         ReverbWrite(base, to_bytes(m_reg), next);

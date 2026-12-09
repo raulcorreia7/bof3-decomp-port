@@ -1,0 +1,14 @@
+id: no-fstream-in-headers
+language: cpp
+severity: warning
+message: Avoid heavy <fstream>/<iostream> includes in headers; prefer core::UniqueFile / core::MappedFile or include in .cpp.
+files:
+  - "src/**/*.h"
+ignores:
+  - "src/psx/psyq/**"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    kind: system_lib_string
+    regex: '^<(fstream|iostream)>$'

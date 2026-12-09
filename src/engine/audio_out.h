@@ -1,8 +1,9 @@
 #pragma once
 
+#include "core/raii.h"
+
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 
 namespace engine
 {
@@ -25,7 +26,7 @@ private:
     [[nodiscard]] std::uint32_t DataBytes() const noexcept;
     void WriteHeader(std::uint32_t data_bytes);
 
-    std::ofstream m_file;
+    core::UniqueFile m_file;
     std::uint64_t m_frames_written = 0;
 };
 

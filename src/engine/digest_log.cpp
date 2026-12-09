@@ -8,7 +8,6 @@
 #include "core/fs.h"
 #include "core/hash.h"
 #include "core/log.h"
-#include "engine/images.h"
 
 #include <array>
 #include <cinttypes>
@@ -56,8 +55,7 @@ void DigestLogger::AccumulateAudio(const std::int16_t* samples, int frames) noex
         m_audio_hash, {reinterpret_cast<const std::uint8_t*>(samples), byte_count});
 }
 
-bool DigestLogger::Open(const std::filesystem::path& file,
-                        std::span<const StateRegion> resident_state)
+bool DigestLogger::Open(const std::filesystem::path& file)
 {
     Close();
     if (const auto parent = file.parent_path(); !parent.empty())
@@ -65,13 +63,12 @@ bool DigestLogger::Open(const std::filesystem::path& file,
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
     }
-    m_log.reset(core::OpenFile(file, "w"));
+    m_log = core::OpenFile(file, "w");
     if (!m_log)
     {
         core::Log::Error("digest", "cannot write the digest log \"{}\"", file.string());
         return false;
     }
-    m_resident_state = resident_state;
     std::fputs("vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n", m_log.get());
     m_vram_buf.resize(psx::kCanonicalVramBytes);
     m_audio_hash = core::kFnv1a64OffsetBasis;
@@ -90,8 +87,9 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
     const std::span<const std::uint8_t> ram(arenas->Resolve(psx::kArenaRangeBase),
                                             psx::kArenaTotalBytes);
     std::array<std::uint8_t, psx::kArenaScratchpadBytes> sp_buf{};
-    const std::span<const std::uint8_t> scratchpad =
-        CanonicalScratchpadView(*arenas, m_resident_state, sp_buf);
+    const std::span<const std::uint8_t> scratchpad = arenas->CanonicalizeScratchpad(sp_buf)
+                                                         ? std::span<const std::uint8_t>(sp_buf)
+                                                         : std::span<const std::uint8_t>{};
     const bool vram_ok = psx::ReadCanonicalVram16(m_vram_buf);
     const std::span<const std::uint8_t> vram =
         vram_ok ? std::span<const std::uint8_t>(m_vram_buf) : std::span<const std::uint8_t>{};
@@ -114,7 +112,6 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
 void DigestLogger::Close()
 {
     psx::SetAudioDigestTap(nullptr, nullptr);
-    m_resident_state = {};
     m_audio_hash = core::kFnv1a64OffsetBasis;
     m_vram_buf.clear();
     if (m_log)

@@ -1,3 +1,4 @@
+#include "psx/arena.h"
 #include "psx/console.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/psyq/libgte.h"
@@ -108,6 +109,45 @@ void TestPortableMacros()
     SetActiveConsole(prev);
 }
 
+void TestArenaOrderingTableUsesGuestAddresses()
+{
+    Console console;
+    Console* prev = SetActiveConsole(&console);
+
+    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaId::GfxPrim);
+    auto* ot = reinterpret_cast<OT_TYPE*>(prim_arena.data());
+    auto* quad = reinterpret_cast<POLY_FT4*>(prim_arena.data() + 0x100U);
+    auto* tile = reinterpret_cast<TILE*>(prim_arena.data() + 0x200U);
+
+    ClearOTagR(ot, 4);
+    CHECK(isendprim(&ot[0]));
+    CHECK(getaddr(&ot[1]) == 0x80020000ULL);
+    CHECK(getaddr(&ot[2]) == 0x80020008ULL);
+    CHECK(getaddr(&ot[3]) == 0x80020010ULL);
+
+    SetPolyFT4(quad);
+    setRGB0(quad, 0x11U, 0x22U, 0x33U);
+    SetTile(tile);
+    setRGB0(tile, 0xAAU, 0xBBU, 0xCCU);
+
+    AddPrim(&ot[1], quad);
+    AddPrim(&ot[2], tile);
+    CHECK(getaddr(&ot[1]) == 0x80020100ULL);
+    CHECK(getaddr(quad) == 0x80020000ULL);
+    CHECK(getaddr(&ot[2]) == 0x80020200ULL);
+    CHECK(getaddr(tile) == 0x80020008ULL);
+
+    s_gp0_words.clear();
+    SetGp0PacketObserver(&RecordGp0Packet);
+    DrawOTag(&ot[3]);
+    CHECK(s_gp0_words.size() == 12U);
+    CHECK((s_gp0_words[0] >> 24U) == 0x60U);
+    CHECK((s_gp0_words[3] >> 24U) == 0x2CU);
+    SetGp0PacketObserver(nullptr);
+
+    SetActiveConsole(prev);
+}
+
 void TestGteLp64Abi()
 {
     InitGeom();
@@ -131,18 +171,25 @@ void TestGteLp64Abi()
     CHECK(mat.m[2][0] == 4096);
 }
 
-}
-}
+} // namespace
 
-int main()
+int RunOtAbiTest()
 {
-    psx::test::TestDrawOTagChain();
-    psx::test::TestPortableMacros();
-    psx::test::TestGteLp64Abi();
-    if (psx::test::g_failures != 0)
+    TestDrawOTagChain();
+    TestPortableMacros();
+    TestArenaOrderingTableUsesGuestAddresses();
+    TestGteLp64Abi();
+    if (g_failures != 0)
     {
-        std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", psx::test::g_failures);
+        std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", g_failures);
         return 1;
     }
     return 0;
+}
+
+} // namespace psx::test
+
+int main()
+{
+    return psx::test::RunOtAbiTest();
 }

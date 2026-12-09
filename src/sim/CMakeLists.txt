@@ -1,9 +1,9 @@
-set(_sim_sources sim_setup.cpp)
-set(_sim_headers sim_setup.h)
+set(_sim_sources setup.cpp)
+set(_sim_headers setup.h)
 
 if(BOF3_BUILD_GAME)
-    list(APPEND _sim_sources bof3_sim_setup.cpp)
-    list(APPEND _sim_headers bof3_sim_setup.h)
+    list(APPEND _sim_sources game_setup.cpp)
+    list(APPEND _sim_headers game_setup.h)
 endif()
 
 add_library(bof3_sim STATIC ${_sim_sources})

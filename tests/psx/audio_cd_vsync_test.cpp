@@ -1,7 +1,7 @@
 #include "psx/cd.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
 #include "psx/video.h"
@@ -30,13 +30,6 @@ std::array<std::uint8_t, 8> s_last_sync_result{};
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void ResetCallback(void) {}
-
-    void PsxBackend_KernelRaise([[maybe_unused]] unsigned int desc,
-                                [[maybe_unused]] unsigned int spec)
-    {
-    }
-
     int CdPosToInt(CdlLOC* p)
     {
         constexpr int kFramesPerSecond = 75;
@@ -51,18 +44,10 @@ extern "C"
                kLeadInFrames;
     }
 
-    void PsxBackend_KernelPoll(void) {}
-
-    void PsxBackend_KernelVBlank(void) {}
-
     void PsxBackend_PadsGet([[maybe_unused]] int port, [[maybe_unused]] char* dst,
                             [[maybe_unused]] int len)
     {
     }
-
-    void PS1_EnterCriticalSection(void) {}
-
-    void PS1_ExitCriticalSection(void) {}
 
     int PsxBackend_InitPad([[maybe_unused]] char* buf_a, [[maybe_unused]] int len_a,
                            [[maybe_unused]] char* buf_b, [[maybe_unused]] int len_b)
@@ -531,23 +516,29 @@ void TestVBlankDeadlineHitchAndResume()
     CHECK(post_resume.next_deadline == after_pause + kPeriodUs);
 }
 
-}
-}
+} // namespace
 
-int main()
+int RunAudioCdVsyncTest()
 {
-    psx::test::TestXaRangeClampAndEightBit();
-    psx::test::TestXaHalfRateResampler();
-    psx::test::TestCdSeekGetlocLAndFlush();
-    psx::test::TestVanillaDefaultCdRate();
-    psx::test::TestFastCdBurstCapAndBackpressure();
-    psx::test::TestDeterministicVSync();
-    psx::test::TestVBlankDeadlineRates();
-    psx::test::TestVBlankDeadlineHitchAndResume();
-    if (psx::test::s_failures != 0)
+    TestXaRangeClampAndEightBit();
+    TestXaHalfRateResampler();
+    TestCdSeekGetlocLAndFlush();
+    TestVanillaDefaultCdRate();
+    TestFastCdBurstCapAndBackpressure();
+    TestDeterministicVSync();
+    TestVBlankDeadlineRates();
+    TestVBlankDeadlineHitchAndResume();
+    if (s_failures != 0)
     {
         return 1;
     }
     std::printf("audio/cd/vsync tests: all passed\n");
     return 0;
+}
+
+} // namespace psx::test
+
+int main()
+{
+    return psx::test::RunAudioCdVsyncTest();
 }

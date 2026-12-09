@@ -89,6 +89,8 @@ public:
         return kArenaTotalBytes + kArenaScratchpadBytes;
     }
 
+    [[nodiscard]] bool CanonicalizeScratchpad(std::span<std::uint8_t> out) const noexcept;
+    [[nodiscard]] bool RestoreCanonicalScratchpad(std::span<const std::uint8_t> in) noexcept;
     [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> in) noexcept;
 

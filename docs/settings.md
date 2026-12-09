@@ -40,7 +40,7 @@ pause_on_focus_loss = false
 [gameplay]
 fast_forward_speed = 4  # 2, 3, 4, 8, or 0 (uncapped)
 fast_forward_mode = "hold" # hold or toggle
-mute_fast_forward = true
+mute_fast_forward = false # silence the game while fast-forwarding
 rewind_enabled = true
 glyph_style = "auto"    # auto follows the last-used device and the connected pad; or playstation, xbox, switch
 turbo_confirm = false   # rapid-fire confirm button while held

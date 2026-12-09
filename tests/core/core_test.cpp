@@ -1,3 +1,4 @@
+#include "core/arena.h"
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/fs.h"
@@ -103,12 +104,13 @@ CORE_NOINLINE void TestStringsAndFs()
     CHECK(u::WriteFileAtomic(file, v2, &err) && u::ReadFileBytes(file) == v2 &&
           !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty());
     const fs::path out_path = dir / "out" / "audio.bin";
-    if (auto out = u::OpenBinaryOutput(out_path, &err); out.has_value())
+    CHECK(u::EnsureParentDir(out_path, &err));
+    if (u::UniqueFile out = u::OpenFile(out_path, "wb"))
     {
-        out->write("RIFF", 4);
+        (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
     CHECK(u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
-          !u::OpenBinaryOutput(dir, &err).has_value() && !err.empty());
+          !u::OpenFile(dir, "wb"));
     fs::remove_all(dir, ec);
 }
 
@@ -224,6 +226,46 @@ void TestAsyncLog()
     fs::remove(log_file, ec);
     u::Log::SetStderr(true);
 }
+
+void TestArenaAndMappedFile()
+{
+    u::StackArena<256> stack_arena;
+    u::Arena& arena = stack_arena.Get();
+    CHECK(arena.Capacity() == 256U);
+    CHECK(arena.Used() == 0U);
+
+    auto* a = arena.Alloc<std::uint32_t>(4U);
+    CHECK(a != nullptr);
+    CHECK(reinterpret_cast<std::uintptr_t>(a) % alignof(std::uint32_t) == 0U);
+    const std::size_t mark = arena.Mark();
+    {
+        u::ArenaScope scope(arena);
+        const std::string_view dup = arena.DupString("bof3-arena");
+        CHECK(dup == "bof3-arena");
+        CHECK(arena.Used() > mark);
+    }
+    CHECK(arena.Used() == mark);
+    CHECK(arena.AllocBytes(512U) == nullptr);
+    arena.Reset();
+    CHECK(arena.Used() == 0U);
+
+    u::HeapArena heap_arena(128U);
+    auto span = heap_arena.Get().AllocSpan<std::uint64_t>(8U);
+    CHECK(span.size() == 8U);
+
+    const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
+    const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
+    CHECK(u::WriteFileAtomic(map_file, payload));
+    {
+        const u::MappedFile mapped = u::MappedFile::Open(map_file, true);
+        CHECK(mapped.IsOpen());
+        CHECK(mapped.Size() == payload.size());
+        CHECK(mapped.Bytes().size() == payload.size());
+        CHECK(mapped.Data()[0] == 1U && mapped.Data()[4] == 5U);
+    }
+    std::error_code ec;
+    fs::remove(map_file, ec);
+}
 }
 }
 
@@ -233,5 +275,6 @@ int main()
     core::test::TestRaii();
     core::test::TestConcurrency();
     core::test::TestAsyncLog();
+    core::test::TestArenaAndMappedFile();
     return core::test::g_failures == 0 ? 0 : 1;
 }

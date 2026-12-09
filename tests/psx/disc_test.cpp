@@ -1,4 +1,4 @@
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 
 #include <array>
 #include <chrono>
@@ -16,9 +16,11 @@
 
 namespace psx::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {
@@ -27,8 +29,6 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-namespace
-{
 namespace fs = std::filesystem;
 
 constexpr std::uint32_t kCnfLba = 20;
@@ -245,8 +245,6 @@ void CheckCustomBootExe()
     fs::remove_all(root);
 }
 
-}
-
 void TestDiscSources()
 {
     CheckTree(true);
@@ -255,16 +253,22 @@ void TestDiscSources()
     CheckCueImage();
     CheckBindSlotLbasBounds();
 }
+} // namespace
 
-}
-
-int main()
+int RunDiscTest()
 {
-    psx::test::TestDiscSources();
-    if (psx::test::g_failures != 0)
+    TestDiscSources();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("disc tests: all passed\n");
     return 0;
+}
+
+} // namespace psx::test
+
+int main()
+{
+    return psx::test::RunDiscTest();
 }

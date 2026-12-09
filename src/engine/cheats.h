@@ -10,6 +10,22 @@ namespace engine
 
 inline constexpr int kMinCheatMultiplier = 1;
 inline constexpr int kMaxCheatMultiplier = 10;
+inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
+
+struct TurboConfirm
+{
+    std::int64_t last_frame = -1;
+    std::uint32_t held_frames = 0U;
+
+    void Reset() noexcept
+    {
+        last_frame = -1;
+        held_frames = 0U;
+    }
+
+    [[nodiscard]] std::uint16_t Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
+                                      std::uint16_t confirm_bit) noexcept;
+};
 
 struct CheatSettings
 {
@@ -36,10 +52,6 @@ struct GameCheats
 };
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
-
-[[nodiscard]] std::uint16_t ApplyTurboConfirmBit(std::uint16_t port1, bool turbo_enabled,
-                                                 std::int64_t game_frame,
-                                                 std::uint16_t confirm_bit) noexcept;
 
 class CCheats final : public IPlugin
 {

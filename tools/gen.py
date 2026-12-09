@@ -592,17 +592,42 @@ def _subseg_end(sub_ends: list[tuple[int, int]], addr: int, fallback: int) -> in
     return fallback
 
 
-def build_defined_spans(
+def _single_symbol_subsegment_spans(
+    img: Image,
+    units: list[Unit],
+    decomp: Path,
+    unit_cache: dict[Path, UnitSymbols],
+) -> dict[str, tuple[int, int]]:
+    subseg_counts: dict[str, int] = {}
+    for s in img.subsegments:
+        subseg_counts[s.name] = subseg_counts.get(s.name, 0) + 1
+    units_by_stem: dict[str, list[Unit]] = {}
+    for u in units:
+        units_by_stem.setdefault(Path(u.file).stem, []).append(u)
+    inferred: dict[str, tuple[int, int]] = {}
+    for s in img.subsegments:
+        if s.section not in (".data", ".rodata", "data", "rodata") or s.end <= s.start:
+            continue
+        if subseg_counts.get(s.name, 0) != 1:
+            continue
+        matching = units_by_stem.get(s.name, [])
+        if len(matching) != 1:
+            continue
+        syms = unit_cache[decomp / matching[0].file]
+        if len(syms.all_vars) != 1 or syms.ext_fns or syms.static_fns:
+            continue
+        var = next(iter(syms.all_vars))
+        inferred[var] = (s.start, s.end - s.start)
+    return inferred
+
+
+def _collect_defined_row_map(
     img: Image,
     all_defined: AbstractSet[str],
     is_res: bool,
     global_data_by_sym: dict[str, tuple[int, int]],
-) -> tuple[list[tuple[int, str, int]], list[DataSpan]]:
-    sub_ends = [
-        (s.start, s.end)
-        for s in img.subsegments
-        if s.section in (".data", ".rodata", "data", "rodata")
-    ]
+    inferred_subseg_rows: dict[str, tuple[int, int]] | None,
+) -> dict[str, tuple[int, int]]:
     row_map: dict[str, tuple[int, int]] = {}
     for entry in img.data:
         prev = row_map.get(entry.name)
@@ -615,11 +640,32 @@ def build_defined_spans(
                 prev = row_map.get(sym)
                 if prev is None or gsz > prev[1]:
                     row_map[sym] = (ga, gsz)
+    for sym, pair in (inferred_subseg_rows or {}).items():
+        if sym in all_defined:
+            row_map.setdefault(sym, pair)
     for sym in all_defined:
         if sym not in row_map:
             m = GAP_ADDR_RE.match(sym)
             if m:
                 row_map[sym] = (int(m.group(1), 16), 0)
+    return row_map
+
+
+def build_defined_spans(
+    img: Image,
+    all_defined: AbstractSet[str],
+    is_res: bool,
+    global_data_by_sym: dict[str, tuple[int, int]],
+    inferred_subseg_rows: dict[str, tuple[int, int]] | None = None,
+) -> tuple[list[tuple[int, str, int]], list[DataSpan]]:
+    sub_ends = [
+        (s.start, s.end)
+        for s in img.subsegments
+        if s.section in (".data", ".rodata", "data", "rodata")
+    ]
+    row_map = _collect_defined_row_map(
+        img, all_defined, is_res, global_data_by_sym, inferred_subseg_rows
+    )
     data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
     defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
     spans: list[DataSpan] = []
@@ -793,7 +839,10 @@ def _collect_image_sub_aliases(
         unit_vars[p.as_posix()] = syms.all_vars
         all_defined.update(syms.all_vars)
 
-    data_rows, spans = build_defined_spans(img, all_defined, is_res, global_data_by_sym)
+    inferred_rows = _single_symbol_subsegment_spans(img, units, decomp, unit_cache)
+    data_rows, spans = build_defined_spans(
+        img, all_defined, is_res, global_data_by_sym, inferred_rows
+    )
     if not spans:
         return [], {}
     cands = _candidate_sub_aliases(
@@ -1421,6 +1470,110 @@ def _collect_bss_aliases(
     return entries
 
 
+RESIDENT_STRUCT_POINTERS: dict[str, tuple[tuple[str, str | None, str | None], ...]] = {
+    "AreaCellPacketList": (("offsetof(AreaCellPacketList, tail)", None, None),),
+    "Thread": (
+        ("offsetof(Thread, entry)", None, None),
+        ("offsetof(Thread, work)", None, None),
+    ),
+    "ScrollActor": (
+        ("offsetof(ScrollActor, base.sprite_section)", None, None),
+        ("offsetof(ScrollActor, base.script)", None, None),
+        ("offsetof(ScrollActor, base.range_54)", None, None),
+    ),
+    "SpawnedActor": (
+        ("offsetof(SpawnedActor, sprite_section)", None, None),
+        ("offsetof(SpawnedActor, script)", None, None),
+        ("offsetof(SpawnedActor, range_54)", None, None),
+    ),
+    "PaletteFade": (("offsetof(PaletteFade, target)", None, None),),
+    "GraphicsPaletteAnimation": (
+        ("offsetof(GraphicsPaletteAnimation, source_table)", None, None),
+        ("offsetof(GraphicsPaletteAnimation, current_entry)", None, None),
+        ("offsetof(GraphicsPaletteAnimation, owner)", None, None),
+    ),
+    "GameState": (
+        ("offsetof(GameState, members[0].linked)", "sizeof(PartyMember)", "3U"),
+        ("offsetof(GameState, members[0].script)", "sizeof(PartyMember)", "3U"),
+        ("offsetof(GameState, members[0].range_54)", "sizeof(PartyMember)", "3U"),
+        ("offsetof(GameState, current)", "0U", "1U"),
+    ),
+    "BattleState": (
+        ("offsetof(BattleState, active_actor)", None, None),
+        ("offsetof(BattleState, action)", None, None),
+        ("offsetof(BattleState, selected_actor)", None, None),
+        ("offsetof(BattleState, active_turn)", None, None),
+        ("offsetof(BattleState, actor_self)", None, None),
+        ("offsetof(BattleState, target_record)", None, None),
+        ("offsetof(BattleState, choose_ending_hook)", None, None),
+        ("offsetof(BattleState, end_hook)", None, None),
+        ("offsetof(BattleState, boss_event_hook)", None, None),
+    ),
+    "Actor": (
+        ("offsetof(Actor, sprite_section)", None, None),
+        ("offsetof(Actor, script)", None, None),
+        ("offsetof(Actor, range_54)", None, None),
+    ),
+    "PanelSortItem": (
+        ("offsetof(PanelSortItem, primitive)", None, None),
+        ("offsetof(PanelSortItem, work)", None, None),
+    ),
+    "MenuPanelTask": (("offsetof(MenuPanelTask, item_table)", None, None),),
+    "MessageState": (
+        ("offsetof(MessageState, entry)", None, None),
+        ("offsetof(MessageState, cursor)", None, None),
+        ("offsetof(MessageState, return_cursor)", None, None),
+    ),
+    "AreaMap": (("offsetof(AreaMap, cell_codes)", None, None),),
+}
+
+RESIDENT_SLAB_POINTERS: tuple[tuple[str, int], ...] = (
+    ("bof3_slus_bss_1", 0x6844),
+    ("bof3_slus_bss_2", 0x8018E7D4 - 0x80183B78),
+    ("bof3_slus_bss_2", 0x8018E988 - 0x80183B78),
+)
+
+
+def _resident_pointer_span_entries(
+    region_index: dict[str, int],
+    grown_region_names: list[str],
+    bss_layouts: dict[str, GrownLayout],
+) -> list[str]:
+    entries: list[str] = []
+    for slab, off in RESIDENT_SLAB_POINTERS:
+        if slab in region_index:
+            entries.append(f"    {{{region_index[slab]}U, 0x{off:X}U, 0U, 1U}},")
+    for cname in grown_region_names:
+        idx = region_index[cname]
+        info = bss_layouts[cname]
+        if info.kind == "ptr":
+            entries.append(f"    {{{idx}U, 0U, 0U, 1U}},")
+        elif info.kind == "ptr_array":
+            entries.append(
+                f"    {{{idx}U, 0U, (uint32_t)sizeof(void*), "
+                f"(uint32_t)(sizeof({cname}) / sizeof(void*))}},"
+            )
+        elif "SS_SEQ_TABSIZ" in info.type:
+            for slot in range(4):
+                entries.append(
+                    f"    {{{idx}U, (uint32_t)({slot}U * sizeof(void*)), "
+                    f"(uint32_t)SS_SEQ_TABSIZ, (uint32_t)(sizeof({cname}) / SS_SEQ_TABSIZ)}},"
+                )
+        else:
+            base_type = info.type.split("[", 1)[0].strip()
+            for off_expr, stride_ov, count_ov in RESIDENT_STRUCT_POINTERS.get(base_type, ()):
+                stride = stride_ov or (
+                    f"(uint32_t)sizeof({base_type})" if info.kind == "struct_array" else "0U"
+                )
+                count = count_ov or (
+                    f"(uint32_t)(sizeof({cname}) / sizeof({base_type}))"
+                    if info.kind == "struct_array"
+                    else "1U"
+                )
+                entries.append(f"    {{{idx}U, (uint32_t){off_expr}, {stride}, {count}}},")
+    return entries
+
+
 def _emit_resident_bss_c(
     out_path: Path,
     decomp: Path,
@@ -1512,6 +1665,17 @@ def _emit_resident_bss_c(
     if window_syms:
         lines += ["", *(f"extern uint8_t {w}[0x{WINDOW_SLOT_BYTES:X}];" for w in window_syms)]
 
+    region_order = (
+        [slab for _, _, slab, _ in BSS_SLABS]
+        + ["g_AreaCellPrims"]
+        + grown_region_names
+        + list(window_syms)
+    )
+    region_index = {name: i for i, name in enumerate(region_order)}
+    pointer_span_entries = _resident_pointer_span_entries(
+        region_index, grown_region_names, bss_layouts
+    )
+
     lines += [
         "",
         "typedef struct Bof3StateRegion {",
@@ -1520,6 +1684,13 @@ def _emit_resident_bss_c(
         "    void* const* ptr_slot;",
         "    const size_t* size_slot;",
         "} Bof3StateRegion;",
+        "",
+        "typedef struct Bof3StatePointerSpan {",
+        "    uint32_t region_index;",
+        "    uint32_t base_offset;",
+        "    uint32_t stride;",
+        "    uint32_t count;",
+        "} Bof3StatePointerSpan;",
         "",
         "const Bof3StateRegion bof3_resident_bss_regions[] = {",
         *(f"    {{{slab}, sizeof({slab}), NULL, NULL}}," for _, _, slab, _ in BSS_SLABS),
@@ -1530,6 +1701,13 @@ def _emit_resident_bss_c(
         "",
         "const size_t bof3_resident_bss_region_count =",
         "    sizeof(bof3_resident_bss_regions) / sizeof(bof3_resident_bss_regions[0]);",
+        "",
+        "const Bof3StatePointerSpan bof3_resident_pointer_spans[] = {",
+        *pointer_span_entries,
+        "};",
+        "",
+        "const size_t bof3_resident_pointer_span_count =",
+        "    sizeof(bof3_resident_pointer_spans) / sizeof(bof3_resident_pointer_spans[0]);",
         "",
         "void bof3_zero_resident_bss(void) {",
         "    size_t i;",

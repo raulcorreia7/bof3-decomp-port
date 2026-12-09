@@ -1,31 +1,33 @@
 set(_engine_sources
-    disk_worker.cpp
+    build_info.cpp
+    worker.cpp
     cheats.cpp
-    crash_reporter.cpp
-    frame_clock.cpp
+    crash.cpp
+    clock.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     overlay_registry.cpp
     save_cli.cpp
-    save_states.cpp
+    saves.cpp
 )
 
 set(_engine_headers
-    disk_worker.h
+    build_info.h
+    worker.h
     cheats.h
-    crash_reporter.h
+    crash.h
     plugin.h
-    frame_clock.h
+    clock.h
     game.h
     images.h
-    input_state.h
+    input.h
     keybindings.h
     metrics.h
     options.h
     overlay_registry.h
     save_cli.h
-    save_states.h
+    saves.h
 )
 
 if(BOF3_HAS_SDL)
@@ -34,31 +36,31 @@ if(BOF3_HAS_SDL)
         audio_out.cpp
         digest_log.cpp
         doctor.cpp
-        input_state.cpp
+        input.cpp
         machine.cpp
         observe.cpp
-        overlay.cpp
-        overlay_boot.cpp
-        overlay_hud.cpp
-        overlay_radial.cpp
-        overlay_saves.cpp
-        overlay_views.cpp
-        overlay_settings.cpp
         run.cpp
         spu_log.cpp
-        ui_fonts.cpp
-        ui_fonts_data.cpp
+        ui/boot.cpp
         ui/canvas.cpp
+        ui/fonts.cpp
+        ui/fonts_data.cpp
+        ui/hud.cpp
         ui/menu.cpp
+        ui/overlay.cpp
         ui/prompts.cpp
-        ui_theme.cpp
+        ui/radial.cpp
+        ui/saves.cpp
+        ui/settings.cpp
+        ui/theme.cpp
+        ui/views.cpp
     )
     list(
         APPEND _engine_headers
         digest_log.h
         doctor.h
         overlay.h
-        ui_fonts.h
+        ui/fonts.h
     )
 endif()
 
@@ -76,6 +78,12 @@ target_link_libraries(
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
+set_source_files_properties(
+    build_info.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS
+            "BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
+)
 if(BOF3_HAS_SDL)
     target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
 endif()

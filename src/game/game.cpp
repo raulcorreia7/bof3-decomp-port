@@ -1,6 +1,6 @@
 #include "game/game.h"
 
-#include "game/emi_loader.h"
+#include "game/emi.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
@@ -33,6 +33,8 @@ extern "C"
     extern std::uint8_t bof3_overlay_bss[kOverlayBssSize];
     extern const engine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
+    extern const engine::StatePointerSpan bof3_resident_pointer_spans[];
+    extern const std::size_t bof3_resident_pointer_span_count;
     void bof3_zero_resident_bss(void);
     void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
@@ -61,6 +63,13 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
     psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));
     psx::RegisterBssSlab(kGameBssPs1Base, bof3_game_bss, sizeof(bof3_game_bss));
     psx::RegisterBssSlab(kOverlayBssPs1Base, bof3_overlay_bss, sizeof(bof3_overlay_bss));
+    psx::ClearResidentRegions();
+    for (std::size_t i = 0; i < bof3_resident_bss_region_count; ++i)
+    {
+        const engine::StateRegion& region = bof3_resident_bss_regions[i];
+        psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
+                                    region.ResolvedSize());
+    }
     bof3_fixup_overlay_entries();
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
@@ -94,6 +103,7 @@ const engine::Game& GameDescriptor()
         .logo_movie_sectors = kLogoMovieSectors,
         .overlays = generated::kProgramImages,
         .resident_state = {bof3_resident_bss_regions, bof3_resident_bss_region_count},
+        .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
     };

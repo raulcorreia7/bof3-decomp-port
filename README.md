@@ -146,17 +146,17 @@ The build uses CMake + Ninja driven by `CMakePresets.json` and thin `Makefile` w
 
 ```sh
 make setup      # fetch PsyZ, SDL3, toml++, minicoro, ImGui, and bof3-decomp submodules
-make debug      # build playable Debug binary and verify public header sets (default: linux-x64)
-make release    # build Release (-O2 -DNDEBUG) binary
+make build      # build playable binary and verify public header sets (default: linux-x64)
 make test       # run unit tests (no disc required)
-make lint       # run clang-tidy, cppcheck, ripwire architecture rules, and ast-grep
-make package    # build a standalone release archive via CPack
+make lint       # run clang-tidy, ruff, ripwire architecture rules, and ast-grep
+make package    # build and package a standalone Release archive via CPack
 make help       # list all targets and variables
 ```
 
-Available CMake presets: `linux-x64` (default), `linux-x64-asan`, `windows-x64-mingw`,
-`windows-x64-msvc`, `macos-arm64`, and `macos-x64`. Pass `PRESET=<name>` to `make` or run
-`cmake --preset <name>`. See [docs/building.md](docs/building.md) for platform prerequisites.
+Available CMake presets: `linux-x64` (default), `linux-x64-release`, `linux-x64-asan`,
+`windows-x64-mingw`, `windows-x64-msvc`, `macos-arm64`, and `macos-x64`. Pass `PRESET=<name>` to
+`make` or run `cmake --preset <name>`. See [docs/building.md](docs/building.md) for platform
+prerequisites.
 
 ### Lockstep parity verification
 
@@ -175,7 +175,8 @@ first VBlank that diverges. See [docs/observe.md](docs/observe.md) and
 - [docs/architecture.md](docs/architecture.md): layer contracts, memory arenas, rendering, and code
   style.
 - [docs/porting.md](docs/porting.md): adding a platform preset and bisecting parity differences.
-- [docs/observe.md](docs/observe.md): headless runs, input scripts, digest logs, and reports.
+- [docs/observe.md](docs/observe.md): headless runs, digest logs, and reports.
+- [docs/routes.md](docs/routes.md): the route language, simulation cases, and how to add a test.
 - [docs/qol.md](docs/qol.md): quality-of-life design principles and feature catalogue.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md): contribution rules and
   release history.

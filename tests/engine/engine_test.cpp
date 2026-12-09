@@ -4,8 +4,9 @@
 
 #include "core/endian.h"
 #include "core/log.h"
+#include "core/rewind.h"
 #include "engine/cheats.h"
-#include "engine/frame_clock.h"
+#include "engine/clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"
@@ -14,9 +15,9 @@
 #include "engine/overlay.h"
 #include "engine/overlay_registry.h"
 #include "engine/plugin.h"
-#include "engine/save_states.h"
+#include "engine/saves.h"
 #ifdef BOF3_WITH_SIM
-#include "sim/sim_setup.h"
+#include "sim/setup.h"
 #endif
 
 #include <array>
@@ -51,9 +52,11 @@ extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char
 
 namespace engine::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (ok)
     {
@@ -62,6 +65,7 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
     ++g_failures;
 }
+} // namespace
 
 void TestPsxExe();
 void TestProgramImages();
@@ -482,7 +486,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.pause_on_focus_loss = true;
     extended.fast_forward_speed = 4;
     extended.fast_forward_toggle = true;
-    extended.mute_fast_forward = false;
+    extended.mute_fast_forward = true;
     extended.rewind_enabled = false;
     extended.fast_cd_load = true;
     CHECK(SaveSettings(file, extended));
@@ -493,7 +497,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
           !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
     CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
-          !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled && roundtrip.fast_cd_load);
+          roundtrip.mute_fast_forward && !roundtrip.rewind_enabled && roundtrip.fast_cd_load);
     CHECK(EffectiveFastCdLoad(Options{}, roundtrip));
     CHECK(!EffectiveFastCdLoad(Options{}, base));
     CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));
@@ -566,8 +570,8 @@ void CheckSettingsFile()
 
 void CheckRewindScrub()
 {
-    psx::RewindBuffer rewind(
-        psx::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
+    core::RewindBuffer rewind(
+        core::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
     std::vector<std::uint8_t> state(64U, 0U);
     for (std::uint64_t i = 0; i < 6U; ++i)
     {
@@ -878,24 +882,53 @@ std::optional<std::int64_t> TitleAt500(std::string_view event)
     return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
 }
 
+struct RouteRow
+{
+    const char* text;
+    std::int64_t vblank;
+    std::uint16_t mask;
+};
+
+constexpr std::uint16_t kRouteStart = 0x0008U;
+constexpr std::uint16_t kRouteCross = 0x4000U;
+constexpr std::array<RouteRow, 17> kRouteRows = {{
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 100, kRouteStart},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 104, 0U},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 207, kRouteCross},
+    {"# note\nat 100 hold start for 4\nat 200 tap cross\n", 208, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 509, 0U},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 510, kRouteStart},
+    {"wait image etc/title\nwait vblanks 10\nhold start for 2\n", 512, 0U},
+    {"step \"Hold\"\npress start\nwait vblanks 5\nrelease all\n", 4, kRouteStart},
+    {"press start\nwait vblanks 5\nrelease all\n", 5, 0U},
+    {"press cross every 20 for 50\n", 0, kRouteCross},
+    {"press cross every 20 for 50\n", 8, 0U},
+    {"press cross every 20 for 50\n", 40, kRouteCross},
+    {"press cross every 20 for 50\n", 60, 0U},
+    {"press cross every 20 until image etc/title\n", 20, kRouteCross},
+    {"press cross every 20 until image etc/title\n", 500, 0U},
+    {"press cross every 20 until image etc/title\nhold start for 3\n", 500, kRouteStart},
+    {"wait until display 2 timeout 9\npress start\n", 700, 0U},
+}};
+
 void CheckRouteAnchorsAndNeutrality()
 {
-    InputScript script;
-    std::string error;
-    CHECK(ParseInputScript("# comment\n0008@100-104 4000@200-204\n", script, error));
-    CHECK(SampleInputScript(script, 100, TitleAt500) == 0x0008U);
-    CHECK(SampleInputScript(script, 200, TitleAt500) == 0x4000U);
-    CHECK(SampleInputScript(script, 104, TitleAt500) == 0U);
-
-    InputScript anchored;
-    CHECK(ParseInputScript("0008@image:etc/title+10-12 0020@display:2+0-1\n", anchored, error));
-    CHECK(SampleInputScript(anchored, 509, TitleAt500) == 0U);
-    CHECK(SampleInputScript(anchored, 510, TitleAt500) == 0x0008U);
-    CHECK(SampleInputScript(anchored, 512, TitleAt500) == 0U);
-    CHECK(!ParseInputScript("not_a_press\n", script, error));
-    CHECK(!ParseInputScript("0008@100-104xyz\n", script, error));
-    CHECK(!ParseInputScript("10000@100-104\n", script, error));
-    CHECK(!ParseInputScript("0008@image:etc/title\n", script, error));
+    for (const RouteRow& row : kRouteRows)
+    {
+        InputScript script;
+        std::string error;
+        CHECK(ParseInputScript(row.text, script, error));
+        CHECK(SampleInputScript(script, row.vblank, TitleAt500) == row.mask);
+    }
+    for (const char* bad : {"jump\n", "hold start for\n", "hold bogus for 3\n", "wait image\n",
+                            "press start every 4 for 9\n", "at x press start\n",
+                            "wait vblanks -1\n", "press start every 20\n"})
+    {
+        InputScript script;
+        std::string error;
+        CHECK(!ParseInputScript(bad, script, error));
+        CHECK(error.starts_with("line 1: "));
+    }
 
     VBlankAnchor anchor;
     CHECK(ParseVBlankAnchor("1920", anchor) && anchor.event.empty() && anchor.offset == 1920);
@@ -1037,11 +1070,30 @@ void CheckTurboConfirmAndDefaults()
 
     constexpr std::uint16_t kCross = 0x4000U;
     constexpr std::uint16_t kUp = 0x0010U;
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, false, 1, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 0, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 1, kCross) == kUp);
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 2, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kUp, true, 1, kCross) == kUp);
+    TurboConfirm turbo{};
+    CHECK(turbo.Apply(kCross | kUp, false, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
+
+    // Short taps (including on odd frames) pass through unmodified without dropping or repeating.
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 1U);
+    CHECK(turbo.Apply(kUp, true, 2, kCross) == kUp);
+    CHECK(turbo.held_frames == 0U);
+
+    // Holding past kTurboConfirmDelayFrames keeps Cross solid during the delay, then pulses.
+    for (std::uint32_t f = 0; f < kTurboConfirmDelayFrames; ++f)
+    {
+        CHECK(turbo.Apply(kCross | kUp, true, static_cast<std::int64_t>(10 + f), kCross) ==
+              (kCross | kUp));
+    }
+    const std::int64_t after_delay =
+        std::int64_t{10} + static_cast<std::int64_t>(kTurboConfirmDelayFrames);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 2, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, false, after_delay + 3, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
 }
 
 void CheckCheatsPlugin()
@@ -1114,17 +1166,22 @@ void TestOptions()
     CheckCheatsPlugin();
 }
 
-}
-
-int main()
+int RunEngineTest()
 {
-    engine::test::TestProgramImages();
-    engine::test::TestOptions();
+    TestProgramImages();
+    TestOptions();
 
-    if (engine::test::g_failures != 0)
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("core tests: all passed\n");
     return 0;
+}
+
+} // namespace engine::test
+
+int main()
+{
+    return engine::test::RunEngineTest();
 }

@@ -6,7 +6,7 @@
 #include "audio_out.h"
 #include "core/log.h"
 #include "core/raii.h"
-#include "engine/crash_reporter.h"
+#include "engine/crash.h"
 #include "engine/digest_log.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"

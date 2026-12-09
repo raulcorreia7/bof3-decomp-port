@@ -91,37 +91,50 @@ void Canvas::Note(ProbeKind kind, std::string_view name, const Rect& r) const
     }
 }
 
+namespace
+{
+constexpr float kHalf = 0.5F;
+
+float AnchorX(const Rect& bounds, Anchor anchor, float width, float margin) noexcept
+{
+    if (anchor == Anchor::TopRight || anchor == Anchor::BottomRight)
+    {
+        return bounds.x1 - margin - width;
+    }
+    if (anchor == Anchor::TopCenter || anchor == Anchor::BottomCenter)
+    {
+        return bounds.x0 + ((bounds.W() - width) * kHalf);
+    }
+    return bounds.x0 + margin;
+}
+
+const Rect* LastOverlap(const Rect& cand, std::span<const Rect> boxes) noexcept
+{
+    const Rect* hit = nullptr;
+    for (const Rect& r : boxes)
+    {
+        if (cand.Overlaps(r))
+        {
+            hit = &r;
+        }
+    }
+    return hit;
+}
+}
+
 Rect Placer::Place(Anchor anchor, ImVec2 size, float margin, std::span<const Rect> avoid)
 {
     const bool top =
         anchor == Anchor::TopLeft || anchor == Anchor::TopRight || anchor == Anchor::TopCenter;
-    float x = m_bounds.x0 + margin;
-    if (anchor == Anchor::TopRight || anchor == Anchor::BottomRight)
-    {
-        x = m_bounds.x1 - margin - size.x;
-    }
-    else if (anchor == Anchor::TopCenter || anchor == Anchor::BottomCenter)
-    {
-        x = m_bounds.x0 + ((m_bounds.W() - size.x) * 0.5F);
-    }
+    const float x = AnchorX(m_bounds, anchor, size.x, margin);
     float y = top ? m_bounds.y0 + margin : m_bounds.y1 - margin - size.y;
     for (std::size_t pass = 0; pass <= m_placed.size() + avoid.size(); ++pass)
     {
         const Rect cand{x, y, x + size.x, y + size.y};
-        const Rect* hit = nullptr;
-        for (const Rect& r : m_placed)
+        const Rect* hit = LastOverlap(cand, avoid);
+        if (hit == nullptr)
         {
-            if (cand.Overlaps(r))
-            {
-                hit = &r;
-            }
-        }
-        for (const Rect& r : avoid)
-        {
-            if (cand.Overlaps(r))
-            {
-                hit = &r;
-            }
+            hit = LastOverlap(cand, m_placed);
         }
         if (hit == nullptr)
         {

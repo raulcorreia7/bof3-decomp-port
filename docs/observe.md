@@ -18,12 +18,10 @@ bof3 --disc GAME.cue --vanilla --headless --seed 7 --frames 6000 --shot 600,imag
 make soak DISC=GAME.cue            # seeds one after another; failures in build/observe/soak
 ```
 
-An input script (`--input FILE`) is a list of `MASK@FROM-UNTIL` words (`#` starts a comment): the
-hex PS1 pad bitmask (see `src/psx/pad_bits.h`) is held from VBlank `FROM` up to, not including,
-`UNTIL`. `MASK@image:NAME+FROM-UNTIL` counts from the VBlank NAME first installed, so the press
-follows the game when loads take longer. Overlapping words combine. Absolute words also drive the
-reference interpreter (`tools/reference`), whose VBlanks count from power-on;
-`tools/reference/lockstep.py` aligns the two on `display:2`.
+An input script (`--input FILE`) is a route: `press`, `hold`, `wait image NAME` and similar lines
+(`#` starts a comment); see [routes.md](routes.md). Recordings use only `at N hold B... for N`
+lines, which also drive the reference interpreter (`tools/reference`), whose VBlanks count from
+power-on; `tools/reference/lockstep.py` aligns the two on `display:2`.
 
 Exit status: `0` reached, `2` timeout or hang (no frame for 20 s), `3` a call with no native body,
 `4` a memory fault.

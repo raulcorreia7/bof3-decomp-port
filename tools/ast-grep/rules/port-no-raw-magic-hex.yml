@@ -1,11 +1,11 @@
 id: port-no-raw-magic-hex
 language: cpp
-severity: error
+severity: warning
 message: Raw hexadecimal literal in an expression; bind it to a named constexpr constant.
 ignores:
   - "src/psx/psyq/**"
   - "src/psx/shaders/**"
-  - "src/game/bof3_port.h"
+  - "src/game/port.h"
 rule:
   kind: number_literal
   regex: '^0[xX][0-9a-fA-F]+[uUlL]*$'

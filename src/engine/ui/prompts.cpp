@@ -3,7 +3,7 @@
 #include "core/strings.h"
 #include "engine/keybindings.h"
 #include "engine/ui/canvas.h"
-#include "engine/ui_theme.h"
+#include "engine/ui/theme.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
@@ -25,12 +25,24 @@ constexpr float kRepeatStartSec = 0.18F;
 constexpr float kRepeatMinSec = 0.04F;
 constexpr float kRepeatDecay = 0.82F;
 constexpr float kKeycapPadFrac = 0.45F;
+constexpr float kKeycapPadTotalFrac = kKeycapPadFrac * 2.0F;
+constexpr float kKeycapMinWidthFrac = 1.6F;
+constexpr float kKeycapRadiusFrac = 0.25F;
+constexpr float kChipHeightFrac = 1.3F;
+constexpr float kChipSpacingFrac = 0.2F;
+constexpr float kHintGapFrac = 1.4F;
+constexpr float kHintLabelGapFrac = 0.4F;
+constexpr float kCenterFrac = 0.5F;
 
 constexpr ImU32 kNeutral = IM_COL32(232, 234, 240, 255);
+constexpr ImU32 kKeycapFill = IM_COL32(60, 64, 74, 255);
+constexpr ImU32 kKeycapBorder = IM_COL32(150, 156, 170, 255);
 
 constexpr char32_t kUtf8Lead3 = 0xE0U;
 constexpr char32_t kUtf8Cont = 0x80U;
 constexpr char32_t kUtf8Mask = 0x3FU;
+constexpr unsigned kUtf8ShiftHigh = 12U;
+constexpr unsigned kUtf8ShiftMid = 6U;
 constexpr char32_t kCross = 0x21E3;
 constexpr char32_t kCircle = 0x21E2;
 constexpr char32_t kSquare = 0x21E0;
@@ -63,8 +75,8 @@ constexpr char32_t kArrowRight = 0x2192;
 std::string Utf8(char32_t cp)
 {
     std::string out;
-    out += static_cast<char>(kUtf8Lead3 | (cp >> 12U));
-    out += static_cast<char>(kUtf8Cont | ((cp >> 6U) & kUtf8Mask));
+    out += static_cast<char>(kUtf8Lead3 | (cp >> kUtf8ShiftHigh));
+    out += static_cast<char>(kUtf8Cont | ((cp >> kUtf8ShiftMid) & kUtf8Mask));
     out += static_cast<char>(kUtf8Cont | (cp & kUtf8Mask));
     return out;
 }
@@ -106,18 +118,29 @@ Face FaceFor(SDL_GamepadButtonLabel label, bool xbox)
 
 struct FamilyGlyphs
 {
-    char32_t shoulder[4];
+    char32_t left_shoulder;
+    char32_t right_shoulder;
+    char32_t left_trigger;
+    char32_t right_trigger;
     char32_t start;
     char32_t select;
 };
 
-constexpr FamilyGlyphs kPlayStation = {{0x21B0, 0x21B1, 0x21B2, 0x21B3}, 0x21E8, 0x21E6};
-constexpr FamilyGlyphs kXbox = {{0x2198, 0x2199, 0x2196, 0x2197}, 0x21FB, 0x21FA};
-constexpr FamilyGlyphs kSwitch = {{0x219C, 0x219D, 0x219A, 0x219B}, 0x21FE, 0x21FD};
+constexpr FamilyGlyphs kPlayStation = {0x21B0, 0x21B1, 0x21B2, 0x21B3, 0x21E8, 0x21E6};
+constexpr FamilyGlyphs kXbox = {0x2198, 0x2199, 0x2196, 0x2197, 0x21FB, 0x21FA};
+constexpr FamilyGlyphs kSwitch = {0x219C, 0x219D, 0x219A, 0x219B, 0x21FE, 0x21FD};
 
 const FamilyGlyphs& Family(Device d)
 {
-    return d == Device::PlayStation ? kPlayStation : (d == Device::Switch ? kSwitch : kXbox);
+    if (d == Device::PlayStation)
+    {
+        return kPlayStation;
+    }
+    if (d == Device::Switch)
+    {
+        return kSwitch;
+    }
+    return kXbox;
 }
 
 SDL_GamepadButton FaceButton(PadToken t)
@@ -211,6 +234,34 @@ std::string ScancodeLabel(SDL_Scancode sc)
     const char* n = SDL_GetScancodeName(sc);
     return KeyLabel(n != nullptr ? n : "");
 }
+
+NavMask SampleStick(const PadDeviceState& pad, float deadzone)
+{
+    const float ax = std::fabs(pad.left_x);
+    const float ay = std::fabs(pad.left_y);
+    if (std::max(ax, ay) < deadzone)
+    {
+        return 0;
+    }
+    if (ax >= ay)
+    {
+        return pad.left_x < 0.0F ? Bit(NavKey::Left) : Bit(NavKey::Right);
+    }
+    return pad.left_y < 0.0F ? Bit(NavKey::Up) : Bit(NavKey::Down);
+}
+
+NavMask CancelOpposites(NavMask held)
+{
+    for (const auto [a, b] :
+         {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
+    {
+        if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)
+        {
+            held = static_cast<NavMask>(held & ~(Bit(a) | Bit(b)));
+        }
+    }
+    return held;
+}
 }
 
 NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count, float deadzone)
@@ -225,28 +276,8 @@ NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count, fl
             held = static_cast<NavMask>(held | (1U << i));
         }
     }
-    const float ax = std::fabs(pad.left_x);
-    const float ay = std::fabs(pad.left_y);
-    if (std::max(ax, ay) >= deadzone)
-    {
-        if (ax >= ay)
-        {
-            held |= pad.left_x < 0.0F ? Bit(NavKey::Left) : Bit(NavKey::Right);
-        }
-        else
-        {
-            held |= pad.left_y < 0.0F ? Bit(NavKey::Up) : Bit(NavKey::Down);
-        }
-    }
-    for (const auto [a, b] :
-         {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
-    {
-        if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)
-        {
-            held = static_cast<NavMask>(held & ~(Bit(a) | Bit(b)));
-        }
-    }
-    return held;
+    held = static_cast<NavMask>(held | SampleStick(pad, deadzone));
+    return CancelOpposites(held);
 }
 
 void NavInput::Rearm(NavMask held)
@@ -260,11 +291,11 @@ void NavInput::Rearm(NavMask held)
 NavMask NavInput::Update(NavMask held, float dt)
 {
     m_blocked = static_cast<NavMask>(m_blocked & held);
-    const NavMask live = static_cast<NavMask>(held & ~m_blocked);
-    NavMask fired = static_cast<NavMask>(live & ~m_prev);
+    const auto live = static_cast<NavMask>(held & ~m_blocked);
+    auto fired = static_cast<NavMask>(live & ~m_prev);
     for (std::size_t i = 0; i < m_timer.size(); ++i)
     {
-        const NavMask bit = static_cast<NavMask>(1U << i);
+        const auto bit = static_cast<NavMask>(1U << i);
         if ((fired & bit) != 0U)
         {
             m_timer[i] = kRepeatDelaySec;
@@ -320,13 +351,13 @@ Chip PadChip(Device device, PadToken token)
         return Chip{Utf8(f.glyph), f.color, false};
     }
     case PadToken::LeftShoulder:
-        return Chip{Utf8(fam.shoulder[0]), kNeutral, false};
+        return Chip{Utf8(fam.left_shoulder), kNeutral, false};
     case PadToken::RightShoulder:
-        return Chip{Utf8(fam.shoulder[1]), kNeutral, false};
+        return Chip{Utf8(fam.right_shoulder), kNeutral, false};
     case PadToken::LeftTrigger:
-        return Chip{Utf8(fam.shoulder[2]), kNeutral, false};
+        return Chip{Utf8(fam.left_trigger), kNeutral, false};
     case PadToken::RightTrigger:
-        return Chip{Utf8(fam.shoulder[3]), kNeutral, false};
+        return Chip{Utf8(fam.right_trigger), kNeutral, false};
     case PadToken::Start:
         return Chip{Utf8(fam.start), kNeutral, false};
     case PadToken::Back:
@@ -389,38 +420,44 @@ std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, D
 float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size)
 {
     float w = 0.0F;
+    const float spacing = size * kChipSpacingFrac;
     for (const Chip& chip : chips)
     {
         const float tw = c.Measure(chip.text, size, true).x;
-        w += chip.keycap ? std::max(tw + (size * kKeycapPadFrac * 2.0F), size * 1.6F) : tw;
-        w += size * 0.2F;
+        w += chip.keycap ? std::max(tw + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac)
+                         : tw;
+        w += spacing;
     }
-    return std::max(0.0F, w - (size * 0.2F));
+    return std::max(0.0F, w - spacing);
 }
 
 float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> chips)
 {
     float x = pos.x;
+    const float chip_h = size * kChipHeightFrac;
+    const float radius = size * kKeycapRadiusFrac;
+    const float spacing = size * kChipSpacingFrac;
     for (const Chip& chip : chips)
     {
         const ImVec2 t = c.Measure(chip.text, size, true);
         if (chip.keycap)
         {
-            const float w = std::max(t.x + (size * kKeycapPadFrac * 2.0F), size * 1.6F);
-            const Rect r{x, pos.y, x + w, pos.y + size * 1.3F};
-            c.Fill(r, IM_COL32(60, 64, 74, 255), size * 0.25F);
-            c.Border(r, IM_COL32(150, 156, 170, 255), 1.0F, size * 0.25F);
-            c.Text(ImVec2(x + ((w - t.x) * 0.5F), pos.y + ((size * 1.3F - t.y) * 0.5F)), size,
-                   chip.color, chip.text, true);
+            const float w =
+                std::max(t.x + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac);
+            const Rect r{x, pos.y, x + w, pos.y + chip_h};
+            c.Fill(r, kKeycapFill, radius);
+            c.Border(r, kKeycapBorder, 1.0F, radius);
+            c.Text(ImVec2(x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)),
+                   size, chip.color, chip.text, true);
             x += w;
         }
         else
         {
-            c.Text(ImVec2(x, pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color, chip.text,
+            c.Text(ImVec2(x, pos.y + ((chip_h - t.y) * kCenterFrac)), size, chip.color, chip.text,
                    true);
             x += t.x;
         }
-        x += size * 0.2F;
+        x += spacing;
     }
     return x - pos.x;
 }
@@ -428,10 +465,11 @@ float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> c
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
                const Keybindings& bindings, Device device, bool draw)
 {
-    const float gap = size * 1.4F;
+    const float gap = size * kHintGapFrac;
+    const float label_gap = size * kHintLabelGapFrac;
     float x = area.x0;
-    const float row_h = size * 1.3F;
-    const float y = area.y0 + ((area.H() - row_h) * 0.5F);
+    const float row_h = size * kChipHeightFrac;
+    const float y = area.y0 + ((area.H() - row_h) * kCenterFrac);
     for (const HintSpec& h : hints)
     {
         const auto chips = HintChips(h, bindings, device);
@@ -441,7 +479,8 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         }
         const float cw = ChipsWidth(c, chips, size);
         const float lw = c.Measure(h.label, size).x;
-        if (x + cw + (size * 0.4F) + lw > area.x1)
+        const float label_x = x + cw + label_gap;
+        if (label_x + lw > area.x1)
         {
             break;
         }
@@ -449,13 +488,11 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         {
             DrawChips(c, ImVec2(x, y), size, chips);
             c.Note(ProbeKind::Value, "hint-key", Rect{x, y, x + cw, y + row_h});
-            c.Text(ImVec2(x + cw + (size * 0.4F), y + ((row_h - size) * 0.5F)), size,
+            c.Text(ImVec2(label_x, y + ((row_h - size) * kCenterFrac)), size,
                    Color(theme::kTextSecondary), h.label);
-            c.Note(ProbeKind::Label, "hint-label",
-                   Rect{x + cw + (size * 0.4F), y, x + cw + (size * 0.4F) + lw, y + row_h});
+            c.Note(ProbeKind::Label, "hint-label", Rect{label_x, y, label_x + lw, y + row_h});
         }
-        x += cw + (size * 0.4F);
-        x += lw + gap;
+        x = label_x + lw + gap;
     }
     return Rect{area.x0, y, std::max(area.x0, x - gap), y + row_h};
 }

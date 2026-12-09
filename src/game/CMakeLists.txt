@@ -4,7 +4,7 @@ if(BOF3_HAS_SDL)
         bof3_game
         STATIC
         game.cpp
-        emi_loader.cpp
+        emi.cpp
     )
     target_sources(
         bof3_game
@@ -13,7 +13,7 @@ if(BOF3_HAS_SDL)
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES
                 game.h
-                emi_loader.h
+                emi.h
     )
     target_link_libraries(
         bof3_game
@@ -28,7 +28,7 @@ endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/bof3_port.h")
+set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 set(_resident_images "exe/slus_004_22" "emi/etc/game/00")
 set(_gen_py "${PROJECT_SOURCE_DIR}/tools/gen.py")
 
@@ -211,10 +211,10 @@ add_library(
     "${_resident_bss_c}"
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
-    bof3_cheats.c
+    cheats.c
 )
 if(BOF3_SIM)
-    target_sources(bof3_native_glue PRIVATE "${PROJECT_SOURCE_DIR}/src/sim/bof3_sim_save.c")
+    target_sources(bof3_native_glue PRIVATE "${PROJECT_SOURCE_DIR}/src/sim/save.c")
 endif()
 add_dependencies(bof3_native_glue bof3_game_gen)
 set_target_properties(
@@ -272,8 +272,5 @@ target_link_libraries(
 set(_bof3_link_args "")
 if(NOT MSVC AND NOT APPLE)
     list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc)
-endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND _bof3_link_args -no-pie)
 endif()
 target_link_options(bof3 PRIVATE ${_bof3_link_args})

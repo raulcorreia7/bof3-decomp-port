@@ -1,6 +1,7 @@
 #pragma once
 
-#include "psx/disc_source.h"
+#include "psx/disc.h"
+#include "psx/event_sink.h"
 
 #include <array>
 #include <cstddef>
@@ -35,12 +36,11 @@ public:
     static constexpr std::size_t kFastLoadSectorsPerFrame = 22U;
 
     using CallbackFn = void (*)(unsigned char intr, unsigned char* result);
-    using RaiseEventFn = void (*)(std::uint32_t desc, std::uint32_t spec);
     using FlushSpuFn = void (*)();
 
     void SetXaDecoder(XaDecoder* xa) noexcept { m_xa = xa; }
 
-    void SetEventSink(RaiseEventFn raise_event) noexcept { m_raise_event = raise_event; }
+    void SetEventSink(IEventSink* sink) noexcept { m_event_sink = sink; }
 
     void SetSpuFlushSink(FlushSpuFn flush_spu) noexcept { m_flush_spu = flush_spu; }
 
@@ -121,7 +121,7 @@ private:
 
     IDiscSource* m_source = nullptr;
     XaDecoder* m_xa = nullptr;
-    RaiseEventFn m_raise_event = nullptr;
+    IEventSink* m_event_sink = nullptr;
     FlushSpuFn m_flush_spu = nullptr;
 
     std::array<std::uint8_t, kRawSectorSize> m_raw{};

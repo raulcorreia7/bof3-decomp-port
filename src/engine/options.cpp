@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -99,6 +99,7 @@ constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
     {"--spu-log", 1, SetPath<&Options::spu_log>},
     {"--digest-log", 1, SetPath<&Options::digest_log>},
     {"--crash-dir", 1, SetPath<&Options::crash_dir>},
+    {"--decode-crash", 1, SetPath<&Options::decode_crash>},
     {"--record-input", 1, SetPath<&Options::record_input>},
     {"--load-snapshot", 1, SetPath<&Options::load_snapshot>},
     {"--save-snapshot", 1, SetPath<&Options::save_snapshot>},
@@ -119,6 +120,8 @@ constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
      { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--seed", 1, [](Options& o, std::span<const char* const> a)
      { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
+    {"--turbo", 1, [](Options& o, std::span<const char* const> a)
+     { o.turbo = static_cast<unsigned>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--frames", 1, [](Options& o, std::span<const char* const> a)
      { o.frames = std::strtol(a[0], nullptr, kDecimalBase); }},
     {"--until", 1,
@@ -271,8 +274,9 @@ void ReadVideoSettings(const toml::table& table, Settings& out)
     }
     out.show_fps = (out.metrics_hud_mode > 0);
     out.debug_vram = table["video"]["debug_vram"].value_or(false);
+    constexpr std::int64_t kMaxHudOpacity = 100;
     out.hud_opacity = static_cast<int>(std::clamp<std::int64_t>(
-        table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, 100));
+        table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, kMaxHudOpacity));
     out.hud_corner = ParseChoice(table["video"]["hud_corner"], kHudCornerNames, 0);
 }
 
@@ -300,7 +304,7 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     const std::string ff_mode =
         core::LowerAscii(table["gameplay"]["fast_forward_mode"].value_or(std::string{"hold"}));
     out.fast_forward_toggle = (ff_mode == "toggle");
-    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(true);
+    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(false);
     out.rewind_enabled = table["gameplay"]["rewind_enabled"].value_or(true);
     out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
     out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
@@ -416,11 +420,13 @@ constexpr HelpLine kHelp[] = {
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
     {"--hud-mode N", "Developer",
      "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
+    {"--turbo N", "Developer",
+     "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla"},
     {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
     {"--input FILE", "Developer",
-     "Press the buttons FILE schedules (MASK@FROM-UNTIL or MASK@EVENT+FROM-UNTIL words, VBlanks)"},
+     "Play the route FILE (press, hold, wait statements; see docs/routes.md)"},
     {"--shot V[,V...]", "Developer",
      "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N"},
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
@@ -436,6 +442,7 @@ constexpr HelpLine kHelp[] = {
      "display-enable bit as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles"},
+    {"--decode-crash PATH", "Developer", "Decode a crash bundle or backtrace.txt using symbols"},
     {"--record-input FILE", "Developer",
      "Save the session's VBlank pad input script on clean exit"},
     {"--load-snapshot FILE", "Developer", "Restore a snapshot file right after boot"},
@@ -620,8 +627,9 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
     video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
     video.insert_or_assign("show_fps", hud_mode > 0);
     video.insert_or_assign("debug_vram", settings.debug_vram);
-    video.insert_or_assign("hud_opacity",
-                           static_cast<std::int64_t>(std::clamp(settings.hud_opacity, 0, 100)));
+    constexpr int kMaxHudOpacity = 100;
+    video.insert_or_assign("hud_opacity", static_cast<std::int64_t>(
+                                              std::clamp(settings.hud_opacity, 0, kMaxHudOpacity)));
     video.insert_or_assign("hud_corner", NameOrFirst(kHudCornerNames, settings.hud_corner));
 
     toml::table& audio = SubTable(table, "audio");

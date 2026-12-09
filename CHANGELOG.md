@@ -31,8 +31,6 @@ All user-visible changes to the port. The format follows
 
 - `--internal-res N` for the internal resolution.
 
-- A Windows x86 build, cross-built in CI with MinGW-w64.
-
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
   hang watchdog ([docs/observe.md](docs/observe.md)).
 

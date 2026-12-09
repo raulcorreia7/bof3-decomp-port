@@ -1,6 +1,7 @@
 #include "core/fs.h"
 #include "core/log.h"
-#include "engine/crash_reporter.h"
+#include "engine/build_info.h"
+#include "engine/crash.h"
 #include "engine/keybindings.h"
 #include "platform/platform.h"
 
@@ -120,10 +121,24 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(log_text.find("flight recorder breadcrumb") != std::string::npos);
 
     const std::string bt_text = ReadText(bundle / "backtrace.txt");
+    const BuildInfo& build = GetBuildInfo();
     CHECK(bt_text.find("reason: SIGSEGV") != std::string::npos);
     CHECK(bt_text.find("frame: 42") != std::string::npos);
+    CHECK(bt_text.find(std::string("commit: ") + build.git_commit) != std::string::npos);
+    CHECK(bt_text.find(std::string("build_type: ") + build.build_type) != std::string::npos);
+    CHECK(bt_text.find(std::string("compiler: ") + build.compiler) != std::string::npos);
+    CHECK(bt_text.find("internal_res: 3x") != std::string::npos);
+    CHECK(bt_text.find("fast_cd_load: true") != std::string::npos);
+    CHECK(bt_text.find("speed: ff 4x") != std::string::npos);
+    CHECK(bt_text.find("cheats: no_encounters=true, exp=2x, zenny=3x, drop=5x") !=
+          std::string::npos);
+    CHECK(bt_text.find("vanilla: false") != std::string::npos);
     CHECK(bt_text.find("emi/world00/area024/14") != std::string::npos);
     CHECK(bt_text.find("12345678") != std::string::npos);
+#if CORE_PLATFORM_LINUX
+    CHECK(bt_text.find("build_id: ") != std::string::npos);
+    CHECK(bt_text.find("module_base: 0x") != std::string::npos);
+#endif
 
     const std::string replay_text = ReadText(bundle / "replay.txt");
     CHECK(replay_text.find("--disc \"/discs/Breath of Fire III (USA).cue\"") != std::string::npos);
@@ -143,6 +158,20 @@ void TestDumpBundleAndIdempotency()
         .record_input_out = record_out,
         .hang_timeout_seconds = 0,
         .install_handlers = false,
+        .settings =
+            CrashRuntimeSettings{
+                .internal_res = 3U,
+                .fast_cd_load = true,
+                .vanilla = false,
+                .unthrottled = false,
+                .fast_forward_active = true,
+                .fast_forward_uncapped = false,
+                .fast_forward_speed = 4U,
+                .cheat_no_encounters = true,
+                .cheat_exp_mult = 2,
+                .cheat_zenny_mult = 3,
+                .cheat_drop_mult = 5,
+            },
     });
     core::Log::Info("test", "flight recorder breadcrumb");
     recorder.SetLoadedImages("exe/slus_004_22, emi/world00/area024/14");
@@ -210,6 +239,55 @@ void TestHangWatchdog()
 }
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+CORE_NOINLINE int ForcedFlightTestFaultTarget()
+{
+    volatile int anchor = 1;
+    (void)std::raise(SIGSEGV);
+    return anchor;
+}
+
+void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
+                                 const std::filesystem::path& bundle, std::string_view raw_bt)
+{
+    const BuildInfo& build = GetBuildInfo();
+    CHECK(raw_bt.find(std::string("commit: ") + build.git_commit) != std::string::npos);
+    CHECK(raw_bt.find("internal_res: 2x") != std::string::npos);
+    CHECK(raw_bt.find("fast_cd_load: true") != std::string::npos);
+    CHECK(raw_bt.find("Symbols:") == std::string::npos);
+
+#if CORE_PLATFORM_LINUX
+    CCrashReporter next_launch;
+    next_launch.Start(CrashReporterConfig{
+        .crash_root = dir,
+        .hang_timeout_seconds = 0,
+        .install_handlers = false,
+    });
+    next_launch.Stop();
+
+    const std::string decoded_bt = ReadText(bundle / "backtrace.txt");
+    CHECK(decoded_bt.find("Symbols:\n") != std::string::npos);
+    CHECK(decoded_bt.find("ForcedFlightTestFaultTarget") != std::string::npos);
+    CHECK(decoded_bt.find(" + 0x") != std::string::npos);
+    CHECK(decoded_bt.find(std::string("commit: ") + build.git_commit) != std::string::npos);
+
+    std::string mismatch_bt(raw_bt);
+    const std::size_t id_pos = mismatch_bt.find("build_id: ");
+    CHECK(id_pos != std::string::npos);
+    const std::size_t line_end = mismatch_bt.find('\n', id_pos);
+    mismatch_bt.replace(id_pos, line_end - id_pos, "build_id: 0000000000000000");
+    const std::filesystem::path mismatch_file = dir / "mismatch_backtrace.txt";
+    const std::span<const std::uint8_t> mismatch_bytes(
+        reinterpret_cast<const std::uint8_t*>(mismatch_bt.data()), mismatch_bt.size());
+    CHECK(core::WriteFileAtomic(mismatch_file, mismatch_bytes, nullptr));
+    std::string mismatch_status;
+    CHECK(!SymbolizeCrashBundle(mismatch_file, {}, &mismatch_status));
+    CHECK(mismatch_status.find("build-id mismatch") != std::string::npos);
+#else
+    (void)dir;
+    (void)bundle;
+#endif
+}
+
 void TestSignalCrashDump()
 {
     const std::filesystem::path dir = MakeTempDir("signal");
@@ -223,28 +301,34 @@ void TestSignalCrashDump()
             .disc = "game.cue",
             .hang_timeout_seconds = 0,
             .install_handlers = true,
+            .settings =
+                CrashRuntimeSettings{
+                    .internal_res = 2U,
+                    .fast_cd_load = true,
+                },
         });
-        core::Log::Info("test", "before sigabrt");
+        core::Log::Info("test", "before fault");
+        recorder.SetLoadedImages("exe/slus_004_22");
         recorder.RecordVBlank(10U, 0x4000U);
         recorder.NoteFrame(11);
         auto& snap = recorder.NextSnapshotBuffer();
         snap = {'S', 'N', 'A', 'P'};
         recorder.PublishSnapshot(10U, 11);
-        std::raise(SIGABRT);
+        (void)ForcedFlightTestFaultTarget();
         _exit(0);
     }
     CHECK(pid > 0);
     int status = 0;
     (void)waitpid(pid, &status, 0);
-    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT); // NOLINT(misc-include-cleaner)
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV); // NOLINT(misc-include-cleaner)
 
-    const std::filesystem::path bundle = dir / "crash-SIGABRT-f11-v11";
+    const std::filesystem::path bundle = dir / "crash-SIGSEGV-f11-v11";
     CHECK(std::filesystem::exists(bundle / "input.txt"));
     CHECK(std::filesystem::exists(bundle / "snapshot.bin"));
     CHECK(std::filesystem::exists(bundle / "log.txt"));
-    CHECK(std::filesystem::exists(bundle / "backtrace.txt"));
     CHECK(std::filesystem::exists(bundle / "replay.txt"));
-    CHECK(ReadText(bundle / "input.txt").find("4000@10-11") != std::string::npos);
+    CHECK(ReadText(bundle / "input.txt").find("at 10 hold cross for 1") != std::string::npos);
+    VerifySymbolizedFaultBundle(dir, bundle, ReadText(bundle / "backtrace.txt"));
 
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -252,15 +336,21 @@ void TestSignalCrashDump()
 #endif
 
 } // namespace
+
+int RunFlightRecorderTest()
+{
+    TestInputRoundTrip();
+    TestDumpBundleAndIdempotency();
+    TestHangWatchdog();
+#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+    TestSignalCrashDump();
+#endif
+    return s_failures == 0 ? 0 : 1;
+}
+
 } // namespace engine::test
 
 int main()
 {
-    engine::test::TestInputRoundTrip();
-    engine::test::TestDumpBundleAndIdempotency();
-    engine::test::TestHangWatchdog();
-#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-    engine::test::TestSignalCrashDump();
-#endif
-    return engine::test::s_failures == 0 ? 0 : 1;
+    return engine::test::RunFlightRecorderTest();
 }

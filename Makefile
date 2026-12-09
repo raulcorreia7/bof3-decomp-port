@@ -13,7 +13,7 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
@@ -31,6 +31,7 @@ help:
 	@echo "  run      Run the game: DISC=<.cue or extracted folder>."
 	@echo "  test     Run the unit tests that need no game data."
 	@echo "  slice    Boot to the title screen on your disc (BOF3_DISC=.cue, BOF3_TREE=folder)."
+	@echo "  sim      Run the quick simulation cases (tools/simulate.py --list shows all; docs/routes.md)."
 	@echo "  soak     Run random input headless (DISC=..., SEED=1, FRAMES=6000)."
 	@echo ""
 	@echo "Quality:"
@@ -129,6 +130,9 @@ check:
 
 slice: build
 	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3 --out $(BUILD_DIR)/observe/slice
+
+sim: build
+	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
 
 soak: build
 	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak

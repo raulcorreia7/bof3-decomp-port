@@ -50,6 +50,7 @@ struct Options
     bool unthrottled = false;
     bool fast_cd_load = false;
     bool vanilla = false;
+    unsigned turbo = 0;
     int hud_mode = -1;
     std::int64_t frames = 0;
     std::string until_image;
@@ -61,6 +62,7 @@ struct Options
     std::filesystem::path spu_log;
     std::filesystem::path digest_log;
     std::filesystem::path crash_dir;
+    std::filesystem::path decode_crash;
     std::filesystem::path record_input;
     std::filesystem::path load_snapshot;
     std::filesystem::path save_snapshot;
@@ -107,7 +109,7 @@ struct Settings
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
-    bool mute_fast_forward = true;
+    bool mute_fast_forward = false;
     bool rewind_enabled = true;
     int glyph_style = 0;
     bool turbo_confirm = false;

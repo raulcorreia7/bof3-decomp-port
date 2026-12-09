@@ -10,8 +10,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
-#include <ios>
 #include <string>
 #include <utility>
 
@@ -66,9 +66,8 @@ void AudioRecorder::WriteHeader(std::uint32_t data_bytes)
     constexpr std::array<std::uint8_t, 4> kDataTag = {'d', 'a', 't', 'a'};
     std::ranges::copy(kDataTag, header.begin() + kDataTagOffset);
     core::WriteLe32(header.data() + kDataSizeOffset, data_bytes);
-    m_file.seekp(0, std::ios::beg);
-    m_file.write(reinterpret_cast<const char*>(header.data()),
-                 static_cast<std::streamsize>(header.size()));
+    (void)core::SeekFile(m_file.get(), 0);
+    (void)std::fwrite(header.data(), 1U, header.size(), m_file.get());
 }
 
 void AudioRecorder::WriteAudioTap(const std::int16_t* samples, int frames, void* userdata)
@@ -81,20 +80,19 @@ void AudioRecorder::WriteAudioTap(const std::int16_t* samples, int frames, void*
 
 void AudioRecorder::OnSamples(const std::int16_t* samples, int frames)
 {
-    if (!m_file.is_open() || samples == nullptr || frames <= 0)
+    if (!m_file || samples == nullptr || frames <= 0)
     {
         return;
     }
     const std::uint64_t prev_bucket = m_frames_written / kHeaderRefreshFrames;
-    m_file.seekp(0, std::ios::end);
-    const auto bytes = static_cast<std::streamsize>(static_cast<std::size_t>(frames) * kChannels *
-                                                    sizeof(std::int16_t));
-    m_file.write(reinterpret_cast<const char*>(samples), bytes);
+    (void)std::fseek(m_file.get(), 0, SEEK_END);
+    const std::size_t bytes = static_cast<std::size_t>(frames) * kChannels * sizeof(std::int16_t);
+    (void)std::fwrite(samples, 1U, bytes, m_file.get());
     m_frames_written += static_cast<std::uint64_t>(frames);
     if (m_frames_written / kHeaderRefreshFrames != prev_bucket)
     {
         WriteHeader(DataBytes());
-        m_file.seekp(0, std::ios::end);
+        (void)std::fseek(m_file.get(), 0, SEEK_END);
     }
 }
 
@@ -102,14 +100,20 @@ bool AudioRecorder::Open(const std::filesystem::path& wav)
 {
     Close();
     std::string error;
-    auto stream = core::OpenBinaryOutput(wav, &error);
-    if (!stream)
+    if (!core::EnsureParentDir(wav, &error))
     {
         core::Log::Error("audio", "cannot write \"{}\": {}; no sound is recorded", wav.string(),
                          error);
         return false;
     }
-    m_file = std::move(*stream);
+    core::UniqueFile file = core::OpenFile(wav, "wb");
+    if (!file)
+    {
+        core::Log::Error("audio", "cannot write \"{}\": open failed; no sound is recorded",
+                         wav.string());
+        return false;
+    }
+    m_file = std::move(file);
     m_frames_written = 0;
     WriteHeader(0);
     psx::InitSpu();
@@ -120,12 +124,12 @@ bool AudioRecorder::Open(const std::filesystem::path& wav)
 void AudioRecorder::Close()
 {
     psx::SetAudioTap(nullptr, nullptr);
-    if (!m_file.is_open())
+    if (!m_file)
     {
         return;
     }
     WriteHeader(DataBytes());
-    m_file.close();
+    m_file.reset();
 }
 
 } // namespace engine

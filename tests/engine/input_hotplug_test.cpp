@@ -1,9 +1,9 @@
-#include "psx/host_platform.h"
+#include "psx/host.h"
 #include "psx/pad_bits.h"
 
-#include "engine/input_state.h"
+#include "engine/input.h"
+#include "engine/input_sdl.h"
 #include "engine/keybindings.h"
-#include "engine/sdl_input.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_joystick.h>
@@ -173,13 +173,19 @@ void TestCoalescedAndPacedHotplug()
 }
 
 } // namespace
+
+int RunInputHotplugTest()
+{
+    TestFakeInputSeam();
+    TestHotplugKeepsFramesWithinBudget();
+    TestCoalescedAndPacedHotplug();
+    SDL_Quit();
+    return s_failures == 0 ? 0 : 1;
+}
+
 } // namespace engine::test
 
 int main()
 {
-    engine::test::TestFakeInputSeam();
-    engine::test::TestHotplugKeepsFramesWithinBudget();
-    engine::test::TestCoalescedAndPacedHotplug();
-    SDL_Quit();
-    return engine::test::s_failures == 0 ? 0 : 1;
+    return engine::test::RunInputHotplugTest();
 }

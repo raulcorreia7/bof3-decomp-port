@@ -3,7 +3,7 @@
 #include "engine/keybindings.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
-#include "engine/ui_theme.h"
+#include "engine/ui/theme.h"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +25,40 @@ constexpr float kRowH = 2.5F;
 constexpr float kHeaderH = 1.9F;
 constexpr float kArrowW = 1.6F;
 constexpr float kSliderFrac = 0.34F;
+constexpr float kHalf = 0.5F;
+constexpr float kDouble = 2.0F;
+constexpr float kPanelMarginPx = 14.0F;
+constexpr float kPanelPadPx = 12.0F;
+constexpr float kPanelMaxWidthPx = 1000.0F;
+constexpr float kFocusBorderPx = 2.5F;
+constexpr float kWheelScrollRows = 3.0F;
+constexpr float kFooterHeightFrac = 1.8F;
+constexpr float kRailPadFrac = 2.4F;
+constexpr float kTitleHeightFrac = 2.2F;
+constexpr float kTabStepFrac = 2.6F;
+constexpr float kTabHeightFrac = 2.4F;
+constexpr float kRowInnerPadFrac = 0.8F;
+constexpr float kTrackTopFrac = 0.4F;
+constexpr float kTrackBottomFrac = 0.6F;
+constexpr float kDialogMaxWidthFrac = 0.8F;
+constexpr float kDialogWidthFontMult = 30.0F;
+constexpr float kDialogPadXFrac = 2.0F;
+constexpr float kDialogLineHeightFrac = 1.4F;
+constexpr float kDialogChromeHeightFrac = 5.6F;
+constexpr float kDialogBtnGapFrac = 3.0F;
+constexpr float kDialogBtnOffsetFrac = 3.4F;
+constexpr float kDialogBtnHeightFrac = 2.4F;
+constexpr float kRadiusFrac = 0.5F;
+constexpr float kScrimAlpha = 0.55F;
+constexpr float kDialogScrimAlpha = 0.6F;
+constexpr float kTitleOffsetXFrac = 0.4F;
+constexpr float kTitleOffsetYFrac = 0.3F;
+constexpr float kTabTextOffsetXFrac = 0.8F;
+constexpr float kHeaderFontScale = 0.85F;
+constexpr float kChipFontScale = 0.8F;
+constexpr float kChipOffsetYFrac = 0.52F;
+constexpr float kArrowSizeFrac = 0.28F;
+constexpr float kFooterFontScale = 0.9F;
 
 Rect Clip(const Rect& r, const Rect& to)
 {
@@ -51,7 +85,7 @@ int FirstFocusable(const Tab& t)
 
 int Step(const Tab& t, int from, int dir)
 {
-    for (int i = from + dir; i >= 0 && i < static_cast<int>(t.rows.size()); i += dir)
+    for (int i = from + dir; i >= 0 && std::cmp_less(i, t.rows.size()); i += dir)
     {
         if (t.rows[static_cast<std::size_t>(i)].Focusable())
         {
@@ -91,7 +125,12 @@ std::vector<std::string> Wrap(const Canvas& c, const std::string& text, float f,
     std::string line;
     while (words >> word)
     {
-        const std::string next = line.empty() ? word : line + " " + word;
+        std::string next = line;
+        if (!next.empty())
+        {
+            next += ' ';
+        }
+        next += word;
         if (!line.empty() && c.Measure(next, f).x > max_w)
         {
             lines.push_back(line);
@@ -99,7 +138,7 @@ std::vector<std::string> Wrap(const Canvas& c, const std::string& text, float f,
         }
         else
         {
-            line = next;
+            line = std::move(next);
         }
     }
     if (!line.empty())
@@ -188,108 +227,167 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st)
     }
 }
 
-Result Navigate(Model& model, MenuState& st, NavMask fired)
+bool HasNav(NavMask fired, NavKey k)
 {
-    Result res = Result::None;
-    const auto has = [fired](NavKey k) { return (fired & Bit(k)) != 0U; };
-    if (st.dialog)
+    return (fired & Bit(k)) != 0U;
+}
+
+int NavDelta(NavMask fired, NavKey neg, NavKey pos)
+{
+    if (HasNav(fired, pos))
     {
-        if (has(NavKey::Left) || has(NavKey::Right))
-        {
-            st.dialog_btn = has(NavKey::Right) ? 1 : 0;
-        }
-        if (has(NavKey::Back))
-        {
-            st.dialog = false;
-        }
-        else if (has(NavKey::Confirm))
-        {
-            st.dialog = false;
-            if (st.dialog_btn == 1 && st.dialog_run)
-            {
-                st.dialog_run();
-                res = Result::Changed;
-            }
-        }
-        return res;
+        return 1;
     }
-    if (has(NavKey::TabPrev) || has(NavKey::TabNext))
+    if (HasNav(fired, neg))
     {
-        SwitchTab(st, model, st.tab + (has(NavKey::TabNext) ? 1 : -1));
-        return res;
+        return -1;
     }
+    return 0;
+}
+
+Result NavigateDialog(MenuState& st, NavMask fired)
+{
+    if (HasNav(fired, NavKey::Left) || HasNav(fired, NavKey::Right))
+    {
+        st.dialog_btn = HasNav(fired, NavKey::Right) ? 1 : 0;
+    }
+    if (HasNav(fired, NavKey::Back))
+    {
+        st.dialog = false;
+        return Result::None;
+    }
+    if (HasNav(fired, NavKey::Confirm))
+    {
+        st.dialog = false;
+        if (st.dialog_btn == 1 && st.dialog_run)
+        {
+            st.dialog_run();
+            return Result::Changed;
+        }
+    }
+    return Result::None;
+}
+
+Result NavigateTabs(Model& model, MenuState& st, NavMask fired)
+{
+    const int dir = NavDelta(fired, NavKey::Up, NavKey::Down);
+    if (dir != 0)
+    {
+        SwitchTab(st, model, st.tab + dir);
+    }
+    if (HasNav(fired, NavKey::Right) || HasNav(fired, NavKey::Confirm))
+    {
+        st.in_tabs = false;
+    }
+    return HasNav(fired, NavKey::Back) ? Result::Close : Result::None;
+}
+
+Result NavigateRows(Model& model, MenuState& st, NavMask fired)
+{
     Tab& tab = model[static_cast<std::size_t>(st.tab)];
     int& focus = st.focus[static_cast<std::size_t>(st.tab)];
-    if (st.in_tabs)
+    const int v_dir = NavDelta(fired, NavKey::Up, NavKey::Down);
+    if (v_dir != 0)
     {
-        if (has(NavKey::Up) || has(NavKey::Down))
-        {
-            SwitchTab(st, model, st.tab + (has(NavKey::Down) ? 1 : -1));
-        }
-        if (has(NavKey::Right) || has(NavKey::Confirm))
-        {
-            st.in_tabs = false;
-        }
-        return has(NavKey::Back) ? Result::Close : res;
-    }
-    if (has(NavKey::Up) || has(NavKey::Down))
-    {
-        focus = Step(tab, focus, has(NavKey::Down) ? 1 : -1);
+        focus = Step(tab, focus, v_dir);
     }
     Row& row = tab.rows[static_cast<std::size_t>(focus)];
-    if (has(NavKey::Left) || has(NavKey::Right))
+    Result res = Result::None;
+    const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
+    if (h_dir != 0)
     {
         if (row.kind == Row::Kind::Value)
         {
-            res = Adjust(row, has(NavKey::Right) ? 1 : -1);
+            res = Adjust(row, h_dir);
         }
-        else if (has(NavKey::Left))
+        else if (h_dir < 0)
         {
             st.in_tabs = true;
         }
     }
-    if (has(NavKey::Confirm))
+    if (HasNav(fired, NavKey::Confirm))
     {
         res = Activate(row, st);
     }
-    if (has(NavKey::Back))
+    if (HasNav(fired, NavKey::Back))
     {
         st.in_tabs = true;
     }
     return res;
 }
 
-Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m)
+Result Navigate(Model& model, MenuState& st, NavMask fired)
 {
-    const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
-    st.last_mouse = m.pos;
     if (st.dialog)
     {
-        for (int i = 0; i < 2; ++i)
-        {
-            if (m.clicked && lay.dialog_btn[static_cast<std::size_t>(i)].Contains(m.pos))
-            {
-                st.dialog_btn = i;
-                return Navigate(model, st, Bit(NavKey::Confirm));
-            }
-        }
+        return NavigateDialog(st, fired);
+    }
+    const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext);
+    if (tab_dir != 0)
+    {
+        SwitchTab(st, model, st.tab + tab_dir);
         return Result::None;
     }
-    for (std::size_t i = 0; i < kMenuTabCount; ++i)
+    if (st.in_tabs)
     {
-        if (m.clicked && lay.tabs[i].Contains(m.pos))
+        return NavigateTabs(model, st, fired);
+    }
+    return NavigateRows(model, st, fired);
+}
+
+Result HandleDialogMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m)
+{
+    if (!m.clicked)
+    {
+        return Result::None;
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        if (lay.dialog_btn[static_cast<std::size_t>(i)].Contains(m.pos))
         {
-            SwitchTab(st, model, static_cast<int>(i));
-            st.in_tabs = true;
-            return Result::None;
+            st.dialog_btn = i;
+            return Navigate(model, st, Bit(NavKey::Confirm));
         }
     }
-    if (lay.list.Contains(m.pos) && m.wheel != 0.0F)
+    return Result::None;
+}
+
+Result ClickSlider(Row& row, const Rect& track, float x)
+{
+    const float t = std::clamp((x - track.x0) / track.W(), 0.0F, 1.0F);
+    const int steps = (row.max - row.min) / row.step;
+    const int v =
+        row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
+    if (v == row.get())
     {
-        auto& scroll = st.scroll[static_cast<std::size_t>(st.tab)];
-        scroll = std::clamp(scroll - (m.wheel * lay.font * 3.0F), 0.0F,
-                            std::max(0.0F, lay.content_h - lay.list.H()));
+        return Result::None;
     }
+    row.set(v);
+    return Result::Changed;
+}
+
+Result ClickRow(Row& row, const RowBox& b, MenuState& st, ImVec2 pos)
+{
+    if (row.kind == Row::Kind::Value)
+    {
+        if (b.arrow_l.Contains(pos))
+        {
+            return Adjust(row, -1);
+        }
+        if (b.arrow_r.Contains(pos))
+        {
+            return Adjust(row, 1);
+        }
+        if (row.slider && !b.track.Empty())
+        {
+            return ClickSlider(row, b.track, pos.x);
+        }
+    }
+    return Activate(row, st);
+}
+
+Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m, bool moved)
+{
     Tab& tab = model[static_cast<std::size_t>(st.tab)];
     for (const RowBox& b : lay.rows)
     {
@@ -303,31 +401,327 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
         {
             return Result::None;
         }
-        Row& row = tab.rows[static_cast<std::size_t>(b.index)];
-        if (row.kind == Row::Kind::Value && b.arrow_l.Contains(m.pos))
-        {
-            return Adjust(row, -1);
-        }
-        if (row.kind == Row::Kind::Value && b.arrow_r.Contains(m.pos))
-        {
-            return Adjust(row, 1);
-        }
-        if (row.kind == Row::Kind::Value && row.slider && !b.track.Empty())
-        {
-            const float t = std::clamp((m.pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
-            const int steps = (row.max - row.min) / row.step;
-            const int v =
-                row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
-            if (v == row.get())
-            {
-                return Result::None;
-            }
-            row.set(v);
-            return Result::Changed;
-        }
-        return Activate(row, st);
+        return ClickRow(tab.rows[static_cast<std::size_t>(b.index)], b, st, m.pos);
     }
     return Result::None;
+}
+
+Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m)
+{
+    const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
+    st.last_mouse = m.pos;
+    if (st.dialog)
+    {
+        return HandleDialogMouse(lay, model, st, m);
+    }
+    if (m.clicked)
+    {
+        for (std::size_t i = 0; i < kMenuTabCount; ++i)
+        {
+            if (lay.tabs[i].Contains(m.pos))
+            {
+                SwitchTab(st, model, static_cast<int>(i));
+                st.in_tabs = true;
+                return Result::None;
+            }
+        }
+    }
+    if (lay.list.Contains(m.pos) && m.wheel != 0.0F)
+    {
+        auto& scroll = st.scroll[static_cast<std::size_t>(st.tab)];
+        scroll = std::clamp(scroll - (m.wheel * lay.font * kWheelScrollRows), 0.0F,
+                            std::max(0.0F, lay.content_h - lay.list.H()));
+    }
+    return HandleRowsMouse(lay, model, st, m, moved);
+}
+
+void LayoutPanels(const Canvas& c, const Model& model, Layout& lay)
+{
+    const UiFrame& fr = c.Frame();
+    const float f = c.Px(kFont);
+    lay.font = f;
+    const float m = c.Px(kPanelMarginPx);
+    const float pad = c.Px(kPanelPadPx);
+    const float maxw = c.Px(kPanelMaxWidthPx);
+    const float pw = std::min(fr.size.x - (kDouble * m), maxw);
+    const float px0 = (fr.size.x - pw) * kHalf;
+    lay.panel = {px0, m, px0 + pw, fr.size.y - m};
+    lay.footer = {lay.panel.x0 + pad, lay.panel.y1 - pad - (f * kFooterHeightFrac),
+                  lay.panel.x1 - pad, lay.panel.y1 - pad};
+    float rail_w = 0.0F;
+    for (const Tab& t : model)
+    {
+        rail_w = std::max(rail_w, c.Measure(t.name, f, true).x);
+    }
+    rail_w += f * kRailPadFrac;
+    const float top = lay.panel.y0 + pad;
+    const float bottom = lay.footer.y0 - pad;
+    lay.rail = {lay.panel.x0 + pad, top, lay.panel.x0 + pad + rail_w, bottom};
+    lay.list = {lay.rail.x1 + pad, top, lay.panel.x1 - pad, bottom};
+    const float title_h = f * kTitleHeightFrac;
+    for (std::size_t i = 0; i < kMenuTabCount; ++i)
+    {
+        const float y = lay.rail.y0 + title_h + (static_cast<float>(i) * f * kTabStepFrac);
+        lay.tabs[i] = {lay.rail.x0, y, lay.rail.x1, y + (f * kTabHeightFrac)};
+    }
+}
+
+RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, const Rect& full)
+{
+    const float f = lay.font;
+    const float inner = f * kRowInnerPadFrac;
+    RowBox b;
+    b.index = index;
+    b.row = Clip(full, lay.list);
+    if (r.kind == Row::Kind::Header)
+    {
+        return b;
+    }
+    const float text_w = ValueTextWidth(c, r, f);
+    const float vx1 = full.x1 - inner;
+    Rect value{};
+    if (r.kind == Row::Kind::Value)
+    {
+        const float aw = f * kArrowW;
+        const float vw = text_w + (kDouble * aw);
+        value = {vx1 - vw, full.y0, vx1, full.y1};
+        b.arrow_l = {value.x0, full.y0, value.x0 + aw, full.y1};
+        b.arrow_r = {value.x1 - aw, full.y0, value.x1, full.y1};
+        if (r.slider)
+        {
+            const float h = full.H();
+            const float tw = lay.list.W() * kSliderFrac;
+            b.track = {value.x0 - f - tw, full.y0 + (h * kTrackTopFrac), value.x0 - f,
+                       full.y0 + (h * kTrackBottomFrac)};
+        }
+    }
+    else
+    {
+        value = {vx1 - text_w, full.y0, vx1, full.y1};
+    }
+    const float lim = (b.track.Empty() ? value.x0 : b.track.x0) - f;
+    b.value = value;
+    b.label = {full.x0 + inner, full.y0, std::min(lim, full.x0 + inner + c.Measure(r.label, f).x),
+               full.y1};
+    return b;
+}
+
+void LayoutRows(const Canvas& c, const Tab& tab, float scroll, Layout& lay)
+{
+    float y = lay.list.y0 - scroll;
+    lay.content_h = 0.0F;
+    for (std::size_t i = 0; i < tab.rows.size(); ++i)
+    {
+        const Row& r = tab.rows[i];
+        const float h = RowHeight(r, lay.font);
+        lay.content_h += h;
+        const Rect full{lay.list.x0, y, lay.list.x1, y + h};
+        y += h;
+        if (full.Overlaps(lay.list))
+        {
+            lay.rows.push_back(BuildRowBox(c, lay, r, static_cast<int>(i), full));
+        }
+    }
+}
+
+void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay)
+{
+    const float f = lay.font;
+    const float dw = std::min(lay.panel.W() * kDialogMaxWidthFrac, f * kDialogWidthFontMult);
+    lay.dialog_lines = Wrap(c, st.dialog_text, f, dw - (f * kDialogPadXFrac));
+    const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
+                     (f * kDialogChromeHeightFrac);
+    const ImVec2 mid((lay.panel.x0 + lay.panel.x1) * kHalf, (lay.panel.y0 + lay.panel.y1) * kHalf);
+    lay.dialog = {mid.x - (dw * kHalf), mid.y - (dh * kHalf), mid.x + (dw * kHalf),
+                  mid.y + (dh * kHalf)};
+    const float bw = (dw - (f * kDialogBtnGapFrac)) * kHalf;
+    const float by = lay.dialog.y1 - (f * kDialogBtnOffsetFrac);
+    const float bh = f * kDialogBtnHeightFrac;
+    lay.dialog_btn[0] = {lay.dialog.x0 + f, by, lay.dialog.x0 + f + bw, by + bh};
+    lay.dialog_btn[1] = {lay.dialog.x1 - f - bw, by, lay.dialog.x1 - f, by + bh};
+}
+
+struct DrawCtx
+{
+    const Canvas& canvas;
+    float font;
+    float radius;
+    float alpha;
+
+    [[nodiscard]] ImU32 Col(ImVec4 v) const { return Color(v, alpha); }
+
+    [[nodiscard]] float CenterTextY(float cy, std::string_view s) const
+    {
+        return cy - (canvas.Measure(s, font).y * kHalf);
+    }
+};
+
+void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st,
+              std::string_view title)
+{
+    const float f = ctx.font;
+    ctx.canvas.Text(
+        ImVec2(lay.rail.x0 + (f * kTitleOffsetXFrac), lay.rail.y0 + (f * kTitleOffsetYFrac)), f,
+        ctx.Col(theme::kTextSecondary), ctx.canvas.Fit(title, f, lay.rail.W()), true);
+    const float text_off = f * kTabTextOffsetXFrac;
+    for (std::size_t i = 0; i < kMenuTabCount; ++i)
+    {
+        const bool active = std::cmp_equal(i, st.tab);
+        const Rect& r = lay.tabs[i];
+        if (active)
+        {
+            ctx.canvas.Fill(r, ctx.Col(theme::kCardActive), ctx.radius);
+            ctx.canvas.Border(r, ctx.Col(st.in_tabs ? theme::kAccent : theme::kBorder),
+                              st.in_tabs ? ctx.canvas.Px(kFocusBorderPx) : 1.0F, ctx.radius);
+        }
+        const ImVec2 t = ctx.canvas.Measure(model[i].name, f, true);
+        ctx.canvas.Text(ImVec2(r.x0 + text_off, r.y0 + ((r.H() - t.y) * kHalf)), f,
+                        ctx.Col(active ? theme::kTextPrimary : theme::kTextSecondary),
+                        model[i].name, true);
+        ctx.canvas.Note(ProbeKind::Label, "tab",
+                        Rect{r.x0 + text_off, r.y0, r.x0 + text_off + t.x, r.y1});
+    }
+}
+
+void DrawHeaderRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy)
+{
+    const float f = ctx.font;
+    const float text_x = b.row.x0 + (f * kRowInnerPadFrac);
+    const float header_font = f * kHeaderFontScale;
+    ctx.canvas.Text(ImVec2(text_x, ctx.CenterTextY(cy, r.label)), header_font,
+                    ctx.Col(theme::kAccent), r.label, true);
+    ctx.canvas.Note(
+        ProbeKind::Label, "header",
+        Rect{text_x, b.row.y0, text_x + ctx.canvas.Measure(r.label, header_font).x, b.row.y1});
+    ctx.canvas.Dl()->AddLine(ImVec2(b.row.x0, b.row.y1 - 1.0F), ImVec2(b.row.x1, b.row.y1 - 1.0F),
+                             ctx.Col(theme::kBorder));
+}
+
+void DrawValueArrow(const DrawCtx& ctx, const Rect& area, float dir, NavKey key, bool at_edge,
+                    bool focused, Device device, float cy)
+{
+    const float f = ctx.font;
+    if (focused && !at_edge)
+    {
+        const float chip_font = f * kChipFontScale;
+        const auto chips = NavChips(key, device);
+        const float cw = ChipsWidth(ctx.canvas, chips, chip_font);
+        if (cw <= area.W())
+        {
+            DrawChips(ctx.canvas,
+                      ImVec2(area.x0 + ((area.W() - cw) * kHalf), cy - (f * kChipOffsetYFrac)),
+                      chip_font, chips);
+            return;
+        }
+    }
+    const ImU32 ac = ctx.Col(at_edge ? theme::kTextMuted : theme::kAccent);
+    const float cx = (area.x0 + area.x1) * kHalf;
+    const float s = f * kArrowSizeFrac;
+    ctx.canvas.Dl()->AddTriangleFilled(ImVec2(cx + (dir * s), cy), ImVec2(cx - (dir * s), cy - s),
+                                       ImVec2(cx - (dir * s), cy + s), ac);
+}
+
+void DrawValueArrows(const DrawCtx& ctx, const RowBox& b, const Row& r, int value, bool focused,
+                     Device device, float cy)
+{
+    DrawValueArrow(ctx, b.arrow_l, -1.0F, NavKey::Left, value <= r.min, focused, device, cy);
+    DrawValueArrow(ctx, b.arrow_r, 1.0F, NavKey::Right, value >= r.max, focused, device, cy);
+}
+
+void DrawSlider(const DrawCtx& ctx, const Rect& track, const Row& r, int value)
+{
+    const float t =
+        static_cast<float>(value - r.min) / static_cast<float>(std::max(1, r.max - r.min));
+    const float track_radius = track.H() * kHalf;
+    ctx.canvas.Fill(track, ctx.Col(theme::kBorder), track_radius);
+    ctx.canvas.Fill(Rect{track.x0, track.y0, track.x0 + (track.W() * t), track.y1},
+                    ctx.Col(theme::kAccent), track_radius);
+}
+
+void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused, Device device,
+                  float cy)
+{
+    const int v = r.get();
+    const std::string vt = r.ValueText(v);
+    const float tw = ctx.canvas.Measure(vt, ctx.font).x;
+    const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * kHalf;
+    ctx.canvas.Text(ImVec2(mid - (tw * kHalf), ctx.CenterTextY(cy, vt)), ctx.font,
+                    ctx.Col(theme::kTextPrimary), vt, true);
+    ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
+    DrawValueArrows(ctx, b, r, v, focused, device, cy);
+    if (r.slider && !b.track.Empty())
+    {
+        DrawSlider(ctx, b.track, r, v);
+    }
+}
+
+void DrawRows(const DrawCtx& ctx, const Layout& lay, const Tab& tab, const MenuState& st,
+              Device device)
+{
+    ctx.canvas.Dl()->PushClipRect(lay.list.Min(), lay.list.Max(), true);
+    const int focused_index = st.focus[static_cast<std::size_t>(st.tab)];
+    for (const RowBox& b : lay.rows)
+    {
+        const Row& r = tab.rows[static_cast<std::size_t>(b.index)];
+        const float cy = (b.row.y0 + b.row.y1) * kHalf;
+        if (r.kind == Row::Kind::Header)
+        {
+            DrawHeaderRow(ctx, b, r, cy);
+            continue;
+        }
+        const bool focused = !st.in_tabs && b.index == focused_index;
+        if (focused)
+        {
+            ctx.canvas.Fill(b.row.Inset(1.0F), ctx.Col(theme::kAccentTint), ctx.radius);
+            ctx.canvas.Border(b.row.Inset(1.0F), ctx.Col(theme::kAccent),
+                              ctx.canvas.Px(kFocusBorderPx), ctx.radius);
+        }
+        const std::string label = ctx.canvas.Fit(r.label, ctx.font, b.label.W());
+        ctx.canvas.Text(ImVec2(b.label.x0, ctx.CenterTextY(cy, label)), ctx.font,
+                        ctx.Col(theme::kTextPrimary), label);
+        ctx.canvas.Note(ProbeKind::Label, r.label, b.label);
+        if (r.kind == Row::Kind::Action)
+        {
+            if (r.detail)
+            {
+                const std::string d = r.detail();
+                ctx.canvas.Text(ImVec2(b.value.x0, ctx.CenterTextY(cy, d)), ctx.font,
+                                ctx.Col(theme::kTextSecondary), d);
+                ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
+            }
+            continue;
+        }
+        DrawValueRow(ctx, b, r, focused, device, cy);
+    }
+    ctx.canvas.Dl()->PopClipRect();
+}
+
+void DrawDialog(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
+{
+    const float f = ctx.font;
+    ctx.canvas.Fill(lay.panel, ctx.Col(ImVec4(0.0F, 0.0F, 0.0F, kDialogScrimAlpha)), ctx.radius);
+    ctx.canvas.Fill(lay.dialog, ctx.Col(theme::kRail), ctx.radius);
+    ctx.canvas.Border(lay.dialog, ctx.Col(theme::kAccent), 1.0F, ctx.radius);
+    ctx.canvas.Note(ProbeKind::Region, "dialog", lay.dialog);
+    float y = lay.dialog.y0 + f;
+    for (const std::string& line : lay.dialog_lines)
+    {
+        ctx.canvas.Text(ImVec2(lay.dialog.x0 + f, y), f, ctx.Col(theme::kTextPrimary), line);
+        y += f * kDialogLineHeightFrac;
+    }
+    static constexpr std::array<const char*, 2> kButtons = {"Cancel", "Confirm"};
+    for (int i = 0; i < 2; ++i)
+    {
+        const Rect& r = lay.dialog_btn[static_cast<std::size_t>(i)];
+        const bool sel = st.dialog_btn == i;
+        ctx.canvas.Fill(r, ctx.Col(sel ? theme::kCardActive : theme::kCard), ctx.radius);
+        ctx.canvas.Border(r, ctx.Col(sel ? theme::kAccent : theme::kBorder),
+                          sel ? ctx.canvas.Px(kFocusBorderPx) : 1.0F, ctx.radius);
+        const ImVec2 t = ctx.canvas.Measure(kButtons[static_cast<std::size_t>(i)], f, true);
+        ctx.canvas.Text(ImVec2(r.x0 + ((r.W() - t.x) * kHalf), r.y0 + ((r.H() - t.y) * kHalf)), f,
+                        ctx.Col(i == 1 ? theme::kDanger : theme::kTextPrimary),
+                        kButtons[static_cast<std::size_t>(i)], true);
+    }
 }
 }
 
@@ -343,96 +737,13 @@ std::string Row::ValueText(int v) const
 
 Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st)
 {
-    const UiFrame& fr = c.Frame();
     Layout lay;
-    const float f = c.Px(kFont);
-    lay.font = f;
-    const float m = c.Px(14.0F);
-    const float pad = c.Px(12.0F);
-    const float maxw = c.Px(1000.0F);
-    const float pw = std::min(fr.size.x - (2.0F * m), maxw);
-    const float px0 = (fr.size.x - pw) * 0.5F;
-    lay.panel = {px0, m, px0 + pw, fr.size.y - m};
-    lay.footer = {lay.panel.x0 + pad, lay.panel.y1 - pad - (f * 1.8F), lay.panel.x1 - pad,
-                  lay.panel.y1 - pad};
-    float rail_w = 0.0F;
-    for (const Tab& t : model)
-    {
-        rail_w = std::max(rail_w, c.Measure(t.name, f, true).x);
-    }
-    rail_w += f * 2.4F;
-    const float top = lay.panel.y0 + pad;
-    const float bottom = lay.footer.y0 - pad;
-    lay.rail = {lay.panel.x0 + pad, top, lay.panel.x0 + pad + rail_w, bottom};
-    lay.list = {lay.rail.x1 + pad, top, lay.panel.x1 - pad, bottom};
-    const float title_h = f * 2.2F;
-    for (std::size_t i = 0; i < kMenuTabCount; ++i)
-    {
-        const float y = lay.rail.y0 + title_h + (static_cast<float>(i) * f * 2.6F);
-        lay.tabs[i] = {lay.rail.x0, y, lay.rail.x1, y + (f * 2.4F)};
-    }
+    LayoutPanels(c, model, lay);
     const auto ti = static_cast<std::size_t>(st.tab);
-    const Tab& tab = model[ti];
-    float y = lay.list.y0 - st.scroll[ti];
-    lay.content_h = 0.0F;
-    const float inner = f * 0.8F;
-    for (std::size_t i = 0; i < tab.rows.size(); ++i)
-    {
-        const Row& r = tab.rows[i];
-        const float h = RowHeight(r, f);
-        lay.content_h += h;
-        const Rect full{lay.list.x0, y, lay.list.x1, y + h};
-        y += h;
-        if (!full.Overlaps(lay.list))
-        {
-            continue;
-        }
-        RowBox b;
-        b.index = static_cast<int>(i);
-        b.row = Clip(full, lay.list);
-        if (r.kind != Row::Kind::Header)
-        {
-            const float text_w = ValueTextWidth(c, r, f);
-            float vx1 = full.x1 - inner;
-            Rect value{};
-            if (r.kind == Row::Kind::Value)
-            {
-                const float aw = f * kArrowW;
-                const float vw = text_w + (2.0F * aw);
-                value = {vx1 - vw, full.y0, vx1, full.y1};
-                b.arrow_l = {value.x0, full.y0, value.x0 + aw, full.y1};
-                b.arrow_r = {value.x1 - aw, full.y0, value.x1, full.y1};
-                if (r.slider)
-                {
-                    const float tw = lay.list.W() * kSliderFrac;
-                    b.track = {value.x0 - f - tw, full.y0 + (h * 0.4F), value.x0 - f,
-                               full.y0 + (h * 0.6F)};
-                }
-            }
-            else
-            {
-                value = {vx1 - text_w, full.y0, vx1, full.y1};
-            }
-            const float lim = (b.track.Empty() ? value.x0 : b.track.x0) - f;
-            b.value = value;
-            b.label = {full.x0 + inner, full.y0,
-                       std::min(lim, full.x0 + inner + c.Measure(r.label, f).x), full.y1};
-        }
-        lay.rows.push_back(b);
-    }
+    LayoutRows(c, model[ti], st.scroll[ti], lay);
     if (st.dialog)
     {
-        const float dw = std::min(lay.panel.W() * 0.8F, f * 30.0F);
-        lay.dialog_lines = Wrap(c, st.dialog_text, f, dw - (f * 2.0F));
-        const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * 1.4F) + (f * 5.6F);
-        const ImVec2 mid((lay.panel.x0 + lay.panel.x1) * 0.5F,
-                         (lay.panel.y0 + lay.panel.y1) * 0.5F);
-        lay.dialog = {mid.x - (dw * 0.5F), mid.y - (dh * 0.5F), mid.x + (dw * 0.5F),
-                      mid.y + (dh * 0.5F)};
-        const float bw = (dw - (f * 3.0F)) * 0.5F;
-        const float by = lay.dialog.y1 - (f * 3.4F);
-        lay.dialog_btn[0] = {lay.dialog.x0 + f, by, lay.dialog.x0 + f + bw, by + (f * 2.4F)};
-        lay.dialog_btn[1] = {lay.dialog.x1 - f - bw, by, lay.dialog.x1 - f, by + (f * 2.4F)};
+        LayoutDialog(c, st, lay);
     }
     return lay;
 }
@@ -460,131 +771,18 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
           const Keybindings& bindings, float alpha, std::string_view title)
 {
     const Layout lay = ComputeLayout(c, model, st);
-    const float f = lay.font;
-    const float rd = f * 0.5F;
-    const auto col = [alpha](ImVec4 v) { return Color(v, alpha); };
-    c.Fill(c.Frame().Window(), col(ImVec4(0.0F, 0.0F, 0.0F, 0.55F)));
-    c.Fill(lay.panel, col(theme::kBackdrop), rd);
-    c.Border(lay.panel, col(theme::kBorder), 1.0F, rd);
+    const DrawCtx ctx{c, lay.font, lay.font * kRadiusFrac, alpha};
+    c.Fill(c.Frame().Window(), ctx.Col(ImVec4(0.0F, 0.0F, 0.0F, kScrimAlpha)));
+    c.Fill(lay.panel, ctx.Col(theme::kBackdrop), ctx.radius);
+    c.Border(lay.panel, ctx.Col(theme::kBorder), 1.0F, ctx.radius);
     c.Note(ProbeKind::Region, "menu", lay.panel);
-    c.Text(ImVec2(lay.rail.x0 + (f * 0.4F), lay.rail.y0 + (f * 0.3F)), f,
-           col(theme::kTextSecondary), c.Fit(title, f, lay.rail.W()), true);
-    for (std::size_t i = 0; i < kMenuTabCount; ++i)
-    {
-        const bool active = static_cast<int>(i) == st.tab;
-        const Rect& r = lay.tabs[i];
-        if (active)
-        {
-            c.Fill(r, col(theme::kCardActive), rd);
-            c.Border(r, col(st.in_tabs ? theme::kAccent : theme::kBorder),
-                     st.in_tabs ? c.Px(2.5F) : 1.0F, rd);
-        }
-        const ImVec2 t = c.Measure(model[i].name, f, true);
-        c.Text(ImVec2(r.x0 + (f * 0.8F), r.y0 + ((r.H() - t.y) * 0.5F)), f,
-               col(active ? theme::kTextPrimary : theme::kTextSecondary), model[i].name, true);
-        c.Note(ProbeKind::Label, "tab",
-               Rect{r.x0 + (f * 0.8F), r.y0, r.x0 + (f * 0.8F) + t.x, r.y1});
-    }
-    const Tab& tab = model[static_cast<std::size_t>(st.tab)];
-    c.Dl()->PushClipRect(lay.list.Min(), lay.list.Max(), true);
-    for (const RowBox& b : lay.rows)
-    {
-        const Row& r = tab.rows[static_cast<std::size_t>(b.index)];
-        const bool focused = !st.in_tabs && b.index == st.focus[static_cast<std::size_t>(st.tab)];
-        const float cy = (b.row.y0 + b.row.y1) * 0.5F;
-        const auto text_y = [&](std::string_view s) { return cy - (c.Measure(s, f).y * 0.5F); };
-        if (r.kind == Row::Kind::Header)
-        {
-            c.Text(ImVec2(b.row.x0 + (f * 0.8F), text_y(r.label)), f * 0.85F, col(theme::kAccent),
-                   r.label, true);
-            c.Note(ProbeKind::Label, "header",
-                   Rect{b.row.x0 + (f * 0.8F), b.row.y0,
-                        b.row.x0 + (f * 0.8F) + c.Measure(r.label, f * 0.85F).x, b.row.y1});
-            c.Dl()->AddLine(ImVec2(b.row.x0, b.row.y1 - 1.0F), ImVec2(b.row.x1, b.row.y1 - 1.0F),
-                            col(theme::kBorder));
-            continue;
-        }
-        if (focused)
-        {
-            c.Fill(b.row.Inset(1.0F), col(theme::kAccentTint), rd);
-            c.Border(b.row.Inset(1.0F), col(theme::kAccent), c.Px(2.5F), rd);
-        }
-        const std::string label = c.Fit(r.label, f, b.label.W());
-        c.Text(ImVec2(b.label.x0, text_y(label)), f, col(theme::kTextPrimary), label);
-        c.Note(ProbeKind::Label, r.label, b.label);
-        if (r.kind == Row::Kind::Action)
-        {
-            if (r.detail)
-            {
-                const std::string d = r.detail();
-                c.Text(ImVec2(b.value.x0, text_y(d)), f, col(theme::kTextSecondary), d);
-                c.Note(ProbeKind::Value, r.label, b.value);
-            }
-            continue;
-        }
-        const int v = r.get();
-        const std::string vt = r.ValueText(v);
-        const float tw = c.Measure(vt, f).x;
-        const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * 0.5F;
-        c.Text(ImVec2(mid - (tw * 0.5F), text_y(vt)), f, col(theme::kTextPrimary), vt, true);
-        c.Note(ProbeKind::Value, r.label, b.value);
-        for (const float dir : {-1.0F, 1.0F})
-        {
-            const Rect& a = dir < 0.0F ? b.arrow_l : b.arrow_r;
-            const bool at_edge = dir < 0.0F ? v <= r.min : v >= r.max;
-            const ImU32 ac = col(at_edge ? theme::kTextMuted : theme::kAccent);
-            if (focused && !at_edge)
-            {
-                auto chips = NavChips(dir < 0.0F ? NavKey::Left : NavKey::Right, device);
-                const float cw = ChipsWidth(c, chips, f * 0.8F);
-                if (cw <= a.W())
-                {
-                    DrawChips(c, ImVec2(a.x0 + ((a.W() - cw) * 0.5F), cy - (f * 0.52F)), f * 0.8F,
-                              chips);
-                    continue;
-                }
-            }
-            const float cx = (a.x0 + a.x1) * 0.5F;
-            const float s = f * 0.28F;
-            c.Dl()->AddTriangleFilled(ImVec2(cx + (dir * s), cy), ImVec2(cx - (dir * s), cy - s),
-                                      ImVec2(cx - (dir * s), cy + s), ac);
-        }
-        if (r.slider && !b.track.Empty())
-        {
-            const float t =
-                static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
-            c.Fill(b.track, col(theme::kBorder), b.track.H() * 0.5F);
-            c.Fill(Rect{b.track.x0, b.track.y0, b.track.x0 + (b.track.W() * t), b.track.y1},
-                   col(theme::kAccent), b.track.H() * 0.5F);
-        }
-    }
-    c.Dl()->PopClipRect();
-    DrawHints(c, lay.footer, f * 0.9F, kMenuHints, bindings, device);
+    DrawTabs(ctx, lay, model, st, title);
+    DrawRows(ctx, lay, model[static_cast<std::size_t>(st.tab)], st, device);
+    DrawHints(c, lay.footer, lay.font * kFooterFontScale, kMenuHints, bindings, device);
     c.Note(ProbeKind::Region, "menu-footer", lay.footer);
     if (st.dialog)
     {
-        c.Fill(lay.panel, col(ImVec4(0.0F, 0.0F, 0.0F, 0.6F)), rd);
-        c.Fill(lay.dialog, col(theme::kRail), rd);
-        c.Border(lay.dialog, col(theme::kAccent), 1.0F, rd);
-        c.Note(ProbeKind::Region, "dialog", lay.dialog);
-        float y = lay.dialog.y0 + f;
-        for (const std::string& line : lay.dialog_lines)
-        {
-            c.Text(ImVec2(lay.dialog.x0 + f, y), f, col(theme::kTextPrimary), line);
-            y += f * 1.4F;
-        }
-        static constexpr std::array<const char*, 2> kButtons = {"Cancel", "Confirm"};
-        for (int i = 0; i < 2; ++i)
-        {
-            const Rect& r = lay.dialog_btn[static_cast<std::size_t>(i)];
-            const bool sel = st.dialog_btn == i;
-            c.Fill(r, col(sel ? theme::kCardActive : theme::kCard), rd);
-            c.Border(r, col(sel ? theme::kAccent : theme::kBorder), sel ? c.Px(2.5F) : 1.0F, rd);
-            const ImVec2 t = c.Measure(kButtons[static_cast<std::size_t>(i)], f, true);
-            c.Text(ImVec2(r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F)), f,
-                   col(i == 1 ? theme::kDanger : theme::kTextPrimary),
-                   kButtons[static_cast<std::size_t>(i)], true);
-        }
+        DrawDialog(ctx, lay, st);
     }
 }
 

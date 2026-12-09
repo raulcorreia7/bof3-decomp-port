@@ -9,6 +9,14 @@
 namespace engine
 {
 
+enum class PadKind : std::uint8_t
+{
+    Other,
+    PlayStation,
+    Xbox,
+    Switch,
+};
+
 class IInput
 {
 public:
@@ -29,6 +37,8 @@ public:
     [[nodiscard]] virtual PadDeviceState GamepadState() const noexcept = 0;
     [[nodiscard]] virtual int ConnectedGamepadCount() const noexcept = 0;
     [[nodiscard]] virtual float LastGamepadPollUs() const noexcept = 0;
+
+    [[nodiscard]] virtual PadKind ActivePadKind() const noexcept { return PadKind::Other; }
 
     virtual RouterOutput PollRouter() = 0;
 };

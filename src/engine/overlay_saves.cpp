@@ -8,6 +8,7 @@
 #include "engine/keybindings.h"
 #include "engine/overlay_internal.h"
 #include "engine/overlay_views.h"
+#include "engine/ui_prompts.h"
 #include "engine/save_states.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
@@ -37,8 +38,6 @@ namespace engine::overlay_detail
 namespace
 {
 constexpr std::uint64_t kRewindCaptureIntervalVBlanks = 60U;
-constexpr float kScrubRepeatDelaySec = 0.25F;
-constexpr float kScrubRepeatStepSec = 0.05F;
 constexpr int kTmYearBase = 1900;
 constexpr std::size_t kShotNameBufSize = 48U;
 constexpr std::size_t kRgbBpp = 3U;
@@ -204,29 +203,6 @@ void ConfirmRewindBar()
     PushToast(std::format("Rewound -{:.1f}s", rewound_sec), theme::kAccent);
 }
 
-bool ComputeScrubStep(int dir, float dt_sec)
-{
-    OverlayState& ov = Ov();
-    if (dir == 0)
-    {
-        ov.scrub_dir = 0;
-        return false;
-    }
-    if (dir != ov.scrub_dir)
-    {
-        ov.scrub_dir = dir;
-        ov.scrub_repeat_timer = kScrubRepeatDelaySec;
-        return true;
-    }
-    ov.scrub_repeat_timer -= dt_sec;
-    if (ov.scrub_repeat_timer <= 0.0F)
-    {
-        ov.scrub_repeat_timer = kScrubRepeatStepSec;
-        return true;
-    }
-    return false;
-}
-
 void StepRewindCursor(int dir)
 {
     OverlayState& ov = Ov();
@@ -243,33 +219,27 @@ void StepRewindCursor(int dir)
     }
 }
 
-void UpdateRewindScrubInput(float dt_sec)
+void UpdateRewindScrubInput()
 {
     OverlayState& ov = Ov();
     if (ov.mode != OverlayMode::RewindBar || ov.rewind.Size() == 0U)
     {
         return;
     }
-    const PadDeviceState pad = ActivePadState();
-    const OverlayKeyNav keys{
-        .left = ImGui::IsKeyDown(ImGuiKey_LeftArrow),
-        .right = ImGui::IsKeyDown(ImGuiKey_RightArrow),
-    };
-    const OverlayNavInput nav = ResolveOverlayNav(pad, keys, ov.bindings.sticks.left_deadzone);
-    const bool go_left = nav.left || pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)];
-    const bool go_right =
-        nav.right || pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)];
-    const int dir = (go_right ? 1 : 0) - (go_left ? 1 : 0);
-    if (ComputeScrubStep(dir, dt_sec))
+    const auto has = [&ov](ui::NavKey k) { return (ov.nav_fired & ui::Bit(k)) != 0U; };
+    if (has(ui::NavKey::Left) || has(ui::NavKey::TabPrev))
     {
-        StepRewindCursor(dir);
+        StepRewindCursor(-1);
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) ||
-        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown))
+    if (has(ui::NavKey::Right) || has(ui::NavKey::TabNext))
+    {
+        StepRewindCursor(1);
+    }
+    if (has(ui::NavKey::Confirm))
     {
         ConfirmRewindBar();
     }
-    else if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))
+    else if (has(ui::NavKey::Back))
     {
         CancelRewindBar();
     }
@@ -463,7 +433,7 @@ void OpenRewindBar()
     OverlayState& ov = Ov();
     if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
     {
-        PushToast("Rewind is disabled in System settings", theme::kAccent);
+        PushToast("Rewind is disabled in the Game menu", theme::kAccent);
         return;
     }
     if (ov.cfg.machine == nullptr || ov.rewind.Size() == 0U)
@@ -474,8 +444,6 @@ void OpenRewindBar()
     ov.rewind_has_cancel =
         (ov.cfg.machine->CaptureSnapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
     ov.rewind_cursor = ov.rewind.Size() - 1U;
-    ov.scrub_dir = 0;
-    ov.scrub_repeat_timer = 0.0F;
     SetMode(OverlayMode::RewindBar);
     PreviewRewindCursor();
 }
@@ -491,26 +459,30 @@ void CancelRewindBar()
     CloseAllMenus();
 }
 
-void DrawRewindMode(float dt_sec)
+RewindBarViewData RewindView()
 {
     OverlayState& ov = Ov();
-    UpdateRewindScrubInput(dt_sec);
+    UpdateRewindScrubInput();
+    RewindBarViewData bar;
     if (ov.mode != OverlayMode::RewindBar)
     {
-        return;
+        return bar;
     }
     const std::size_t n = ov.rewind.Size();
     const auto cur_vsync = ov.rewind.VSyncAt(ov.rewind_cursor).value_or(0U);
     const auto newest_vsync = n > 0U ? ov.rewind.VSyncAt(n - 1U).value_or(cur_vsync) : 0U;
-    RewindBarViewData bar{
-        .frame_count = n,
-        .cursor = ov.rewind_cursor,
-        .buffered_seconds = ov.metrics.rewind_seconds,
-        .offset_seconds =
-            static_cast<float>(newest_vsync >= cur_vsync ? newest_vsync - cur_vsync : 0U) /
-            kNtscVBlanksPerSec,
-    };
-    DrawRewindTimelineBar(ov.fonts, bar);
+    bar.frame_count = n;
+    bar.cursor = ov.rewind_cursor;
+    bar.buffered_seconds = ov.metrics.rewind_seconds;
+    bar.offset_seconds =
+        static_cast<float>(newest_vsync >= cur_vsync ? newest_vsync - cur_vsync : 0U) /
+        kNtscVBlanksPerSec;
+    return bar;
+}
+
+void ApplyRewindView(const RewindBarViewData& bar)
+{
+    OverlayState& ov = Ov();
     if (bar.changed)
     {
         ov.rewind_cursor = bar.cursor;

@@ -7,6 +7,7 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_internal.h"
+#include "engine/ui_prompts.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>
@@ -29,9 +30,11 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace engine
 {
@@ -55,101 +58,105 @@ void OnBootDialogResult(void* userdata, const char* const* filelist, int filter)
     boot->pending_path = filelist[0];
 }
 
-void DrawBootPickerButtons()
+void PickDisc()
 {
-    constexpr float kButtonHeight = 36.0F;
     static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {{
         {"PlayStation disc images", "cue;bin;iso;img"},
         {"All files", "*"},
     }};
     OverlayState& ov = overlay_detail::Ov();
-    if (DrawPrimaryButton("Choose Disc Image...", ImVec2(0.0F, kButtonHeight)))
-    {
-        SDL_ShowOpenFileDialog(OnBootDialogResult, &ov.boot, ov.window, kFilters.data(),
-                               static_cast<int>(kFilters.size()), nullptr, false);
-    }
-    ImGui::SameLine();
-    if (DrawSecondaryButton("Choose Folder...", ImVec2(0.0F, kButtonHeight)))
-    {
-        SDL_ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr, false);
-    }
-    ImGui::SameLine();
-    if (DrawDangerButton("Exit", ImVec2(0.0F, kButtonHeight)))
-    {
-        ov.boot.dismissed = true;
-    }
+    SDL_ShowOpenFileDialog(OnBootDialogResult, &ov.boot, ov.window, kFilters.data(),
+                           static_cast<int>(kFilters.size()), nullptr, false);
 }
 
-void DrawBootFatalButtons()
+void PickFolder()
 {
-    constexpr float kButtonHeight = 36.0F;
     OverlayState& ov = overlay_detail::Ov();
-    if (!ov.boot.log_path.empty())
+    SDL_ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr, false);
+}
+
+void Dismiss()
+{
+    overlay_detail::Ov().boot.dismissed = true;
+}
+
+void CopyLogPath()
+{
+    SDL_SetClipboardText(overlay_detail::Ov().boot.log_path.c_str());
+}
+
+struct BootButton
+{
+    const char* label;
+    void (*run)();
+};
+
+std::vector<BootButton> BootButtons(bool is_fatal)
+{
+    if (!is_fatal)
     {
-        if (DrawSecondaryButton("Copy Log Path", ImVec2(0.0F, kButtonHeight)))
+        return {{"Choose Disc Image", PickDisc}, {"Choose Folder", PickFolder}, {"Exit", Dismiss}};
+    }
+    std::vector<BootButton> out;
+    if (!overlay_detail::Ov().boot.log_path.empty())
+    {
+        out.push_back({"Copy Log Path", CopyLogPath});
+    }
+    out.push_back({"Close", Dismiss});
+    return out;
+}
+
+std::vector<std::string> WrapLines(const ui::Canvas& c, std::string_view text, float size, float max_w)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    std::string word;
+    const auto flush_word = [&]
+    {
+        const std::string next = line.empty() ? word : line + " " + word;
+        if (!line.empty() && c.Measure(next, size).x > max_w)
         {
-            SDL_SetClipboardText(ov.boot.log_path.c_str());
+            lines.push_back(line);
+            line = word;
         }
-        ImGui::SameLine();
-    }
-    if (DrawPrimaryButton("Close", ImVec2(0.0F, kButtonHeight)))
+        else
+        {
+            line = next;
+        }
+        word.clear();
+    };
+    for (const char ch : text)
     {
-        ov.boot.dismissed = true;
+        if (ch == ' ' || ch == '\n')
+        {
+            if (!word.empty())
+            {
+                flush_word();
+            }
+            if (ch == '\n')
+            {
+                lines.push_back(line);
+                line.clear();
+            }
+        }
+        else
+        {
+            word += ch;
+        }
     }
-}
-
-void DrawBootPromptBar(bool is_fatal)
-{
-    const OverlayState& ov = overlay_detail::Ov();
-    if (is_fatal)
+    if (!word.empty())
     {
-        const std::array<PromptHint, 2> hints = {{
-            {"Enter", "Close"},
-            {"Esc", "Exit"},
-        }};
-        DrawPromptBar(ov.fonts, hints);
-        return;
+        flush_word();
     }
-    const std::array<PromptHint, 3> hints = {{
-        {"Drop", "Disc / Folder"},
-        {"Enter", "Browse"},
-        {"Esc", "Exit"},
-    }};
-    DrawPromptBar(ov.fonts, hints);
-}
-
-void DrawBootCardBody(std::string_view heading, std::string_view subtitle, std::string_view message,
-                      bool is_fatal)
-{
-    constexpr float kStripeHeight = 3.0F;
-    const OverlayState& ov = overlay_detail::Ov();
-    const ImVec2 wp = ImGui::GetWindowPos();
-    const ImVec2 ws = ImGui::GetWindowSize();
-    ImGui::GetWindowDrawList()->AddRectFilled(
-        wp, ImVec2(wp.x + ws.x, wp.y + kStripeHeight),
-        ImGui::ColorConvertFloat4ToU32(is_fatal ? theme::kDanger : theme::kAccent));
-    PushUiFont(ov.fonts.title);
-    ImGui::TextUnformatted(heading.data(), heading.data() + heading.size());
-    PopUiFont(ov.fonts.title);
-    if (!subtitle.empty())
+    if (!line.empty())
     {
-        ImGui::TextDisabled("%.*s", static_cast<int>(subtitle.size()), subtitle.data());
+        lines.push_back(line);
     }
-    ImGui::Spacing();
-    ImGui::PushTextWrapPos(0.0F);
-    ImGui::TextUnformatted(message.data(), message.data() + message.size());
-    ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    DrawHairlineDivider();
-    ImGui::Spacing();
-    if (is_fatal)
+    for (std::string& l : lines)
     {
-        DrawBootFatalButtons();
+        l = c.Fit(l, size, max_w);
     }
-    else
-    {
-        DrawBootPickerButtons();
-    }
+    return lines;
 }
 
 bool MatchesSerialShape(char shape, char c)
@@ -203,9 +210,21 @@ void HandleBootSdlEvent(const SDL_Event& event)
         const std::scoped_lock lock(ov.boot.dialog_mutex);
         ov.boot.pending_path = event.drop.data;
     }
-    else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)
+    else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
     {
-        ov.boot.dismissed = true;
+        const bool picker = ov.boot_phase == BootPhase::Picker;
+        if (event.key.key == SDLK_ESCAPE || (!picker && event.key.key == SDLK_RETURN))
+        {
+            Dismiss();
+        }
+        else if (picker && event.key.key == SDLK_RETURN)
+        {
+            PickDisc();
+        }
+        else if (picker && event.key.key == SDLK_F)
+        {
+            PickFolder();
+        }
     }
     if (ov.gpu_ready)
     {
@@ -216,33 +235,82 @@ void HandleBootSdlEvent(const SDL_Event& event)
 void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal)
 {
-    constexpr float kMinCardWidth = 340.0F;
-    constexpr float kMaxCardWidth = 580.0F;
-    constexpr float kCardWidthFrac = 0.72F;
-    constexpr float kCardPad = 24.0F;
-    constexpr float kCardMargin = 24.0F;
-    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                        ImGuiWindowFlags_NoResize |
-                                        ImGuiWindowFlags_AlwaysAutoResize;
-
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    DrawBackdropVignette(ImGui::GetBackgroundDrawList(), display, 1.0F, true);
-    const float max_w = std::max(kMinCardWidth, display.x - (kCardMargin * 2.0F));
-    const float card_w =
-        std::clamp(display.x * kCardWidthFrac, kMinCardWidth, std::min(kMaxCardWidth, max_w));
-    const float usable_h = std::max(1.0F, display.y - kFooterBarHeight);
-    ImGui::SetNextWindowPos(ImVec2(display.x * kHalf, usable_h * kHalf), ImGuiCond_Always,
-                            ImVec2(kHalf, kHalf));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(card_w, 0.0F),
-                                        ImVec2(card_w, std::max(1.0F, usable_h - kCardMargin)));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kCardPad, kCardPad));
-    if (ImGui::Begin("##boot_card", nullptr, kFlags))
+    OverlayState& ov = Ov();
+    const ui::UiFrame frame = CurrentFrame();
+    const ui::Canvas c(ImGui::GetForegroundDrawList(), frame, ov.fonts);
+    const float f = c.Px(16.0F);
+    const float pad = f * 1.5F;
+    const float margin = c.Px(12.0F);
+    c.Fill(frame.Window(), ui::Color(theme::kBackdropOpaque));
+    const float hint_h = f * 2.4F;
+    const float card_w = std::min(frame.size.x - (margin * 2.0F),
+                                  std::clamp(frame.size.x * 0.72F, c.Px(340.0F), c.Px(580.0F)));
+    const float inner = card_w - (pad * 2.0F);
+    auto lines = WrapLines(c, message, f, inner);
+    const std::vector<BootButton> buttons = BootButtons(is_fatal);
+    const float btn_h = f * 2.4F;
+    std::vector<ui::Rect> btn_rects;
+    float bx = 0.0F;
+    float by = 0.0F;
+    for (const BootButton& b : buttons)
     {
-        DrawBootCardBody(heading, subtitle, message, is_fatal);
+        const float w = std::min(inner, c.Measure(b.label, f, true).x + (f * 1.8F));
+        if (bx > 0.0F && bx + w > inner)
+        {
+            bx = 0.0F;
+            by += btn_h + (f * 0.5F);
+        }
+        btn_rects.push_back({bx, by, bx + w, by + btn_h});
+        bx += w + (f * 0.6F);
     }
-    ImGui::End();
-    ImGui::PopStyleVar();
-    DrawBootPromptBar(is_fatal);
+    const float btn_block = by + btn_h;
+    const float head_h = (f * 1.9F) + (subtitle.empty() ? 0.0F : f * 1.3F);
+    const float avail_h = frame.size.y - hint_h - (margin * 2.0F) - (pad * 2.0F) - head_h - btn_block - f;
+    const auto max_lines = static_cast<std::size_t>(std::max(1.0F, avail_h / (f * 1.35F)));
+    if (lines.size() > max_lines)
+    {
+        lines.resize(max_lines);
+    }
+    const float card_h = (pad * 2.0F) + head_h + (static_cast<float>(lines.size()) * f * 1.35F) + f + btn_block;
+    const float top = std::max(margin, (frame.size.y - hint_h - card_h) * 0.5F);
+    const ui::Rect card{(frame.size.x - card_w) * 0.5F, top, (frame.size.x + card_w) * 0.5F, top + card_h};
+    c.Fill(card, ui::Color(theme::kCard), f * 0.6F);
+    c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(3.0F)}, ui::Color(is_fatal ? theme::kDanger : theme::kAccent));
+    c.Border(card, ui::Color(theme::kBorder), 1.0F, f * 0.6F);
+    c.Note(ui::ProbeKind::Region, "boot", card);
+    float y = card.y0 + pad;
+    c.Text(ImVec2(card.x0 + pad, y), f * 1.5F, ui::Color(theme::kTextPrimary), c.Fit(heading, f * 1.5F, inner, true), true);
+    y += f * 1.9F;
+    if (!subtitle.empty())
+    {
+        c.Text(ImVec2(card.x0 + pad, y), f * 0.9F, ui::Color(theme::kTextSecondary), c.Fit(subtitle, f * 0.9F, inner));
+        y += f * 1.3F;
+    }
+    for (const std::string& l : lines)
+    {
+        c.Text(ImVec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
+        c.Note(ui::ProbeKind::Label, "boot-line", ui::Rect{card.x0 + pad, y, card.x0 + pad + c.Measure(l, f).x, y + f * 1.2F});
+        y += f * 1.35F;
+    }
+    y += f;
+    const ImGuiIO& io = ImGui::GetIO();
+    for (std::size_t i = 0; i < buttons.size(); ++i)
+    {
+        const ui::Rect r{card.x0 + pad + btn_rects[i].x0, y + btn_rects[i].y0, card.x0 + pad + btn_rects[i].x1, y + btn_rects[i].y1};
+        const bool hot = r.Contains(io.MousePos);
+        c.Fill(r, ui::Color(hot ? theme::kCardActive : theme::kCardHover), f * 0.4F);
+        c.Border(r, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * 0.4F);
+        const ImVec2 t = c.Measure(buttons[i].label, f, true);
+        c.Text(ImVec2(r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F)), f, ui::Color(theme::kTextPrimary), buttons[i].label, true);
+        c.Note(ui::ProbeKind::Label, buttons[i].label, ui::Rect{r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F), r.x0 + ((r.W() + t.x) * 0.5F), r.y1 - ((r.H() - t.y) * 0.5F)});
+        if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            buttons[i].run();
+        }
+    }
+    const ui::Rect hints{margin, frame.size.y - margin - hint_h, frame.size.x - margin, frame.size.y - margin};
+    ui::DrawHints(c, hints, f * 0.9F, is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints) : std::span<const ui::HintSpec>(ui::kPickerHints), ov.bindings, ActiveDevice());
+    c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 
 }

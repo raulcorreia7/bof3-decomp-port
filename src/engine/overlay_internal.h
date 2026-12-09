@@ -7,6 +7,7 @@
 #include "engine/keybindings.h"
 #include "engine/overlay.h"
 #include "engine/overlay_views.h"
+#include "engine/ui_menu.h"
 #include "engine/save_states.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_gpu.h>
@@ -33,14 +34,10 @@ using GpuTransferBufferHandle =
 
 enum class OverlayTab : std::uint8_t
 {
-    Resume = 0,
-    Saves = 1,
-    Video = 2,
-    Audio = 3,
-    Gameplay = 4,
-    Cheats = 5,
-    ControlsSystem = 6,
-    Count = 7,
+    Game = 0,
+    Display = 1,
+    Sound = 2,
+    Controls = 3,
 };
 
 enum class RadialAction : std::uint8_t
@@ -95,7 +92,11 @@ struct OverlayState
     psx::OverlayDestroyFn prev_destroy = nullptr;
 
     OverlayMode mode = OverlayMode::Hidden;
-    OverlayTab tab = OverlayTab::Saves;
+    ui::MenuState menu;
+    ui::NavInput nav;
+    ui::NavMask nav_fired = 0;
+    ui::Device pad_device = ui::Device::Xbox;
+    bool bindings_dirty = false;
     float menu_alpha = 0.0F;
     float intro_fade_elapsed_sec = 0.0F;
     bool intro_fade_active = false;
@@ -103,7 +104,6 @@ struct OverlayState
     bool focus_paused = false;
     bool fast_forward_toggled = false;
     bool fast_forward_active = false;
-    bool confirm_reset_open = false;
 
     int active_slot = 1;
     std::array<SaveSlotCard, kSaveStateSlotCount> slots{};
@@ -116,6 +116,7 @@ struct OverlayState
     Keybindings bindings = DefaultKeybindings();
     RebindState rebind{};
     RadialMenuState radial{};
+    RadialLatch radial_latch{};
     RuntimeMetrics metrics{};
     std::vector<OsdToast> toasts;
 
@@ -125,19 +126,12 @@ struct OverlayState
     psx::SnapshotArchive rewind_cancel_snap;
     bool rewind_has_cancel = false;
     std::size_t rewind_cursor = 0;
-    float scrub_repeat_timer = 0.0F;
-    int scrub_dir = 0;
 
     std::uint64_t last_tick_ns = 0;
-    bool prev_radial_held = false;
-    bool prev_circle_down = false;
-    bool prev_l1_down = false;
-    bool prev_r1_down = false;
-    bool prev_start_down = false;
     bool last_input_gamepad = false;
-    bool focus_first_item = false;
     bool pending_screenshot = false;
-    float applied_ui_scale = 0.0F;
+    std::uint32_t last_xruns = 0U;
+    std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;
 };
 
@@ -173,11 +167,14 @@ void DoDeleteSlot(int slot);
 void DoScreenshot();
 void OpenRewindBar();
 void CancelRewindBar();
-void DrawRewindMode(float dt_sec);
+[[nodiscard]] RewindBarViewData RewindView();
+void ApplyRewindView(const RewindBarViewData& bar);
 void MaybeCaptureRewindSnapshot();
 
 void DrawMainMenuShell();
-void UpdateMenuGamepadShortcuts();
+void OpenSoftResetDialog();
+[[nodiscard]] ui::Device ActiveDevice();
+[[nodiscard]] ui::UiFrame CurrentFrame();
 
 void DrawRadialMode();
 void HandleHotkeys(const RouterOutput& router);

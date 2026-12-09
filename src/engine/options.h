@@ -13,6 +13,7 @@ namespace engine
 {
 
 inline constexpr unsigned kMaxInternalResSetting = 8U;
+inline constexpr int kDefaultHudOpacity = 60;
 inline constexpr unsigned kUncappedFastForwardSpeed = 0U;
 inline constexpr unsigned kDefaultFastForwardSpeed = 4U;
 inline constexpr unsigned kMinFastForwardSpeed = 2U;
@@ -92,6 +93,8 @@ struct Settings
     int metrics_hud_mode = 0;
     bool show_fps = false;
     bool debug_vram = false;
+    int hud_opacity = kDefaultHudOpacity;
+    int hud_corner = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

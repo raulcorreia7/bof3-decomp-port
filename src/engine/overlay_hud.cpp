@@ -5,8 +5,8 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay_views.h"
-#include "engine/ui_fonts.h"
-#include "engine/ui_theme.h"
+#include "engine/ui_canvas.h"
+#include "engine/ui_prompts.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -14,761 +14,28 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <numbers>
+#include <format>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace engine
 {
 namespace
 {
-constexpr int kRadialMainCount = 8;
-constexpr int kRadialSpeedCount = 6;
-constexpr float kTwoPi = 2.0F * std::numbers::pi_v<float>;
-constexpr float kHalfPi = 0.5F * std::numbers::pi_v<float>;
+using ui::Rect;
+
 constexpr float kHalf = 0.5F;
-constexpr float kRadialRadiusFrac = 0.24F;
-constexpr float kRadialInnerFrac = 0.36F;
-constexpr float kRadialLabelFrac = 0.69F;
-constexpr float kRadialMinOuterR = 130.0F;
-constexpr float kRadialMaxOuterR = 260.0F;
-constexpr float kRadialStickDeadzone = 0.35F;
-constexpr float kRadialRingBorder = 1.5F;
-constexpr float kRadialArcBorder = 2.5F;
-constexpr int kArcSegments = 20;
-
-constexpr float kRewindBarMinW = 360.0F;
-constexpr float kRewindBarMaxW = 860.0F;
-constexpr float kRewindBarFrac = 0.62F;
-constexpr float kRewindBarMargin = 24.0F;
-constexpr float kRewindBarPad = 16.0F;
-constexpr float kRewindTrackHeight = 12.0F;
-constexpr float kRewindRounding = 8.0F;
-constexpr float kRewindBorderW = 1.0F;
-constexpr float kRewindGap = 10.0F;
-constexpr float kRadialHubInset = 2.0F;
-constexpr int kRewindStyleVars = 3;
-
-constexpr float kToastMarginX = 18.0F;
-constexpr float kToastMarginY = 18.0F;
-constexpr float kToastPadX = 14.0F;
-constexpr float kToastPadY = 8.0F;
-constexpr float kToastGapY = 8.0F;
-constexpr float kToastBarW = 3.0F;
-constexpr float kToastRounding = 6.0F;
-constexpr float kToastFadeSec = 0.35F;
-
-constexpr float kHudMargin = 14.0F;
-constexpr float kHudPadX = 12.0F;
-constexpr float kHudPadY = 8.0F;
-constexpr float kHudRounding = 6.0F;
-constexpr float kHudAlpha = 0.90F;
-constexpr float kPausedTopY = 20.0F;
-constexpr float kCompactHudWidth = 310.0F;
-constexpr float kGraphHudWidth = 352.0F;
-constexpr float kFullHudWidth = 384.0F;
-constexpr float kOscHeight = 56.0F;
-constexpr float kAudioGraphHeight = 36.0F;
-constexpr float kBudgetBarHeight = 8.0F;
-constexpr float kGraphRounding = 4.0F;
-constexpr float kGraphLineWidth = 1.5F;
-constexpr float kGraphMaxMs = 40.0F;
-constexpr float kTarget16Ms = 16.67F;
-constexpr float kTarget33Ms = 33.33F;
-constexpr float kSpikeThresholdMs = 20.0F;
-constexpr float kAudioMaxMs = 60.0F;
-constexpr float kAudioTargetMs = 30.0F;
-constexpr float kDashLen = 5.0F;
-constexpr float kDashGap = 4.0F;
-constexpr float kLineGapY = 3.0F;
-constexpr float kSectionGapY = 6.0F;
 constexpr float kDouble = 2.0F;
-constexpr float kGraphInset = 2.0F;
-constexpr float kSpikeExtraWidth = 0.4F;
-constexpr float kBudgetRounding = 3.0F;
-constexpr float kBudgetMinSegW = 0.5F;
-constexpr float kUsPerMs = 1000.0F;
-constexpr std::size_t kTagBufSize = 16U;
-constexpr std::size_t kRowBufSize = 144U;
-constexpr int kHudModeHorizontal = 1;
-constexpr int kHudModeCompact = 2;
-constexpr int kHudModeGraph = 3;
-constexpr int kHudModeFull = 4;
+constexpr float kTargetMs = 16.667F;
+constexpr float kSpikeFactor = 1.5F;
+constexpr float kToastFadeSec = 0.35F;
+constexpr int kHudSimple = 1;
+constexpr int kGraphSamples = 240;
+constexpr ImVec4 kWarn{0.96F, 0.66F, 0.26F, 1.0F};
+constexpr ImVec4 kLine{0.86F, 0.88F, 0.92F, 0.95F};
 
-constexpr ImVec4 kGraphBg{0.055F, 0.063F, 0.075F, 0.94F};
-constexpr ImVec4 kGraphBorder{0.165F, 0.184F, 0.220F, 1.00F};
-constexpr ImVec4 kStoneAccent{0.784F, 0.737F, 0.659F, 1.00F};
-constexpr ImVec4 kStoneShade{0.784F, 0.737F, 0.659F, 0.14F};
-constexpr ImVec4 kTargetLineCol{0.58F, 0.61F, 0.66F, 0.35F};
-constexpr ImVec4 kAmberSpike{0.84F, 0.63F, 0.34F, 0.95F};
-constexpr ImVec4 kStageSimCol{0.784F, 0.737F, 0.659F, 0.92F};
-constexpr ImVec4 kStageGpuCol{0.53F, 0.58F, 0.65F, 0.90F};
-constexpr ImVec4 kStagePresentCol{0.31F, 0.35F, 0.41F, 0.90F};
-constexpr ImVec4 kAudioLineCol{0.68F, 0.74F, 0.78F, 0.95F};
-constexpr ImVec4 kAudioShadeCol{0.68F, 0.74F, 0.78F, 0.14F};
-
-constexpr std::array<const char*, kRadialMainCount> kRadialMainLabels = {
-    "Quick Save", "Quick Load", "Rewind", "Fast-Forward", "Cheats", "Screenshot", "Video", "Menu",
-};
-
-constexpr std::array<const char*, kRadialSpeedCount> kRadialSpeedLabels = {
-    "1x Normal", "2x", "3x", "4x", "8x", "Max",
-};
-
-ImU32 ColAlpha(ImVec4 c, float alpha)
-{
-    c.w = std::clamp(c.w * alpha, 0.0F, 1.0F);
-    return ImGui::ColorConvertFloat4ToU32(c);
-}
-
-void DrawDashedHLine(ImDrawList* dl, float x0, float x1, float y, ImU32 color)
-{
-    const float stride = kDashLen + kDashGap;
-    const int count = static_cast<int>((x1 - x0) / stride) + 1;
-    for (int i = 0; i < count; ++i)
-    {
-        const float x = x0 + (static_cast<float>(i) * stride);
-        if (x >= x1)
-        {
-            break;
-        }
-        const float seg_end = std::min(x + kDashLen, x1);
-        dl->AddLine(ImVec2(x, y), ImVec2(seg_end, y), color, 1.0F);
-    }
-}
-
-struct RadialGeometry
-{
-    float outer_r = 0.0F;
-    float inner_r = 0.0F;
-    float label_r = 0.0F;
-};
-
-RadialGeometry ComputeRadialGeometry(ImVec2 display)
-{
-    const float outer = std::clamp(std::min(display.x, display.y) * kRadialRadiusFrac,
-                                   kRadialMinOuterR, kRadialMaxOuterR);
-    return RadialGeometry{
-        .outer_r = outer,
-        .inner_r = outer * kRadialInnerFrac,
-        .label_r = outer * kRadialLabelFrac,
-    };
-}
-
-int PickRadialIndex(ImVec2 center, const RadialGeometry& geom, int count, float stick_x,
-                    float stick_y)
-{
-    float angle = 0.0F;
-    bool active = false;
-    if ((stick_x * stick_x) + (stick_y * stick_y) >= kRadialStickDeadzone * kRadialStickDeadzone)
-    {
-        angle = std::atan2(stick_y, stick_x);
-        active = true;
-    }
-    else
-    {
-        const ImVec2 mouse = ImGui::GetIO().MousePos;
-        const float dx = mouse.x - center.x;
-        const float dy = mouse.y - center.y;
-        const float dist_sq = (dx * dx) + (dy * dy);
-        const float min_r = geom.inner_r * kHalf;
-        const float max_r = geom.outer_r + min_r;
-        if (dist_sq >= min_r * min_r && dist_sq <= max_r * max_r)
-        {
-            angle = std::atan2(dy, dx);
-            active = true;
-        }
-    }
-    if (!active)
-    {
-        return -1;
-    }
-    const float sector = kTwoPi / static_cast<float>(count);
-    float shifted = angle + kHalfPi + (sector * kHalf);
-    while (shifted < 0.0F)
-    {
-        shifted += kTwoPi;
-    }
-    while (shifted >= kTwoPi)
-    {
-        shifted -= kTwoPi;
-    }
-    return static_cast<int>(shifted / sector) % count;
-}
-
-void DrawRadialWedge(ImDrawList* dl, ImVec2 center, const RadialGeometry& geom, int index,
-                     int count, const char* label, bool hovered)
-{
-    const float sector = kTwoPi / static_cast<float>(count);
-    const float a0 = -kHalfPi - (sector * kHalf) + (static_cast<float>(index) * sector);
-    const float a1 = a0 + sector;
-
-    const ImU32 fill = hovered ? ImGui::ColorConvertFloat4ToU32(theme::kCardActive)
-                               : ImGui::ColorConvertFloat4ToU32(theme::kCard);
-    const ImU32 border = hovered ? ImGui::ColorConvertFloat4ToU32(theme::kAccent)
-                                 : ImGui::ColorConvertFloat4ToU32(theme::kBorder);
-
-    std::array<ImVec2, static_cast<std::size_t>(kArcSegments + 1) * 2U> poly{};
-    for (int s = 0; s <= kArcSegments; ++s)
-    {
-        const float t = static_cast<float>(s) / static_cast<float>(kArcSegments);
-        const float a = a0 + ((a1 - a0) * t);
-        poly[static_cast<std::size_t>(s)] = ImVec2(center.x + (std::cos(a) * geom.outer_r),
-                                                   center.y + (std::sin(a) * geom.outer_r));
-        poly[static_cast<std::size_t>((kArcSegments * 2) + 1 - s)] = ImVec2(
-            center.x + (std::cos(a) * geom.inner_r), center.y + (std::sin(a) * geom.inner_r));
-    }
-    dl->AddConcavePolyFilled(poly.data(), static_cast<int>(poly.size()), fill);
-    dl->PathClear();
-    dl->PathArcTo(center, geom.outer_r, a0, a1, kArcSegments);
-    dl->PathStroke(border, hovered ? kRadialArcBorder : kRadialRingBorder, ImDrawFlags_None);
-
-    const float mid = (a0 + a1) * kHalf;
-    const ImVec2 txt = ImGui::CalcTextSize(label);
-    const ImVec2 p(center.x + (std::cos(mid) * geom.label_r) - (txt.x * kHalf),
-                   center.y + (std::sin(mid) * geom.label_r) - (txt.y * kHalf));
-    dl->AddText(p, ImGui::ColorConvertFloat4ToU32(hovered ? theme::kAccent : theme::kTextPrimary),
-                label);
-}
-
-StackString<kTagBufSize> FormatFfSpeedTag(unsigned ff_speed)
-{
-    if (ff_speed == kUncappedFastForwardSpeed)
-    {
-        return FormatStack<kTagBufSize>("Max");
-    }
-    return FormatStack<kTagBufSize>("{}x", ff_speed);
-}
-
-void DrawHudRow(ImDrawList* dl, float x0, float x1, float& y, float line_gap, const char* label,
-                const char* val, ImVec4 val_col = theme::kTextPrimary)
-{
-    const ImVec2 sz = ImGui::CalcTextSize(val);
-    dl->AddText(ImVec2(x0, y), ImGui::ColorConvertFloat4ToU32(theme::kTextSecondary), label);
-    dl->AddText(ImVec2(x1 - sz.x, y), ImGui::ColorConvertFloat4ToU32(val_col), val);
-    y += sz.y + line_gap;
-}
-
-void DrawFrametimeHeaderRows(ImDrawList* dl, float x0, float x1, float& y, float line_gap,
-                             const RuntimeMetrics& metrics, bool fast_forward, unsigned ff_speed)
-{
-    const auto ff_tag = FormatFfSpeedTag(ff_speed);
-    const auto header_val =
-        fast_forward
-            ? FormatStack<96>("{:5.1f} FPS  ({:4.1f} Hz)  FF {}", metrics.summary.display_fps,
-                              metrics.summary.sim_hz, ff_tag.View())
-            : FormatStack<96>("{:5.1f} FPS  ({:4.1f} Hz)  1x", metrics.summary.display_fps,
-                              metrics.summary.sim_hz);
-    DrawHudRow(dl, x0, x1, y, line_gap, "FRAME", header_val.CStr(),
-               fast_forward ? kStoneAccent : theme::kTextPrimary);
-
-    const auto stats_val =
-        FormatStack<96>("{:4.1f} ms | 1% {:4.1f} | P99 {:4.1f}", metrics.summary.avg_ms,
-                        metrics.summary.one_pct_low_fps, metrics.summary.p99_ms);
-    DrawHudRow(dl, x0, x1, y, line_gap, "TIME / 1% / P99", stats_val.CStr());
-
-    const auto sys_val =
-        FormatStack<96>("{:4.1f}% | {:4.0f} MB | {:3.0f} MB", metrics.process_cpu_pct,
-                        metrics.ram_used_mb, metrics.vram_used_mb);
-    DrawHudRow(dl, x0, x1, y, line_gap, "CPU / RAM / VRAM", sys_val.CStr());
-
-    const float spu_ms = metrics.summary.spu_avg_us / kUsPerMs;
-    const auto stage_val =
-        FormatStack<96>("{:4.1f} | {:4.1f} | {:4.2f} | {:4.1f} ms", metrics.summary.sim_avg_ms,
-                        metrics.summary.gpu_avg_ms, spu_ms, metrics.summary.present_avg_ms);
-    DrawHudRow(dl, x0, x1, y, line_gap, "SIM/GPU/SPU/PRE", stage_val.CStr());
-}
-
-void DrawCompactMetricsRows(ImDrawList* dl, float x0, float x1, float& y, float line_gap,
-                            const RuntimeMetrics& metrics)
-{
-    const auto audio_val =
-        FormatStack<96>("{:3.0f} ms | {:2}/24 v | {}x", metrics.audio.ring_fill_ms,
-                        metrics.audio.active_voices, metrics.internal_res);
-    DrawHudRow(dl, x0, x1, y, line_gap, "AUDIO / RES", audio_val.CStr());
-}
-
-void DrawFullMetricsSubsystems(ImDrawList* dl, float x0, float x1, float& y, float line_gap,
-                               const RuntimeMetrics& metrics)
-{
-    const auto pace_val =
-        FormatStack<96>("PAC {:4.1f} ms | J {:4.1f} ms | {}", metrics.summary.pace_avg_ms,
-                        metrics.summary.jitter_ms, metrics.driver_vsync ? "VSync" : "Pace");
-    DrawHudRow(dl, x0, x1, y, line_gap, "PACING / JITTER", pace_val.CStr());
-
-    const auto video_val =
-        FormatStack<96>("{}x ({}x{}) {} | {:3}b {:4}t {:2}h", metrics.internal_res,
-                        metrics.display_w * metrics.internal_res,
-                        metrics.display_h * metrics.internal_res, metrics.is_pal ? "PAL" : "NTSC",
-                        metrics.gpu_batches, metrics.gpu_triangles, metrics.gpu_hazard_flushes);
-    DrawHudRow(dl, x0, x1, y, line_gap, "VIDEO / DRAW", video_val.CStr());
-
-    const auto audio_val =
-        FormatStack<96>("{:3.0f} ms (HW {:2.0f}) | {:4.0f} us | {} Hz",
-                        metrics.audio.total_latency_ms, metrics.audio.hardware_period_ms,
-                        metrics.summary.spu_avg_us, metrics.audio.device_sample_rate);
-    DrawHudRow(dl, x0, x1, y, line_gap, "AUDIO / SPU", audio_val.CStr());
-
-    const auto voice_val =
-        FormatStack<96>("{:2}/24 v | xrun {}/{} | DRC {:.3f}x", metrics.audio.active_voices,
-                        metrics.audio.underruns, metrics.audio.overflows, metrics.audio.drc_ratio);
-    const ImVec4 xrun_col = (metrics.audio.underruns + metrics.audio.overflows) == 0U
-                                ? theme::kTextPrimary
-                                : kAmberSpike;
-    DrawHudRow(dl, x0, x1, y, line_gap, "VOICES / XRUNS", voice_val.CStr(), xrun_col);
-
-    const std::string_view ov_view =
-        (metrics.tracker != nullptr && !metrics.tracker->ActiveOverlay().empty())
-            ? metrics.tracker->ActiveOverlay()
-            : std::string_view("resident");
-    const auto disc_val = FormatStack<96>("{:3.0f}% hit | {}", metrics.cd_cache_hit_pct, ov_view);
-    DrawHudRow(dl, x0, x1, y, line_gap, "CD / MODULE", disc_val.CStr());
-
-    const auto rewind_val =
-        FormatStack<96>("{:4.1f}/{:3.0f} MB ({:2.0f}s) | {} ({:4.0f} us)", metrics.rewind_used_mb,
-                        metrics.rewind_budget_mb, metrics.rewind_seconds,
-                        metrics.input_gamepad ? "Pad" : "Key", metrics.gamepad_poll_us);
-    DrawHudRow(dl, x0, x1, y, line_gap, "REWIND / INPUT", rewind_val.CStr());
-}
-
-void DrawVerticalMetricsBody(ImDrawList* dl, float x0, float x1, float& y, float scale,
-                             const RuntimeMetrics& metrics, int hud_mode)
-{
-    const float line_gap = kLineGapY * scale;
-    const float sec_gap = kSectionGapY * scale;
-    const float osc_h = kOscHeight * scale;
-    const float aud_h = kAudioGraphHeight * scale;
-    const float bar_h = kBudgetBarHeight * scale;
-    if (hud_mode < kHudModeGraph)
-    {
-        DrawCompactMetricsRows(dl, x0, x1, y, line_gap, metrics);
-        return;
-    }
-    if (metrics.tracker != nullptr)
-    {
-        DrawFrametimeOscilloscope(dl, ImVec2(x0, y), ImVec2(x1, y + osc_h), *metrics.tracker);
-    }
-    y += osc_h + sec_gap;
-    DrawStageBudgetBar(dl, ImVec2(x0, y), ImVec2(x1, y + bar_h), metrics.summary);
-    y += bar_h + sec_gap;
-    if (hud_mode >= kHudModeFull)
-    {
-        if (metrics.tracker != nullptr)
-        {
-            DrawAudioLatencyGraph(dl, ImVec2(x0, y), ImVec2(x1, y + aud_h), *metrics.tracker);
-        }
-        y += aud_h + sec_gap;
-        DrawFullMetricsSubsystems(dl, x0, x1, y, line_gap, metrics);
-    }
-}
-
-float HudPanelBaseWidth(int hud_mode) noexcept
-{
-    if (hud_mode >= kHudModeFull)
-    {
-        return kFullHudWidth;
-    }
-    return hud_mode >= kHudModeGraph ? kGraphHudWidth : kCompactHudWidth;
-}
-
-int HudPanelTextRows(int hud_mode) noexcept
-{
-    constexpr int kRowsFull = 10;
-    constexpr int kRowsGraph = 4;
-    constexpr int kRowsCompact = 5;
-    if (hud_mode >= kHudModeFull)
-    {
-        return kRowsFull;
-    }
-    return hud_mode >= kHudModeGraph ? kRowsGraph : kRowsCompact;
-}
-
-void DrawVerticalMetricsPanel(const UiFonts& fonts, const RuntimeMetrics& metrics, int hud_mode,
-                              bool fast_forward, unsigned ff_speed)
-{
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float margin = kHudMargin * scale;
-    const float pad_x = kHudPadX * scale;
-    const float pad_y = kHudPadY * scale;
-    const float line_gap = kLineGapY * scale;
-    const float sec_gap = kSectionGapY * scale;
-    const bool show_graphs = hud_mode >= kHudModeGraph;
-    const bool full_systems = hud_mode >= kHudModeFull;
-    const float base_w = HudPanelBaseWidth(hud_mode);
-    const float panel_w = std::min(base_w * scale, std::max(1.0F, display.x - (margin * kDouble)));
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    PushUiFont(fonts.small);
-    const float line_h = ImGui::GetTextLineHeight() + line_gap;
-    const int text_rows = HudPanelTextRows(hud_mode);
-    const float graph_h =
-        (show_graphs ? ((kOscHeight + kBudgetBarHeight) * scale) + (sec_gap * kDouble) : 0.0F) +
-        (full_systems ? (kAudioGraphHeight * scale) + sec_gap : 0.0F);
-    const float panel_h = (pad_y * kDouble) + (static_cast<float>(text_rows) * line_h) + graph_h;
-    const ImVec2 p0(margin, margin);
-    const ImVec2 p1(margin + panel_w, std::min(margin + panel_h, display.y - margin));
-    const float rounding = kHudRounding * scale;
-    dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), rounding);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(fast_forward ? kStoneAccent : kGraphBorder),
-                rounding);
-    float y = p0.y + pad_y;
-    dl->PushClipRect(p0, p1, true);
-    DrawFrametimeHeaderRows(dl, p0.x + pad_x, p1.x - pad_x, y, line_gap, metrics, fast_forward,
-                            ff_speed);
-    DrawVerticalMetricsBody(dl, p0.x + pad_x, p1.x - pad_x, y, scale, metrics, hud_mode);
-    dl->PopClipRect();
-    PopUiFont(fonts.small);
-}
-}
-
-void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker)
-{
-    const float w = p1.x - p0.x;
-    const float h = p1.y - p0.y;
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBg), kGraphRounding);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBorder), kGraphRounding);
-
-    const ImU32 target_col = ImGui::ColorConvertFloat4ToU32(kTargetLineCol);
-    const float y16 = p1.y - ((kTarget16Ms / kGraphMaxMs) * h);
-    const float y33 = p1.y - ((kTarget33Ms / kGraphMaxMs) * h);
-    DrawDashedHLine(dl, p0.x + kGraphInset, p1.x - kGraphInset, y16, target_col);
-    DrawDashedHLine(dl, p0.x + kGraphInset, p1.x - kGraphInset, y33, target_col);
-
-    const std::size_t n = tracker.Count();
-    if (n <= 1U)
-    {
-        return;
-    }
-
-    std::array<ImVec2, MetricsTracker::kHistorySize> pts{};
-    const float step_x = w / static_cast<float>(MetricsTracker::kHistorySize - 1U);
-    const std::size_t x_offset = MetricsTracker::kHistorySize - n;
-    const ImU32 shade_col = ImGui::ColorConvertFloat4ToU32(kStoneShade);
-    const ImU32 spike_col = ImGui::ColorConvertFloat4ToU32(kAmberSpike);
-
-    for (std::size_t i = 0U; i < n; ++i)
-    {
-        const float ms = tracker.SampleAt(i).total_ms;
-        const float x = p0.x + (static_cast<float>(x_offset + i) * step_x);
-        const float y = p1.y - (std::clamp(ms / kGraphMaxMs, 0.0F, 1.0F) * (h - 2.0F)) - 1.0F;
-        pts[i] = ImVec2(x, y);
-        if (i > 0U)
-        {
-            const ImVec2 a = pts[i - 1U];
-            const ImVec2 b = pts[i];
-            dl->AddQuadFilled(ImVec2(a.x, p1.y - 1.0F), a, b, ImVec2(b.x, p1.y - 1.0F), shade_col);
-        }
-    }
-
-    dl->AddPolyline(pts.data(), static_cast<int>(n), ImGui::ColorConvertFloat4ToU32(kStoneAccent),
-                    kGraphLineWidth, ImDrawFlags_None);
-
-    for (std::size_t i = 1U; i < n; ++i)
-    {
-        if (tracker.SampleAt(i).total_ms > kSpikeThresholdMs ||
-            tracker.SampleAt(i - 1U).total_ms > kSpikeThresholdMs)
-        {
-            dl->AddLine(pts[i - 1U], pts[i], spike_col, kGraphLineWidth + kSpikeExtraWidth);
-        }
-    }
-}
-
-void DrawAudioLatencyGraph(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker)
-{
-    const float w = p1.x - p0.x;
-    const float h = p1.y - p0.y;
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBg), kGraphRounding);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBorder), kGraphRounding);
-
-    const float y30 = p1.y - ((kAudioTargetMs / kAudioMaxMs) * h);
-    DrawDashedHLine(dl, p0.x + kGraphInset, p1.x - kGraphInset, y30,
-                    ImGui::ColorConvertFloat4ToU32(kTargetLineCol));
-
-    const std::size_t n = tracker.Count();
-    if (n <= 1U)
-    {
-        return;
-    }
-    std::array<ImVec2, MetricsTracker::kHistorySize> pts{};
-    const float step_x = w / static_cast<float>(MetricsTracker::kHistorySize - 1U);
-    const std::size_t x_offset = MetricsTracker::kHistorySize - n;
-    const ImU32 shade_col = ImGui::ColorConvertFloat4ToU32(kAudioShadeCol);
-    for (std::size_t i = 0U; i < n; ++i)
-    {
-        const float ms = tracker.SampleAt(i).audio_fill_ms;
-        const float x = p0.x + (static_cast<float>(x_offset + i) * step_x);
-        const float y = p1.y - (std::clamp(ms / kAudioMaxMs, 0.0F, 1.0F) * (h - 2.0F)) - 1.0F;
-        pts[i] = ImVec2(x, y);
-        if (i > 0U)
-        {
-            const ImVec2 a = pts[i - 1U];
-            const ImVec2 b = pts[i];
-            dl->AddQuadFilled(ImVec2(a.x, p1.y - 1.0F), a, b, ImVec2(b.x, p1.y - 1.0F), shade_col);
-        }
-    }
-    dl->AddPolyline(pts.data(), static_cast<int>(n), ImGui::ColorConvertFloat4ToU32(kAudioLineCol),
-                    kGraphLineWidth, ImDrawFlags_None);
-}
-
-void DrawStageBudgetBar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsSummary& summary)
-{
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBg), kBudgetRounding);
-    const float total =
-        std::max(0.001F, summary.sim_avg_ms + summary.gpu_avg_ms + summary.present_avg_ms);
-    const float w = p1.x - p0.x;
-    const float sim_w = w * (summary.sim_avg_ms / total);
-    const float gpu_w = w * (summary.gpu_avg_ms / total);
-    float x = p0.x;
-    if (sim_w > kBudgetMinSegW)
-    {
-        dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + sim_w, p1.y),
-                          ImGui::ColorConvertFloat4ToU32(kStageSimCol), kBudgetRounding,
-                          ImDrawFlags_RoundCornersLeft);
-        x += sim_w;
-    }
-    if (gpu_w > kBudgetMinSegW)
-    {
-        dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + gpu_w, p1.y),
-                          ImGui::ColorConvertFloat4ToU32(kStageGpuCol));
-        x += gpu_w;
-    }
-    if (p1.x > x + kBudgetMinSegW)
-    {
-        dl->AddRectFilled(ImVec2(x, p0.y), p1, ImGui::ColorConvertFloat4ToU32(kStagePresentCol),
-                          kBudgetRounding, ImDrawFlags_RoundCornersRight);
-    }
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(kGraphBorder), kBudgetRounding);
-}
-
-void DrawRadialQuickMenu(const UiFonts& fonts, RadialMenuState& state, float stick_x, float stick_y,
-                         bool& clicked_activate)
-{
-    clicked_activate = false;
-    if (!state.open)
-    {
-        return;
-    }
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const ImVec2 center(display.x * kHalf, display.y * kHalf);
-    const RadialGeometry geom = ComputeRadialGeometry(display);
-    const int count = state.speed_ring ? kRadialSpeedCount : kRadialMainCount;
-    const auto labels = state.speed_ring ? std::span<const char* const>(kRadialSpeedLabels)
-                                         : std::span<const char* const>(kRadialMainLabels);
-    state.hovered = PickRadialIndex(center, geom, count, stick_x, stick_y);
-
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    DrawBackdropVignette(dl, display, kHalf, false);
-
-    PushUiFont(fonts.semibold);
-    for (int i = 0; i < count; ++i)
-    {
-        DrawRadialWedge(dl, center, geom, i, count, labels[static_cast<std::size_t>(i)],
-                        state.hovered == i);
-    }
-    dl->AddCircleFilled(center, geom.inner_r - kRadialHubInset,
-                        ImGui::ColorConvertFloat4ToU32(theme::kRail));
-    dl->AddCircle(center, geom.inner_r - kRadialHubInset,
-                  ImGui::ColorConvertFloat4ToU32(theme::kAccent), 0, kRadialRingBorder);
-
-    const char* fallback = state.speed_ring ? "FF Speed" : "Quick Menu";
-    const char* hub = (state.hovered >= 0 && state.hovered < count)
-                          ? labels[static_cast<std::size_t>(state.hovered)]
-                          : fallback;
-    const ImVec2 h_sz = ImGui::CalcTextSize(hub);
-    dl->AddText(ImVec2(center.x - (h_sz.x * kHalf), center.y - (h_sz.y * kHalf)),
-                ImGui::ColorConvertFloat4ToU32(theme::kAccent), hub);
-    PopUiFont(fonts.semibold);
-
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && state.hovered >= 0)
-    {
-        clicked_activate = true;
-    }
-}
-
-void DrawRewindBarContents(const UiFonts& fonts, RewindBarViewData& data)
-{
-    PushUiFont(fonts.semibold);
-    ImGui::TextColored(theme::kAccent, "REWIND TIMELINE");
-    PopUiFont(fonts.semibold);
-    ImGui::SameLine();
-    const auto meta = FormatStack<96>("-{:.1f}s  /  {:.1f}s buffered", data.offset_seconds,
-                                      data.buffered_seconds);
-    const float mw = ImGui::CalcTextSize(meta.CStr()).x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                         std::max(0.0F, ImGui::GetContentRegionAvail().x - mw));
-    ImGui::TextColored(theme::kTextPrimary, "%s", meta.CStr());
-
-    ImGui::Dummy(ImVec2(0.0F, kRewindGap * kHalf));
-    int cur_idx = static_cast<int>(data.cursor);
-    const int max_idx = data.frame_count > 0U ? static_cast<int>(data.frame_count - 1U) : 0;
-    ImGui::SetNextItemWidth(-1.0F);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0F, kRewindTrackHeight * kHalf));
-    if (ImGui::SliderInt("##rewind_scrub", &cur_idx, 0, max_idx, ""))
-    {
-        data.cursor = static_cast<std::size_t>(std::clamp(cur_idx, 0, max_idx));
-        data.changed = true;
-    }
-    ImGui::PopStyleVar();
-
-    ImGui::Dummy(ImVec2(0.0F, kRewindGap * kHalf));
-    if (DrawPrimaryButton("Resume Here"))
-    {
-        data.confirm = true;
-    }
-    ImGui::SameLine();
-    if (DrawSecondaryButton("Cancel"))
-    {
-        data.cancel = true;
-    }
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    const auto hint = FormatStack<96>("  {} / {} Scrub  •  {} Resume  •  {} Cancel", glyphs::kPsL1,
-                                      glyphs::kPsR1, glyphs::kPsCross, glyphs::kPsCircle);
-    ImGui::TextColored(theme::kTextSecondary, "%s", hint.CStr());
-}
-
-void DrawRewindTimelineBar(const UiFonts& fonts, RewindBarViewData& data)
-{
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float margin = kRewindBarMargin * scale;
-    const float pad = kRewindBarPad * scale;
-    const float bar_w = std::min(
-        std::clamp(display.x * kRewindBarFrac, kRewindBarMinW * scale, kRewindBarMaxW * scale),
-        std::max(1.0F, display.x - (margin * kDouble)));
-    const float pos_x = (display.x - bar_w) * kHalf;
-
-    ImGui::SetNextWindowPos(ImVec2(pos_x, display.y - margin), ImGuiCond_Always,
-                            ImVec2(0.0F, 1.0F));
-    ImGui::SetNextWindowSize(ImVec2(bar_w, 0.0F), ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, kRewindRounding * scale);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, theme::kRail);
-    ImGui::PushStyleColor(ImGuiCol_Border, theme::kAccent);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, kRewindBorderW);
-
-    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
-    if (ImGui::Begin("##rewind_bar", nullptr, kFlags))
-    {
-        DrawRewindBarContents(fonts, data);
-    }
-    ImGui::End();
-    ImGui::PopStyleVar(kRewindStyleVars);
-    ImGui::PopStyleColor(2);
-}
-
-void DrawOsdToasts(const UiFonts& fonts, std::span<const OsdToast> toasts)
-{
-    if (toasts.empty())
-    {
-        return;
-    }
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float pad_x = kToastPadX * scale;
-    const float pad_y = kToastPadY * scale;
-    const float bar_w = kToastBarW * scale;
-    const float rounding = kToastRounding * scale;
-    const float gap_y = kToastGapY * scale;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    PushUiFont(fonts.regular);
-
-    float y = display.y - (kToastMarginY * scale);
-    for (std::size_t i = toasts.size(); i > 0U; --i)
-    {
-        const OsdToast& toast = toasts[i - 1U];
-        const float fade_out = std::clamp(toast.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
-        const float elapsed = toast.total_sec - toast.remaining_sec;
-        const float fade_in = std::clamp(elapsed / (kToastFadeSec * kHalf), 0.0F, 1.0F);
-        const float alpha = std::min(fade_in, fade_out);
-        if (alpha <= 0.0F)
-        {
-            continue;
-        }
-        const ImVec2 txt = ImGui::CalcTextSize(toast.text.c_str());
-        const float w =
-            std::min(txt.x + (pad_x * kDouble) + bar_w, display.x - (kToastMarginX * scale * 2.0F));
-        const float h = txt.y + (pad_y * kDouble);
-        const ImVec2 p0(kToastMarginX * scale, y - h);
-        const ImVec2 p1(p0.x + w, y);
-        dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, alpha * kHudAlpha), rounding);
-        dl->AddRect(p0, p1, ColAlpha(theme::kBorder, alpha), rounding);
-        dl->AddRectFilled(p0, ImVec2(p0.x + bar_w, p1.y), ColAlpha(toast.accent, alpha), rounding,
-                          ImDrawFlags_RoundCornersLeft);
-        dl->PushClipRect(p0, p1, true);
-        dl->AddText(ImVec2(p0.x + bar_w + pad_x, p0.y + pad_y),
-                    ColAlpha(theme::kTextPrimary, alpha), toast.text.c_str());
-        dl->PopClipRect();
-        y -= h + gap_y;
-    }
-
-    PopUiFont(fonts.regular);
-}
-
-StackString<kRowBufSize> FormatHorizontalHudText(const RuntimeMetrics& metrics, int hud_mode,
-                                                 bool fast_forward, unsigned ff_speed)
-{
-    const auto ff_tag = FormatFfSpeedTag(ff_speed);
-    if (hud_mode == kHudModeHorizontal && fast_forward)
-    {
-        return FormatStack<kRowBufSize>(
-            "{:5.1f} FPS | {:4.1f} ms | 1% {:4.1f} | CPU {:4.1f}% | RAM {:.0f}M | VRAM {:.0f}M | "
-            "FF {}",
-            metrics.summary.display_fps, metrics.summary.avg_ms, metrics.summary.one_pct_low_fps,
-            metrics.process_cpu_pct, metrics.ram_used_mb, metrics.vram_used_mb, ff_tag.View());
-    }
-    if (hud_mode == kHudModeHorizontal)
-    {
-        return FormatStack<kRowBufSize>(
-            "{:5.1f} FPS | {:4.1f} ms | 1% {:4.1f} | CPU {:4.1f}% | RAM {:.0f}M | VRAM {:.0f}M | "
-            "SIM {:.1f} GPU {:.1f} | {}x",
-            metrics.summary.display_fps, metrics.summary.avg_ms, metrics.summary.one_pct_low_fps,
-            metrics.process_cpu_pct, metrics.ram_used_mb, metrics.vram_used_mb,
-            metrics.summary.sim_avg_ms, metrics.summary.gpu_avg_ms, metrics.internal_res);
-    }
-    return FormatStack<kRowBufSize>("FF {}", ff_tag.View());
-}
-
-void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hud_mode,
-                     bool fast_forward, unsigned ff_speed)
-{
-    if (hud_mode >= kHudModeCompact)
-    {
-        DrawVerticalMetricsPanel(fonts, metrics, hud_mode, fast_forward, ff_speed);
-        return;
-    }
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float margin = kHudMargin * scale;
-    const float pad_x = kHudPadX * scale;
-    const float pad_y = kHudPadY * scale;
-    const float rounding = kHudRounding * scale;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    PushUiFont(fonts.small);
-
-    const auto text = FormatHorizontalHudText(metrics, hud_mode, fast_forward, ff_speed);
-    const float font_sz = ImGui::GetFontSize();
-    constexpr float kFfOnlyChars = 7.5F;
-    constexpr float kMiniHudChars = 34.0F;
-    const float fixed_w = (hud_mode <= 0 ? kFfOnlyChars : kMiniHudChars) * font_sz;
-    const float max_w = std::max(1.0F, display.x - (margin * kDouble));
-    const float w = std::min(fixed_w + (pad_x * kDouble), max_w);
-    const float h = ImGui::GetTextLineHeight() + (pad_y * kDouble);
-    const ImVec2 p0(margin, margin);
-    const ImVec2 p1(margin + w, margin + h);
-    dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), rounding);
-    dl->AddRect(p0, p1, ColAlpha(fast_forward ? kStoneAccent : kGraphBorder, 1.0F), rounding);
-    dl->PushClipRect(p0, p1, true);
-    dl->AddText(ImVec2(p0.x + pad_x, p0.y + pad_y),
-                ImGui::ColorConvertFloat4ToU32(fast_forward ? kStoneAccent : theme::kTextPrimary),
-                text.CStr());
-    dl->PopClipRect();
-    PopUiFont(fonts.small);
-}
-
-namespace
-{
 void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float alpha)
 {
     if (disp_h <= 0 || p1.y <= p0.y)
@@ -847,13 +114,344 @@ void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_
     }
 }
 
-struct InputPadChip
+
+
+struct Cell
+{
+    std::string label;
+    std::string value;
+    bool bad = false;
+};
+
+struct Group
+{
+    const char* name = "";
+    std::vector<Cell> cells;
+};
+
+struct Hud
+{
+    float fh = 12.0F;
+    float pad = 7.0F;
+    float alpha = 0.6F;
+    std::string text_color_note;
+};
+
+std::string SpeedText(bool ff, unsigned speed)
+{
+    if (!ff)
+    {
+        return "1x";
+    }
+    return speed == kUncappedFastForwardSpeed ? "Max" : std::format("{}x", speed);
+}
+
+std::vector<Group> BuildGroups(const RuntimeMetrics& m, bool ff, unsigned ff_speed)
+{
+    const MetricsSummary& s = m.summary;
+    const psx::AudioStats& a = m.audio;
+    const auto f1 = [](float v, const char* unit) { return std::format("{:.1f} {}", v, unit); };
+    const auto f0 = [](float v, const char* unit) { return std::format("{:.0f} {}", v, unit); };
+    return {
+        {"Frame",
+         {{"Rate", f1(s.display_fps, "fps")},
+          {"Frame time", f1(s.avg_ms, "ms")},
+          {"1% low", f1(s.one_pct_low_fps, "fps")},
+          {"Jitter", f1(s.jitter_ms, "ms")},
+          {"Simulation", f1(s.sim_avg_ms, "ms")},
+          {"GPU", f1(s.gpu_avg_ms, "ms")},
+          {"Present", f1(s.present_avg_ms, "ms")},
+          {"Speed", SpeedText(ff, ff_speed)}}},
+        {"Video",
+         {{"Resolution", std::format("{}x{} px", m.display_w * m.internal_res, m.display_h * m.internal_res)},
+          {"Internal scale", std::format("{}x", m.internal_res)},
+          {"Region", m.is_pal ? "PAL" : "NTSC"},
+          {"Pacing", m.driver_vsync ? "VSync" : "Limiter"},
+          {"Draw batches", std::to_string(m.gpu_batches)},
+          {"Triangles", std::to_string(m.gpu_triangles)}}},
+        {"Audio",
+         {{"Buffer", f0(a.ring_fill_ms, "ms")},
+          {"Latency", f0(a.total_latency_ms, "ms")},
+          {"Underruns", std::to_string(a.underruns), a.underruns > 0U},
+          {"Overruns", std::to_string(a.overflows), a.overflows > 0U},
+          {"Voices", std::to_string(a.active_voices)},
+          {"Sample rate", std::format("{} Hz", a.device_sample_rate)},
+          {"SPU time", f0(s.spu_avg_us, "us")}}},
+        {"System",
+         {{"CPU", f1(m.process_cpu_pct, "%")},
+          {"RAM", f0(m.ram_used_mb, "MB")},
+          {"VRAM", f0(m.vram_used_mb, "MB")},
+          {"Disc cache hits", f1(m.cd_cache_hit_pct, "%")},
+          {"Rewind buffer", f1(m.rewind_used_mb, "MB")},
+          {"Rewind history", f0(m.rewind_seconds, "s")}}},
+    };
+}
+
+float MaxWidth(const ui::Canvas& c, const std::vector<const Group*>& groups, bool labels, float fh)
+{
+    float w = 0.0F;
+    for (const Group* g : groups)
+    {
+        w = std::max(w, c.Measure(g->name, fh, true).x);
+        for (const Cell& cell : g->cells)
+        {
+            w = std::max(w, c.Measure(labels ? cell.label : cell.value, fh).x);
+        }
+    }
+    return w;
+}
+
+struct Column
+{
+    std::vector<const Group*> groups;
+    float label_w = 0.0F;
+    float value_w = 0.0F;
+    float Width(float gap) const { return label_w + gap + value_w; }
+};
+
+struct Detailed
+{
+    std::vector<Group> groups;
+    std::array<Column, 2> cols;
+    float inner_w = 0.0F;
+    float gap = 0.0F;
+    float line = 0.0F;
+    float graph_h = 0.0F;
+    float stats_h = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
+Detailed MeasureDetailed(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h, bool ff,
+                         unsigned ff_speed)
+{
+    Detailed d;
+    d.groups = BuildGroups(m, ff, ff_speed);
+    d.gap = h.fh * 1.5F;
+    d.line = h.fh * 1.4F;
+    d.cols[0].groups = {&d.groups[0], &d.groups[1]};
+    d.cols[1].groups = {&d.groups[2], &d.groups[3]};
+    float cols_w = h.fh * 2.0F;
+    for (Column& col : d.cols)
+    {
+        col.label_w = MaxWidth(c, col.groups, true, h.fh);
+        col.value_w = MaxWidth(c, col.groups, false, h.fh);
+        cols_w += col.Width(d.gap);
+    }
+    const float third = (c.Measure("Avg", h.fh).x + d.gap + c.Measure("99.9 ms", h.fh).x);
+    d.inner_w = std::max(cols_w, 3.0F * third);
+    d.graph_h = h.fh * 5.0F;
+    d.stats_h = d.line;
+    float col_h = 0.0F;
+    for (const Column& col : d.cols)
+    {
+        float ch = 0.0F;
+        for (const Group* g : col.groups)
+        {
+            ch += d.line * (1.2F + static_cast<float>(g->cells.size()));
+        }
+        col_h = std::max(col_h, ch);
+    }
+    d.width = d.inner_w + (h.pad * kDouble);
+    d.height = (h.pad * kDouble) + d.graph_h + d.stats_h + (h.fh * 0.6F) + col_h;
+    return d;
+}
+
+void DrawCell(const ui::Canvas& c, const Hud& h, float x, float w_label, float w_total, float y,
+              const Cell& cell)
+{
+    const ImU32 val = ui::Color(cell.bad ? kWarn : theme::kTextPrimary);
+    c.Text(ImVec2(x, y), h.fh, ui::Color(theme::kTextSecondary), cell.label, false, true);
+    const float vw = c.Measure(cell.value, h.fh).x;
+    c.Text(ImVec2(x + w_total - vw, y), h.fh, val, cell.value, false, true);
+    c.Note(ui::ProbeKind::Label, cell.label, Rect{x, y, x + c.Measure(cell.label, h.fh).x, y + h.fh});
+    c.Note(ui::ProbeKind::Value, cell.label, Rect{x + w_total - vw, y, x + w_total, y + h.fh});
+    (void)w_label;
+}
+
+void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMetrics& m)
+{
+    c.Fill(r, ui::Color(ImVec4(0.0F, 0.0F, 0.0F, 0.45F), h.alpha + 0.2F), h.fh * 0.3F);
+    if (m.tracker == nullptr || m.tracker->Count() < 2U)
+    {
+        return;
+    }
+    const std::size_t n = std::min<std::size_t>(m.tracker->Count(), kGraphSamples);
+    const std::size_t first = m.tracker->Count() - n;
+    float top = kTargetMs * kDouble;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        top = std::max(top, m.tracker->SampleAt(first + i).total_ms * 1.1F);
+    }
+    top = std::min(100.0F, std::ceil(top / 10.0F) * 10.0F);
+    const auto y_of = [&](float ms) { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - 2.0F)) - 1.0F; };
+    const float ty = y_of(kTargetMs);
+    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(theme::kTextSecondary, 0.7F), 1.0F);
+    const std::string tl = "16.7 ms";
+    const ImVec2 tsz = c.Measure(tl, h.fh * 0.8F);
+    c.Text(ImVec2(r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F), h.fh * 0.8F, ui::Color(theme::kTextSecondary), tl, false, true);
+    c.Note(ui::ProbeKind::Label, "target", Rect{r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F, r.x1 - 2.0F, ty - 1.0F});
+    const float dx = r.W() / static_cast<float>(kGraphSamples - 1);
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        const float a = m.tracker->SampleAt(first + i - 1).total_ms;
+        const float b = m.tracker->SampleAt(first + i).total_ms;
+        const float x1 = r.x1 - (static_cast<float>(n - 1 - i) * dx);
+        const bool bad = std::max(a, b) > kTargetMs * kSpikeFactor;
+        c.Dl()->AddLine(ImVec2(x1 - dx, y_of(a)), ImVec2(x1, y_of(b)), ui::Color(bad ? kWarn : kLine), std::max(1.0F, h.fh * 0.1F));
+    }
+}
+
+void DrawDetailed(const ui::Canvas& c, const Hud& h, const Detailed& d, const Rect& r,
+                  const RuntimeMetrics& m)
+{
+    c.Fill(r, ui::Color(ImVec4(0.04F, 0.045F, 0.055F, 1.0F), h.alpha), h.fh * 0.5F);
+    c.Note(ui::ProbeKind::Region, "hud", r);
+    const float x0 = r.x0 + h.pad;
+    float y = r.y0 + h.pad;
+    const Rect graph{x0, y, x0 + d.inner_w, y + d.graph_h};
+    DrawGraph(c, h, graph, m);
+    y += d.graph_h;
+    const MetricsSummary& s = m.summary;
+    const std::array<Cell, 3> stats = {{{"Min", std::format("{:.1f} ms", s.min_ms)},
+                                        {"Avg", std::format("{:.1f} ms", s.avg_ms)},
+                                        {"Max", std::format("{:.1f} ms", s.max_ms), s.max_ms > kTargetMs * kSpikeFactor}}};
+    const float third = d.inner_w / 3.0F;
+    for (std::size_t i = 0; i < stats.size(); ++i)
+    {
+        const float pad = i == 0 ? 0.0F : h.fh * 0.5F;
+        DrawCell(c, h, x0 + (static_cast<float>(i) * third) + pad, 0.0F, third - pad - (h.fh * 0.5F), y + (h.fh * 0.2F), stats[i]);
+    }
+    y += d.stats_h + (h.fh * 0.6F);
+    float cx = x0 + h.fh;
+    for (const Column& col : d.cols)
+    {
+        float cy = y;
+        for (const Group* g : col.groups)
+        {
+            c.Text(ImVec2(cx, cy), h.fh, ui::Color(theme::kAccent), g->name, true, true);
+            c.Note(ui::ProbeKind::Label, g->name, Rect{cx, cy, cx + c.Measure(g->name, h.fh, true).x, cy + h.fh});
+            cy += d.line * 1.2F;
+            for (const Cell& cell : g->cells)
+            {
+                DrawCell(c, h, cx, col.label_w, col.Width(d.gap), cy, cell);
+                cy += d.line;
+            }
+        }
+        cx += col.Width(d.gap) + (h.fh * 2.0F);
+    }
+}
+
+struct Simple
+{
+    std::vector<Cell> parts;
+    float width = 0.0F;
+    float height = 0.0F;
+    float gap = 0.0F;
+};
+
+Simple MeasureSimple(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h, bool ff, unsigned ff_speed)
+{
+    Simple s;
+    s.gap = h.fh * 1.2F;
+    s.parts.push_back({"", std::format("{:.0f} fps", m.summary.display_fps)});
+    s.parts.push_back({"", std::format("{:.1f} ms", m.summary.avg_ms)});
+    if (ff)
+    {
+        s.parts.push_back({"", SpeedText(true, ff_speed)});
+    }
+    if (m.warn_audio || m.warn_frames || m.warn_rewind)
+    {
+        s.parts.push_back({"", std::string("! ") + (m.warn_audio ? "audio" : (m.warn_frames ? "frames" : "rewind full")), true});
+    }
+    s.width = h.pad * kDouble;
+    for (const Cell& p : s.parts)
+    {
+        s.width += c.Measure(p.value, h.fh, true).x + s.gap;
+    }
+    s.width -= s.gap;
+    s.height = h.fh * 1.3F + (h.pad * kDouble);
+    return s;
+}
+
+void DrawSimple(const ui::Canvas& c, const Hud& h, const Simple& s, const Rect& r)
+{
+    c.Fill(r, ui::Color(ImVec4(0.04F, 0.045F, 0.055F, 1.0F), h.alpha), h.fh * 0.5F);
+    c.Note(ui::ProbeKind::Region, "hud", r);
+    float x = r.x0 + h.pad;
+    for (const Cell& p : s.parts)
+    {
+        const float w = c.Measure(p.value, h.fh, true).x;
+        c.Text(ImVec2(x, r.y0 + h.pad), h.fh, ui::Color(p.bad ? kWarn : theme::kTextPrimary), p.value, true, true);
+        c.Note(ui::ProbeKind::Value, p.value, Rect{x, r.y0 + h.pad, x + w, r.y0 + h.pad + h.fh * 1.3F});
+        x += w + s.gap;
+    }
+}
+
+float Fade(const OsdToast& t)
+{
+    const float out = std::clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
+    const float in = std::clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
+    return std::min(in, out);
+}
+
+struct ToastBlock
+{
+    std::vector<std::string> lines;
+    std::vector<float> alphas;
+    float w = 0.0F;
+    float h = 0.0F;
+};
+
+ToastBlock MeasureToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, float f, float pad, float max_w)
+{
+    ToastBlock b;
+    for (const OsdToast& t : toasts)
+    {
+        const float a = Fade(t);
+        if (a <= 0.0F)
+        {
+            continue;
+        }
+        b.lines.push_back(c.Fit(t.text, f, max_w - (pad * kDouble)));
+        b.alphas.push_back(a);
+        b.w = std::max(b.w, c.Measure(b.lines.back(), f).x + (pad * kDouble));
+        b.h += (f * 1.3F) + (pad * kDouble) + (pad * kHalf);
+    }
+    b.h = std::max(0.0F, b.h - (pad * kHalf));
+    return b;
+}
+
+void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const ToastBlock& b, const Rect& r, float f, float pad)
+{
+    c.Note(ui::ProbeKind::Region, "toasts", r);
+    float y = r.y1;
+    std::size_t line = b.lines.size();
+    for (std::size_t i = toasts.size(); i > 0U && line > 0U; --i)
+    {
+        const OsdToast& t = toasts[i - 1U];
+        if (Fade(t) <= 0.0F)
+        {
+            continue;
+        }
+        --line;
+        const float h = (f * 1.3F) + (pad * kDouble);
+        const Rect box{r.x0, y - h, r.x0 + c.Measure(b.lines[line], f).x + (pad * kDouble), y};
+        c.Fill(box, ui::Color(theme::kRail, b.alphas[line] * 0.92F), f * 0.4F);
+        c.Fill(Rect{box.x0, box.y0, box.x0 + c.Px(3.0F), box.y1}, ui::Color(t.accent, b.alphas[line]), f * 0.4F);
+        c.Text(ImVec2(box.x0 + pad, box.y0 + pad), f, ui::Color(theme::kTextPrimary, b.alphas[line]), b.lines[line]);
+        c.Note(ui::ProbeKind::Label, "toast", Rect{box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad});
+        y = box.y0 - (pad * kHalf);
+    }
+}
+
+struct InputChip
 {
     std::uint16_t bit = 0;
     const char* label = nullptr;
 };
 
-constexpr std::array<InputPadChip, 14> kInputPadChips = {{
+constexpr std::array<InputChip, 14> kInputChips = {{
     {psx::PadBit::kUp, "U"},
     {psx::PadBit::kDown, "D"},
     {psx::PadBit::kLeft, "L"},
@@ -869,7 +467,61 @@ constexpr std::array<InputPadChip, 14> kInputPadChips = {{
     {psx::PadBit::kSelect, "SL"},
     {psx::PadBit::kStart, "ST"},
 }};
-} // namespace
+
+void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float f, float pad)
+{
+    RewindBarViewData& d = *s.rewind;
+    const bool dim = s.device == ui::Device::Keyboard;
+    (void)dim;
+    c.Fill(r, ui::Color(theme::kRail, 0.96F), f * 0.6F);
+    c.Border(r, ui::Color(theme::kAccent), 1.0F, f * 0.6F);
+    c.Note(ui::ProbeKind::Region, "rewind", r);
+    const std::string title = "Rewind";
+    c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kAccent), title, true);
+    c.Note(ui::ProbeKind::Label, "rewind-title", Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure(title, f, true).x, r.y0 + pad + f});
+    const std::string meta = std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
+    const float mw = c.Measure(meta, f).x;
+    c.Text(ImVec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(theme::kTextPrimary), meta);
+    c.Note(ui::ProbeKind::Value, "rewind-meta", Rect{r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
+    const float ty = r.y0 + pad + (f * 1.8F);
+    const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * 0.7F)};
+    c.Fill(track, ui::Color(theme::kBorder), track.H() * kHalf);
+    const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
+    const float t = max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
+    const float tx = track.x0 + (track.W() * t);
+    c.Fill(Rect{track.x0, track.y0, tx, track.y1}, ui::Color(theme::kAccent), track.H() * kHalf);
+    c.Dl()->AddCircleFilled(ImVec2(tx, (track.y0 + track.y1) * kHalf), track.H() * 0.9F, ui::Color(theme::kTextPrimary));
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    if (click && Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(io.MousePos) && max_idx > 0U)
+    {
+        const float u = std::clamp((io.MousePos.x - track.x0) / track.W(), 0.0F, 1.0F);
+        d.cursor = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
+        d.changed = true;
+    }
+    const float by = track.y1 + f;
+    float bx = r.x0 + pad;
+    static constexpr std::array<const char*, 2> kLabels = {"Resume here", "Cancel"};
+    for (std::size_t i = 0; i < kLabels.size(); ++i)
+    {
+        const float bw = c.Measure(kLabels[i], f, true).x + (f * 1.6F);
+        const Rect b{bx, by, bx + bw, by + (f * 2.0F)};
+        const bool hot = b.Contains(io.MousePos);
+        c.Fill(b, ui::Color(hot ? theme::kCardActive : theme::kCard), f * 0.4F);
+        c.Border(b, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * 0.4F);
+        c.Text(ImVec2(b.x0 + (f * 0.8F), b.y0 + (f * 0.5F)), f, ui::Color(theme::kTextPrimary), kLabels[i], true);
+        c.Note(ui::ProbeKind::Label, kLabels[i], Rect{b.x0 + (f * 0.8F), b.y0 + (f * 0.5F), b.x1 - (f * 0.8F), b.y1 - (f * 0.5F)});
+        if (click && hot)
+        {
+            (i == 0 ? d.confirm : d.cancel) = true;
+        }
+        bx = b.x1 + (f * 0.6F);
+    }
+    const Rect hints{bx + f, by, r.x1 - pad, by + (f * 2.0F)};
+    ui::DrawHints(c, hints, f * 0.85F, ui::kRewindHints, *s.bindings, s.device);
+}
+
+}
 
 void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, float flash_damp_alpha)
 {
@@ -910,69 +562,113 @@ void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, flo
     dl->PopClipRect();
 }
 
-void DrawInputDisplayHud(const UiFonts& fonts, std::uint16_t pad_mask)
+
+void DrawHudScene(const ui::Canvas& c, const HudScene& s)
 {
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float margin = kHudMargin * scale;
-    const float pad_x = kHudPadX * scale;
-    const float pad_y = kHudPadY * scale;
-    const float rounding = kHudRounding * scale;
-    const float chip_gap = 6.0F * scale;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    PushUiFont(fonts.small);
-    const float line_h = ImGui::GetTextLineHeight();
-    float total_w = pad_x * kDouble;
-    for (std::size_t i = 0; i < kInputPadChips.size(); ++i)
+    const ui::UiFrame& fr = c.Frame();
+    const float margin = c.Px(12.0F);
+    ui::Placer placer(fr.Window(), c.Px(6.0F));
+    const float f = c.Px(15.0F);
+    const float pad = f * 0.7F;
+    if (s.banner)
     {
-        total_w += ImGui::CalcTextSize(kInputPadChips[i].label).x;
-        if (i + 1U < kInputPadChips.size())
+        const std::string label = "PAUSED";
+        const float lw = c.Measure(label, f, true).x;
+        const ui::Rect probe = ui::DrawHints(c, ui::Rect{0.0F, 0.0F, fr.size.x, f * 2.0F}, f * 0.85F, ui::kPauseHints, *s.bindings, s.device, false);
+        const float hw = probe.W();
+        const float w = (pad * 2.0F) + lw + (hw > 0.0F ? f + hw : 0.0F);
+        const Rect r = placer.Place(ui::Anchor::TopCenter, ImVec2(w, (f * 1.3F) + (pad * 2.0F)), margin);
+        if (!r.Empty())
         {
-            total_w += chip_gap;
+            c.Fill(r, ui::Color(theme::kRail, 0.94F), f * 0.5F);
+            c.Border(r, ui::Color(theme::kAccent), 1.0F, f * 0.5F);
+            c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kTextPrimary), label, true);
+            c.Note(ui::ProbeKind::Region, "banner", r);
+            c.Note(ui::ProbeKind::Label, "paused", Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + lw, r.y1 - pad});
+            ui::DrawHints(c, Rect{r.x0 + pad + lw + f, r.y0, r.x1 - pad, r.y1}, f * 0.85F, ui::kPauseHints, *s.bindings, s.device);
         }
     }
-    const float h = line_h + (pad_y * kDouble);
-    const ImVec2 p0(std::max(margin, display.x - margin - total_w), display.y - margin - h);
-    const ImVec2 p1(std::min(display.x - margin, p0.x + total_w), p0.y + h);
-    dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), rounding);
-    dl->AddRect(p0, p1, ColAlpha(kGraphBorder, 1.0F), rounding);
-
-    dl->PushClipRect(p0, p1, true);
-    float x = p0.x + pad_x;
-    const float y = p0.y + pad_y;
-    for (const InputPadChip& chip : kInputPadChips)
+    if (s.rewind != nullptr)
     {
-        const bool active = (pad_mask & chip.bit) != 0U;
-        const ImU32 col = ImGui::ColorConvertFloat4ToU32(active ? kStoneAccent : theme::kTextMuted);
-        dl->AddText(ImVec2(x, y), col, chip.label);
-        x += ImGui::CalcTextSize(chip.label).x + chip_gap;
+        const float w = std::min(fr.size.x - (margin * 2.0F), std::clamp(fr.size.x * 0.62F, c.Px(420.0F), c.Px(860.0F)));
+        const Rect r = placer.Place(ui::Anchor::BottomCenter, ImVec2(w, (pad * 2.0F) + (f * 5.0F)), margin);
+        if (!r.Empty())
+        {
+            DrawRewindBar(c, s, r, f, pad);
+        }
     }
-    dl->PopClipRect();
-    PopUiFont(fonts.small);
+    if (s.level > 0 && s.metrics != nullptr)
+    {
+        Hud h;
+        h.fh = std::max(fr.size.y / 50.0F, 11.0F * fr.dpi);
+        h.pad = h.fh * 0.6F;
+        h.alpha = std::clamp(static_cast<float>(s.opacity) / 100.0F, 0.0F, 1.0F);
+        const bool bottom = s.corner >= 2;
+        const ui::Anchor anchor = bottom ? (s.corner == 2 ? ui::Anchor::BottomLeft : ui::Anchor::BottomRight)
+                                         : (s.corner == 0 ? ui::Anchor::TopLeft : ui::Anchor::TopRight);
+        const float zone_y = fr.game.y0 + (fr.game.H() * 0.62F);
+        const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
+        const std::span<const Rect> avoid = bottom && !fr.game.Empty() ? std::span<const Rect>(zone) : std::span<const Rect>();
+        Rect r{};
+        if (s.level > kHudSimple)
+        {
+            const Detailed d = MeasureDetailed(c, *s.metrics, h, s.fast_forward, s.ff_speed);
+            if (d.width <= fr.size.x * 0.6F && d.height <= fr.size.y - (margin * 2.0F))
+            {
+                r = placer.Place(anchor, ImVec2(d.width, d.height), margin, avoid);
+                if (!r.Empty())
+                {
+                    DrawDetailed(c, h, d, r, *s.metrics);
+                }
+            }
+        }
+        if (r.Empty())
+        {
+            const Simple sm = MeasureSimple(c, *s.metrics, h, s.fast_forward, s.ff_speed);
+            r = placer.Place(anchor, ImVec2(sm.width, sm.height), margin, avoid);
+            if (!r.Empty())
+            {
+                DrawSimple(c, h, sm, r);
+            }
+        }
+    }
+    if (s.input_display)
+    {
+        const float fs = f * 0.9F;
+        const float gap = fs * 0.5F;
+        float w = pad * 2.0F;
+        for (const InputChip& chip : kInputChips)
+        {
+            w += c.Measure(chip.label, fs).x + gap;
+        }
+        const Rect r = placer.Place(ui::Anchor::BottomRight, ImVec2(w - gap + pad, (fs * 1.3F) + (pad * 2.0F)), margin);
+        if (!r.Empty())
+        {
+            c.Fill(r, ui::Color(theme::kRail, 0.9F), fs * 0.5F);
+            c.Note(ui::ProbeKind::Region, "input", r);
+            float x = r.x0 + pad;
+            for (const InputChip& chip : kInputChips)
+            {
+                const float cw = c.Measure(chip.label, fs).x;
+                const bool on = (s.pad_mask & chip.bit) != 0U;
+                c.Text(ImVec2(x, r.y0 + pad), fs, ui::Color(on ? theme::kAccent : theme::kTextMuted), chip.label);
+                c.Note(ui::ProbeKind::Label, chip.label, Rect{x, r.y0 + pad, x + cw, r.y1 - pad});
+                x += cw + gap;
+            }
+        }
+    }
+    if (!s.toasts.empty())
+    {
+        const ToastBlock b = MeasureToasts(c, s.toasts, f, pad, fr.size.x * 0.5F);
+        if (!b.lines.empty())
+        {
+            const Rect r = placer.Place(ui::Anchor::BottomLeft, ImVec2(b.w, b.h), margin);
+            if (!r.Empty())
+            {
+                DrawToasts(c, s.toasts, b, r, f, pad);
+            }
+        }
+    }
 }
 
-void DrawPausedPill(const UiFonts& fonts)
-{
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float scale = ResponsiveUiScale(display);
-    const float pad_x = kHudPadX * scale;
-    const float pad_y = kHudPadY * scale;
-    const float rounding = kHudRounding * scale;
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    PushUiFont(fonts.semibold);
-    const char* label = "PAUSED   •   P Resume   •   Esc Menu";
-    const ImVec2 txt = ImGui::CalcTextSize(label);
-    const float w = std::min(txt.x + (pad_x * kDouble), display.x - (kHudMargin * scale * kDouble));
-    const float h = txt.y + (pad_y * kDouble);
-    const ImVec2 p0((display.x - w) * kHalf, kPausedTopY * scale);
-    const ImVec2 p1(p0.x + w, p0.y + h);
-    dl->AddRectFilled(p0, p1, ColAlpha(theme::kRail, kHudAlpha), rounding);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(theme::kAccent), rounding);
-    dl->PushClipRect(p0, p1, true);
-    dl->AddText(ImVec2(p0.x + pad_x, p0.y + pad_y),
-                ImGui::ColorConvertFloat4ToU32(theme::kTextPrimary), label);
-    dl->PopClipRect();
-    PopUiFont(fonts.semibold);
 }
-
-} // namespace engine

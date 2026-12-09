@@ -37,6 +37,7 @@ public:
 
     [[nodiscard]] float LastGamepadPollUs() const noexcept override { return m_last_pad_poll_us; }
 
+    [[nodiscard]] PadKind ActivePadKind() const noexcept override;
     RouterOutput PollRouter() override;
 
     void HandleSdlEvent(const SDL_Event* event);

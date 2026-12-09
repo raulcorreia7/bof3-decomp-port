@@ -1,0 +1,422 @@
+#include "engine/ui_prompts.h"
+
+#include "core/strings.h"
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_gamepad.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace engine::ui
+{
+namespace
+{
+constexpr float kRepeatDelaySec = 0.38F;
+constexpr float kRepeatStartSec = 0.18F;
+constexpr float kRepeatMinSec = 0.04F;
+constexpr float kRepeatDecay = 0.82F;
+constexpr float kKeycapPadFrac = 0.45F;
+
+constexpr ImU32 kNeutral = IM_COL32(232, 234, 240, 255);
+
+std::string Utf8(char32_t cp)
+{
+    std::string out;
+    out += static_cast<char>(0xE0U | (cp >> 12U));
+    out += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+    out += static_cast<char>(0x80U | (cp & 0x3FU));
+    return out;
+}
+
+struct Face
+{
+    char32_t glyph;
+    ImU32 color;
+};
+
+Face FaceFor(SDL_GamepadButtonLabel label, bool xbox)
+{
+    constexpr ImU32 kBlue = IM_COL32(110, 168, 232, 255);
+    constexpr ImU32 kRed = IM_COL32(240, 92, 96, 255);
+    constexpr ImU32 kPink = IM_COL32(228, 132, 196, 255);
+    constexpr ImU32 kGreen = IM_COL32(92, 204, 152, 255);
+    constexpr ImU32 kXGreen = IM_COL32(108, 192, 72, 255);
+    constexpr ImU32 kXYellow = IM_COL32(244, 200, 52, 255);
+    switch (label)
+    {
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+        return {0x21E3, kBlue};
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+        return {0x21E2, kRed};
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+        return {0x21E0, kPink};
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+        return {0x21E1, kGreen};
+    case SDL_GAMEPAD_BUTTON_LABEL_B:
+        return {0x21D2, xbox ? kRed : kNeutral};
+    case SDL_GAMEPAD_BUTTON_LABEL_X:
+        return {0x21D0, xbox ? kBlue : kNeutral};
+    case SDL_GAMEPAD_BUTTON_LABEL_Y:
+        return {0x21D1, xbox ? kXYellow : kNeutral};
+    default:
+        return {0x21D3, xbox ? kXGreen : kNeutral};
+    }
+}
+
+struct FamilyGlyphs
+{
+    char32_t shoulder[4];
+    char32_t start;
+    char32_t select;
+};
+
+constexpr FamilyGlyphs kPlayStation = {{0x21B0, 0x21B1, 0x21B2, 0x21B3}, 0x21E8, 0x21E6};
+constexpr FamilyGlyphs kXbox = {{0x2198, 0x2199, 0x2196, 0x2197}, 0x21FB, 0x21FA};
+constexpr FamilyGlyphs kSwitch = {{0x219C, 0x219D, 0x219A, 0x219B}, 0x21FE, 0x21FD};
+
+const FamilyGlyphs& Family(Device d)
+{
+    return d == Device::PlayStation ? kPlayStation : (d == Device::Switch ? kSwitch : kXbox);
+}
+
+SDL_GamepadButton FaceButton(PadToken t)
+{
+    switch (t)
+    {
+    case PadToken::East:
+        return SDL_GAMEPAD_BUTTON_EAST;
+    case PadToken::West:
+        return SDL_GAMEPAD_BUTTON_WEST;
+    case PadToken::North:
+        return SDL_GAMEPAD_BUTTON_NORTH;
+    default:
+        return SDL_GAMEPAD_BUTTON_SOUTH;
+    }
+}
+
+char32_t PlainGlyph(PadToken t)
+{
+    switch (t)
+    {
+    case PadToken::DpadUp:
+        return 0x219F;
+    case PadToken::DpadDown:
+        return 0x21A1;
+    case PadToken::DpadLeft:
+        return 0x219E;
+    case PadToken::DpadRight:
+        return 0x21A0;
+    case PadToken::LeftStick:
+        return 0x21BA;
+    case PadToken::RightStick:
+        return 0x21BB;
+    case PadToken::Guide:
+        return 0x21F9;
+    case PadToken::LeftStickUp:
+        return 0x21BE;
+    case PadToken::LeftStickDown:
+        return 0x21C2;
+    case PadToken::LeftStickLeft:
+        return 0x21BC;
+    case PadToken::LeftStickRight:
+        return 0x21C0;
+    case PadToken::RightStickUp:
+        return 0x21BF;
+    case PadToken::RightStickDown:
+        return 0x21C3;
+    case PadToken::RightStickLeft:
+        return 0x21BD;
+    case PadToken::RightStickRight:
+        return 0x21C1;
+    default:
+        return 0x21CE;
+    }
+}
+
+bool KeyDown(const bool* keys, int count, SDL_Scancode sc)
+{
+    const auto i = static_cast<int>(sc);
+    return sc != SDL_SCANCODE_UNKNOWN && i >= 0 && i < count && keys[i];
+}
+
+std::string KeyLabel(std::string_view name)
+{
+    const std::string lower = core::LowerAscii(name);
+    if (lower == "return")
+    {
+        return "Enter";
+    }
+    if (lower == "up")
+    {
+        return Utf8(0x2191);
+    }
+    if (lower == "down")
+    {
+        return Utf8(0x2193);
+    }
+    if (lower == "left")
+    {
+        return Utf8(0x2190);
+    }
+    if (lower == "right")
+    {
+        return Utf8(0x2192);
+    }
+    return std::string(name);
+}
+
+std::string ScancodeLabel(SDL_Scancode sc)
+{
+    const char* n = SDL_GetScancodeName(sc);
+    return KeyLabel(n != nullptr ? n : "");
+}
+}
+
+NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count, float deadzone)
+{
+    NavMask held = 0;
+    for (std::size_t i = 0; i < kNavKeyCount; ++i)
+    {
+        const NavBinding& b = kNavBindings[i];
+        if (pad.buttons[static_cast<std::size_t>(b.pad)] || KeyDown(keys, key_count, b.key) ||
+            KeyDown(keys, key_count, b.alt))
+        {
+            held = static_cast<NavMask>(held | (1U << i));
+        }
+    }
+    const float ax = std::fabs(pad.left_x);
+    const float ay = std::fabs(pad.left_y);
+    if (std::max(ax, ay) >= deadzone)
+    {
+        if (ax >= ay)
+        {
+            held |= pad.left_x < 0.0F ? Bit(NavKey::Left) : Bit(NavKey::Right);
+        }
+        else
+        {
+            held |= pad.left_y < 0.0F ? Bit(NavKey::Up) : Bit(NavKey::Down);
+        }
+    }
+    for (const auto [a, b] : {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
+    {
+        if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)
+        {
+            held = static_cast<NavMask>(held & ~(Bit(a) | Bit(b)));
+        }
+    }
+    return held;
+}
+
+void NavInput::Rearm(NavMask held)
+{
+    m_blocked = held;
+    m_prev = held;
+    m_timer.fill(0.0F);
+    m_repeats.fill(0);
+}
+
+NavMask NavInput::Update(NavMask held, float dt)
+{
+    m_blocked = static_cast<NavMask>(m_blocked & held);
+    const NavMask live = static_cast<NavMask>(held & ~m_blocked);
+    NavMask fired = static_cast<NavMask>(live & ~m_prev);
+    for (std::size_t i = 0; i < m_timer.size(); ++i)
+    {
+        const NavMask bit = static_cast<NavMask>(1U << i);
+        if ((fired & bit) != 0U)
+        {
+            m_timer[i] = kRepeatDelaySec;
+            m_repeats[i] = 0;
+        }
+        else if ((live & bit) != 0U)
+        {
+            m_timer[i] -= dt;
+            if (m_timer[i] <= 0.0F)
+            {
+                fired = static_cast<NavMask>(fired | bit);
+                m_timer[i] += std::max(kRepeatMinSec,
+                                       kRepeatStartSec * std::pow(kRepeatDecay,
+                                                                  static_cast<float>(++m_repeats[i])));
+            }
+        }
+    }
+    m_prev = live;
+    return fired;
+}
+
+SDL_GamepadType RepresentativeType(Device device)
+{
+    switch (device)
+    {
+    case Device::PlayStation:
+        return SDL_GAMEPAD_TYPE_PS5;
+    case Device::Switch:
+        return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
+    default:
+        return SDL_GAMEPAD_TYPE_XBOXONE;
+    }
+}
+
+Chip KeyChip(std::string_view name)
+{
+    return Chip{KeyLabel(name), kNeutral, true};
+}
+
+Chip PadChip(Device device, PadToken token)
+{
+    const FamilyGlyphs& fam = Family(device);
+    switch (token)
+    {
+    case PadToken::South:
+    case PadToken::East:
+    case PadToken::West:
+    case PadToken::North:
+    {
+        const auto label = SDL_GetGamepadButtonLabelForType(RepresentativeType(device), FaceButton(token));
+        const Face f = FaceFor(label, device == Device::Xbox);
+        return Chip{Utf8(f.glyph), f.color, false};
+    }
+    case PadToken::LeftShoulder:
+        return Chip{Utf8(fam.shoulder[0]), kNeutral, false};
+    case PadToken::RightShoulder:
+        return Chip{Utf8(fam.shoulder[1]), kNeutral, false};
+    case PadToken::LeftTrigger:
+        return Chip{Utf8(fam.shoulder[2]), kNeutral, false};
+    case PadToken::RightTrigger:
+        return Chip{Utf8(fam.shoulder[3]), kNeutral, false};
+    case PadToken::Start:
+        return Chip{Utf8(fam.start), kNeutral, false};
+    case PadToken::Back:
+        return Chip{Utf8(fam.select), kNeutral, false};
+    default:
+        return Chip{Utf8(PlainGlyph(token)), kNeutral, false};
+    }
+}
+
+std::vector<Chip> NavChips(NavKey key, Device device)
+{
+    const NavBinding& b = kNavBindings[static_cast<std::size_t>(key)];
+    if (device == Device::Keyboard)
+    {
+        return {Chip{ScancodeLabel(b.key), kNeutral, true}};
+    }
+    return {PadChip(device, b.pad)};
+}
+
+std::vector<Chip> SpecChips(std::string_view spec, Device device)
+{
+    std::vector<Chip> out;
+    for (const std::string_view part : core::SplitTrimmed(spec, '+', false))
+    {
+        out.push_back(device == Device::Keyboard ? KeyChip(part)
+                                                 : PadChip(device, ParsePadToken(part)));
+    }
+    return out;
+}
+
+std::vector<Chip> BindingChips(const Keybindings& bindings, InputAction action, Device device)
+{
+    const auto idx = static_cast<std::size_t>(action);
+    const auto& list = device == Device::Keyboard ? bindings.keys[idx] : bindings.pad[idx];
+    return list.empty() ? std::vector<Chip>{} : SpecChips(list.front(), device);
+}
+
+std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, Device device)
+{
+    std::vector<Chip> out;
+    for (const NavKey k : hint.nav)
+    {
+        if (k != NavKey::Count)
+        {
+            const auto c = NavChips(k, device);
+            out.insert(out.end(), c.begin(), c.end());
+        }
+    }
+    if (hint.action != InputAction::Count)
+    {
+        out = BindingChips(bindings, hint.action, device);
+    }
+    if (hint.literal != nullptr && device == Device::Keyboard)
+    {
+        out.push_back(KeyChip(hint.literal));
+    }
+    return out;
+}
+
+float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size)
+{
+    float w = 0.0F;
+    for (const Chip& chip : chips)
+    {
+        const float tw = c.Measure(chip.text, size, true).x;
+        w += chip.keycap ? std::max(tw + (size * kKeycapPadFrac * 2.0F), size * 1.6F) : tw;
+        w += size * 0.2F;
+    }
+    return std::max(0.0F, w - (size * 0.2F));
+}
+
+float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> chips)
+{
+    float x = pos.x;
+    for (const Chip& chip : chips)
+    {
+        const ImVec2 t = c.Measure(chip.text, size, true);
+        if (chip.keycap)
+        {
+            const float w = std::max(t.x + (size * kKeycapPadFrac * 2.0F), size * 1.6F);
+            const Rect r{x, pos.y, x + w, pos.y + size * 1.3F};
+            c.Fill(r, IM_COL32(60, 64, 74, 255), size * 0.25F);
+            c.Border(r, IM_COL32(150, 156, 170, 255), 1.0F, size * 0.25F);
+            c.Text(ImVec2(x + ((w - t.x) * 0.5F), pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color,
+                   chip.text, true);
+            x += w;
+        }
+        else
+        {
+            c.Text(ImVec2(x, pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color, chip.text, true);
+            x += t.x;
+        }
+        x += size * 0.2F;
+    }
+    return x - pos.x;
+}
+
+Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
+               const Keybindings& bindings, Device device, bool draw)
+{
+    const float gap = size * 1.4F;
+    float x = area.x0;
+    const float row_h = size * 1.3F;
+    const float y = area.y0 + ((area.H() - row_h) * 0.5F);
+    for (const HintSpec& h : hints)
+    {
+        const auto chips = HintChips(h, bindings, device);
+        if (chips.empty())
+        {
+            continue;
+        }
+        const float cw = ChipsWidth(c, chips, size);
+        const float lw = c.Measure(h.label, size).x;
+        if (x + cw + (size * 0.4F) + lw > area.x1)
+        {
+            break;
+        }
+        if (draw)
+        {
+            DrawChips(c, ImVec2(x, y), size, chips);
+            c.Note(ProbeKind::Value, "hint-key", Rect{x, y, x + cw, y + row_h});
+            c.Text(ImVec2(x + cw + (size * 0.4F), y + ((row_h - size) * 0.5F)), size,
+                   Color(theme::kTextSecondary), h.label);
+            c.Note(ProbeKind::Label, "hint-label",
+                   Rect{x + cw + (size * 0.4F), y, x + cw + (size * 0.4F) + lw, y + row_h});
+        }
+        x += cw + (size * 0.4F);
+        x += lw + gap;
+    }
+    return Rect{area.x0, y, std::max(area.x0, x - gap), y + row_h};
+}
+
+}

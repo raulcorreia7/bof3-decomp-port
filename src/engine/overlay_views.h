@@ -8,6 +8,8 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/save_states.h"
+#include "engine/ui_canvas.h"
+#include "engine/ui_prompts.h"
 #include "engine/ui_theme.h"
 #include <imgui.h>
 
@@ -49,6 +51,9 @@ struct RuntimeMetrics
     float rewind_budget_mb = 0.0F;
     float rewind_seconds = 0.0F;
     std::size_t rewind_frames = 0U;
+    bool warn_audio = false;
+    bool warn_frames = false;
+    bool warn_rewind = false;
 };
 
 struct RebindState
@@ -74,8 +79,15 @@ struct SaveSlotCard
 struct RadialMenuState
 {
     bool open = false;
-    bool speed_ring = false;
+    bool origin_set = false;
     int hovered = -1;
+    ImVec2 mouse_origin{0.0F, 0.0F};
+};
+
+struct RadialLatch
+{
+    bool armed = true;
+    int held_vblanks = 0;
 };
 
 struct RewindBarViewData
@@ -97,74 +109,26 @@ struct OsdToast
     float total_sec = 0.0F;
 };
 
-struct OverlayKeyNav
+struct HudScene
 {
-    bool up = false;
-    bool down = false;
-    bool left = false;
-    bool right = false;
-    bool confirm = false;
-    bool back = false;
+    const RuntimeMetrics* metrics = nullptr;
+    int level = 0;
+    int opacity = 60;
+    int corner = 0;
+    bool fast_forward = false;
+    unsigned ff_speed = 0;
+    bool banner = false;
+    bool input_display = false;
+    std::uint16_t pad_mask = 0;
+    std::span<const OsdToast> toasts;
+    RewindBarViewData* rewind = nullptr;
+    ui::Device device = ui::Device::Keyboard;
+    const Keybindings* bindings = nullptr;
 };
 
-struct OverlayNavInput
-{
-    bool up = false;
-    bool down = false;
-    bool left = false;
-    bool right = false;
-    bool confirm = false;
-    bool back = false;
-    float dir_x = 0.0F;
-    float dir_y = 0.0F;
-};
-
-[[nodiscard]] OverlayNavInput ResolveOverlayNav(const PadDeviceState& pad,
-                                                const OverlayKeyNav& keys,
-                                                float stick_deadzone = kDefaultLeftDeadzone);
-
-void FeedPadNavToImGui(ImGuiIO& io, const PadDeviceState& pad,
-                       float stick_deadzone = kDefaultLeftDeadzone);
-
-void SyncGamepadNavToImGui(ImGuiIO& io, const PadDeviceState& pad, bool has_pad, bool active,
-                           float stick_deadzone = kDefaultLeftDeadzone);
-
-[[nodiscard]] bool DrawVideoSettingsView(const UiFonts& fonts, Settings& settings);
-
-[[nodiscard]] bool DrawAudioSettingsView(const UiFonts& fonts, Settings& settings);
-
-[[nodiscard]] bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
-                                            const RuntimeMetrics* metrics);
-
-[[nodiscard]] bool DrawCheatsView(const UiFonts& fonts, CheatSettings& cheats, CCheats* plugin);
-
-[[nodiscard]] bool DrawControlsAndHelpView(const UiFonts& fonts, Keybindings& bindings,
-                                           RebindState& rebind, bool& reset_requested);
-
-void DrawPerformanceView(const UiFonts& fonts, const RuntimeMetrics& metrics);
-
-void DrawSaveStatesView(const UiFonts& fonts, std::span<const SaveSlotCard> slots, int& active_slot,
-                        int& save_slot_req, int& load_slot_req, int& delete_slot_req);
-
-void DrawRadialQuickMenu(const UiFonts& fonts, RadialMenuState& state, float stick_x, float stick_y,
-                         bool& clicked_activate);
-
-void DrawRewindTimelineBar(const UiFonts& fonts, RewindBarViewData& data);
-
-void DrawOsdToasts(const UiFonts& fonts, std::span<const OsdToast> toasts);
-
-void DrawPerfHudPill(const UiFonts& fonts, const RuntimeMetrics& metrics, int hud_mode,
-                     bool fast_forward, unsigned ff_speed);
+void DrawHudScene(const ui::Canvas& c, const HudScene& scene);
 
 void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader,
                             float flash_damp_alpha);
-
-void DrawInputDisplayHud(const UiFonts& fonts, std::uint16_t pad_mask);
-
-void DrawPausedPill(const UiFonts& fonts);
-
-void DrawFrametimeOscilloscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);
-void DrawAudioLatencyGraph(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsTracker& tracker);
-void DrawStageBudgetBar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const MetricsSummary& summary);
 
 }

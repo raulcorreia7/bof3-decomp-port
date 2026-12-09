@@ -606,6 +606,31 @@ int CSDLInput::ConnectedGamepadCount() const noexcept
     return m_active ? m_connected_pad_count : 0;
 }
 
+PadKind CSDLInput::ActivePadKind() const noexcept
+{
+    if (!m_active || m_pad_count == 0U)
+    {
+        return PadKind::Other;
+    }
+    switch (SDL_GetGamepadType(m_pads[0].pad.get()))
+    {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        return PadKind::PlayStation;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return PadKind::Switch;
+    case SDL_GAMEPAD_TYPE_XBOX360:
+    case SDL_GAMEPAD_TYPE_XBOXONE:
+        return PadKind::Xbox;
+    default:
+        return PadKind::Other;
+    }
+}
+
 RouterOutput CSDLInput::PollRouter()
 {
     if (!m_active)

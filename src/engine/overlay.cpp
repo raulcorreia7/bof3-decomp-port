@@ -14,11 +14,12 @@
 #include "engine/options.h"
 #include "engine/overlay_internal.h"
 #include "engine/overlay_views.h"
-#include "engine/ui_nav.h"
+#include "engine/ui_prompts.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -125,12 +126,37 @@ void RefreshMetricsTracker()
 bool IsMetricsOverlayVisible()
 {
     const OverlayState& ov = overlay_detail::Ov();
-    if (ov.mode == OverlayMode::MainMenu && ov.tab == OverlayTab::ControlsSystem)
-    {
-        return true;
-    }
     return ov.cfg.settings != nullptr && ov.cfg.settings->metrics_hud_mode > 0 &&
-           ov.mode != OverlayMode::MainMenu;
+           ov.mode != OverlayMode::MainMenu && ov.mode != OverlayMode::Radial;
+}
+
+void UpdateWarnings(std::uint64_t now_ns)
+{
+    constexpr std::uint64_t kXrunHoldNs = 5000000000ULL;
+    constexpr float kSpikeMs = 25.0F;
+    constexpr int kSpikesToWarn = 3;
+    constexpr std::size_t kWindow = 120U;
+    OverlayState& ov = overlay_detail::Ov();
+    RuntimeMetrics& m = ov.metrics;
+    const std::uint32_t xruns = m.audio.underruns + m.audio.overflows;
+    if (xruns > ov.last_xruns)
+    {
+        ov.xrun_until_ns = now_ns + kXrunHoldNs;
+    }
+    ov.last_xruns = xruns;
+    m.warn_audio = now_ns < ov.xrun_until_ns;
+    int spikes = 0;
+    if (m.tracker != nullptr)
+    {
+        const std::size_t n = m.tracker->Count();
+        for (std::size_t i = n > kWindow ? n - kWindow : 0U; i < n; ++i)
+        {
+            spikes += m.tracker->SampleAt(i).total_ms > kSpikeMs ? 1 : 0;
+        }
+    }
+    m.warn_frames = spikes >= kSpikesToWarn;
+    m.warn_rewind = ov.cfg.settings != nullptr && ov.cfg.settings->rewind_enabled &&
+                    m.rewind_budget_mb > 0.0F && m.rewind_used_mb >= m.rewind_budget_mb * 0.98F;
 }
 
 void RefreshLiveMetrics(std::uint64_t now_ns)
@@ -178,9 +204,10 @@ void RefreshLiveMetrics(std::uint64_t now_ns)
         ov.metrics.rewind_seconds = static_cast<float>(newest >= oldest ? newest - oldest : 0U) /
                                     overlay_detail::kNtscVBlanksPerSec;
     }
+    UpdateWarnings(now_ns);
 }
 
-void InitImGuiWindowAndScale(SDL_Window* window, OverlayState& ov)
+void InitWindowSize(SDL_Window* window, OverlayState& ov)
 {
     if (ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
         ov.cfg.settings->window_height > 0U && !psx::IsFullscreen())
@@ -188,12 +215,6 @@ void InitImGuiWindowAndScale(SDL_Window* window, OverlayState& ov)
         SDL_SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
                           static_cast<int>(ov.cfg.settings->window_height));
     }
-    const float dpi_scale = SDL_GetWindowDisplayScale(window);
-    int win_w = 0;
-    int win_h = 0;
-    SDL_GetWindowSize(window, &win_w, &win_h);
-    SyncResponsiveUiScale(ImVec2(static_cast<float>(win_w), static_cast<float>(win_h)), dpi_scale,
-                          ov.applied_ui_scale);
 }
 
 void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
@@ -222,9 +243,8 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    CImGuiNav::ConfigureIO(io);
     ov.fonts = LoadUiFonts(io);
-    InitImGuiWindowAndScale(window, ov);
+    InitWindowSize(window, ov);
     ImGui_ImplSDL3_InitForSDLGPU(window);
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     ImGui_ImplSDLGPU3_InitInfo info{};
@@ -253,11 +273,6 @@ void HandleWindowFocusOrScale(const SDL_Event& event)
         ov.window_focused = true;
         ov.focus_paused = false;
         overlay_detail::SyncEffectiveAudio();
-    }
-    else if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED && ov.gpu_ready &&
-             ov.window != nullptr)
-    {
-        ov.applied_ui_scale = 0.0F;
     }
     else if (event.type == SDL_EVENT_WINDOW_RESIZED && ov.cfg.settings != nullptr &&
              !psx::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
@@ -350,73 +365,121 @@ void TickTimersAndToasts(float dt_sec)
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
 }
 
-void DrawHudOverlays()
+void DrawIntroFade()
 {
     const OverlayState& ov = overlay_detail::Ov();
-    if (ov.cfg.settings != nullptr)
+    if (!ov.intro_fade_active)
     {
-        const float flash_damp = ov.cfg.settings->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
-        DrawDisplayPostEffects(psx::GetDisplayViewport(), ov.cfg.settings->post_shader, flash_damp);
-    }
-    const int hud_mode = ov.cfg.settings != nullptr ? ov.cfg.settings->metrics_hud_mode : 0;
-    if (ov.cfg.settings != nullptr && (hud_mode > 0 || ov.fast_forward_active) &&
-        ov.mode != OverlayMode::MainMenu)
-    {
-        DrawPerfHudPill(ov.fonts, ov.metrics, hud_mode, ov.fast_forward_active,
-                        ov.cfg.settings->fast_forward_speed);
-    }
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->input_display &&
-        ov.mode != OverlayMode::MainMenu)
-    {
-        DrawInputDisplayHud(ov.fonts, ov.last_game_pad);
-    }
-    DrawOsdToasts(ov.fonts, ov.toasts);
-    if (ov.intro_fade_active)
-    {
-        float alpha = 1.0F;
-        if (ov.intro_fade_elapsed_sec > kIntroHoldSec)
-        {
-            const float t =
-                std::clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
-            const float inv = 1.0F - t;
-            alpha = inv * inv;
-        }
-        const ImVec2 display = ImGui::GetIO().DisplaySize;
-        ImGui::GetForegroundDrawList()->AddRectFilled(
-            ImVec2(0.0F, 0.0F), display,
-            ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha)));
-    }
-}
-
-void DrawActiveOverlayLayers(float dt)
-{
-    const OverlayState& ov = overlay_detail::Ov();
-    if (ov.boot_phase == BootPhase::Picker)
-    {
-        overlay_detail::DrawBootCardFrame(ov.boot.title, ov.boot.subtitle, ov.boot.message, false);
         return;
     }
-    if (ov.boot_phase == BootPhase::Fatal)
+    float alpha = 1.0F;
+    if (ov.intro_fade_elapsed_sec > kIntroHoldSec)
     {
-        overlay_detail::DrawBootCardFrame(ov.boot.title, ov.boot.subtitle, ov.boot.message, true);
+        const float t =
+            std::clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
+        alpha = (1.0F - t) * (1.0F - t);
+    }
+    ImGui::GetForegroundDrawList()->AddRectFilled(
+        ImVec2(0.0F, 0.0F), ImGui::GetIO().DisplaySize,
+        ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha)));
+}
+
+void DrawGameOverlays()
+{
+    OverlayState& ov = overlay_detail::Ov();
+    const Settings* st = ov.cfg.settings;
+    if (st != nullptr)
+    {
+        const float flash_damp = st->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
+        DrawDisplayPostEffects(psx::GetDisplayViewport(), st->post_shader, flash_damp);
+    }
+    const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial;
+    if (!covered)
+    {
+        RewindBarViewData rewind = ov.mode == OverlayMode::RewindBar ? overlay_detail::RewindView()
+                                                                     : RewindBarViewData{};
+        const bool in_rewind = ov.mode == OverlayMode::RewindBar;
+        HudScene scene;
+        scene.metrics = &ov.metrics;
+        scene.level = st != nullptr ? st->metrics_hud_mode : 0;
+        scene.opacity = st != nullptr ? st->hud_opacity : 60;
+        scene.corner = st != nullptr ? st->hud_corner : 0;
+        scene.fast_forward = ov.fast_forward_active;
+        scene.ff_speed = st != nullptr ? st->fast_forward_speed : 0U;
+        scene.banner = ov.mode == OverlayMode::QuickPause;
+        scene.input_display = st != nullptr && st->input_display;
+        scene.pad_mask = ov.last_game_pad;
+        scene.toasts = ov.toasts;
+        scene.rewind = in_rewind ? &rewind : nullptr;
+        scene.device = overlay_detail::ActiveDevice();
+        scene.bindings = &ov.bindings;
+        const ui::Canvas canvas(ImGui::GetForegroundDrawList(), overlay_detail::CurrentFrame(),
+                                ov.fonts);
+        DrawHudScene(canvas, scene);
+        if (in_rewind)
+        {
+            overlay_detail::ApplyRewindView(rewind);
+        }
+    }
+    DrawIntroFade();
+}
+
+void DrawActiveOverlayLayers()
+{
+    const OverlayState& ov = overlay_detail::Ov();
+    if (ov.boot_phase != BootPhase::Running)
+    {
+        overlay_detail::DrawBootCardFrame(ov.boot.title, ov.boot.subtitle, ov.boot.message,
+                                          ov.boot_phase == BootPhase::Fatal);
         return;
     }
     overlay_detail::DrawMainMenuShell();
-    overlay_detail::UpdateMenuGamepadShortcuts();
-
-    if (ov.mode == OverlayMode::RewindBar)
-    {
-        overlay_detail::DrawRewindMode(dt);
-    }
-    else if (ov.mode == OverlayMode::Radial)
+    if (ov.mode == OverlayMode::Radial)
     {
         overlay_detail::DrawRadialMode();
     }
-    else if (ov.mode == OverlayMode::QuickPause)
+    DrawGameOverlays();
+}
+
+ui::NavMask SampleHeldNav()
+{
+    const OverlayState& ov = overlay_detail::Ov();
+    int count = 0;
+    const bool* keys = SDL_GetKeyboardState(&count);
+    return ui::SampleNav(overlay_detail::ActivePadState(), keys, count,
+                         std::clamp(ov.bindings.sticks.left_deadzone, 0.3F, 0.9F));
+}
+
+void UpdateNav(float dt)
+{
+    OverlayState& ov = overlay_detail::Ov();
+    ov.nav_fired = 0;
+    if (ov.cfg.input != nullptr)
     {
-        DrawPausedPill(ov.fonts);
+        switch (ov.cfg.input->ActivePadKind())
+        {
+        case PadKind::PlayStation:
+            ov.pad_device = ui::Device::PlayStation;
+            break;
+        case PadKind::Switch:
+            ov.pad_device = ui::Device::Switch;
+            break;
+        default:
+            ov.pad_device = ui::Device::Xbox;
+            break;
+        }
     }
-    DrawHudOverlays();
+    if (!overlay_detail::IsInteractiveMode(ov.mode))
+    {
+        return;
+    }
+    const ui::NavMask held = SampleHeldNav();
+    if (ov.rebind.active)
+    {
+        ov.nav.Rearm(held);
+        return;
+    }
+    ov.nav_fired = ov.nav.Update(held, dt);
 }
 
 void OnOverlayFrame()
@@ -453,14 +516,9 @@ void OnOverlayFrame()
 
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
-    const bool has_pad = ov.cfg.input != nullptr && ov.cfg.input->ConnectedGamepadCount() > 0;
-    SyncGamepadNavToImGui(ImGui::GetIO(), pad, has_pad,
-                          overlay_detail::IsInteractiveMode(ov.mode) && !ov.rebind.active,
-                          ov.bindings.sticks.left_deadzone);
-    const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
-    SyncResponsiveUiScale(ImGui::GetIO().DisplaySize, dpi, ov.applied_ui_scale);
+    UpdateNav(dt);
     ImGui::NewFrame();
-    DrawActiveOverlayLayers(dt);
+    DrawActiveOverlayLayers();
     ImGui::Render();
 }
 
@@ -643,19 +701,17 @@ void SetMode(OverlayMode next)
     OverlayState& ov = Ov();
     ov.mode = next;
     ov.radial.open = (next == OverlayMode::Radial);
-    if (next != OverlayMode::Radial)
+    if (next == OverlayMode::Radial)
     {
-        ov.radial.speed_ring = false;
-    }
-    if (next == OverlayMode::MainMenu)
-    {
-        ov.focus_first_item = true;
+        ov.radial.origin_set = false;
+        ov.radial.hovered = -1;
     }
     if (next != OverlayMode::MainMenu)
     {
         ov.rebind.Cancel();
-        ov.confirm_reset_open = false;
+        ov.menu.dialog = false;
     }
+    ov.nav.Rearm(SampleHeldNav());
     if (ov.cfg.input != nullptr)
     {
         ov.cfg.input->SetLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
@@ -666,7 +722,8 @@ void SetMode(OverlayMode next)
 void OpenMenuOnTab(OverlayTab tab)
 {
     OverlayState& ov = Ov();
-    ov.tab = tab;
+    ov.menu.tab = static_cast<int>(tab);
+    ov.menu.in_tabs = false;
     if (ov.cfg.input != nullptr)
     {
         ov.bindings = ov.cfg.input->CurrentBindings();
@@ -701,7 +758,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.cfg = config;
     ov.installed = true;
     ov.mode = OverlayMode::Hidden;
-    ov.tab = OverlayTab::Saves;
+    ov.menu = ui::MenuState{};
+    ov.menu.focus.fill(0);
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
@@ -855,7 +913,6 @@ void ApplyRuntimeSettings(const Settings& settings)
     psx::SetAudioLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
     psx::SetAudioMuted(settings.muted);
     psx::SetFastCdLoad(settings.fast_cd_load);
-    SetGlyphStyleOverride(settings.glyph_style);
 }
 
 }

@@ -437,25 +437,22 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     return at;
 }
 
-std::int16_t AxisStep(bool active, int delta)
-{
-    if (!active)
-    {
-        return 0;
-    }
-    return delta >= 0 ? std::int16_t{1} : std::int16_t{-1};
-}
-
 void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1,
                      std::uint32_t c0, std::uint32_t c1, bool is_semi)
 {
     const int dx = x1 - x0;
     const int dy = y1 - y0;
     const bool horiz = std::abs(dx) >= std::abs(dy);
+    if ((horiz && dx < 0) || (!horiz && dy < 0))
+    {
+        std::swap(x0, x1);
+        std::swap(y0, y1);
+        std::swap(c0, c1);
+    }
     const std::int16_t ox = horiz ? std::int16_t{0} : std::int16_t{1};
     const std::int16_t oy = horiz ? std::int16_t{1} : std::int16_t{0};
-    const std::int16_t ex = AxisStep(horiz, dx);
-    const std::int16_t ey = AxisStep(!horiz, dy);
+    const std::int16_t ex = horiz ? std::int16_t{1} : std::int16_t{0};
+    const std::int16_t ey = horiz ? std::int16_t{0} : std::int16_t{1};
 
     auto lt = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit);
     if (ShouldDither())
@@ -670,11 +667,10 @@ void UpdateScissor()
 {
     const int width = ActiveGpu().area_end_x - ActiveGpu().area_start_x + 1;
     const int height = ActiveGpu().area_end_y - ActiveGpu().area_start_y + 1;
-    if (width <= 0 || height <= 0)
-    {
-        return;
-    }
-    const SDL_Rect next{ActiveGpu().area_start_x, ActiveGpu().area_start_y, width, height};
+    const SDL_Rect next =
+        (width <= 0 || height <= 0)
+            ? SDL_Rect{0, 0, 0, 0}
+            : ClampToVram({ActiveGpu().area_start_x, ActiveGpu().area_start_y, width, height});
     if (next.x == ActiveGpu().scissor.x && next.y == ActiveGpu().scissor.y &&
         next.w == ActiveGpu().scissor.w && next.h == ActiveGpu().scissor.h)
     {
@@ -731,6 +727,11 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     }
     SDL_EndGPUCopyPass(copy);
     return true;
+}
+
+bool HasEmptyScissor()
+{
+    return ActiveGpu().scissor.w <= 0 || ActiveGpu().scissor.h <= 0;
 }
 
 }
@@ -851,6 +852,7 @@ extern "C"
     {
         ActiveGpu().area_start_x = x;
         ActiveGpu().area_start_y = y;
+        UpdateScissor();
     }
 
     void Draw_SetAreaEnd(int x, int y)
@@ -862,8 +864,8 @@ extern "C"
 
     void Draw_SetOffset(int x, int y)
     {
-        const int next_x = x % kVramWidth;
-        const int next_y = y % kVramHeight;
+        const int next_x = Sign11(static_cast<std::int16_t>(x));
+        const int next_y = Sign11(static_cast<std::int16_t>(y));
         if (next_x != ActiveGpu().draw_offset_x || next_y != ActiveGpu().draw_offset_y)
         {
             Draw_FlushBuffer();
@@ -934,6 +936,11 @@ extern "C"
     {
         if (ActiveGpu().vertex_count == 0 || ActiveGpu().index_count == 0)
         {
+            return;
+        }
+        if (HasEmptyScissor())
+        {
+            Draw_ResetBuffer();
             return;
         }
         BOF3_ZONE_SCOPED_N("GPU::FlushBatch");

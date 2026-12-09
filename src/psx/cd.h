@@ -58,28 +58,10 @@ public:
 
     [[nodiscard]] CallbackFn ReadyCallback() const noexcept { return m_cbready; }
 
-    void SetPos(const CdLocation& pos) noexcept { m_pos = pos; }
-
     [[nodiscard]] CdLocation Pos() const noexcept { return m_pos; }
 
-    void SetMode(std::uint8_t mode) noexcept { m_mode = mode; }
-
-    [[nodiscard]] std::uint8_t Mode() const noexcept { return m_mode; }
-
-    [[nodiscard]] std::uint8_t Command() const noexcept { return m_com; }
-
-    void SetStatus(int status) noexcept { m_status = status; }
-
-    [[nodiscard]] int Status() const noexcept { return m_status; }
-
-    void SetStatus1(int status1) noexcept { m_status1 = status1; }
-
-    [[nodiscard]] int Status1() const noexcept { return m_status1; }
-
-    void SetCbRead(int cbread) noexcept { m_cbread = cbread; }
-
-    [[nodiscard]] int CbRead() const noexcept { return m_cbread; }
-
+    void SyncFromPsyqGlobals() noexcept;
+    void SyncToPsyqGlobals() const noexcept;
     void InitInterrupts() noexcept;
     int ExecuteCommand(std::uint8_t raw_command, const std::uint8_t* param, std::uint8_t* result);
     int ControlWrite(std::uint8_t command, const std::uint8_t* param, std::uint8_t* result,
@@ -135,6 +117,7 @@ private:
     void CancelPendingCommand() noexcept;
     void SchedulePendingCommand(std::uint8_t command, std::uint64_t delay_cycles,
                                 const std::uint8_t* result_bytes, std::size_t result_size);
+    void NotifySyncComplete();
     void CompletePendingCommand();
     [[nodiscard]] std::uint64_t ComputeReadStartupDelay(std::uint32_t target_lba,
                                                         bool is_2x) const noexcept;
@@ -152,8 +135,6 @@ private:
     void AdvanceAsyncRead(std::uint64_t cycles);
     int ApplyParamCommand(std::uint8_t raw_command, const std::uint8_t* param,
                           std::uint8_t* result);
-    void RestoreSnapshotFlags(std::uint8_t flags, std::uint32_t sync_cb_guest,
-                              std::uint32_t ready_cb_guest, std::uint32_t read_buffer_guest);
     void DeliverFastSectors(std::size_t fast_cap);
 
     IDiscSource* m_source = nullptr;
@@ -195,8 +176,6 @@ private:
     std::uint8_t m_mode = 0;
     std::uint8_t m_com = 0;
     int m_status = 0x02;
-    int m_status1 = 0;
-    int m_cbread = 0;
     CallbackFn m_cbsync = nullptr;
     CallbackFn m_cbready = nullptr;
 };

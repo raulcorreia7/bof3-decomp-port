@@ -5,7 +5,6 @@
 #include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/kernel.h"
-#include "psx/vsync.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -545,12 +544,9 @@ void MemoryCards::PaceVBlanks(int vblanks)
     {
         return;
     }
-    EventKernel& events = ActiveConsole()->events;
     for (int i = 0; i < vblanks; ++i)
     {
-        events.SetPendingVBlanks(1);
-        events.SetLastYieldMode(0);
-        YieldAtVSync();
+        YieldOneVBlank();
     }
 }
 

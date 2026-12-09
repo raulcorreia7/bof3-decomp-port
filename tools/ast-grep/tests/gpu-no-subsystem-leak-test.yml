@@ -11,5 +11,5 @@ invalid:
     }
   - |
     void OnBackground() {
-        Psyz_AudioPause();
+        PsxBackend_AudioPause();
     }

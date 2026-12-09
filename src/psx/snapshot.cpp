@@ -625,7 +625,7 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
 }
 
 bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
-                                std::vector<std::uint8_t>& out_raw) const
+                                std::vector<std::uint8_t>& out_raw)
 {
     out_raw.clear();
     constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
@@ -724,14 +724,14 @@ void RewindBuffer::Clear()
     m_stored_bytes = 0;
 }
 
-bool RewindBuffer::DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes) const
+bool RewindBuffer::DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes)
 {
     if (!gop.keyframe_compressed)
     {
         out_bytes = gop.keyframe;
         return true;
     }
-    return m_codec.Decompress(gop.keyframe, out_bytes);
+    return CLZ4DeltaCodec::Decompress(gop.keyframe, out_bytes);
 }
 
 void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)

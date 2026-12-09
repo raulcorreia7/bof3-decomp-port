@@ -158,25 +158,25 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
 
 struct Session
 {
+    psx::Console console;
     const Game* game = nullptr;
     const Machine* machine = nullptr;
     Options options;
     Settings settings;
-    bool load_snapshot_pending = false;
-    bool sim_setup_pending = false;
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     std::uint32_t soak_state = 0;
     std::uint16_t soak_buttons = 0;
+    bool load_snapshot_pending = false;
+    bool sim_setup_pending = false;
     int soak_hold = 0;
     InputScript script;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
 
-    psx::Console console;
     MetricsTracker metrics;
     CSDLInput input;
     AudioRecorder audio_out;

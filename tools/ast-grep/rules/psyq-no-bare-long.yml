@@ -14,5 +14,5 @@ rule:
         kind: function_declarator
         has:
           kind: identifier
-          regex: '^psyz_'
+          regex: '^PsxBackend_'
       stopBy: end

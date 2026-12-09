@@ -1,6 +1,7 @@
 #include "psx/memcard.h"
 
 #include "psx/console.h"
+#include "psx/psyq/_backend.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -26,7 +27,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
+    void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -337,7 +338,7 @@ bool ValidateChan(std::int32_t chan)
 
 void RaiseKernelEventShim(std::uint32_t desc, std::uint32_t spec)
 {
-    Psyz_KernelRaise(desc, spec);
+    PsxBackend_KernelRaise(desc, spec);
 }
 
 void CopyDirEntry(const MemCardDirEntry& src, struct DIRENTRY& dst)
@@ -1043,29 +1044,29 @@ extern "C"
     }
 
 #ifdef _WIN32
-    int psyz_open(const char* devname, int flag, ...)
+    int PsxBackend_Open(const char* devname, int flag, ...)
     {
         return psx::ActiveConsole()->memcards.Open(devname, flag);
     }
 
-    int psyz_read(int fd, void* buf, unsigned int n)
+    int PsxBackend_Read(int fd, void* buf, unsigned int n)
     {
         return static_cast<int>(
             psx::ActiveConsole()->memcards.Read(fd, buf, n, &psx::RaiseKernelEventShim));
     }
 
-    int psyz_write(int fd, const void* buf, unsigned int n)
+    int PsxBackend_Write(int fd, const void* buf, unsigned int n)
     {
         return static_cast<int>(
             psx::ActiveConsole()->memcards.Write(fd, buf, n, &psx::RaiseKernelEventShim));
     }
 #else
-    int psyz_open(const char* devname, int flag)
+    int PsxBackend_Open(const char* devname, int flag)
     {
         return psx::ActiveConsole()->memcards.Open(devname, flag);
     }
 
-    long psyz_read(long fd, void* buf, long n)
+    long PsxBackend_Read(long fd, void* buf, long n)
     {
         if (n < 0)
         {
@@ -1075,7 +1076,7 @@ extern "C"
             static_cast<int>(fd), buf, static_cast<std::size_t>(n), &psx::RaiseKernelEventShim);
     }
 
-    int psyz_write(int fd, char* buf, int n)
+    int PsxBackend_Write(int fd, char* buf, int n)
     {
         if (n < 0)
         {
@@ -1086,17 +1087,18 @@ extern "C"
     }
 #endif
 
-    int psyz_close(int fd)
+    int PsxBackend_Close(int fd)
     {
         return psx::ActiveConsole()->memcards.Close(fd);
     }
 
-    unsigned long psyz_lseek(int fd, unsigned int offset, int flag)
+    unsigned long PsxBackend_Lseek(int fd, unsigned int offset, int flag)
     {
         return psx::ActiveConsole()->memcards.Lseek(fd, offset, flag);
     }
 
-    long psyz_ioctl([[maybe_unused]] int fd, [[maybe_unused]] int com, [[maybe_unused]] int arg)
+    long PsxBackend_Ioctl([[maybe_unused]] int fd, [[maybe_unused]] int com,
+                          [[maybe_unused]] int arg)
     {
         return -1;
     }

@@ -1,5 +1,6 @@
 #include "psx/psyq_ext.h"
 
+#include "psx/psyq/_backend.h"
 #include "psx/psyq/libgte.h"
 
 #include "core/log.h"
@@ -20,10 +21,10 @@ extern "C"
     void SetAutoVol(short voice);
     extern void (*_autovol)(short voice);
     extern char _svm_auto_kof_mode;
-    void Psyz_GteLdv0(void* v);
-    void Psyz_GteRtv0(void);
-    void Psyz_GteStsv(void* out);
-    void Psyz_GteStlvnl(void* out);
+    void PsxBackend_GteLdv0(void* v);
+    void PsxBackend_GteRtv0(void);
+    void PsxBackend_GteStsv(void* out);
+    void PsxBackend_GteStlvnl(void* out);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -103,9 +104,9 @@ extern "C"
         for (int j = 0; j < kMatrixDim; ++j)
         {
             SVECTOR column = {m1->m[0][j], m1->m[1][j], m1->m[2][j], 0};
-            Psyz_GteLdv0(&column);
-            Psyz_GteRtv0();
-            Psyz_GteStsv(&column);
+            PsxBackend_GteLdv0(&column);
+            PsxBackend_GteRtv0();
+            PsxBackend_GteStsv(&column);
             m1->m[0][j] = column.vx;
             m1->m[1][j] = column.vy;
             m1->m[2][j] = column.vz;
@@ -116,26 +117,26 @@ extern "C"
     VECTOR* ApplyMatrix(MATRIX* m, SVECTOR* v0, VECTOR* v1)
     {
         SetRotMatrix(m);
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStlvnl(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStlvnl(v1);
         return v1;
     }
 
     VECTOR* ApplyRotMatrix(SVECTOR* v0, VECTOR* v1)
     {
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStlvnl(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStlvnl(v1);
         return v1;
     }
 
     SVECTOR* ApplyMatrixSV(MATRIX* m, SVECTOR* v0, SVECTOR* v1)
     {
         SetRotMatrix(m);
-        Psyz_GteLdv0(v0);
-        Psyz_GteRtv0();
-        Psyz_GteStsv(v1);
+        PsxBackend_GteLdv0(v0);
+        PsxBackend_GteRtv0();
+        PsxBackend_GteStsv(v1);
         return v1;
     }
 

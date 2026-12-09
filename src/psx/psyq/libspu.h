@@ -186,27 +186,27 @@ int32_t SpuGetMute(void);
 
 psx_long_t SpuSetTransferMode(psx_long_t mode);
 psx_long_t SpuGetTransferMode(void);
-psyz_ulong_t SpuSetTransferStartAddr(psyz_ulong_t addr);
+psyq_ulong_t SpuSetTransferStartAddr(psyq_ulong_t addr);
 uint32_t SpuGetTransferStartAddr(void);
-psyz_ulong_t SpuWrite(uint8_t* addr, psyz_ulong_t size);
-psyz_ulong_t SpuWrite0(psyz_ulong_t size);
-psyz_ulong_t SpuRead(uint8_t* addr, psyz_ulong_t size);
+psyq_ulong_t SpuWrite(uint8_t* addr, psyq_ulong_t size);
+psyq_ulong_t SpuWrite0(psyq_ulong_t size);
+psyq_ulong_t SpuRead(uint8_t* addr, psyq_ulong_t size);
 psx_long_t SpuIsTransferCompleted(psx_long_t flag);
 SpuTransferCallbackProc SpuSetTransferCallback(SpuTransferCallbackProc func);
 
 psx_long_t SpuSetIRQ(psx_long_t on_off);
 int32_t SpuGetIRQ(void);
-psyz_ulong_t SpuSetIRQAddr(psyz_ulong_t addr);
+psyq_ulong_t SpuSetIRQAddr(psyq_ulong_t addr);
 uint32_t SpuGetIRQAddr(void);
 SpuIRQCallbackProc SpuSetIRQCallback(SpuIRQCallbackProc func);
 
 void SpuSetVoiceAttr(SpuVoiceAttr* arg);
 void SpuGetVoiceAttr(SpuVoiceAttr* arg);
-void SpuSetKey(psx_long_t on_off, psyz_ulong_t voice_bit);
+void SpuSetKey(psx_long_t on_off, psyq_ulong_t voice_bit);
 void SpuSetKeyOnWithAttr(SpuVoiceAttr* attr);
-psx_long_t SpuGetKeyStatus(psyz_ulong_t voice_bit);
+psx_long_t SpuGetKeyStatus(psyq_ulong_t voice_bit);
 void SpuGetAllKeysStatus(char* status);
-psyz_ulong_t SpuFlush(psyz_ulong_t ev);
+psyq_ulong_t SpuFlush(psyq_ulong_t ev);
 
 void SpuSetCommonAttr(SpuCommonAttr* attr);
 void SpuGetCommonAttr(SpuCommonAttr* attr);
@@ -232,12 +232,12 @@ void SpuGetReverbModeParam(SpuReverbAttr* attr);
 psx_long_t SpuSetReverbDepth(SpuReverbAttr* attr);
 int32_t SpuReserveReverbWorkArea(int32_t on_off);
 psx_long_t SpuClearReverbWorkArea(psx_long_t mode);
-psyz_ulong_t SpuSetReverbVoice(psx_long_t on_off, psyz_ulong_t voice_bit);
+psyq_ulong_t SpuSetReverbVoice(psx_long_t on_off, psyq_ulong_t voice_bit);
 uint32_t SpuGetReverbVoice(void);
-psyz_ulong_t SpuSetNoiseVoice(psx_long_t on_off, psyz_ulong_t voice_bit);
+psyq_ulong_t SpuSetNoiseVoice(psx_long_t on_off, psyq_ulong_t voice_bit);
 uint32_t SpuGetNoiseVoice(void);
 psx_long_t SpuSetNoiseClock(psx_long_t n_clock);
-psyz_ulong_t SpuSetPitchLFOVoice(psx_long_t on_off, psyz_ulong_t voice_bit);
+psyq_ulong_t SpuSetPitchLFOVoice(psx_long_t on_off, psyq_ulong_t voice_bit);
 
 psx_long_t SpuInitMalloc(psx_long_t num, char* top);
 psx_long_t SpuMalloc(psx_long_t size);

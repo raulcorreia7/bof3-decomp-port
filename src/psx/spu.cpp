@@ -2,6 +2,7 @@
 
 #include "psx/cd_xa.h"
 #include "psx/console.h"
+#include "psx/psyq/_backend.h"
 
 #include <algorithm>
 #include <array>
@@ -1425,22 +1426,22 @@ void SetGlobalSpuWriteObserver(SpuWriteObserver observer)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_SpuInit(void)
+    void PsxBackend_SpuInit(void)
     {
         psx::GlobalSpu().Init();
     }
 
-    void Psyz_SpuReset(int hot)
+    void PsxBackend_SpuReset(int hot)
     {
         psx::GlobalSpu().Reset(hot != 0);
     }
 
-    void Psyz_SpuBindExternalRegs(unsigned short* regs)
+    void PsxBackend_SpuBindExternalRegs(unsigned short* regs)
     {
         psx::GlobalSpu().BindExternalRegs(regs);
     }
 
-    void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value)
+    void PsxBackend_SpuWrite(unsigned int reg_offset, unsigned short value)
     {
         if (psx::s_write_observer != nullptr)
         {
@@ -1449,69 +1450,69 @@ extern "C"
         psx::GlobalSpu().WriteReg(reg_offset, value);
     }
 
-    unsigned short Psyz_SpuRead(unsigned int reg_offset)
+    unsigned short PsxBackend_SpuRead(unsigned int reg_offset)
     {
         return psx::GlobalSpu().ReadReg(reg_offset);
     }
 
-    void Psyz_SpuSetTransferAddr(unsigned int addr)
+    void PsxBackend_SpuSetTransferAddr(unsigned int addr)
     {
         psx::GlobalSpu().SetTransferAddr(addr);
     }
 
-    unsigned int Psyz_SpuGetTransferAddr(void)
+    unsigned int PsxBackend_SpuGetTransferAddr(void)
     {
         return psx::GlobalSpu().GetTransferAddr();
     }
 
-    void Psyz_SpuFifoWrite(unsigned short word)
+    void PsxBackend_SpuFifoWrite(unsigned short word)
     {
         psx::GlobalSpu().FifoWrite(word);
     }
 
-    void Psyz_SpuFifoWriteBulk(const unsigned char* src, unsigned int size)
+    void PsxBackend_SpuFifoWriteBulk(const unsigned char* src, unsigned int size)
     {
         psx::GlobalSpu().FifoWriteBulk(src, size);
     }
 
-    void Psyz_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
+    void PsxBackend_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
     {
         psx::GlobalSpu().MemRead(offset, dst, size);
     }
 
-    void Psyz_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
+    void PsxBackend_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
     {
         psx::GlobalSpu().MemWrite(offset, src, size);
     }
 
-    void Psyz_SpuPullSamples(short* out, int num_frames)
+    void PsxBackend_SpuPullSamples(short* out, int num_frames)
     {
         psx::GlobalSpu().PullSamples(out, num_frames, psx::XaPullSamples);
     }
 
-    unsigned char* Psyz_SpuGetRam(void)
+    unsigned char* PsxBackend_SpuGetRam(void)
     {
         return psx::GlobalSpu().Ram();
     }
 
-    void Psyz_SpuFlushCdRing(void) {}
+    void PsxBackend_SpuFlushCdRing(void) {}
 
-    unsigned Psyz_SpuActiveVoiceCount(void)
+    unsigned PsxBackend_SpuActiveVoiceCount(void)
     {
         return psx::GlobalSpu().ActiveVoiceCount();
     }
 
-    std::size_t Psyz_SpuSnapshotSize(void)
+    std::size_t PsxBackend_SpuSnapshotSize(void)
     {
         return psx::Spu::SnapshotSize();
     }
 
-    int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size)
+    int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size)
     {
         return psx::GlobalSpu().CaptureSnapshot(dst, size) ? 1 : 0;
     }
 
-    int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size)
+    int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size)
     {
         return psx::GlobalSpu().RestoreSnapshot(src, size) ? 1 : 0;
     }

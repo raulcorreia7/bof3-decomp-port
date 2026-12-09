@@ -3,6 +3,7 @@
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
+#include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
 
 #include <algorithm>
@@ -19,10 +20,10 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Psyz_KernelRaise(unsigned int desc, unsigned int spec);
-    void Psyz_SpuWrite(unsigned int reg_offset, unsigned short value);
-    unsigned short Psyz_SpuRead(unsigned int reg_offset);
-    void Psyz_SpuFlushCdRing(void);
+    void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec);
+    void PsxBackend_SpuWrite(unsigned int reg_offset, unsigned short value);
+    unsigned short PsxBackend_SpuRead(unsigned int reg_offset);
+    void PsxBackend_SpuFlushCdRing(void);
 
     constexpr std::size_t kPsyqCommandNameSlots = 32;
     constexpr std::size_t kPsyqInterruptNameSlots = 8;
@@ -193,12 +194,12 @@ void SyncToPsyqGlobals(const CdDrive& drive) noexcept
 
 void RaiseCdKernelEvent(std::uint32_t desc, std::uint32_t spec)
 {
-    Psyz_KernelRaise(desc, spec);
+    PsxBackend_KernelRaise(desc, spec);
 }
 
 void FlushSpuCdRingShim()
 {
-    Psyz_SpuFlushCdRing();
+    PsxBackend_SpuFlushCdRing();
 }
 
 CdDrive& ActiveCd()
@@ -844,15 +845,15 @@ extern "C"
     int CD_initvol(void)
     {
         CdlATV volume = {psx::kDefaultAtvVolume, 0, psx::kDefaultAtvVolume, 0};
-        if (Psyz_SpuRead(psx::kSpuMainVolumeCurrentLeft) == 0 &&
-            Psyz_SpuRead(psx::kSpuMainVolumeCurrentRight) == 0)
+        if (PsxBackend_SpuRead(psx::kSpuMainVolumeCurrentLeft) == 0 &&
+            PsxBackend_SpuRead(psx::kSpuMainVolumeCurrentRight) == 0)
         {
-            Psyz_SpuWrite(psx::kSpuMainVolumeLeft, psx::kSpuUnityVolume);
-            Psyz_SpuWrite(psx::kSpuMainVolumeRight, psx::kSpuUnityVolume);
+            PsxBackend_SpuWrite(psx::kSpuMainVolumeLeft, psx::kSpuUnityVolume);
+            PsxBackend_SpuWrite(psx::kSpuMainVolumeRight, psx::kSpuUnityVolume);
         }
-        Psyz_SpuWrite(psx::kSpuCdVolumeLeft, psx::kSpuUnityVolume);
-        Psyz_SpuWrite(psx::kSpuCdVolumeRight, psx::kSpuUnityVolume);
-        Psyz_SpuWrite(psx::kSpuControl, psx::kSpuControlOn);
+        PsxBackend_SpuWrite(psx::kSpuCdVolumeLeft, psx::kSpuUnityVolume);
+        PsxBackend_SpuWrite(psx::kSpuCdVolumeRight, psx::kSpuUnityVolume);
+        PsxBackend_SpuWrite(psx::kSpuControl, psx::kSpuControlOn);
         return CD_vol(&volume);
     }
 

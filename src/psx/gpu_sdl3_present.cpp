@@ -1,3 +1,4 @@
+#include "psx/backend.h"
 #include "psx/host_platform.h"
 #include "psx/video.h"
 
@@ -461,12 +462,12 @@ bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& 
 
 unsigned char* AllocVramDump(int& width, int& height)
 {
-    return Psyz_VideoAllocVramDump(&width, &height);
+    return PsxBackend_VideoAllocVramDump(&width, &height);
 }
 
 unsigned char* AllocCapturedFrame(int& width, int& height)
 {
-    return Psyz_VideoAllocCapturedFrame(&width, &height);
+    return PsxBackend_VideoAllocCapturedFrame(&width, &height);
 }
 
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
@@ -509,7 +510,7 @@ extern "C"
 {
     using namespace psx::gpu_detail;
 
-    unsigned char* Psyz_VideoAllocVramDump(int* w, int* h)
+    unsigned char* PsxBackend_VideoAllocVramDump(int* w, int* h)
     {
         Draw_FlushBuffer();
         *w = kVramWidth;
@@ -517,7 +518,7 @@ extern "C"
         return AllocRgb888Region(ActiveGpu().vram_1x.Get(), 0, 0, kVramWidth, kVramHeight);
     }
 
-    unsigned char* Psyz_VideoAllocCapturedFrame(int* w, int* h)
+    unsigned char* PsxBackend_VideoAllocCapturedFrame(int* w, int* h)
     {
         Draw_FlushBuffer();
         if (ActiveGpu().display_rgb24)

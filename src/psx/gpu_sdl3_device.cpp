@@ -1,3 +1,4 @@
+#include "psx/backend.h"
 #include "psx/host_platform.h"
 #include "psx/shaders/psx_spv.h"
 #include "psx/video.h"
@@ -567,7 +568,7 @@ using namespace gpu_detail;
 
 OverlayGpuInitFn SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
 {
-    return Psyz_OverlayInit_SDL3GPU(callback);
+    return PsxBackend_OverlayInit_SDL3GPU(callback);
 }
 
 OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
@@ -579,32 +580,32 @@ OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
 
 OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback)
 {
-    return Psyz_OverlayRender_SDL3GPU(callback);
+    return PsxBackend_OverlayRender_SDL3GPU(callback);
 }
 
 OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback)
 {
-    return Psyz_OverlayFrameCB(callback);
+    return PsxBackend_OverlayFrameCB(callback);
 }
 
 OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback)
 {
-    return Psyz_OverlayDestroyCB(callback);
+    return PsxBackend_OverlayDestroyCB(callback);
 }
 
 void PresentVBlank()
 {
-    Psyz_VideoVSync(0);
+    PsxBackend_VideoVSync(0);
 }
 
 void SetInternalResolution(std::uint32_t scale)
 {
-    Psyz_VideoSetInternalResolution(scale);
+    PsxBackend_VideoSetInternalResolution(scale);
 }
 
 std::uint32_t GetInternalResolution()
 {
-    return Psyz_VideoGetInternalResolution();
+    return PsxBackend_VideoGetInternalResolution();
 }
 
 void SetAspectMode(int mode)
@@ -700,19 +701,19 @@ void SetVsyncMode(int mode)
 {
     if (mode == kVsyncOffMode)
     {
-        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_OFF);
+        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_OFF);
     }
     else if (mode == kVsyncOnMode)
     {
-        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_ON);
+        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_ON);
     }
     else if (mode == kVsyncLimitlessMode)
     {
-        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_LIMITLESS);
+        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_LIMITLESS);
     }
     else
     {
-        Psyz_VideoSetVsyncMode(PSYZ_VSYNC_AUTO);
+        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_AUTO);
     }
 }
 
@@ -827,7 +828,7 @@ extern "C"
 {
     using namespace psx::gpu_detail;
 
-    int Psyz_VideoVSync(int mode)
+    int PsxBackend_VideoVSync(int mode)
     {
         if (psx::ConsumeHostTimingReset())
         {
@@ -847,12 +848,12 @@ extern "C"
         return 0;
     }
 
-    unsigned Psyz_VideoGetInternalResolution(void)
+    unsigned PsxBackend_VideoGetInternalResolution(void)
     {
         return ActiveGpu().internal_res;
     }
 
-    int Psyz_VideoSetInternalResolution(unsigned multiplier)
+    int PsxBackend_VideoSetInternalResolution(unsigned multiplier)
     {
         if (multiplier > PSYZ_INTERNAL_RES_MAX)
         {
@@ -862,7 +863,7 @@ extern "C"
         return 0;
     }
 
-    int Psyz_VideoSetAspectMode(PsyzAspectMode mode)
+    int PsxBackend_VideoSetAspectMode(PsyzAspectMode mode)
     {
         if (mode != PSYZ_ASPECT_DISPLAY && mode != PSYZ_ASPECT_SQUARE)
         {
@@ -872,12 +873,12 @@ extern "C"
         return 0;
     }
 
-    PsyzAspectMode Psyz_VideoGetAspectMode(void)
+    PsyzAspectMode PsxBackend_VideoGetAspectMode(void)
     {
         return ActiveGpu().aspect_mode;
     }
 
-    PsyzSize Psyz_VideoGetDisplaySize(void)
+    PsyzSize PsxBackend_VideoGetDisplaySize(void)
     {
         if (!ActiveGpu().device)
         {
@@ -895,7 +896,7 @@ extern "C"
         return out;
     }
 
-    int Psyz_VideoSimulateDisplay(PsyzSize size)
+    int PsxBackend_VideoSimulateDisplay(PsyzSize size)
     {
         if (size.w < 0 || size.h < 0 || (size.w == 0) != (size.h == 0))
         {
@@ -905,29 +906,29 @@ extern "C"
         return 0;
     }
 
-    int Psyz_VideoSetResolution(PsyzSize size)
+    int PsxBackend_VideoSetResolution(PsyzSize size)
     {
         ActiveGpu().res_request = size;
         return 0;
     }
 
-    int Psyz_VideoSetAnchor(PsyzAnchor anchor)
+    int PsxBackend_VideoSetAnchor(PsyzAnchor anchor)
     {
         ActiveGpu().anchor = anchor;
         return 0;
     }
 
-    PsyzAnchor Psyz_VideoGetAnchor(void)
+    PsyzAnchor PsxBackend_VideoGetAnchor(void)
     {
         return ActiveGpu().anchor;
     }
 
-    PsyzRect Psyz_VideoGetDrawArea(void)
+    PsyzRect PsxBackend_VideoGetDrawArea(void)
     {
         return {0, 0, ActiveGpu().disp_w, ActiveGpu().disp_h};
     }
 
-    int Psyz_VideoSetVsyncMode(PsyzVsyncMode mode)
+    int PsxBackend_VideoSetVsyncMode(PsyzVsyncMode mode)
     {
         if (mode == ActiveGpu().pending_vsync_mode && !ActiveGpu().vsync_dirty)
         {
@@ -938,12 +939,12 @@ extern "C"
         return 0;
     }
 
-    PsyzVsyncMode Psyz_VideoGetVsyncMode(void)
+    PsyzVsyncMode PsxBackend_VideoGetVsyncMode(void)
     {
         return ActiveGpu().pending_vsync_mode;
     }
 
-    int Psyz_VideoSetDitheringMode(PsyzDitherMode mode)
+    int PsxBackend_VideoSetDitheringMode(PsyzDitherMode mode)
     {
         if (mode != PSYZ_DITHER_AUTO && mode != PSYZ_DITHER_OFF)
         {
@@ -957,12 +958,12 @@ extern "C"
         return 0;
     }
 
-    PsyzDitherMode Psyz_VideoGetDitheringMode(void)
+    PsyzDitherMode PsxBackend_VideoGetDitheringMode(void)
     {
         return ActiveGpu().dither_mode;
     }
 
-    int Psyz_VideoStats(PsyzVideoStats* stats)
+    int PsxBackend_VideoStats(PsyzVideoStats* stats)
     {
         if (stats == nullptr || !ActiveGpu().init_ok)
         {
@@ -972,7 +973,7 @@ extern "C"
         return 0;
     }
 
-    PsyzOverlayInitCB_SDL3GPU Psyz_OverlayInit_SDL3GPU(PsyzOverlayInitCB_SDL3GPU cb)
+    PsyzOverlayInitCB_SDL3GPU PsxBackend_OverlayInit_SDL3GPU(PsyzOverlayInitCB_SDL3GPU cb)
     {
         PsyzOverlayInitCB_SDL3GPU prev = ActiveGpu().overlay_init_cb;
         ActiveGpu().overlay_init_cb = cb;
@@ -983,21 +984,21 @@ extern "C"
         return prev;
     }
 
-    PsyzOverlayRenderCB_SDL3GPU Psyz_OverlayRender_SDL3GPU(PsyzOverlayRenderCB_SDL3GPU cb)
+    PsyzOverlayRenderCB_SDL3GPU PsxBackend_OverlayRender_SDL3GPU(PsyzOverlayRenderCB_SDL3GPU cb)
     {
         PsyzOverlayRenderCB_SDL3GPU prev = ActiveGpu().overlay_render_cb;
         ActiveGpu().overlay_render_cb = cb;
         return prev;
     }
 
-    PsyzOverlayFrameCB Psyz_OverlayFrameCB(PsyzOverlayFrameCB cb)
+    PsyzOverlayFrameCB PsxBackend_OverlayFrameCB(PsyzOverlayFrameCB cb)
     {
         PsyzOverlayFrameCB prev = ActiveGpu().overlay_frame_cb;
         ActiveGpu().overlay_frame_cb = cb;
         return prev;
     }
 
-    PsyzOverlayDestroyCB Psyz_OverlayDestroyCB(PsyzOverlayDestroyCB cb)
+    PsyzOverlayDestroyCB PsxBackend_OverlayDestroyCB(PsyzOverlayDestroyCB cb)
     {
         PsyzOverlayDestroyCB prev = ActiveGpu().overlay_destroy_cb;
         ActiveGpu().overlay_destroy_cb = cb;

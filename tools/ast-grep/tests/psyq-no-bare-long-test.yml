@@ -8,9 +8,9 @@ valid:
         int32_t pitch;
     };
   - |
-    long psyz_read(long fd, void* buf, long n);
+    long PsxBackend_Read(long fd, void* buf, long n);
   - |
-    unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
+    unsigned long PsxBackend_Lseek(int fd, unsigned int offset, int flag);
 invalid:
   - |
     long DrawSync(int mode);

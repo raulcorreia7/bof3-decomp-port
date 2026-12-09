@@ -165,27 +165,27 @@ int32_t _card_wait(int32_t drv);
 void _new_card(void);
 
 #ifdef _WIN32
-int psyz_open(const char* devname, int flag, ...);
-int psyz_read(int fd, void* buf, unsigned int n);
-int psyz_write(int fd, const void* buf, unsigned int n);
+int PsxBackend_Open(const char* devname, int flag, ...);
+int PsxBackend_Read(int fd, void* buf, unsigned int n);
+int PsxBackend_Write(int fd, const void* buf, unsigned int n);
 #else
-int psyz_open(const char* devname, int flag);
-psx_long_t psyz_read(psx_long_t fd, void* buf, psx_long_t n);
-int psyz_write(int fd, char* buf, int n);
+int PsxBackend_Open(const char* devname, int flag);
+psx_long_t PsxBackend_Read(psx_long_t fd, void* buf, psx_long_t n);
+int PsxBackend_Write(int fd, char* buf, int n);
 #endif
-int psyz_close(int fd);
-psx_ulong_t psyz_lseek(int fd, unsigned int offset, int flag);
+int PsxBackend_Close(int fd);
+psx_ulong_t PsxBackend_Lseek(int fd, unsigned int offset, int flag);
 #ifndef __cplusplus
 #undef open
 #undef close
 #undef read
 #undef write
 #undef lseek
-#define open psyz_open
-#define close psyz_close
-#define read psyz_read
-#define write psyz_write
-#define lseek psyz_lseek
+#define open PsxBackend_Open
+#define close PsxBackend_Close
+#define read PsxBackend_Read
+#define write PsxBackend_Write
+#define lseek PsxBackend_Lseek
 #endif
 psx_long_t format(char* fs);
 psx_long_t erase(char* name);

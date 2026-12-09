@@ -1,14 +1,12 @@
 #include "psx/host_platform.h"
 
 #include "psx/audio.h"
+#include "psx/backend.h"
 
 #include "core/log.h"
 #include "core/raii.h"
 #include "platform/platform.h"
 #include <SDL3/SDL.h>
-#include <psyz/input.h>
-#include <psyz/overlay_sdl3.h>
-#include <psyz/system.h>
 
 #include <array>
 #include <cstdarg>
@@ -359,7 +357,7 @@ void SetWindowTitle(const char* title)
 
 OverlaySdlEventFn SetOverlaySdlEventCallback(OverlaySdlEventFn callback)
 {
-    return Psyz_OverlayEvent_SDL3(callback);
+    return PsxBackend_OverlayEvent_SDL3(callback);
 }
 
 bool IsPalVideoMode()
@@ -370,12 +368,12 @@ bool IsPalVideoMode()
 void SetPadBuffer(int port, std::span<const char> buffer)
 {
     static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));
-    Psyz_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
+    PsxBackend_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
 }
 
 void SetVSyncHook(void (*callback)())
 {
-    Psyz_SetVSyncCb(callback);
+    PsxBackend_SetVSyncCb(callback);
 }
 
 void SetVSyncChannelCallback(int channel, void (*callback)())
@@ -425,17 +423,17 @@ extern "C"
         psx::ShutdownHostPlatform();
     }
 
-    void Psyz_SetTitle(const char* str)
+    void PsxBackend_SetTitle(const char* str)
     {
         psx::SetWindowTitle(str);
     }
 
-    int Psyz_QuitRequested(void)
+    int PsxBackend_QuitRequested(void)
     {
         return psx::QuitRequested() ? 1 : 0;
     }
 
-    PsyzOverlayEventCB_SDL3 Psyz_OverlayEvent_SDL3(PsyzOverlayEventCB_SDL3 cb)
+    PsyzOverlayEventCB_SDL3 PsxBackend_OverlayEvent_SDL3(PsyzOverlayEventCB_SDL3 cb)
     {
         PsyzOverlayEventCB_SDL3 prev = psx::s_host.legacy_event_cb;
         psx::s_host.legacy_event_cb = cb;
@@ -447,8 +445,8 @@ extern "C"
 #endif
     // NOLINTNEXTLINE(cert-dcl50-cpp)
     void
-    psyz_log(unsigned int level, const char* file, unsigned int line, const char* func,
-             const char* fmt, ...)
+    PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
+                   const char* fmt, ...)
     {
         core::LogLevel mapped = core::LogLevel::Error;
         if (level == 0U)

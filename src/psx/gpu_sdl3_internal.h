@@ -1,13 +1,11 @@
 #pragma once
 
+#include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
 
 #include "core/raii.h"
 #include <SDL3/SDL.h>
-#include <psyz/overlay.h>
-#include <psyz/overlay_sdl3_gpu.h>
-#include <psyz/video.h>
 
 #include <array>
 #include <cstddef>

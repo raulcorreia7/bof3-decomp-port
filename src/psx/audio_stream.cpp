@@ -1,5 +1,6 @@
 #include "psx/audio.h"
 #include "psx/audio_resampler.h"
+#include "psx/backend.h"
 #include "psx/console.h"
 #include "psx/host_platform.h"
 #include "psx/spu.h"
@@ -11,8 +12,6 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
-#include <psyz/audio.h>
-#include <psyz/spu.h>
 
 #include <algorithm>
 #include <array>
@@ -27,10 +26,10 @@
 extern "C"
 {
     long GetVideoMode(void);
-    void Psyz_SpuFlushCdRing(void);
-    std::size_t Psyz_SpuSnapshotSize(void);
-    int Psyz_SpuCaptureSnapshot(void* dst, std::size_t size);
-    int Psyz_SpuRestoreSnapshot(const void* src, std::size_t size);
+    void PsxBackend_SpuFlushCdRing(void);
+    std::size_t PsxBackend_SpuSnapshotSize(void);
+    int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size);
+    int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -199,32 +198,32 @@ namespace psx
 
 void InitAudio()
 {
-    Psyz_AudioInit();
+    PsxBackend_AudioInit();
 }
 
 void InitSpu()
 {
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
-    Psyz_SpuInit();
+    PsxBackend_SpuInit();
 }
 
 void PullSpuSamples(std::int16_t* dst, int frames)
 {
-    Psyz_SpuPullSamples(dst, frames);
+    PsxBackend_SpuPullSamples(dst, frames);
 }
 
 void FlushSpuCdRing()
 {
-    Psyz_SpuFlushCdRing();
+    PsxBackend_SpuFlushCdRing();
 }
 
 bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 {
-    const std::size_t size = Psyz_SpuSnapshotSize();
+    const std::size_t size = PsxBackend_SpuSnapshotSize();
     spu_out.clear();
     spu_out.resize(size);
-    if (Psyz_SpuCaptureSnapshot(spu_out.data(), spu_out.size()) == 0)
+    if (PsxBackend_SpuCaptureSnapshot(spu_out.data(), spu_out.size()) == 0)
     {
         spu_out.clear();
         return false;
@@ -234,7 +233,7 @@ bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 
 bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
 {
-    return Psyz_SpuRestoreSnapshot(spu_in.data(), spu_in.size()) != 0;
+    return PsxBackend_SpuRestoreSnapshot(spu_in.data(), spu_in.size()) != 0;
 }
 
 void SetSpuWriteObserver(SpuWriteObserverFn observer)
@@ -399,7 +398,7 @@ AudioStats GetAudioStats()
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    int Psyz_AudioInit(void)
+    int PsxBackend_AudioInit(void)
     {
         if (s_audio.initialized)
         {
@@ -415,26 +414,26 @@ extern "C"
         return 0;
     }
 
-    void Psyz_AudioDestroy(void)
+    void PsxBackend_AudioDestroy(void)
     {
         psx::ShutdownAudio();
     }
 
-    void Psyz_AudioLock(void) {}
+    void PsxBackend_AudioLock(void) {}
 
-    void Psyz_AudioUnlock(void) {}
+    void PsxBackend_AudioUnlock(void) {}
 
-    void Psyz_AudioPause(void)
+    void PsxBackend_AudioPause(void)
     {
         psx::SetAudioPaused(true);
     }
 
-    void Psyz_AudioUnpause(void)
+    void PsxBackend_AudioUnpause(void)
     {
         psx::SetAudioPaused(false);
     }
 
-    int Psyz_AudioIsPaused(void)
+    int PsxBackend_AudioIsPaused(void)
     {
         return psx::IsAudioPaused() ? 1 : 0;
     }

@@ -2,6 +2,7 @@
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
+#include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
 #include "psx/video.h"
 #include "psx/vsync.h"
@@ -31,7 +32,10 @@ extern "C"
 {
     void ResetCallback(void) {}
 
-    void Psyz_KernelRaise([[maybe_unused]] unsigned int desc, [[maybe_unused]] unsigned int spec) {}
+    void PsxBackend_KernelRaise([[maybe_unused]] unsigned int desc,
+                                [[maybe_unused]] unsigned int spec)
+    {
+    }
 
     int CdPosToInt(CdlLOC* p)
     {
@@ -47,12 +51,12 @@ extern "C"
                kLeadInFrames;
     }
 
-    void Psyz_KernelPoll(void) {}
+    void PsxBackend_KernelPoll(void) {}
 
-    void Psyz_KernelVBlank(void) {}
+    void PsxBackend_KernelVBlank(void) {}
 
-    void Psyz_PadsGet([[maybe_unused]] int port, [[maybe_unused]] char* dst,
-                      [[maybe_unused]] int len)
+    void PsxBackend_PadsGet([[maybe_unused]] int port, [[maybe_unused]] char* dst,
+                            [[maybe_unused]] int len)
     {
     }
 
@@ -60,8 +64,8 @@ extern "C"
 
     void PS1_ExitCriticalSection(void) {}
 
-    int psyz_InitPAD([[maybe_unused]] char* buf_a, [[maybe_unused]] int len_a,
-                     [[maybe_unused]] char* buf_b, [[maybe_unused]] int len_b)
+    int PsxBackend_InitPad([[maybe_unused]] char* buf_a, [[maybe_unused]] int len_a,
+                           [[maybe_unused]] char* buf_b, [[maybe_unused]] int len_b)
     {
         return 0;
     }

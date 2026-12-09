@@ -229,8 +229,8 @@ public:
     [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
                                 std::vector<std::uint8_t>& out_compressed);
 
-    [[nodiscard]] bool Decompress(std::span<const std::uint8_t> compressed,
-                                  std::vector<std::uint8_t>& out_raw) const;
+    [[nodiscard]] static bool Decompress(std::span<const std::uint8_t> compressed,
+                                         std::vector<std::uint8_t>& out_raw);
 
     [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
                                     std::span<const std::uint8_t> delta) const;
@@ -296,7 +296,7 @@ private:
 
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes);
-    [[nodiscard]] bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes) const;
+    [[nodiscard]] static bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes);
 
     RewindConfig m_config{};
     CLZ4DeltaCodec m_codec;

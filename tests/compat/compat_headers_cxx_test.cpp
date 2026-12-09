@@ -1,9 +1,10 @@
+#include <_backend.h>
 #include <abs.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <inline_c.h>
+#include <inline_c.h> // IWYU pragma: keep
 #include <kernel.h>
 #include <libcd.h>
 #include <libetc.h>
@@ -80,7 +81,7 @@ int main()
     static_assert(kTick60 == 1);
     static_assert(kHwCpu == 0xf0000010U);
     static_assert(kPadStable == 6);
-    static_assert(sizeof(&Psyz_GteCommand) == sizeof(void*));
+    static_assert(sizeof(&PsxBackend_GteCommand) == sizeof(void*));
     volatile int neg_nine = -9;
     bool ok = (ABS(neg_nine) == 9) && (std::abs(neg_nine) == 9);
     return ok ? 0 : 2;

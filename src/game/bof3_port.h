@@ -1,6 +1,7 @@
 #ifndef BOF3_PORT_H
 #define BOF3_PORT_H
 
+#include <_backend.h>
 #include <stdint.h>
 
 void* bof3_host_ptr(uint32_t address);
@@ -30,25 +31,25 @@ void PS1_ExitCriticalSection(void);
 #define ExitCriticalSection PS1_ExitCriticalSection
 
 #ifdef _WIN32
-int psyz_open(const char* devname, int flag, ...);
-int psyz_read(int fd, void* buf, unsigned int n);
-int psyz_write(int fd, const void* buf, unsigned int n);
+int PsxBackend_Open(const char* devname, int flag, ...);
+int PsxBackend_Read(int fd, void* buf, unsigned int n);
+int PsxBackend_Write(int fd, const void* buf, unsigned int n);
 #else
-int psyz_open(const char* devname, int flag);
-long psyz_read(long fd, void* buf, long n);
-int psyz_write(int fd, char* buf, int n);
+int PsxBackend_Open(const char* devname, int flag);
+long PsxBackend_Read(long fd, void* buf, long n);
+int PsxBackend_Write(int fd, char* buf, int n);
 #endif
-int psyz_close(int fd);
-unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
+int PsxBackend_Close(int fd);
+unsigned long PsxBackend_Lseek(int fd, unsigned int offset, int flag);
 #undef open
 #undef close
 #undef read
 #undef write
 #undef lseek
-#define open psyz_open
-#define close psyz_close
-#define read psyz_read
-#define write psyz_write
-#define lseek psyz_lseek
+#define open PsxBackend_Open
+#define close PsxBackend_Close
+#define read PsxBackend_Read
+#define write PsxBackend_Write
+#define lseek PsxBackend_Lseek
 
 #endif

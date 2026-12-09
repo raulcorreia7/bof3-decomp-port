@@ -2,12 +2,14 @@
 #ifndef PSYQ_ABI_H
 #define PSYQ_ABI_H
 
+#include "_backend.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
 typedef long psx_long_t;
 typedef unsigned long psx_ulong_t;
-typedef uintptr_t psyz_ulong_t;
+typedef uintptr_t psyq_ulong_t;
 
 #if defined(__cplusplus)
 #define PSYQ_ASSERT_SIZE(name, type, expected)                                                     \

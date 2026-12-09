@@ -710,7 +710,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.fast_forward_active = false;
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
     ov.rewind = psx::RewindBuffer();
-    ov.metrics.rewind_budget_mb = static_cast<float>(psx::kDefaultRewindBytes / kMbBytes);
+    ov.metrics.rewind_budget_mb =
+        static_cast<float>(psx::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
     ov.metrics.tracker = config.metrics;
 
     ov.prev_init = psx::SetOverlayGpuInitCallback(OnGpuInit);

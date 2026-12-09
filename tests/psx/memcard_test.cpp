@@ -1,6 +1,5 @@
+#include "psx/backend.h"
 #include "psx/memcard.h"
-
-#include <psyz/system.h>
 
 #include <array>
 #include <cstddef>
@@ -101,7 +100,7 @@ void TestFreshFormatAndChecksums()
 void TestMultiBlockReadWriteAndDirectory()
 {
     ConfigureMemCards({});
-    const int fd = psyz_open("bu00:BASLUS-00422BOF3", (3 << 16) | FCREAT);
+    const int fd = PsxBackend_Open("bu00:BASLUS-00422BOF3", (3 << 16) | FCREAT);
     CHECK(fd >= 0);
 
     std::array<char, 9000> payload{};
@@ -109,10 +108,10 @@ void TestMultiBlockReadWriteAndDirectory()
     {
         payload[i] = static_cast<char>((i * 31U + 7U) & 0xFFU);
     }
-    CHECK(psyz_lseek(fd, 8000, SEEK_SET) == 8000U);
-    CHECK(psyz_write(fd, payload.data(), static_cast<int>(payload.size())) ==
+    CHECK(PsxBackend_Lseek(fd, 8000, SEEK_SET) == 8000U);
+    CHECK(PsxBackend_Write(fd, payload.data(), static_cast<int>(payload.size())) ==
           static_cast<int>(payload.size()));
-    CHECK(psyz_close(fd) == 0);
+    CHECK(PsxBackend_Close(fd) == 0);
 
     const auto card = MemCardData(0);
     CHECK(ReadU32(card.data() + kMemCardFrameSize) == 0x51U);
@@ -124,27 +123,27 @@ void TestMultiBlockReadWriteAndDirectory()
     CHECK(ReadU16(card.data() + (3 * kMemCardFrameSize) + 8) == 0xFFFFU);
     CHECK(HasValidChecksum(card, 1) && HasValidChecksum(card, 2) && HasValidChecksum(card, 3));
 
-    const int rfd = psyz_open("bu00:BASLUS-00422BOF3", FREAD);
+    const int rfd = PsxBackend_Open("bu00:BASLUS-00422BOF3", FREAD);
     CHECK(rfd >= 0);
     std::array<char, 9000> verify{};
-    CHECK(psyz_lseek(rfd, 8000, SEEK_SET) == 8000U);
-    CHECK(psyz_read(rfd, verify.data(), static_cast<long>(verify.size())) ==
+    CHECK(PsxBackend_Lseek(rfd, 8000, SEEK_SET) == 8000U);
+    CHECK(PsxBackend_Read(rfd, verify.data(), static_cast<long>(verify.size())) ==
           static_cast<long>(verify.size()));
-    CHECK(psyz_close(rfd) == 0);
+    CHECK(PsxBackend_Close(rfd) == 0);
     CHECK(verify == payload);
 }
 
 void TestListingCapacityAndFragmentedErase()
 {
     ConfigureMemCards({});
-    const int fd1 = psyz_open("bu00:BASLUS-00422A", (2 << 16) | FCREAT);
-    const int fd2 = psyz_open("bu00:OTHER-SAVE", (1 << 16) | FCREAT);
+    const int fd1 = PsxBackend_Open("bu00:BASLUS-00422A", (2 << 16) | FCREAT);
+    const int fd2 = PsxBackend_Open("bu00:OTHER-SAVE", (1 << 16) | FCREAT);
     CHECK(fd1 >= 0 && fd2 >= 0);
-    CHECK(psyz_close(fd1) == 0 && psyz_close(fd2) == 0);
+    CHECK(PsxBackend_Close(fd1) == 0 && PsxBackend_Close(fd2) == 0);
 
     // Duplicate FCREAT without FTRUNC fails; requesting more than 12 remaining blocks fails.
-    CHECK(psyz_open("bu00:BASLUS-00422A", (1 << 16) | FCREAT) == -1);
-    CHECK(psyz_open("bu00:TOO-BIG", (13 << 16) | FCREAT) == -1);
+    CHECK(PsxBackend_Open("bu00:BASLUS-00422A", (1 << 16) | FCREAT) == -1);
+    CHECK(PsxBackend_Open("bu00:TOO-BIG", (13 << 16) | FCREAT) == -1);
 
     struct DIRENTRY dir
     {
@@ -166,9 +165,9 @@ void TestListingCapacityAndFragmentedErase()
     // Erase the first 2-block file and allocate a 3-block file spanning slots 0, 1, 3.
     char erase_path[] = "bu00:BASLUS-00422A";
     CHECK(my_erase(erase_path) == 1);
-    const int fd3 = psyz_open("bu00:FRAG-FILE", (3 << 16) | FCREAT);
+    const int fd3 = PsxBackend_Open("bu00:FRAG-FILE", (3 << 16) | FCREAT);
     CHECK(fd3 >= 0);
-    CHECK(psyz_close(fd3) == 0);
+    CHECK(PsxBackend_Close(fd3) == 0);
     const auto card = MemCardData(0);
     CHECK(ReadU16(card.data() + kMemCardFrameSize + 8) == 1U);
     CHECK(ReadU16(card.data() + (2 * kMemCardFrameSize) + 8) == 3U);
@@ -183,14 +182,16 @@ void TestDiskPersistenceRoundTrip()
     std::filesystem::remove_all(dir, ec);
     ConfigureMemCards(dir);
 
-    const int fd0 = psyz_open("bu00:BASLUS-00422S0", (2 << 16) | FCREAT);
-    const int fd1 = psyz_open("bu10:BASLUS-00422S1", (1 << 16) | FCREAT);
+    const int fd0 = PsxBackend_Open("bu00:BASLUS-00422S0", (2 << 16) | FCREAT);
+    const int fd1 = PsxBackend_Open("bu10:BASLUS-00422S1", (1 << 16) | FCREAT);
     CHECK(fd0 >= 0 && fd1 >= 0);
     char msg0[] = "BOF3-SLOT0-DATA";
     char msg1[] = "BOF3-SLOT1-DATA";
-    CHECK(psyz_write(fd0, msg0, static_cast<int>(sizeof(msg0))) == static_cast<int>(sizeof(msg0)));
-    CHECK(psyz_write(fd1, msg1, static_cast<int>(sizeof(msg1))) == static_cast<int>(sizeof(msg1)));
-    CHECK(psyz_close(fd0) == 0 && psyz_close(fd1) == 0);
+    CHECK(PsxBackend_Write(fd0, msg0, static_cast<int>(sizeof(msg0))) ==
+          static_cast<int>(sizeof(msg0)));
+    CHECK(PsxBackend_Write(fd1, msg1, static_cast<int>(sizeof(msg1))) ==
+          static_cast<int>(sizeof(msg1)));
+    CHECK(PsxBackend_Close(fd0) == 0 && PsxBackend_Close(fd1) == 0);
 
     CHECK(std::filesystem::file_size(dir / "card1.mcr", ec) == kMemCardSize);
     CHECK(std::filesystem::file_size(dir / "card2.mcr", ec) == kMemCardSize);
@@ -198,16 +199,16 @@ void TestDiskPersistenceRoundTrip()
 
     // Reload from disk and verify exact contents survived.
     ResetMemCards();
-    const int r0 = psyz_open("bu00:BASLUS-00422S0", FREAD);
-    const int r1 = psyz_open("bu10:BASLUS-00422S1", FREAD);
+    const int r0 = PsxBackend_Open("bu00:BASLUS-00422S0", FREAD);
+    const int r1 = PsxBackend_Open("bu10:BASLUS-00422S1", FREAD);
     CHECK(r0 >= 0 && r1 >= 0);
     std::array<char, sizeof(msg0)> out0{};
     std::array<char, sizeof(msg1)> out1{};
-    CHECK(psyz_read(r0, out0.data(), static_cast<long>(out0.size())) ==
+    CHECK(PsxBackend_Read(r0, out0.data(), static_cast<long>(out0.size())) ==
           static_cast<long>(out0.size()));
-    CHECK(psyz_read(r1, out1.data(), static_cast<long>(out1.size())) ==
+    CHECK(PsxBackend_Read(r1, out1.data(), static_cast<long>(out1.size())) ==
           static_cast<long>(out1.size()));
-    CHECK(psyz_close(r0) == 0 && psyz_close(r1) == 0);
+    CHECK(PsxBackend_Close(r0) == 0 && PsxBackend_Close(r1) == 0);
     CHECK(std::string_view(out0.data()) == msg0);
     CHECK(std::string_view(out1.data()) == msg1);
 
@@ -251,7 +252,7 @@ void TestCardEventsAndRawSectors()
 } // namespace psx::test
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" void Psyz_KernelRaise(unsigned int desc, unsigned int spec)
+extern "C" void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec)
 {
     psx::test::g_events.emplace_back(desc, spec);
 }

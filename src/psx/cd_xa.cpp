@@ -1,6 +1,7 @@
 #include "psx/cd_xa.h"
 
 #include "psx/console.h"
+#include "psx/psyq/_backend.h"
 
 #include <algorithm>
 #include <array>
@@ -419,7 +420,7 @@ std::size_t XaPullSamples(std::int16_t* out, std::size_t num_frames)
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" std::size_t Psyz_CdPullSamples(short* out, std::size_t num_frames)
+extern "C" std::size_t PsxBackend_CdPullSamples(short* out, std::size_t num_frames)
 {
     return psx::XaPullSamples(out, num_frames);
 }

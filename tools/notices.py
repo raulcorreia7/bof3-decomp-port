@@ -95,6 +95,53 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
             "Dedicated to the public domain under CC0 1.0 Universal (CC0-1.0)."
         ),
     ),
+    NoticeComponent(
+        name="MMPX Pixel-Art Magnification",
+        location="clean-room implementation in src/frontend/tex_upscale.cpp",
+        license_name="MIT",
+        inline_notice=(
+            "Based on Morgan McGuire and Mara Gagiu, 'MMPX Style-Preserving Pixel-Art "
+            "Magnification' (JCGT 2021).\n"
+            "Reference specification published under the MIT License."
+        ),
+    ),
+    NoticeComponent(
+        name="ScaleFX Pixel-Art Scaling",
+        location="clean-room implementation in src/frontend/tex_upscale.cpp",
+        license_name="MIT",
+        inline_notice=(
+            "Based on Sp00kyFox, ScaleFX corner-strength edge-directed scaling formulation.\n"
+            "Original shader published under the MIT License."
+        ),
+    ),
+    NoticeComponent(
+        name="AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS",
+        location="clean-room GLSL shaders in src/frontend/shaders/",
+        license_name="MIT",
+        inline_notice=(
+            "Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.\n"
+            "Original FidelityFX SDK published under the MIT License."
+        ),
+    ),
+    NoticeComponent(
+        name="SMAA (Subpixel Morphological Anti-Aliasing)",
+        location="clean-room GLSL shaders in src/frontend/shaders/post_smaa_*.frag.glsl",
+        license_name="MIT",
+        inline_notice=(
+            "Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,\n"
+            "'SMAA: Enhanced Subpixel Morphological Antialiasing' (Eurographics 2012).\n"
+            "Original reference implementation published under the MIT License."
+        ),
+    ),
+    NoticeComponent(
+        name="CRT-Lottes Beam & Shadow-Mask Formulation",
+        location="clean-room GLSL shader in src/frontend/shaders/post_crt_heavy.frag.glsl",
+        license_name="Public Domain",
+        inline_notice=(
+            "Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask "
+            "shader formulation."
+        ),
+    ),
 )
 
 FORBIDDEN_DISC_NAMES = frozenset({"slus_004.22", "system.cnf"})

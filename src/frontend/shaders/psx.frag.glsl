@@ -20,8 +20,8 @@ layout(set = 2, binding = 2) uniform sampler2D texUpscaled;
 
 layout(set = 3, binding = 0) uniform FragUbo
 {
-    uvec4 fragCtrl; // x=setMask, y=checkMask, z=flags(bit0=color24,bits1..2=tex3dFilter,bits3..5=texScale), w=ditherScale
-    ivec4 texScaleRect; // x=originU, y=originV, z=width, w=height (1x texels)
+    uvec4 fragCtrl;
+    ivec4 texScaleRect;
 };
 
 layout(location = 0) out vec4 FragColor;
@@ -124,11 +124,32 @@ bool blendFilteredTaps(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f, inout vec
     return true;
 }
 
+vec2 ComputeFilterFrac(vec2 p, vec2 base, uint texFilter)
+{
+    vec2 f = clamp(p - base, vec2(0.0), vec2(1.0));
+    if (texFilter == 2u)
+    {
+        vec2 footprint = max(fwidth(p), vec2(1.0 / 64.0));
+        vec2 sharpness = clamp(vec2(0.5) / footprint, vec2(1.0), vec2(16.0));
+        return clamp((f - 0.5) * sharpness + 0.5, 0.0, 1.0);
+    }
+    if (texFilter == 3u)
+    {
+        vec2 dudv = max(fwidth(p), vec2(1.0 / 64.0));
+        vec2 seam = base + vec2(0.5);
+        return clamp((p - seam) / dudv + vec2(0.5), 0.0, 1.0);
+    }
+    return f;
+}
+
 void main()
 {
     bool color24 = (fragCtrl.z & 1u) != 0u;
     uint texFilter = (fragCtrl.z >> 1u) & 3u;
     uint texScale = (fragCtrl.z >> 3u) & 7u;
+    uint ditherOverride = (fragCtrl.z >> 6u) & 3u;
+    bool useMsaa = (fragCtrl.z & 256u) != 0u;
+    int ditherOffX = int((fragCtrl.z >> 9u) & 3u);
     bool useTexFilter = (texFilter != 0u) && (textureMode != 0u);
 
     vec4 texColor = vec4(1.0, 1.0, 1.0, 0.0);
@@ -139,7 +160,7 @@ void main()
         vec2 stableUV = rawUV + vec2(1.0 / 512.0);
         if (isPoly)
         {
-            float extra = rscale - 1.0;
+            float extra = useMsaa ? rscale : (rscale - 1.0);
             stableUV = rawUV + vec2(0.5 + 1.0 / 4096.0) - 0.5 * extra * (dFdx(rawUV) + dFdy(rawUV));
         }
         if (texScale > 1u)
@@ -152,13 +173,7 @@ void main()
             {
                 vec2 upFilterUV = upCenterUV * float(upScale) - vec2(0.5);
                 ivec2 baseUp = ivec2(floor(upFilterUV));
-                vec2 f = clamp(upFilterUV - vec2(baseUp), vec2(0.0), vec2(1.0));
-                if (texFilter == 2u)
-                {
-                    vec2 footprint = max(fwidth(upFilterUV), vec2(1.0 / 64.0));
-                    vec2 sharpness = clamp(vec2(0.5) / footprint, vec2(1.0), vec2(16.0));
-                    f = clamp((f - 0.5) * sharpness + 0.5, 0.0, 1.0);
-                }
+                vec2 f = ComputeFilterFrac(upFilterUV, vec2(baseUp), texFilter);
                 ivec2 minUp = uvBounds.xy * upScale;
                 ivec2 maxUp = (uvBounds.zw + ivec2(1)) * upScale - ivec2(1);
                 ivec2 refUp = clamp(nearestUp, minUp, maxUp);
@@ -186,13 +201,7 @@ void main()
                     ? (stableUV - vec2(0.5 + 1.0 / 4096.0))
                     : (rawUV + vec2(0.5 / rscale - 0.5));
                 ivec2 baseUV = ivec2(floor(filterUV));
-                vec2 f = clamp(filterUV - vec2(baseUV), vec2(0.0), vec2(1.0));
-                if (texFilter == 2u)
-                {
-                    vec2 footprint = max(fwidth(filterUV), vec2(1.0 / 64.0));
-                    vec2 sharpness = clamp(vec2(0.5) / footprint, vec2(1.0), vec2(16.0));
-                    f = clamp((f - 0.5) * sharpness + 0.5, 0.0, 1.0);
-                }
+                vec2 f = ComputeFilterFrac(filterUV, vec2(baseUV), texFilter);
                 ivec2 refCoord = clamp(nearestCoord, uvBounds.xy, uvBounds.zw);
                 vec4 c00 = fetchTexelAt(clampTapToPage(baseUV, refCoord));
                 vec4 c10 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 0), refCoord));
@@ -227,10 +236,12 @@ void main()
         rgb8 = min((tex5 * col8) >> 4, ivec3(255));
     }
 
-    if (dither != 0u && !color24)
+    bool applyDither =
+        (ditherOverride == 2u && (dither & 2u) != 0u) || (ditherOverride == 0u && (dither & 1u) != 0u);
+    if (applyDither && !color24)
     {
         int scale = max(int(fragCtrl.w), 1);
-        int dx = (int(gl_FragCoord.x) / scale) & 3;
+        int dx = ((int(gl_FragCoord.x) / scale) - ditherOffX) & 3;
         int dy = (int(gl_FragCoord.y) / scale) & 3;
         rgb8 = clamp(rgb8 + ivec3(int(ditherMatrix[dy][dx])), ivec3(0), ivec3(255));
     }

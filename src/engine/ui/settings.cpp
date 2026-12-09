@@ -46,19 +46,6 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
-constexpr int kPresetFaithful = 0;
-constexpr int kPresetSharp = 1;
-constexpr int kPresetSmooth = 2;
-constexpr int kPresetCrt = 3;
-constexpr int kPresetCount = 4;
-constexpr unsigned kScale1x = 1U;
-constexpr unsigned kScale2x = 2U;
-constexpr unsigned kScale4x = 4U;
-constexpr int kPresentSharp = 0;
-constexpr int kPresentBilinear = 2;
-constexpr int kPostNone = 0;
-constexpr int kPostFxaa = 1;
-constexpr int kPostCrt = 2;
 
 void OpenConfigFolder()
 {
@@ -109,66 +96,6 @@ std::string SlotDetail(int slot)
         return "empty";
     }
     return FormatSlotTimestamp(s.timestamp_sec);
-}
-
-unsigned PresetInternalRes(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kScale2x;
-    }
-    if (preset == kPresetFaithful)
-    {
-        return kScale1x;
-    }
-    return kScale4x;
-}
-
-int PresetPresentShader(int preset)
-{
-    return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
-}
-
-int PresetPostFilter(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kPostCrt;
-    }
-    if (preset == kPresetSmooth)
-    {
-        return kPostFxaa;
-    }
-    return kPostNone;
-}
-
-void ApplyPreset(Settings& s, int preset)
-{
-    s.aspect_mode = 0;
-    s.internal_res = PresetInternalRes(preset);
-    s.linear_filter = preset == kPresetSmooth || preset == kPresetCrt;
-    s.present_shader = PresetPresentShader(preset);
-    s.post_filter = PresetPostFilter(preset);
-    s.tex_3d_filter = preset == kPresetSmooth ? 1 : 0;
-    s.dither_mode = (preset == kPresetSharp || preset == kPresetSmooth) ? 1 : 0;
-    s.color_24bit = preset == kPresetSharp || preset == kPresetSmooth;
-}
-
-int PresetOf(const Settings& s)
-{
-    for (int p = 0; p < kPresetCount; ++p)
-    {
-        Settings t = s;
-        ApplyPreset(t, p);
-        if (t.internal_res == s.internal_res && t.linear_filter == s.linear_filter &&
-            t.present_shader == s.present_shader && t.post_filter == s.post_filter &&
-            t.tex_3d_filter == s.tex_3d_filter && t.dither_mode == s.dither_mode &&
-            t.color_24bit == s.color_24bit && t.aspect_mode == s.aspect_mode)
-        {
-            return p;
-        }
-    }
-    return kPresetCount;
 }
 
 std::string BadgeForApplyMode(ApplyMode mode)
@@ -468,20 +395,6 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.name = "Display";
     t.help = "Resolution, aspect ratio, presentation look, and HUD.";
     t.rows.clear();
-    if (!vanilla)
-    {
-        t.rows.push_back(ui::Choice(
-            "Look Preset", {"Faithful", "Sharp", "Smooth", "CRT", "Custom"},
-            [&st] { return PresetOf(st); },
-            [&st](int p)
-            {
-                if (p < kPresetCount)
-                {
-                    ApplyPreset(st, p);
-                }
-            },
-            "Choose a curated visual preset or customize under Advanced."));
-    }
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, vanilla);
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(

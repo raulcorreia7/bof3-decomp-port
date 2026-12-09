@@ -406,15 +406,22 @@ void BindFeatureCallbacks(Session& app)
                                  frontend::SetAspectMode(aspect_mode);
                                  frontend::SetWidescreenExtraCols(extra_cols);
                              });
-    app.video_filters.BindApply(
-        +[](int texture_filter, int output_filter, int post_filter, bool linear)
-        {
-            frontend::SetTextureFilter(texture_filter);
-            frontend::SetOutputFilter(output_filter);
-            frontend::SetPostFilter(post_filter);
-            frontend::SetPresentLinearFilter(linear);
-        });
-    app.texture_scale.BindApply(&frontend::SetTextureScale);
+    app.video_filters.BindApply(+[](const VideoFilterState& state)
+                                {
+                                    frontend::SetTextureFilter(state.texture_filter);
+                                    frontend::SetOutputFilter(state.output_filter);
+                                    frontend::SetPostFilter(state.post_filter);
+                                    frontend::SetPresentLinearFilter(state.linear_filter);
+                                    frontend::SetAntiAliasMode(state.aa_mode);
+                                    frontend::SetDitherMode(state.dither_mode);
+                                    frontend::SetColor24Bit(state.color_24bit);
+                                    frontend::SetChromaSmoothing(state.chroma_smooth);
+                                });
+    app.texture_scale.BindApply(+[](int scale, int algo)
+                                {
+                                    frontend::SetTextureScaleAlgo(algo);
+                                    frontend::SetTextureScale(scale);
+                                });
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, const std::string& device)
         {

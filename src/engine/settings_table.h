@@ -111,6 +111,20 @@ struct SettingSpec
 
 [[nodiscard]] const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept;
 
+enum class LookPreset : int
+{
+    Faithful = 0,
+    Crisp = 1,
+    Smooth = 2,
+    Crt = 3,
+    ModernHd = 4,
+    Custom = 5,
+};
+
+void ApplyLookPreset(Settings& settings, int preset) noexcept;
+
+[[nodiscard]] int DetectLookPreset(const Settings& settings) noexcept;
+
 void ApplyVanillaSettings(Settings& settings) noexcept;
 
 [[nodiscard]] int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept;

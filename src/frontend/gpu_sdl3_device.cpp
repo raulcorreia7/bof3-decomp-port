@@ -73,7 +73,8 @@ GpuShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 GpuPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
                                          SDL_GPUTextureFormat format, SDL_GPUPrimitiveType prim,
                                          Uint32 pitch,
-                                         std::span<const SDL_GPUVertexAttribute> attribs)
+                                         std::span<const SDL_GPUVertexAttribute> attribs,
+                                         SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
     const SDL_GPUVertexBufferDescription vb_desc{.slot = 0,
@@ -93,6 +94,7 @@ GpuPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
         info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attribs.size());
     }
     info.primitive_type = prim;
+    info.multisample_state.sample_count = sample_count;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -105,7 +107,8 @@ GpuPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     return {dev, pipe};
 }
 
-GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
+                                    SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1)
 {
     static constexpr std::array<SDL_GPUVertexAttribute, 6> kAttribs = {{
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GpuVertex, x))},
@@ -117,7 +120,8 @@ GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
         {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GpuVertex, u_min))},
     }};
     return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GpuVertex), kAttribs);
+                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GpuVertex), kAttribs,
+                                  sample_count);
 }
 
 GpuPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
@@ -133,9 +137,11 @@ GpuPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
 }
 
 GpuPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                        SDL_GPUTextureFormat format)
+                                        SDL_GPUTextureFormat format,
+                                        SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1)
 {
-    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {});
+    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
+                                  sample_count);
 }
 
 bool CreatePipelines()
@@ -200,11 +206,14 @@ void ReleaseGpuResources()
     ActiveGpu().readback_count = 0;
     ActiveGpu().readback_used = 0;
     ActiveGpu().psx_pipe.Reset();
+    ReleaseMsaaPipelines();
     ActiveGpu().clear_pipe.Reset();
     ActiveGpu().present_pipe.Reset();
     ActiveGpu().present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    ActiveGpu().post_fxaa.Reset();
-    ActiveGpu().post_crt.Reset();
+    for (PostPassResource& slot : ActiveGpu().post_passes)
+    {
+        slot.Reset();
+    }
     ActiveGpu().present_tex.Reset();
     ActiveGpu().present_tex_w = 0;
     ActiveGpu().present_tex_h = 0;
@@ -351,17 +360,18 @@ void SubmitFrame()
 
 namespace
 {
-SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe,
-                                                        SDL_GPUTextureFormat& cached_fmt,
-                                                        const std::uint8_t* frag_spv,
-                                                        std::size_t frag_spv_len,
-                                                        SDL_GPUTextureFormat format)
+SDL_GPUGraphicsPipeline*
+EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe, SDL_GPUTextureFormat& cached_fmt,
+                               const std::uint8_t** cached_spv, const std::uint8_t* frag_spv,
+                               std::size_t frag_spv_len, SDL_GPUTextureFormat format,
+                               std::uint32_t samplers)
 {
     if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
         return nullptr;
     }
-    if (pipe && cached_fmt == format)
+    const bool same_spv = cached_spv == nullptr || *cached_spv == frag_spv;
+    if (pipe && cached_fmt == format && same_spv)
     {
         return pipe.Get();
     }
@@ -369,24 +379,63 @@ SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe,
         CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
                          SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GpuShaderHandle fs =
-        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1});
     pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GpuPipelineHandle{};
     cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
+    if (cached_spv != nullptr)
+    {
+        *cached_spv = pipe ? frag_spv : nullptr;
+    }
     return pipe.Get();
 }
-} // namespace
+
+std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
+{
+    const GpuContext& g = ActiveGpu();
+    const PostFilter post = g.post_filter;
+    const bool want_fxaa = (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt);
+    const bool want_smaa = (post == PostFilter::Smaa || post == PostFilter::SmaaCrt ||
+                            post == PostFilter::SmaaCrtHeavy);
+    const bool want_disp_post =
+        (post == PostFilter::Crt || post == PostFilter::FxaaCrt || post == PostFilter::CrtHeavy ||
+         post == PostFilter::Ntsc || post == PostFilter::Lcd || post == PostFilter::SmaaCrt ||
+         post == PostFilter::SmaaCrtHeavy);
+    const bool want_fsr = (g.present_shader == static_cast<int>(OutputFilter::Fsr1));
+    std::array<bool, kPostSlotCount> want{};
+    want[static_cast<std::size_t>(PostSlot::Downsample)] = (g.aa_mode == AntiAliasMode::Ssaa2x);
+    want[static_cast<std::size_t>(PostSlot::Chroma)] = g.chroma_smooth;
+    want[static_cast<std::size_t>(PostSlot::Deband)] =
+        (g.dither_setting == static_cast<int>(DitherMode::Deband));
+    want[static_cast<std::size_t>(PostSlot::Fxaa)] = want_fxaa;
+    want[static_cast<std::size_t>(PostSlot::SmaaEdge)] = want_smaa;
+    want[static_cast<std::size_t>(PostSlot::SmaaWeight)] = want_smaa;
+    want[static_cast<std::size_t>(PostSlot::SmaaBlend)] = want_smaa;
+    want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
+    want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
+    want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
+    want[static_cast<std::size_t>(PostSlot::DisplayPost)] = want_disp_post;
+    return want;
+}
+}
+
+PostPassResource& PostPass(PostSlot slot) noexcept
+{
+    return ActiveGpu().post_passes[static_cast<std::size_t>(slot)];
+}
 
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
     return EnsureCachedFullscreenPipeline(ActiveGpu().present_pipe, ActiveGpu().present_pipe_format,
-                                          frontend::kPresentFragSpv, frontend::kPresentFragSpvLen,
-                                          format);
+                                          nullptr, frontend::kPresentFragSpv,
+                                          frontend::kPresentFragSpvLen, format, 1U);
 }
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
-                                            std::size_t spv_len, SDL_GPUTextureFormat format)
+                                            std::size_t spv_len, SDL_GPUTextureFormat format,
+                                            std::uint32_t samplers)
 {
-    return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, spv, spv_len, format);
+    return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, &slot.pipe_spv, spv, spv_len,
+                                          format, samplers);
 }
 
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -402,6 +451,132 @@ SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
     info.num_levels = 1;
     info.sample_count = SDL_GPU_SAMPLECOUNT_1;
     return SDL_CreateGPUTexture(dev, &info);
+}
+
+SDL_GPUTexture* CreateMsaaTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                    SDL_GPUTextureFormat format, SDL_GPUSampleCount samples)
+{
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = format;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = samples;
+    return SDL_CreateGPUTexture(dev, &info);
+}
+
+unsigned SampleCountMultiplier(SDL_GPUSampleCount samples) noexcept
+{
+    constexpr unsigned kSamples4 = 4U;
+    constexpr unsigned kSamples8 = 8U;
+    if (samples == SDL_GPU_SAMPLECOUNT_2)
+    {
+        return 2U;
+    }
+    if (samples == SDL_GPU_SAMPLECOUNT_4)
+    {
+        return kSamples4;
+    }
+    if (samples == SDL_GPU_SAMPLECOUNT_8)
+    {
+        return kSamples8;
+    }
+    return 1U;
+}
+
+SDL_GPUSampleCount ResolveMsaaSampleCount() noexcept
+{
+    const GpuContext& g = ActiveGpu();
+    if (!g.device || (g.aa_mode != AntiAliasMode::Msaa2x && g.aa_mode != AntiAliasMode::Msaa4x))
+    {
+        return SDL_GPU_SAMPLECOUNT_1;
+    }
+    SDL_GPUDevice* dev = g.device.get();
+    constexpr SDL_GPUTextureFormat kFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    if (g.aa_mode == AntiAliasMode::Msaa4x &&
+        SDL_GPUTextureSupportsSampleCount(dev, kFmt, SDL_GPU_SAMPLECOUNT_4))
+    {
+        return SDL_GPU_SAMPLECOUNT_4;
+    }
+    if (SDL_GPUTextureSupportsSampleCount(dev, kFmt, SDL_GPU_SAMPLECOUNT_2))
+    {
+        return SDL_GPU_SAMPLECOUNT_2;
+    }
+    return SDL_GPU_SAMPLECOUNT_1;
+}
+
+bool HasDisplayTarget() noexcept
+{
+    return static_cast<bool>(ActiveGpu().display_nx) && ActiveGpu().display_nx_scale > 0U;
+}
+
+unsigned ActiveRenderScale() noexcept
+{
+    return HasDisplayTarget() ? ActiveGpu().display_nx_scale : 1U;
+}
+
+bool NeedsDisplayTarget(unsigned logical_res) noexcept
+{
+    const GpuContext& g = ActiveGpu();
+    return logical_res > 1U || g.aa_mode != AntiAliasMode::Off || g.color_24bit ||
+           g.tex_3d_filter != 0 || g.dither_setting != 0 || g.texture_scale > 1;
+}
+
+unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
+{
+    unsigned scale = logical_res;
+    if (ActiveGpu().aa_mode == AntiAliasMode::Ssaa2x)
+    {
+        scale = std::min(logical_res * 2U, kMaxInternalRes);
+    }
+    while (scale > 1U && static_cast<unsigned>(kVramWidth) * scale > kMaxTextureDim)
+    {
+        --scale;
+    }
+    return scale;
+}
+
+bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
+{
+    if (!ActiveGpu().device || samples == SDL_GPU_SAMPLECOUNT_1)
+    {
+        return false;
+    }
+    if (ActiveGpu().psx_msaa_pipe && ActiveGpu().msaa_seed_pipe &&
+        ActiveGpu().msaa_pipe_samples == samples)
+    {
+        return true;
+    }
+    const GpuShaderHandle psx_vs = CreateSpvShader(
+        {frontend::kPsxVertSpv, frontend::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const GpuShaderHandle psx_fs = CreateSpvShader(
+        {frontend::kPsxFragSpv, frontend::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
+    const GpuShaderHandle seed_vs =
+        CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle seed_fs =
+        CreateSpvShader({frontend::kPresentFragSpv, frontend::kPresentFragSpvLen,
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+    if (!psx_vs || !psx_fs || !seed_vs || !seed_fs)
+    {
+        return false;
+    }
+    ActiveGpu().psx_msaa_pipe = CreatePsxPipeline(psx_vs.Get(), psx_fs.Get(), samples);
+    ActiveGpu().msaa_seed_pipe = CreatePresentPipeline(
+        seed_vs.Get(), seed_fs.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples);
+    ActiveGpu().msaa_pipe_samples =
+        (ActiveGpu().psx_msaa_pipe && ActiveGpu().msaa_seed_pipe) ? samples : SDL_GPU_SAMPLECOUNT_1;
+    return ActiveGpu().psx_msaa_pipe && ActiveGpu().msaa_seed_pipe;
+}
+
+void ReleaseMsaaPipelines()
+{
+    ActiveGpu().psx_msaa_pipe.Reset();
+    ActiveGpu().msaa_seed_pipe.Reset();
+    ActiveGpu().msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
@@ -425,13 +600,18 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
 
 void ReleaseUnusedPostPasses()
 {
-    const PostFilter mode = ActiveGpu().post_filter;
-    const bool want_fxaa = (mode == PostFilter::Fxaa || mode == PostFilter::FxaaCrt);
-    const bool want_crt = (mode == PostFilter::Crt || mode == PostFilter::FxaaCrt);
-    const bool drop_fxaa =
-        !want_fxaa && (ActiveGpu().post_fxaa.pipe || ActiveGpu().post_fxaa.target);
-    const bool drop_crt = !want_crt && (ActiveGpu().post_crt.pipe || ActiveGpu().post_crt.target);
-    if (!drop_fxaa && !drop_crt)
+    const std::array<bool, kPostSlotCount> want = ComputeWantedPostSlots();
+    bool any_drop = false;
+    for (std::size_t i = 0; i < kPostSlotCount; ++i)
+    {
+        const PostPassResource& slot = ActiveGpu().post_passes[i];
+        if (!want[i] && (slot.pipe || slot.target))
+        {
+            any_drop = true;
+            break;
+        }
+    }
+    if (!any_drop)
     {
         return;
     }
@@ -439,13 +619,12 @@ void ReleaseUnusedPostPasses()
     {
         SDL_WaitForGPUIdle(ActiveGpu().device.get());
     }
-    if (drop_fxaa)
+    for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
-        ActiveGpu().post_fxaa.Reset();
-    }
-    if (drop_crt)
-    {
-        ActiveGpu().post_crt.Reset();
+        if (!want[i])
+        {
+            ActiveGpu().post_passes[i].Reset();
+        }
     }
 }
 
@@ -660,7 +839,13 @@ void SetPresentLinearFilter(bool linear)
 
 void SetOutputFilter(int mode)
 {
-    ActiveGpu().present_shader = std::clamp(mode, 0, kOutputFilterMax);
+    const int clamped = std::clamp(mode, 0, kOutputFilterMax);
+    if (ActiveGpu().present_shader == clamped)
+    {
+        return;
+    }
+    ActiveGpu().present_shader = clamped;
+    ReleaseUnusedPostPasses();
 }
 
 void SetPresentShader(int preset)
@@ -681,15 +866,24 @@ void SetPostFilter(int mode)
 
 void SetDitherMode(int mode)
 {
-    const bool next_force = (mode == kDitherOnMode);
-    const PsyzDitherMode next_mode = (mode == kDitherOffMode) ? PSYZ_DITHER_OFF : PSYZ_DITHER_AUTO;
-    if (next_force == ActiveGpu().dither_force_on && next_mode == ActiveGpu().dither_mode)
+    const int clamped = std::clamp(mode, 0, kDitherModeMax);
+    const bool next_force = (clamped == kDitherOnMode);
+    const PsyzDitherMode next_mode =
+        (clamped == kDitherOffMode || clamped == static_cast<int>(DitherMode::Deband))
+            ? PSYZ_DITHER_OFF
+            : PSYZ_DITHER_AUTO;
+    if (clamped == ActiveGpu().dither_setting && next_force == ActiveGpu().dither_force_on &&
+        next_mode == ActiveGpu().dither_mode)
     {
         return;
     }
     Draw_FlushBuffer();
+    ActiveGpu().dither_setting = clamped;
     ActiveGpu().dither_force_on = next_force;
     ActiveGpu().dither_mode = next_mode;
+    ActiveGpu().display_target_dirty = true;
+    ReleaseUnusedPostPasses();
+    ApplyPendingInternalRes();
 }
 
 void SetColor24Bit(bool enabled)
@@ -700,6 +894,37 @@ void SetColor24Bit(bool enabled)
     }
     Draw_FlushBuffer();
     ActiveGpu().color_24bit = enabled;
+    ActiveGpu().display_target_dirty = true;
+    ApplyPendingInternalRes();
+}
+
+void SetChromaSmoothing(bool enabled)
+{
+    if (ActiveGpu().chroma_smooth == enabled)
+    {
+        return;
+    }
+    ActiveGpu().chroma_smooth = enabled;
+    ReleaseUnusedPostPasses();
+}
+
+void SetAntiAliasMode(int mode)
+{
+    const auto next = static_cast<AntiAliasMode>(std::clamp(mode, 0, kAntiAliasModeMax));
+    if (ActiveGpu().aa_mode == next)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGpu().aa_mode = next;
+    ActiveGpu().display_target_dirty = true;
+    ReleaseUnusedPostPasses();
+    ApplyPendingInternalRes();
+}
+
+int GetAntiAliasMode()
+{
+    return static_cast<int>(ActiveGpu().aa_mode);
 }
 
 void SetTextureFilter(int mode)
@@ -711,6 +936,8 @@ void SetTextureFilter(int mode)
     }
     Draw_FlushBuffer();
     ActiveGpu().tex_3d_filter = clamped;
+    ActiveGpu().display_target_dirty = true;
+    ApplyPendingInternalRes();
 }
 
 void SetTexture3DFilter(int mode)
@@ -732,11 +959,34 @@ void SetTextureScale(int scale)
     ActiveGpu().tex_scale_misses = 0U;
     ActiveGpu().tex_scale_evictions = 0U;
     ActiveGpu().tex_scale_upload_us = 0.0;
+    ActiveGpu().display_target_dirty = true;
+    ApplyPendingInternalRes();
 }
 
 int GetTextureScale()
 {
     return ActiveGpu().texture_scale;
+}
+
+void SetTextureScaleAlgo(int algo)
+{
+    const int clamped = std::clamp(algo, 0, kTextureScaleAlgoMax);
+    if (ActiveGpu().texture_scale_algo == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ReleaseTexScaleCache();
+    ActiveGpu().texture_scale_algo = clamped;
+    ActiveGpu().tex_scale_hits = 0U;
+    ActiveGpu().tex_scale_misses = 0U;
+    ActiveGpu().tex_scale_evictions = 0U;
+    ActiveGpu().tex_scale_upload_us = 0.0;
+}
+
+int GetTextureScaleAlgo()
+{
+    return ActiveGpu().texture_scale_algo;
 }
 
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes)
@@ -834,15 +1084,6 @@ void SetDebugShowVram(bool show)
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
 {
     const GpuContext& g = ActiveGpu();
-    int dither = 0;
-    if (g.dither_mode == PSYZ_DITHER_OFF)
-    {
-        dither = 2;
-    }
-    else if (g.dither_force_on)
-    {
-        dither = 1;
-    }
     int vsync = kVsyncAuto;
     if (g.pending_vsync_mode == PSYZ_VSYNC_OFF)
     {
@@ -862,8 +1103,11 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .output_filter = g.present_shader,
         .post_filter = static_cast<int>(g.post_filter),
         .tex_3d_filter = g.tex_3d_filter,
-        .dither_mode = dither,
+        .dither_mode = g.dither_setting,
         .color_24bit = g.color_24bit,
+        .chroma_smooth = g.chroma_smooth,
+        .aa_mode = static_cast<int>(g.aa_mode),
+        .tex_scale_algo = g.texture_scale_algo,
         .present_linear = g.present_linear,
         .flash_reduction = g.flash_reduction,
         .vsync_mode = vsync,
@@ -876,24 +1120,33 @@ namespace
 std::uint64_t ComputeGpuMemoryBytes() noexcept
 {
     constexpr std::uint64_t kRgbaBytes = 4ULL;
-    const auto add_tex = [](const GpuTextureHandle& tex, unsigned w, unsigned h) -> std::uint64_t
+    const auto add_tex = [](const GpuTextureHandle& tex, unsigned w, unsigned h,
+                            unsigned mult = 1U) -> std::uint64_t
     {
-        return tex ? (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes)
+        return tex ? (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes *
+                      static_cast<std::uint64_t>(mult))
                    : 0ULL;
     };
     const auto& gpu = ActiveGpu();
     std::uint64_t bytes = psx::kCanonicalVramBytes;
     bytes += add_tex(gpu.vram_1x, kVramWidth, kVramHeight);
     bytes += add_tex(gpu.vram_sample, kVramWidth, kVramHeight);
-    bytes += add_tex(gpu.display_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
-    bytes += add_tex(gpu.dst_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    const unsigned disp_w = static_cast<unsigned>(kVramWidth) * gpu.display_nx_scale;
+    const unsigned disp_h = static_cast<unsigned>(kVramHeight) * gpu.display_nx_scale;
+    bytes += add_tex(gpu.display_nx, disp_w, disp_h);
+    bytes += add_tex(gpu.dst_nx, disp_w, disp_h);
+    bytes += add_tex(gpu.msaa_target, disp_w, disp_h, SampleCountMultiplier(gpu.msaa_samples));
     bytes += add_tex(gpu.wide_target, gpu.wide_target_w, gpu.wide_target_h);
     bytes += add_tex(gpu.wide_dst, gpu.wide_target_w, gpu.wide_target_h);
+    bytes += add_tex(gpu.wide_msaa_target, gpu.wide_target_w, gpu.wide_target_h,
+                     SampleCountMultiplier(gpu.msaa_samples));
     bytes += add_tex(gpu.present_tex, gpu.present_tex_w, gpu.present_tex_h);
     bytes += add_tex(gpu.rgb24_tex, gpu.rgb24_tex_w, gpu.rgb24_tex_h);
     bytes += add_tex(gpu.composite_tex, gpu.composite_tex_w, gpu.composite_tex_h);
-    bytes += add_tex(gpu.post_fxaa.target, gpu.post_fxaa.target_w, gpu.post_fxaa.target_h);
-    bytes += add_tex(gpu.post_crt.target, gpu.post_crt.target_w, gpu.post_crt.target_h);
+    for (const PostPassResource& slot : gpu.post_passes)
+    {
+        bytes += add_tex(slot.target, slot.target_w, slot.target_h);
+    }
     if (gpu.vbuf)
     {
         bytes += (kMaxVertices * sizeof(GpuVertex)) + (kMaxIndices * sizeof(std::uint16_t));
@@ -963,11 +1216,12 @@ void ResetGpuForSoftReset()
         const SDL_Rect full{0, 0, kVramWidth, kVramHeight};
         FillTargetRect(ActiveGpu().vram_1x.Get(), kVramWidth, kVramHeight, full, 0, 0, 0);
         MarkVramDirty(full);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx)
+        if (HasDisplayTarget())
         {
-            FillTargetRect(ActiveGpu().display_nx.Get(), kVramWidth * ActiveGpu().internal_res,
-                           kVramHeight * ActiveGpu().internal_res,
-                           ScaleRect(full, ActiveGpu().internal_res), 0, 0, 0);
+            const unsigned rs = ActiveRenderScale();
+            FillTargetRect(ActiveGpu().display_nx.Get(), kVramWidth * rs, kVramHeight * rs,
+                           ScaleRect(full, rs), 0, 0, 0);
+            ActiveGpu().msaa_dirty = true;
         }
         if (ActiveGpu().wide_target)
         {
@@ -976,6 +1230,7 @@ void ResetGpuForSoftReset()
                            {0, 0, static_cast<int>(ActiveGpu().wide_target_w),
                             static_cast<int>(ActiveGpu().wide_target_h)},
                            0, 0, 0);
+            ActiveGpu().wide_msaa_dirty = true;
         }
     }
 }

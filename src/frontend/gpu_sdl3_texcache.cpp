@@ -1,5 +1,6 @@
 #include "core/hash.h"
 #include "frontend/tex_upscale.h"
+#include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -29,8 +30,10 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
     std::memcpy(buf.data() + kOffH, &k.tex_h, sizeof(k.tex_h));
     std::uint64_t h = core::Fnv1a64(buf);
     constexpr unsigned kMixShift = 13U;
+    constexpr unsigned kAlgoShift = 21U;
     h ^= (static_cast<std::uint64_t>(k.bpp) << 1U) ^
-         (static_cast<std::uint64_t>(k.scale) << kMixShift);
+         (static_cast<std::uint64_t>(k.scale) << kMixShift) ^
+         (static_cast<std::uint64_t>(k.algo) << kAlgoShift);
     return static_cast<std::size_t>(h);
 }
 
@@ -422,7 +425,8 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
         .active = spec.has_window,
     };
     UpscaleTextureRgba(gpu.tex_scale_src_scratch, texel_rect.w, texel_rect.h, gpu.texture_scale,
-                       twin_params, gpu.tex_scale_dst_scratch);
+                       twin_params, gpu.tex_scale_dst_scratch,
+                       static_cast<TextureScaleAlgo>(gpu.texture_scale_algo));
 
     const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(entry_bytes, pinned_clock);
@@ -478,6 +482,7 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
         .tex_h = static_cast<std::uint16_t>(out_texel_rect.h),
         .bpp = static_cast<std::uint8_t>(spec.bpp),
         .scale = static_cast<std::uint8_t>(gpu.texture_scale),
+        .algo = static_cast<std::uint8_t>(gpu.texture_scale_algo),
     };
     if (const auto it = gpu.tex_scale_cache.find(key); it != gpu.tex_scale_cache.end())
     {

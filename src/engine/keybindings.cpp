@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -874,13 +873,13 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
         out = DefaultKeybindings();
         return true;
     }
-    std::ifstream in(file);
-    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    if (!in.good() && !in.eof())
+    const auto bytes = core::ReadFileBytes(file);
+    if (!bytes)
     {
         error = "cannot read the file";
         return false;
     }
+    const std::string text(bytes->begin(), bytes->end());
     return ParseKeybindings(text, out, error);
 }
 

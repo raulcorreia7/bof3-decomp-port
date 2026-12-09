@@ -3,8 +3,6 @@
 #include "core/endian.h"
 #include <lz4.h>
 
-#include <array>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -29,13 +27,6 @@ struct RleRun
     bool literal = false;
     std::size_t count = 0;
 };
-
-template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
-{
-    std::array<std::uint8_t, sizeof(T)> bytes{};
-    core::WriteInt<T, false>(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
 
 std::size_t CountZeroXorRun(std::span<const std::uint8_t> base,
                             std::span<const std::uint8_t> target, std::size_t start)
@@ -94,7 +85,7 @@ void EmitZeroRun(std::vector<std::uint8_t>& out, std::size_t count)
         return;
     }
     out.push_back(kZeroExtTag);
-    AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
+    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
 }
 
 void EmitLiteralRun(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> base,
@@ -107,7 +98,7 @@ void EmitLiteralRun(std::vector<std::uint8_t>& out, std::span<const std::uint8_t
     else
     {
         out.push_back(kLiteralExtTag);
-        AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
+        core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
     }
     const std::size_t old_size = out.size();
     out.resize(old_size + count);

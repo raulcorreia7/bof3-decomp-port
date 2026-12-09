@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -27,13 +26,6 @@ constexpr std::size_t kHeaderChunkCountOffset = 24;
 constexpr std::size_t kHeaderCrcOffset = 28;
 constexpr std::size_t kChunkSizeOffset = 4;
 constexpr std::size_t kChunkVersionOffset = 8;
-
-template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
-{
-    std::array<std::uint8_t, sizeof(T)> bytes{};
-    core::WriteInt<T, false>(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
 
 bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
 {
@@ -180,8 +172,8 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
     {
         m_payload.push_back(static_cast<std::uint8_t>(ch));
     }
-    AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
-    AppendLe<std::uint32_t>(m_payload, chunk_version);
+    core::AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
+    core::AppendLe<std::uint32_t>(m_payload, chunk_version);
     m_payload.insert(m_payload.end(), data.begin(), data.end());
     return SnapshotError::Ok;
 }
@@ -194,11 +186,11 @@ void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
     {
         out.push_back(static_cast<std::uint8_t>(ch));
     }
-    AppendLe<std::uint32_t>(out, kSnapshotFormatVersion);
-    AppendLe<std::uint32_t>(out, m_flags);
-    AppendLe<std::uint64_t>(out, m_vsync_count);
-    AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
-    AppendLe<std::uint32_t>(out, 0U);
+    core::AppendLe<std::uint32_t>(out, kSnapshotFormatVersion);
+    core::AppendLe<std::uint32_t>(out, m_flags);
+    core::AppendLe<std::uint64_t>(out, m_vsync_count);
+    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
+    core::AppendLe<std::uint32_t>(out, 0U);
     out.insert(out.end(), m_payload.begin(), m_payload.end());
 }
 

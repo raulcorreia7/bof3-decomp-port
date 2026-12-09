@@ -5,7 +5,6 @@
 #include "engine/images.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -27,13 +26,6 @@ constexpr std::size_t kImagesRecordBytes = 8U;
 constexpr std::size_t kImagesExecOffset = 4U;
 
 const OverlayRegistry* s_active_registry = nullptr;
-
-void AppendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
-{
-    std::array<std::uint8_t, sizeof(value)> bytes{};
-    core::WriteInt<std::uint32_t, false>(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
 
 std::vector<std::uint8_t> CaptureInitialMutable(std::span<const StateRegion> regions)
 {
@@ -263,13 +255,13 @@ std::vector<std::uint8_t> OverlayRegistry::SerializeImagesChunk() const
 {
     std::vector<std::uint8_t> out;
     out.reserve(kImagesHeaderBytes + (m_installed.size() * kImagesRecordBytes));
-    AppendLe32(out, static_cast<std::uint32_t>(m_installed.size()));
-    AppendLe32(out, m_active_exec_image.value_or(kNoExecImage));
+    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_installed.size()));
+    core::AppendLe<std::uint32_t>(out, m_active_exec_image.value_or(kNoExecImage));
     for (const ProgramImage* image : m_installed)
     {
         const auto index = ImageIndex(*image);
-        AppendLe32(out, index.value_or(kNoExecImage));
-        AppendLe32(out, image->first_word);
+        core::AppendLe<std::uint32_t>(out, index.value_or(kNoExecImage));
+        core::AppendLe<std::uint32_t>(out, image->first_word);
     }
     return out;
 }

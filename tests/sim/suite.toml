@@ -108,6 +108,41 @@ start = "boot"
 frames = 1500
 expect = { speeds = [2, 4, 8] }
 
+[[cases]]
+id = "regress-dauna-intro-hang"
+suite = "regress"
+tier = "quick"
+description = "Recorded New Game name-entry inputs into Dauna Mine intro complete without hanging (crash-hang-f942-v1666)"
+route = "dauna-intro-hang"
+frames = 1900
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-gene-found"
+suite = "regress"
+tier = "quick"
+description = "Logo R2 hold and name-entry d-pad inputs enter Dauna Mine without Scene_RunGeneFound faulting (crash-SIGSEGV-f1158-v2200)"
+route = "dauna-gene-found"
+frames = 2500
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-start-menu"
+suite = "regress"
+tier = "quick"
+description = "Idle name entry into Dauna Mine followed by Start menu open completes without faulting (crash-SIGSEGV-f3021-v5997)"
+route = "dauna-start-menu"
+frames = 6200
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "regress-dauna-long-play"
+suite = "regress"
+tier = "quick"
+description = "Sustained 45k-VBlank play session through Dauna Mine, Boss 001, summon magic120, and Boss 004 passes cleanly (crash-SIGSEGV-f22893-v45726)"
+route = "dauna-long-play"
+frames = 46000
+expect = { shots_not_black = true }
 
 [[cases]]
 id = "video-matrix"

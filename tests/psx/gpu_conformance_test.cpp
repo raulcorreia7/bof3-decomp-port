@@ -133,28 +133,35 @@ void UploadTexPage16(const std::vector<std::uint16_t>& pixels)
     DrawSync(0);
 }
 
+bool IsChannelRgb555(std::uint16_t px, unsigned primary_shift)
+{
+    constexpr unsigned kShiftStep = 5U;
+    constexpr unsigned kChannelCount = 3U;
+    for (unsigned i = 0; i < kChannelCount; ++i)
+    {
+        const unsigned shift = i * kShiftStep;
+        const unsigned val = (px >> shift) & kChanMask;
+        if (shift == primary_shift ? val <= 20U : val >= 4U)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool IsRedRgb555(std::uint16_t px)
 {
-    constexpr unsigned kShiftG = 5U;
-    constexpr unsigned kShiftB = 10U;
-    return (px & kChanMask) > 20U && ((px >> kShiftG) & kChanMask) < 4U &&
-           ((px >> kShiftB) & kChanMask) < 4U;
+    return IsChannelRgb555(px, 0U);
 }
 
 bool IsGreenRgb555(std::uint16_t px)
 {
-    constexpr unsigned kShiftG = 5U;
-    constexpr unsigned kShiftB = 10U;
-    return ((px >> kShiftG) & kChanMask) > 20U && (px & kChanMask) < 4U &&
-           ((px >> kShiftB) & kChanMask) < 4U;
+    return IsChannelRgb555(px, 5U);
 }
 
 bool IsBlueRgb555(std::uint16_t px)
 {
-    constexpr unsigned kShiftG = 5U;
-    constexpr unsigned kShiftB = 10U;
-    return ((px >> kShiftB) & kChanMask) > 20U && (px & kChanMask) < 4U &&
-           ((px >> kShiftG) & kChanMask) < 4U;
+    return IsChannelRgb555(px, 10U);
 }
 
 bool IsRedRgb8(unsigned r, unsigned g, unsigned b)

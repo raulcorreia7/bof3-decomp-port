@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "core/fs.h"
 #include "engine/worker.h"
 
@@ -6,7 +7,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <string>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -29,15 +29,6 @@ void Check(bool ok, const char* what, const char* file, int line)
 }
 
 namespace fs = std::filesystem;
-
-fs::path MakeTempDir()
-{
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path dir = fs::temp_directory_path() / ("bof3-disk-worker-" + std::to_string(stamp));
-    fs::remove_all(dir);
-    fs::create_directories(dir);
-    return dir;
-}
 
 void TestAtomicWriteAndFlush(const fs::path& dir)
 {
@@ -97,7 +88,7 @@ void TestWatchedFileChange(const fs::path& dir)
 
 void RunDiskWorkerTests()
 {
-    const fs::path dir = MakeTempDir();
+    const fs::path dir = test_util::MakeTempDir("bof3-disk-worker");
     TestAtomicWriteAndFlush(dir);
     TestWatchedFileChange(dir);
     std::error_code ec;

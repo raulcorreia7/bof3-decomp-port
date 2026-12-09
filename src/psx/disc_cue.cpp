@@ -4,16 +4,15 @@
 #include "core/endian.h"
 #include "core/fs.h"
 #include "core/raii.h"
+#include "core/strings.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -219,44 +218,28 @@ private:
     std::unique_ptr<SectorCache> m_cache;
 };
 
-bool StartsWithAsciiInsensitive(std::string_view text, std::string_view prefix)
-{
-    if (text.size() < prefix.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0; i < prefix.size(); ++i)
-    {
-        if (std::toupper(static_cast<unsigned char>(text[i])) !=
-            std::toupper(static_cast<unsigned char>(prefix[i])))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)
 {
-    std::ifstream in(cue);
-    std::string line;
-    while (std::getline(in, line))
+    const auto bytes = core::ReadFileBytes(cue);
+    if (!bytes)
     {
-        const std::size_t start = line.find_first_not_of(" \t");
-        if (start == std::string::npos ||
-            !StartsWithAsciiInsensitive(std::string_view(line).substr(start), kFilePrefix))
+        return std::nullopt;
+    }
+    const std::string text(bytes->begin(), bytes->end());
+    for (const std::string_view line : core::SplitTrimmed(text, '\n'))
+    {
+        if (!core::StartsWithIgnoreCaseAscii(line, kFilePrefix))
         {
             continue;
         }
-
-        const std::size_t open = line.find('"', start);
+        const std::size_t open = line.find('"');
         const std::size_t close =
-            open == std::string::npos ? std::string::npos : line.find('"', open + 1);
-        if (close == std::string::npos)
+            open == std::string_view::npos ? std::string_view::npos : line.find('"', open + 1);
+        if (close == std::string_view::npos)
         {
             return std::nullopt;
         }
-        return cue.parent_path() / line.substr(open + 1, close - open - 1);
+        return cue.parent_path() / std::string(line.substr(open + 1, close - open - 1));
     }
     return std::nullopt;
 }

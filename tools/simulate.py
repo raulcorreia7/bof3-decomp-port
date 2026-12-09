@@ -969,6 +969,9 @@ def _run_standard_case(
     errors.extend(shot_problems(case, shots, diffs, shot_names))
     if audio_metrics is not None and not audio_metrics.passed:
         errors.append(f"digest audio: {audio_metrics.error}")
+    max_wall_sec = case.expect.get("max_wall_sec")
+    if max_wall_sec is not None and elapsed > float(max_wall_sec):
+        errors.append(f"elapsed {elapsed:.3f}s exceeds budget {float(max_wall_sec):.3f}s")
     if errors:
         errors.append(f"screenshots {case_dir / 'obs'}; log {case_dir / 'run.log'}")
 

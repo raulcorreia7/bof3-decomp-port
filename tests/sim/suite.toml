@@ -109,6 +109,14 @@ frames = 1500
 expect = { speeds = [2, 4, 8] }
 
 [[cases]]
+id = "slice-headless-budget"
+suite = "slice"
+tier = "quick"
+description = "6,000 VBlanks headless vanilla stays under a 4.0 s wall-time budget"
+frames = 6000
+expect = { max_wall_sec = 4.0 }
+
+[[cases]]
 id = "frontier-dauna-exterior"
 suite = "frontier"
 tier = "quick"

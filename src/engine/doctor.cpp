@@ -112,13 +112,10 @@ void PrintDiscStatus(const Options& options, const Settings& settings,
         std::printf("Disc:          not found (pass --disc <path> to verify)\n");
         return;
     }
-    const auto sys = disc->ReadFile("SYSTEM.CNF");
-    const auto serial =
-        sys ? psx::SerialInSystemCnf({reinterpret_cast<const char*>(sys->data()), sys->size()})
-            : std::nullopt;
-    const bool ok = (serial == game.serial) && disc->Find(game.boot_exe).has_value();
+    const psx::DiscVerifyResult res = psx::VerifyDisc(*disc, game.serial, game.boot_exe);
     std::printf("Disc:          %s [%s, serial %s]\n", disc->Describe().c_str(),
-                ok ? "OK" : "MISMATCH", serial ? serial->c_str() : "unknown");
+                res.ok ? "OK" : "MISMATCH",
+                res.found_serial ? res.found_serial->c_str() : "unknown");
 }
 
 std::filesystem::path ResolveDoctorCrashDir(const Options& options,

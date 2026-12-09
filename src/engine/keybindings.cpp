@@ -39,28 +39,30 @@ constexpr std::uint32_t kLow16Mask = 0xFFFFU;
 constexpr int kHexBase = 16;
 constexpr int kDecimalBase = 10;
 
+constexpr auto& kPad = psx::kDefaultPadBindings;
+
 constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
-    {InputAction::Up, "up", "Up", "dpad_up, left_stick_up", "RetroArch / DuckStation", true},
-    {InputAction::Down, "down", "Down", "dpad_down, left_stick_down", "RetroArch / DuckStation",
-     true},
-    {InputAction::Left, "left", "Left", "dpad_left, left_stick_left", "RetroArch / DuckStation",
-     true},
-    {InputAction::Right, "right", "Right", "dpad_right, left_stick_right",
+    {InputAction::Up, "up", kPad[0].key, "dpad_up, left_stick_up", "RetroArch / DuckStation", true},
+    {InputAction::Down, "down", kPad[1].key, "dpad_down, left_stick_down",
      "RetroArch / DuckStation", true},
-    {InputAction::Cross, "cross", "Z", "south", "RetroArch / PS1", true},
-    {InputAction::Circle, "circle", "X", "east", "RetroArch / PS1", true},
-    {InputAction::Square, "square", "A", "west", "RetroArch / PS1", true},
-    {InputAction::Triangle, "triangle", "S", "north", "RetroArch / PS1", true},
-    {InputAction::L1, "l1", "Q", "left_shoulder, right_stick_left", "RetroArch / camera turn",
-     true},
-    {InputAction::R1, "r1", "W", "right_shoulder, right_stick_right", "RetroArch / camera turn",
-     true},
-    {InputAction::L2, "l2", "1", "left_trigger", "RetroArch / SDL", true},
-    {InputAction::R2, "r2", "2", "right_trigger", "RetroArch / SDL", true},
-    {InputAction::L3, "l3", "3", "left_stick", "PS1 / SDL", true},
-    {InputAction::R3, "r3", "4", "right_stick", "PS1 / SDL", true},
-    {InputAction::Start, "start", "Return", "start", "RetroArch / PS1", true},
-    {InputAction::Select, "select", "Backspace", "back", "PlayStation / SDL", true},
+    {InputAction::Left, "left", kPad[2].key, "dpad_left, left_stick_left",
+     "RetroArch / DuckStation", true},
+    {InputAction::Right, "right", kPad[3].key, "dpad_right, left_stick_right",
+     "RetroArch / DuckStation", true},
+    {InputAction::Cross, "cross", kPad[4].key, "south", "RetroArch / PS1", true},
+    {InputAction::Circle, "circle", kPad[5].key, "east", "RetroArch / PS1", true},
+    {InputAction::Square, "square", kPad[6].key, "west", "RetroArch / PS1", true},
+    {InputAction::Triangle, "triangle", kPad[7].key, "north", "RetroArch / PS1", true},
+    {InputAction::L1, "l1", kPad[8].key, "left_shoulder, right_stick_left",
+     "RetroArch / camera turn", true},
+    {InputAction::R1, "r1", kPad[9].key, "right_shoulder, right_stick_right",
+     "RetroArch / camera turn", true},
+    {InputAction::L2, "l2", kPad[10].key, "left_trigger", "RetroArch / SDL", true},
+    {InputAction::R2, "r2", kPad[11].key, "right_trigger", "RetroArch / SDL", true},
+    {InputAction::L3, "l3", kPad[12].key, "left_stick", "PS1 / SDL", true},
+    {InputAction::R3, "r3", kPad[13].key, "right_stick", "PS1 / SDL", true},
+    {InputAction::Start, "start", kPad[14].key, "start", "RetroArch / PS1", true},
+    {InputAction::Select, "select", kPad[15].key, "back", "PlayStation / SDL", true},
     {InputAction::Menu, "menu", "Escape", "left_stick+right_stick", "RetroArch / Steam", false},
     {InputAction::Help, "help", "F1", "back+start", "Desktop / RetroArch", false},
     {InputAction::Radial, "radial", "G", "right_stick", "Quick radial menu", false},
@@ -479,16 +481,6 @@ bool ParseExact(std::string_view text, auto& value, int base)
     const char* end = begin + text.size();
     const auto [ptr, ec] = std::from_chars(begin, end, value, base);
     return ec == std::errc{} && ptr == end;
-}
-
-std::size_t EventLength(std::string_view text)
-{
-    if (!text.starts_with("image:") && !text.starts_with("display:"))
-    {
-        return 0;
-    }
-    const auto plus = text.rfind('+');
-    return plus == std::string_view::npos ? text.size() : plus;
 }
 
 constexpr std::uint16_t kAllButtons = std::numeric_limits<std::uint16_t>::max();
@@ -1000,17 +992,6 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         }
     }
     return true;
-}
-
-bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
-{
-    const std::size_t event = EventLength(text);
-    out = VBlankAnchor{.event = std::string(text.substr(0, event))};
-    if (event == text.size())
-    {
-        return event > 0;
-    }
-    return ParseExact(text.substr(event == 0 ? 0 : event + 1), out.offset, kDecimalBase);
 }
 
 namespace

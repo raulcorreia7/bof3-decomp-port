@@ -255,53 +255,53 @@ void CLZ4DeltaCodec::ReleaseState()
 
 void CLZ4DeltaCodec::Reserve(std::size_t /*raw_bytes*/) {}
 
-bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target,
-                            std::vector<std::uint8_t>& out_delta)
+namespace
 {
-    out_delta.clear();
-    if (base.size() != target.size())
-    {
-        return false;
-    }
-    if (base.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
-    {
-        return false;
-    }
-
-    const std::size_t total = base.size();
-    ScratchLease lease;
-    lease.Acquire();
-    ArenaScope scope(SharedScratchArena());
-    std::vector<std::uint8_t> xor_fallback;
-    const std::span<std::uint8_t> xor_scratch = AllocCodecScratch(total, xor_fallback);
-    XorBuffers(base, target, xor_scratch);
-
-    constexpr std::size_t kDeltaHeaderBytes = sizeof(std::uint32_t);
-    const int max_dst = LZ4_compressBound(static_cast<int>(total));
+bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std::uint8_t> raw,
+                     std::vector<std::uint8_t>& out_compressed)
+{
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    const int max_dst = LZ4_compressBound(static_cast<int>(raw.size()));
     if (max_dst <= 0)
     {
         return false;
     }
     std::vector<std::uint8_t> compress_fallback;
     const std::span<std::uint8_t> compress_scratch =
-        AllocCodecScratch(kDeltaHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
+        AllocCodecScratch(kHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
     core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
-                                         static_cast<std::uint32_t>(total));
-
+                                         static_cast<std::uint32_t>(raw.size()));
     const int written =
-        (EnsureState(), LZ4_compress_fast_extState(
-                            m_lz4_state.data(), reinterpret_cast<const char*>(xor_scratch.data()),
-                            reinterpret_cast<char*>(compress_scratch.data() + kDeltaHeaderBytes),
-                            static_cast<int>(total), max_dst, 1));
+        LZ4_compress_fast_extState(lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
+                                   reinterpret_cast<char*>(compress_scratch.data() + kHeaderBytes),
+                                   static_cast<int>(raw.size()), max_dst, 1);
     if (written <= 0)
     {
-        out_delta.clear();
         return false;
     }
-    const std::size_t final_size = kDeltaHeaderBytes + static_cast<std::size_t>(written);
-    out_delta.assign(compress_scratch.data(), compress_scratch.data() + final_size);
+    const std::size_t final_size = kHeaderBytes + static_cast<std::size_t>(written);
+    out_compressed.assign(compress_scratch.data(), compress_scratch.data() + final_size);
     return true;
+}
+} // namespace
+
+bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
+                            std::span<const std::uint8_t> target,
+                            std::vector<std::uint8_t>& out_delta)
+{
+    out_delta.clear();
+    if (base.size() != target.size() || base.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    {
+        return false;
+    }
+    ScratchLease lease;
+    lease.Acquire();
+    ArenaScope scope(SharedScratchArena());
+    std::vector<std::uint8_t> xor_fallback;
+    const std::span<std::uint8_t> xor_scratch = AllocCodecScratch(base.size(), xor_fallback);
+    XorBuffers(base, target, xor_scratch);
+    EnsureState();
+    return CompressWithLz4(m_lz4_state, xor_scratch, out_delta);
 }
 
 bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
@@ -312,32 +312,11 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
     {
         return false;
     }
-    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
-    const int max_dst = LZ4_compressBound(static_cast<int>(raw.size()));
-    if (max_dst <= 0)
-    {
-        return false;
-    }
     ScratchLease lease;
     lease.Acquire();
     ArenaScope scope(SharedScratchArena());
-    std::vector<std::uint8_t> compress_fallback;
-    const std::span<std::uint8_t> compress_scratch =
-        AllocCodecScratch(kHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
-    core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
-                                         static_cast<std::uint32_t>(raw.size()));
-    const int written =
-        (EnsureState(),
-         LZ4_compress_fast_extState(m_lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
-                                    reinterpret_cast<char*>(compress_scratch.data() + kHeaderBytes),
-                                    static_cast<int>(raw.size()), max_dst, 1));
-    if (written <= 0)
-    {
-        return false;
-    }
-    const std::size_t final_size = kHeaderBytes + static_cast<std::size_t>(written);
-    out_compressed.assign(compress_scratch.data(), compress_scratch.data() + final_size);
-    return true;
+    EnsureState();
+    return CompressWithLz4(m_lz4_state, raw, out_compressed);
 }
 
 bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,

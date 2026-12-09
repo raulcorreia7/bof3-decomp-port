@@ -1,5 +1,6 @@
 #include "core/log.h"
 #include "core/raii.h"
+#include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/ui/backend.h"
@@ -9,17 +10,15 @@
 #include "engine/ui/theme.h"
 #include "engine/ui/widgets.h"
 #include "frontend/host.h"
+#include "frontend/pad_input.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
-#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_messagebox.h>
@@ -72,7 +71,7 @@ constexpr float kButtonRadiusEm = 0.4F;
 constexpr float kFooterHintFontEm = 0.9F;
 constexpr float kPathInputHeightEm = 2.2F;
 constexpr float kPathInputGapEm = 0.7F;
-constexpr int kStickNavThreshold = 12000;
+constexpr float kBootStickThreshold = 0.37F;
 constexpr unsigned char kAsciiPrintableMin = 0x20U;
 
 struct SDLFreeDeleter
@@ -111,14 +110,19 @@ void PickFolder()
     SDL_ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr, false);
 }
 
-void TogglePathInput()
+void SetPathInputActive(bool active)
 {
     OverlayState& ov = overlay_detail::Ov();
-    ov.boot.editing_path = !ov.boot.editing_path;
+    ov.boot.editing_path = active;
     if (ov.active_backend != nullptr)
     {
-        ov.active_backend->SetTextInputActive(ov.boot.editing_path);
+        ov.active_backend->SetTextInputActive(active);
     }
+}
+
+void TogglePathInput()
+{
+    SetPathInputActive(!overlay_detail::Ov().boot.editing_path);
 }
 
 void SubmitBootPath()
@@ -134,13 +138,8 @@ void SubmitBootPath()
 
 void Dismiss()
 {
-    OverlayState& ov = overlay_detail::Ov();
-    ov.boot.editing_path = false;
-    if (ov.active_backend != nullptr)
-    {
-        ov.active_backend->SetTextInputActive(false);
-    }
-    ov.boot.dismissed = true;
+    SetPathInputActive(false);
+    overlay_detail::Ov().boot.dismissed = true;
 }
 
 void CopyLogPath()
@@ -417,51 +416,26 @@ ui::NavMask PollBootKeyboardNav()
     return held;
 }
 
-ui::NavMask ReadGamepadBootNav(SDL_Gamepad* gp)
+ui::NavMask PollBootGamepadNav(bool& saw_pad)
 {
+    const PadDeviceState snap = psx::SampleAnyGamepad();
+    const auto btn = [&snap](PadToken t) { return snap.buttons[static_cast<std::size_t>(t)]; };
     ui::NavMask held = 0U;
-    const int lx = SDL_GetGamepadAxis(gp, SDL_GAMEPAD_AXIS_LEFTX);
-    if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || lx < -kStickNavThreshold)
+    if (btn(PadToken::DpadLeft) || snap.left_x < -kBootStickThreshold)
     {
         held |= ui::Bit(ui::NavKey::Left);
     }
-    if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || lx > kStickNavThreshold)
+    if (btn(PadToken::DpadRight) || snap.left_x > kBootStickThreshold)
     {
         held |= ui::Bit(ui::NavKey::Right);
     }
-    if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_SOUTH))
+    if (btn(PadToken::South))
     {
         held |= ui::Bit(ui::NavKey::Confirm);
     }
-    if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_EAST))
+    if (btn(PadToken::East))
     {
         held |= ui::Bit(ui::NavKey::Back);
-    }
-    return held;
-}
-
-ui::NavMask PollBootGamepadNav(bool& saw_pad)
-{
-    int n = 0;
-    const core::UniqueHandle<SDL_JoystickID, SDLFreeDeleter> ids(SDL_GetGamepads(&n));
-    ui::NavMask held = 0U;
-    for (int i = 0; ids && i < n; ++i)
-    {
-        SDL_Gamepad* gp = SDL_GetGamepadFromID(ids.get()[i]);
-        const bool opened_here = gp == nullptr;
-        if (opened_here)
-        {
-            gp = SDL_OpenGamepad(ids.get()[i]);
-        }
-        if (gp == nullptr)
-        {
-            continue;
-        }
-        held |= ReadGamepadBootNav(gp);
-        if (opened_here)
-        {
-            SDL_CloseGamepad(gp);
-        }
     }
     saw_pad = held != 0U;
     return held;
@@ -788,32 +762,20 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const Gam
 
 std::filesystem::path ExecutableDir()
 {
-    const char* base = SDL_GetBasePath();
-    return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
+    return psx::ExecutableDir();
 }
 
 bool IsPortableMode()
 {
     constexpr std::string_view kPortableMarker = "portable.txt";
     std::error_code ec;
-    std::filesystem::path exe_dir = ExecutableDir();
+    const std::filesystem::path exe_dir = psx::ExecutableDir();
     return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
 }
 
 std::filesystem::path SettingsDir(std::string_view config_name)
 {
-    constexpr std::string_view kPortableMarker = "portable.txt";
-    std::error_code ec;
-    const std::string settings_file = std::format("{}.toml", config_name);
-    std::filesystem::path exe_dir = ExecutableDir();
-    if (!exe_dir.empty() && (std::filesystem::exists(exe_dir / kPortableMarker, ec) ||
-                             std::filesystem::exists(exe_dir / settings_file, ec)))
-    {
-        return exe_dir;
-    }
-    const std::string pref_app = std::format("{}-port", config_name);
-    const core::UniqueHandle<char, SDLFreeDeleter> pref(SDL_GetPrefPath("", pref_app.c_str()));
-    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+    return psx::ResolveConfigDir(config_name);
 }
 
 bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,

@@ -428,8 +428,8 @@ struct NativeDrawList
         AddFringePoly(cw_pts, tris, col);
     }
 
-    void StrokeThickPolyline(std::span<const Vec2> pts, std::span<const Vec2> miters,
-                             float half_inner, float half_outer, Color32 col, bool closed)
+    void EmitPolylineGeometry(std::span<const Vec2> pts, std::span<const Vec2> miters,
+                              float half_inner, bool is_thick, Color32 col, bool closed)
     {
         const std::size_t n = pts.size();
         if (n < 2U)
@@ -440,65 +440,49 @@ struct NativeDrawList
         NativeCmd& cmd = AcquireCmd(nullptr);
         const auto base = static_cast<std::uint32_t>(vertices.size());
         const Color32 col_trans = col & kRgbMask;
+        const float half_outer = half_inner + 1.0F;
         for (std::size_t i = 0U; i < n; ++i)
         {
             const Vec2& p = pts[i];
             const Vec2& m = miters[i];
-            vertices.push_back(
-                {p.x + (m.x * half_inner), p.y + (m.y * half_inner), white_uv.x, white_uv.y, col});
-            vertices.push_back(
-                {p.x - (m.x * half_inner), p.y - (m.y * half_inner), white_uv.x, white_uv.y, col});
-            vertices.push_back({p.x + (m.x * half_outer), p.y + (m.y * half_outer), white_uv.x,
-                                white_uv.y, col_trans});
-            vertices.push_back({p.x - (m.x * half_outer), p.y - (m.y * half_outer), white_uv.x,
-                                white_uv.y, col_trans});
+            if (is_thick)
+            {
+                vertices.push_back({p.x + (m.x * half_inner), p.y + (m.y * half_inner), white_uv.x,
+                                    white_uv.y, col});
+                vertices.push_back({p.x - (m.x * half_inner), p.y - (m.y * half_inner), white_uv.x,
+                                    white_uv.y, col});
+                vertices.push_back({p.x + (m.x * half_outer), p.y + (m.y * half_outer), white_uv.x,
+                                    white_uv.y, col_trans});
+                vertices.push_back({p.x - (m.x * half_outer), p.y - (m.y * half_outer), white_uv.x,
+                                    white_uv.y, col_trans});
+            }
+            else
+            {
+                vertices.push_back({p.x, p.y, white_uv.x, white_uv.y, col});
+                vertices.push_back({p.x + m.x, p.y + m.y, white_uv.x, white_uv.y, col_trans});
+                vertices.push_back({p.x - m.x, p.y - m.y, white_uv.x, white_uv.y, col_trans});
+            }
         }
+        const std::uint32_t vpp = is_thick ? kThickVertsPerPt : kThinVertsPerPt;
         for (std::size_t i = 0U; i < segs; ++i)
         {
-            const std::uint32_t a = base + (static_cast<std::uint32_t>(i) * kThickVertsPerPt);
-            const std::uint32_t b =
-                base + (static_cast<std::uint32_t>((i + 1U) % n) * kThickVertsPerPt);
-            const std::array<std::uint32_t, kThickIndicesPerSeg> strip = {
+            const std::uint32_t a = base + (static_cast<std::uint32_t>(i) * vpp);
+            const std::uint32_t b = base + (static_cast<std::uint32_t>((i + 1U) % n) * vpp);
+            const std::array<std::uint32_t, kThickIndicesPerSeg> thick_strip = {
                 b + 0U, a + 0U, a + 1U, a + 1U, b + 1U, b + 0U, b + 0U, a + 0U, a + 2U,
                 a + 2U, b + 2U, b + 0U, b + 1U, a + 1U, a + 3U, a + 3U, b + 3U, b + 1U,
             };
-            indices.insert(indices.end(), strip.begin(), strip.end());
-        }
-        cmd.elem_count += static_cast<std::uint32_t>(segs * kThickIndicesPerSeg);
-    }
-
-    void StrokeThinPolyline(std::span<const Vec2> pts, std::span<const Vec2> miters, Color32 col,
-                            bool closed)
-    {
-        const std::size_t n = pts.size();
-        if (n < 2U)
-        {
-            return;
-        }
-        const std::size_t segs = closed ? n : n - 1U;
-        NativeCmd& cmd = AcquireCmd(nullptr);
-        const auto base = static_cast<std::uint32_t>(vertices.size());
-        const Color32 col_trans = col & kRgbMask;
-        for (std::size_t i = 0U; i < n; ++i)
-        {
-            const Vec2& p = pts[i];
-            const Vec2& m = miters[i];
-            vertices.push_back({p.x, p.y, white_uv.x, white_uv.y, col});
-            vertices.push_back({p.x + m.x, p.y + m.y, white_uv.x, white_uv.y, col_trans});
-            vertices.push_back({p.x - m.x, p.y - m.y, white_uv.x, white_uv.y, col_trans});
-        }
-        for (std::size_t i = 0U; i < segs; ++i)
-        {
-            const std::uint32_t a = base + (static_cast<std::uint32_t>(i) * kThinVertsPerPt);
-            const std::uint32_t b =
-                base + (static_cast<std::uint32_t>((i + 1U) % n) * kThinVertsPerPt);
-            const std::array<std::uint32_t, kThinIndicesPerSeg> strip = {
+            const std::array<std::uint32_t, kThinIndicesPerSeg> thin_strip = {
                 b + 0U, a + 0U, a + 2U, a + 2U, b + 2U, b + 0U,
                 b + 1U, a + 1U, a + 0U, a + 0U, b + 0U, b + 1U,
             };
+            const std::span<const std::uint32_t> strip =
+                is_thick ? std::span<const std::uint32_t>(thick_strip)
+                         : std::span<const std::uint32_t>(thin_strip);
             indices.insert(indices.end(), strip.begin(), strip.end());
         }
-        cmd.elem_count += static_cast<std::uint32_t>(segs * kThinIndicesPerSeg);
+        cmd.elem_count += static_cast<std::uint32_t>(
+            segs * (is_thick ? kThickIndicesPerSeg : kThinIndicesPerSeg));
     }
 
     void StrokePolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed)
@@ -509,15 +493,7 @@ struct NativeDrawList
         }
         const std::vector<Vec2> miters = ComputePolylineMiters(pts, closed);
         const float thick = std::max(thickness, 1.0F);
-        if (thick > 1.0F)
-        {
-            const float half_inner = (thick - 1.0F) * kHalf;
-            StrokeThickPolyline(pts, miters, half_inner, half_inner + 1.0F, col, closed);
-        }
-        else
-        {
-            StrokeThinPolyline(pts, miters, col, closed);
-        }
+        EmitPolylineGeometry(pts, miters, (thick - 1.0F) * kHalf, thick > 1.0F, col, closed);
     }
 
     template <typename Pred, typename Fn> void ForEachCmdVertex(Pred&& skip, Fn&& fn)

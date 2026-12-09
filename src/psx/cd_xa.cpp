@@ -83,38 +83,35 @@ std::int16_t PredictSample(int scaled, std::size_t filter, int& newer, int& olde
     return static_cast<std::int16_t>(value);
 }
 
-std::int16_t DecodeSample4Bit(const std::uint8_t* group, std::size_t block, std::size_t index,
-                              int& newer, int& older)
-{
-    const std::uint8_t header = group[kHeaderBlockOffset + block];
-    const int raw_range = header & kNibbleMask;
-    const int range = raw_range > kMaxRange4Bit ? kClampedRange : raw_range;
-    const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
-    const std::uint8_t byte = group[kHeaderBytes + (index * kSampleStride) + (block >> 1U)];
-    const int nibble = (block & 1U) != 0U ? byte >> kNibbleShift : byte & kNibbleMask;
-    const int scaled = static_cast<std::int16_t>(nibble << kAdpcmScaleShift4Bit) >> range;
-    return PredictSample(scaled, filter, newer, older);
-}
-
-std::int16_t DecodeSample8Bit(const std::uint8_t* group, std::size_t block, std::size_t index,
-                              int& newer, int& older)
-{
-    const std::uint8_t header = group[kHeaderBlockOffset + block];
-    const int raw_range = header & kNibbleMask;
-    const int range = raw_range > kMaxRange8Bit ? kClampedRange : raw_range;
-    const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
-    const std::uint8_t byte = group[kHeaderBytes + (index * kSampleStride) + block];
-    const int scaled =
-        static_cast<std::int16_t>(static_cast<std::uint16_t>(byte) << kAdpcmScaleShift8Bit) >>
-        range;
-    return PredictSample(scaled, filter, newer, older);
-}
-
 std::int16_t DecodeSample(const std::uint8_t* group, std::size_t block, std::size_t index,
                           bool eight_bit, int& newer, int& older)
 {
-    return eight_bit ? DecodeSample8Bit(group, block, index, newer, older)
-                     : DecodeSample4Bit(group, block, index, newer, older);
+    const std::uint8_t header = group[kHeaderBlockOffset + block];
+    const int raw_range = header & kNibbleMask;
+    const int range =
+        raw_range > (eight_bit ? kMaxRange8Bit : kMaxRange4Bit) ? kClampedRange : raw_range;
+    const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
+    const std::uint8_t byte =
+        group[kHeaderBytes + (index * kSampleStride) + (eight_bit ? block : (block >> 1U))];
+    const int raw = eight_bit
+                        ? static_cast<int>(static_cast<std::uint16_t>(byte) << kAdpcmScaleShift8Bit)
+                        : (((block & 1U) != 0U ? byte >> kNibbleShift : byte & kNibbleMask)
+                           << kAdpcmScaleShift4Bit);
+    return PredictSample(static_cast<std::int16_t>(raw) >> range, filter, newer, older);
+}
+
+template <std::size_t N>
+std::array<std::int16_t, 2> ApplyFir(const std::array<std::array<std::int16_t, 2>, N>& window,
+                                     std::size_t pos, const std::array<std::int16_t, N>& taps)
+{
+    std::array<int, 2> acc = {kFirRound, kFirRound};
+    for (std::size_t i = 0U; i < N; ++i)
+    {
+        const auto& f = window[(pos + i) % N];
+        acc[0] += f[0] * taps[i];
+        acc[1] += f[1] * taps[i];
+    }
+    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
 }
 
 }
@@ -159,14 +156,7 @@ XaDecoder::Frame XaDecoder::PopFrame37k()
 
 XaDecoder::Frame XaDecoder::FilterHalfBandOdd() const
 {
-    std::array<int, 2> acc = {kFirRound, kFirRound};
-    for (std::size_t i = 0U; i < kHalfBandTaps; ++i)
-    {
-        const Frame& f = m_half_window[(m_half_pos + i) % kHalfBandTaps];
-        acc[0] += f[0] * kHalfBandOdd[i];
-        acc[1] += f[1] * kHalfBandOdd[i];
-    }
-    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
+    return ApplyFir(m_half_window, m_half_pos, kHalfBandOdd);
 }
 
 void XaDecoder::PushFrame(Frame frame, bool half_rate)
@@ -296,15 +286,7 @@ bool XaDecoder::AdvancePolyWindow()
 
 XaDecoder::Frame XaDecoder::ApplyPolyphase() const
 {
-    const auto& taps = kPolyTapsTable[m_poly_phase];
-    std::array<int, 2> acc = {kFirRound, kFirRound};
-    for (std::size_t i = 0U; i < kPolyTaps; ++i)
-    {
-        const Frame& f = m_poly_window[(m_poly_pos + i) % kPolyTaps];
-        acc[0] += f[0] * taps[i];
-        acc[1] += f[1] * taps[i];
-    }
-    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
+    return ApplyFir(m_poly_window, m_poly_pos, kPolyTapsTable[m_poly_phase]);
 }
 
 void XaDecoder::StepVolumeRamp()

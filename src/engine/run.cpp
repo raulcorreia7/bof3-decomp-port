@@ -12,12 +12,11 @@
 
 #include "audio_out.h"
 #include "core/arena.h"
+#include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/profile.h"
-#include "core/raii.h"
 #include "engine/cheats.h"
-#include "engine/clock.h"
 #include "engine/crash.h"
 #include "engine/digest_log.h"
 #include "engine/doctor.h"
@@ -42,7 +41,6 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_messagebox.h>
-#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -55,7 +53,6 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -379,34 +376,16 @@ void Shutdown(int status, const char* why)
 
 bool DumpVram(const VBlankAnchor& at)
 {
-    constexpr std::size_t kBytesPerPixel = 3;
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
-    std::string file = s_session->options.dump_path;
-    if (const auto slot = file.find("{}"); slot != std::string::npos)
+    const std::string file = core::FormatAnchorPath(s_session->options.dump_path, at);
+    if (psx::SaveVramPpm(file, &width, &height))
     {
-        std::string label = at.event.empty() ? std::to_string(at.offset)
-                                             : std::format("{}+{}", at.event, at.offset);
-        std::ranges::replace(label, '/', '_');
-        file.replace(slot, 2, label);
+        core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, file);
+        return true;
     }
-    const char* path = file.c_str();
-    core::UniqueFile out = rgb ? core::OpenFile(file, "wb") : core::UniqueFile{};
-    const bool ok = static_cast<bool>(out);
-    if (out)
-    {
-        const auto pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-        std::fprintf(out.get(), "P6\n%d %d\n255\n", width, height);
-        std::fwrite(rgb.get(), kBytesPerPixel, pixels, out.get());
-        out.reset();
-        core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, path);
-    }
-    else
-    {
-        core::Log::Error("video", "cannot write the VRAM image to \"{}\"", path);
-    }
-    return ok;
+    core::Log::Error("video", "cannot write the VRAM image to \"{}\"", file);
+    return false;
 }
 
 void DumpDueVram(Session& app, std::int64_t vblank)
@@ -524,23 +503,8 @@ void Fatal(const Session& app, std::string_view sentence)
 
 std::string Verify(psx::IDiscSource& disc, const Game& game)
 {
-    const auto system = disc.ReadFile("SYSTEM.CNF");
-    if (!system)
-    {
-        return WrongDiscSentence(std::nullopt, game, "SYSTEM.CNF is missing");
-    }
-    const auto found =
-        psx::SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
-    if (found != game.serial)
-    {
-        return WrongDiscSentence(found, game,
-                                 std::format("SYSTEM.CNF does not boot {}", game.serial));
-    }
-    if (!disc.Find(game.boot_exe))
-    {
-        return WrongDiscSentence(found, game, std::format("{} is missing", game.boot_exe));
-    }
-    return {};
+    const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
+    return res.ok ? std::string{} : WrongDiscSentence(res.found_serial, game, res.reason);
 }
 
 std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path, const Game& game,
@@ -1194,24 +1158,6 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
                     std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
-void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool uncapped_ff,
-                         std::chrono::steady_clock::time_point frame_start)
-{
-    if (uncapped_ff || psx::GetVideoStats().driver_vsync)
-    {
-        return;
-    }
-    const auto spent_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                              std::chrono::steady_clock::now() - frame_start)
-                              .count();
-    const std::int64_t sleep_ns =
-        std::clamp<std::int64_t>(plan.time_to_next_tick_ns - spent_ns, 0, clock.VBlankDurationNs());
-    if (sleep_ns > 0)
-    {
-        SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
-    }
-}
-
 unsigned FastForwardSpeed(const Session& app)
 {
     const unsigned turbo = TurboSpeed(app);
@@ -1224,35 +1170,19 @@ unsigned AudioDecimationFor(const Session& app, bool uncapped)
     return (uncapped && speed < kUncappedAudioDecimation) ? kUncappedAudioDecimation : speed;
 }
 
-unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
-                          std::int64_t dt_ns, StepPlan& plan)
-{
-    constexpr unsigned kMaxFastForwardBatchVBlanks = 16U;
-    clock.SetVideoStandard(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
-    if (uncapped_ff)
-    {
-        clock.Reset();
-        return FastForwardSpeed(app);
-    }
-    const unsigned ff_speed = FastForwardSpeed(app);
-    clock.SetSpeedRatio(1, 1);
-    plan = clock.Advance(dt_ns);
-    return std::min(plan.vblanks * ff_speed, kMaxFastForwardBatchVBlanks);
-}
-
-FrameSample CaptureFrameSample(const Session& app, float total_ms, float sim_ms,
-                               float present_wall_ms, float pace_ms, unsigned vblanks)
+FrameSample CaptureFrameSample(const Session& app, const psx::PacedTickTiming& timing,
+                               unsigned vblanks)
 {
     const psx::VideoStats vs = psx::GetVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
     const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
-    const float present_overhead_ms = std::max(0.0F, present_wall_ms - gpu_ms);
+    const float present_overhead_ms = std::max(0.0F, timing.present_wall_ms - gpu_ms);
     return FrameSample{
-        .total_ms = total_ms,
-        .sim_ms = sim_ms,
+        .total_ms = timing.total_ms,
+        .sim_ms = timing.sim_ms,
         .gpu_ms = gpu_ms,
         .present_ms = present_overhead_ms,
-        .pace_ms = pace_ms,
+        .pace_ms = timing.pace_ms,
         .audio_fill_ms = as.ring_fill_ms,
         .spu_pull_us = as.spu_pull_us,
         .vblanks = vblanks,
@@ -1260,48 +1190,6 @@ FrameSample CaptureFrameSample(const Session& app, float total_ms, float sim_ms,
         .gpu_tris = vs.gpu_triangles,
         .gpu_hazards = vs.gpu_hazard_flushes,
     };
-}
-
-bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPlan& plan)
-{
-    return vblanks == 0U && !uncapped_ff && !psx::GetVideoStats().driver_vsync &&
-           plan.time_to_next_tick_ns > 0;
-}
-
-FrameSample PresentPacedFrame(const Session& app, psx::CSDL3Video& video, FrameClock& clock,
-                              const StepPlan& plan, bool uncapped_ff, unsigned vblanks,
-                              bool flush_pending, std::chrono::steady_clock::time_point sim_start,
-                              std::chrono::steady_clock::time_point& prev_frame_tp)
-{
-    const auto present_start = std::chrono::steady_clock::now();
-    video.Present(flush_pending);
-    const auto present_end = std::chrono::steady_clock::now();
-    PaceDisplayIfNeeded(clock, plan, uncapped_ff, sim_start);
-    const auto after_tp = std::chrono::steady_clock::now();
-    const auto total_ms = static_cast<float>(
-        std::chrono::duration<double, std::milli>(after_tp - prev_frame_tp).count());
-    const auto sim_ms = static_cast<float>(
-        std::chrono::duration<double, std::milli>(present_start - sim_start).count());
-    const auto present_wall_ms = static_cast<float>(
-        std::chrono::duration<double, std::milli>(present_end - present_start).count());
-    const auto pace_ms = static_cast<float>(
-        std::chrono::duration<double, std::milli>(after_tp - present_end).count());
-    prev_frame_tp = after_tp;
-    BOF3_FRAME_MARK();
-    return CaptureFrameSample(app, total_ms, sim_ms, present_wall_ms, pace_ms, vblanks);
-}
-
-std::int64_t PacedClockDeltaNs(bool first_frame, const FrameClock& clock,
-                               std::chrono::steady_clock::time_point sim_start,
-                               std::chrono::steady_clock::time_point& prev_clock_tp)
-{
-    const std::int64_t dt_ns =
-        first_frame
-            ? clock.VBlankDurationNs()
-            : std::chrono::duration_cast<std::chrono::nanoseconds>(sim_start - prev_clock_tp)
-                  .count();
-    prev_clock_tp = sim_start;
-    return dt_ns;
 }
 
 void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_restore_pending)
@@ -1312,44 +1200,27 @@ void MaybeRestoreSuspendState(Session& app, Machine& machine, bool& suspend_rest
     }
 }
 
-void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latched_port1,
-                          std::chrono::steady_clock::time_point& prev_clock_tp,
-                          std::chrono::steady_clock::time_point& prev_frame_tp)
-{
-    clock.SetPaused(true);
-    clock.Reset();
-    latched_port1 = 0U;
-    app.overlay.StepPaused();
-    prev_clock_tp = prev_frame_tp = std::chrono::steady_clock::now();
-}
-
 bool IsUncappedPacedMode(const Session& app)
 {
     return app.options.unthrottled || app.overlay.IsUncappedFastForward() ||
            app.settings.vsync_mode == psx::kVsyncLimitless;
 }
 
-struct PacedLoopState
-{
-    FrameClock clock;
-    std::uint16_t latched_port1 = 0U;
-    bool first_frame = true;
-    bool suspend_restore_pending = true;
-    bool ff_vsync_overridden = false;
-    std::chrono::steady_clock::time_point prev_clock_tp = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::time_point prev_frame_tp = prev_clock_tp;
-};
-
 class IHost
 {
 public:
     virtual ~IHost() = default;
-    [[nodiscard]] virtual bool ShouldQuit() const = 0;
-    virtual bool HandlePaused(Session& app) = 0;
+
+    [[nodiscard]] virtual bool ShouldQuit() const { return psx::QuitRequested(); }
+
+    virtual bool HandlePaused(Session& /*app*/) { return false; }
+
     virtual unsigned PlanTicks(Session& app, bool& should_sleep) = 0;
     [[nodiscard]] virtual unsigned AudioDecimation() const = 0;
     virtual Pads PollInput(Session& app) = 0;
-    virtual void AfterStep(Session& app, Machine& machine, const VBlankStep& step) = 0;
+
+    virtual void AfterStep(Session& /*app*/, Machine& /*machine*/, const VBlankStep& /*step*/) {}
+
     virtual FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) = 0;
     virtual void AfterTick(Session& app, const VBlankStep& step, unsigned vblanks,
                            const FrameSample& sample) = 0;
@@ -1359,15 +1230,13 @@ class CWindowHost final : public IHost
 {
 public:
     CWindowHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
-        : m_video(video), m_started(started),
-          m_state{.clock =
-                      FrameClock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc)}
+        : m_video(video), m_started(started), m_loop(psx::IsPalVideoMode())
     {
     }
 
     ~CWindowHost() override
     {
-        if (m_state.ff_vsync_overridden)
+        if (m_ff_vsync_overridden)
         {
             psx::SetVsyncMode(m_saved_vsync_mode);
         }
@@ -1381,22 +1250,20 @@ public:
 
     bool HandlePaused(Session& app) override
     {
-        if (!app.overlay.IsPaused())
-        {
-            if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
-            {
-                reporter->SetPaused(false);
-            }
-            m_state.clock.SetPaused(false);
-            return false;
-        }
-        RestoreVsyncIfOverridden();
+        const bool paused = app.overlay.IsPaused();
         if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
         {
-            reporter->SetPaused(true);
+            reporter->SetPaused(paused);
         }
-        StepPausedPacedFrame(app, m_state.clock, m_state.latched_port1, m_state.prev_clock_tp,
-                             m_state.prev_frame_tp);
+        m_loop.SetPaused(paused);
+        if (!paused)
+        {
+            return false;
+        }
+        SyncFastForwardVsync(app, false);
+        m_loop.ResetClock();
+        m_latched_port1 = 0U;
+        app.overlay.StepPaused();
         SyncPresentationFeatures(app);
         return true;
     }
@@ -1411,23 +1278,10 @@ public:
         }
         m_uncapped_ff = IsUncappedPacedMode(app);
         m_audio_factor = AudioDecimationFor(app, m_uncapped_ff);
-        SyncFastForwardVsync(app);
-        m_sim_start = std::chrono::steady_clock::now();
-        const std::int64_t clock_dt_ns = PacedClockDeltaNs(m_state.first_frame, m_state.clock,
-                                                           m_sim_start, m_state.prev_clock_tp);
-        m_plan = StepPlan{};
-        const unsigned vblanks =
-            PlanPacedVBlanks(app, m_state.clock, m_uncapped_ff, clock_dt_ns, m_plan);
-        if (ShouldSleepBeforePacedStep(vblanks, m_uncapped_ff, m_plan))
-        {
-            const std::int64_t sleep_ns = std::clamp<std::int64_t>(
-                m_plan.time_to_next_tick_ns, 0, m_state.clock.VBlankDurationNs());
-            SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
-            should_sleep = true;
-            return 0U;
-        }
-        should_sleep = false;
-        return vblanks;
+        SyncFastForwardVsync(app, true);
+        m_plan = m_loop.BeginTick(FastForwardSpeed(app), m_uncapped_ff);
+        should_sleep = m_plan.slept;
+        return m_plan.vblanks;
     }
 
     Pads PollInput(Session& app) override
@@ -1436,22 +1290,23 @@ public:
         {
             return ResolveScriptOrSoakPads(app, Pads{.port1 = m_router.game_pad});
         }
-        m_state.latched_port1 =
-            static_cast<std::uint16_t>(m_state.latched_port1 | m_router.game_pad);
-        return Pads{.port1 = m_state.latched_port1};
+        m_latched_port1 = static_cast<std::uint16_t>(m_latched_port1 | m_router.game_pad);
+        return Pads{.port1 = m_latched_port1};
     }
 
     void AfterStep(Session& app, Machine& machine, const VBlankStep& step) override
     {
-        m_state.latched_port1 = step.presented ? 0U : m_state.latched_port1;
-        MaybeRestoreSuspendState(app, machine, m_state.suspend_restore_pending);
+        m_latched_port1 = step.presented ? 0U : m_latched_port1;
+        MaybeRestoreSuspendState(app, machine, m_suspend_restore_pending);
     }
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
         SyncPresentationFeatures(app);
-        return PresentPacedFrame(app, m_video, m_state.clock, m_plan, m_uncapped_ff, vblanks,
-                                 step.presented, m_sim_start, m_state.prev_frame_tp);
+        const psx::PacedTickTiming timing =
+            m_loop.EndTick(m_video, m_plan, m_uncapped_ff, step.presented);
+        BOF3_FRAME_MARK();
+        return CaptureFrameSample(app, timing, vblanks);
     }
 
     void AfterTick(Session& app, const VBlankStep& step, unsigned vblanks,
@@ -1463,7 +1318,7 @@ public:
             app.frame = step.frame;
             app.overlay.AfterVBlank(m_router, true, sample);
             app.observer.OnTick(sample, step.presented);
-            LogFirstFrame(m_state.first_frame, step.presented, m_started);
+            LogFirstFrame(m_first_frame, step.presented, m_started);
         }
         else
         {
@@ -1474,40 +1329,37 @@ public:
     [[nodiscard]] unsigned AudioDecimation() const override { return m_audio_factor; }
 
 private:
-    void SyncFastForwardVsync(const Session& app)
+    void SyncFastForwardVsync(const Session& app, bool allow_override)
     {
-        const bool want_limitless = app.overlay.IsUncappedFastForward();
-        if (want_limitless && !m_state.ff_vsync_overridden)
+        const bool want = allow_override && app.overlay.IsUncappedFastForward();
+        if (want == m_ff_vsync_overridden)
+        {
+            return;
+        }
+        m_ff_vsync_overridden = want;
+        if (want)
         {
             m_saved_vsync_mode = app.settings.vsync_mode;
-            m_state.ff_vsync_overridden = true;
             psx::SetVsyncMode(psx::kVsyncLimitless);
         }
-        else if (!want_limitless && m_state.ff_vsync_overridden)
+        else
         {
-            m_state.ff_vsync_overridden = false;
-            psx::SetVsyncMode(app.settings.vsync_mode);
-        }
-    }
-
-    void RestoreVsyncIfOverridden()
-    {
-        if (m_state.ff_vsync_overridden)
-        {
-            m_state.ff_vsync_overridden = false;
-            psx::SetVsyncMode(m_saved_vsync_mode);
+            psx::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
         }
     }
 
     psx::CSDL3Video& m_video;
     std::chrono::steady_clock::time_point m_started;
-    PacedLoopState m_state;
+    psx::PacedLoop m_loop;
+    psx::PacedPlan m_plan{};
     RouterOutput m_router{};
-    StepPlan m_plan{};
+    std::uint16_t m_latched_port1 = 0U;
+    bool m_first_frame = true;
+    bool m_suspend_restore_pending = true;
+    bool m_ff_vsync_overridden = false;
     bool m_uncapped_ff = false;
     unsigned m_audio_factor = 1U;
     int m_saved_vsync_mode = psx::kVsyncAuto;
-    std::chrono::steady_clock::time_point m_sim_start = std::chrono::steady_clock::now();
 };
 
 class CHeadlessHost final : public IHost
@@ -1518,19 +1370,11 @@ public:
     {
     }
 
-    [[nodiscard]] bool ShouldQuit() const override { return psx::QuitRequested(); }
-
-    bool HandlePaused(Session& app) override
-    {
-        (void)app;
-        return false;
-    }
-
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
         should_sleep = false;
-        m_sim_start = std::chrono::steady_clock::now();
         m_turbo = std::max(1U, TurboSpeed(app));
+        m_plan = {.vblanks = m_turbo, .sim_start = std::chrono::steady_clock::now()};
         return m_turbo;
     }
 
@@ -1538,47 +1382,13 @@ public:
 
     Pads PollInput(Session& app) override
     {
-        if (app.vsyncs == 0)
-        {
-            return m_pads;
-        }
-        return ResolveScriptOrSoakPads(app, m_pads);
-    }
-
-    void AfterStep(Session& app, Machine& machine, const VBlankStep& step) override
-    {
-        (void)app;
-        (void)machine;
-        (void)step;
+        return app.vsyncs == 0 ? m_pads : ResolveScriptOrSoakPads(app, m_pads);
     }
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
         (void)step;
-        m_video.Present(true);
-        const auto after_tp = std::chrono::steady_clock::now();
-        const auto total_ms = static_cast<float>(
-            std::chrono::duration<double, std::milli>(after_tp - m_prev_frame_tp).count());
-        const auto step_ms = static_cast<float>(
-            std::chrono::duration<double, std::milli>(after_tp - m_sim_start).count());
-        m_prev_frame_tp = after_tp;
-        const psx::VideoStats vs = psx::GetVideoStats();
-        const psx::AudioStats as = app.live_audio.Stats();
-        const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
-        const float present_ms = std::max(0.0F, total_ms - gpu_ms);
-        const float sim_ms = std::max(0.0F, step_ms - present_ms);
-        return FrameSample{
-            .total_ms = total_ms,
-            .sim_ms = sim_ms,
-            .gpu_ms = gpu_ms,
-            .present_ms = present_ms,
-            .audio_fill_ms = as.ring_fill_ms,
-            .spu_pull_us = as.spu_pull_us,
-            .vblanks = vblanks,
-            .gpu_batches = vs.gpu_batches,
-            .gpu_tris = vs.gpu_triangles,
-            .gpu_hazards = vs.gpu_hazard_flushes,
-        };
+        return CaptureFrameSample(app, m_loop.EndTick(m_video, m_plan, true, true), vblanks);
     }
 
     void AfterTick(Session& app, const VBlankStep& step, unsigned vblanks,
@@ -1597,8 +1407,8 @@ public:
 private:
     psx::CSDL3Video& m_video;
     std::chrono::steady_clock::time_point m_started;
-    std::chrono::steady_clock::time_point m_prev_frame_tp = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::time_point m_sim_start = m_prev_frame_tp;
+    psx::PacedLoop m_loop;
+    psx::PacedPlan m_plan{};
     Pads m_pads{};
     unsigned m_turbo = 1U;
     bool m_first_frame = true;

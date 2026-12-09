@@ -1,14 +1,20 @@
 #pragma once
 
+#include "core/clock.h"
+
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string_view>
 
 struct SDL_Window;
 union SDL_Event;
 
 namespace psx
 {
+
+class CSDL3Video;
 
 enum class HostEventPriority : std::uint8_t
 {
@@ -44,16 +50,61 @@ void SetHostWindowSizeInPixels(int width, int height);
 void SetWindowTitle(const char* title);
 void SetHeadlessMode(bool headless);
 void SetFullscreen(bool fullscreen);
+void ToggleFullscreen();
 [[nodiscard]] bool IsFullscreen();
 [[nodiscard]] bool IsWindowFocused();
 [[nodiscard]] bool QuitRequested();
 void RequestQuit();
 void ShutdownPlatform();
 
+[[nodiscard]] std::filesystem::path ExecutableDir();
+[[nodiscard]] std::filesystem::path ResolveConfigDir(std::string_view config_name,
+                                                     std::string_view extra_marker = {});
+
 [[nodiscard]] bool SaveRgb24Png(const std::filesystem::path& path,
                                 std::span<const std::uint8_t> rgb, int stride_w, int x, int y,
                                 int w, int h);
 [[nodiscard]] bool SaveRgba32Png(const std::filesystem::path& path,
                                  std::span<const std::uint8_t> rgba, int w, int h);
+[[nodiscard]] bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite = false);
+[[nodiscard]] bool SaveVramPpm(const std::filesystem::path& path, int* width_out = nullptr,
+                               int* height_out = nullptr);
+
+struct PacedTickTiming
+{
+    float total_ms = 0.0F;
+    float sim_ms = 0.0F;
+    float present_wall_ms = 0.0F;
+    float pace_ms = 0.0F;
+    unsigned vblanks = 0U;
+};
+
+struct PacedPlan
+{
+    unsigned vblanks = 0U;
+    bool slept = false;
+    core::StepPlan clock_plan{};
+    std::chrono::steady_clock::time_point sim_start{};
+};
+
+class PacedLoop
+{
+public:
+    static constexpr unsigned kMaxBatchVBlanks = 16U;
+
+    explicit PacedLoop(bool is_pal = false) noexcept;
+
+    void SetPaused(bool paused) noexcept { m_clock.SetPaused(paused); }
+
+    void ResetClock() noexcept;
+    [[nodiscard]] PacedPlan BeginTick(unsigned speed = 1U, bool uncapped = false);
+    PacedTickTiming EndTick(CSDL3Video& video, const PacedPlan& plan, bool uncapped, bool flush);
+
+private:
+    core::FrameClock m_clock;
+    bool m_first_frame = true;
+    std::chrono::steady_clock::time_point m_prev_clock_tp{};
+    std::chrono::steady_clock::time_point m_prev_frame_tp{};
+};
 
 } // namespace psx

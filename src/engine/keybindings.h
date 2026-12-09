@@ -1,5 +1,8 @@
 #pragma once
 
+#include "psx/pad_bits.h"
+
+#include "core/clock.h"
 #include "core/strings.h"
 
 #include <array>
@@ -76,38 +79,9 @@ enum class InputAction : std::size_t
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
 
-enum class PadToken : std::uint8_t
-{
-    None = 0,
-    South,
-    East,
-    West,
-    North,
-    DpadUp,
-    DpadDown,
-    DpadLeft,
-    DpadRight,
-    LeftShoulder,
-    RightShoulder,
-    LeftTrigger,
-    RightTrigger,
-    LeftStick,
-    RightStick,
-    Start,
-    Back,
-    Guide,
-    LeftStickUp,
-    LeftStickDown,
-    LeftStickLeft,
-    LeftStickRight,
-    RightStickUp,
-    RightStickDown,
-    RightStickLeft,
-    RightStickRight,
-    Count,
-};
-
-constexpr std::size_t kPadTokenCount = static_cast<std::size_t>(PadToken::Count);
+using psx::kPadTokenCount;
+using psx::PadDeviceState;
+using psx::PadToken;
 
 inline constexpr float kDefaultLeftDeadzone = 0.25F;
 inline constexpr float kDefaultLeftDiagonal = 0.35F;
@@ -161,17 +135,6 @@ struct Keybindings
     std::array<std::vector<std::string>, kInputActionCount> keys;
     std::array<std::vector<std::string>, kInputActionCount> pad;
     StickConfig sticks;
-};
-
-struct PadDeviceState
-{
-    std::array<bool, kPadTokenCount> buttons{};
-    float left_x = 0.0F;
-    float left_y = 0.0F;
-    float right_x = 0.0F;
-    float right_y = 0.0F;
-    float left_trigger = 0.0F;
-    float right_trigger = 0.0F;
 };
 
 enum class InputLayer : std::uint8_t
@@ -267,11 +230,8 @@ private:
     std::uint32_t m_prev_shell = 0;
 };
 
-struct VBlankAnchor
-{
-    std::string event;
-    std::int64_t offset = 0;
-};
+using core::ParseVBlankAnchor;
+using core::VBlankAnchor;
 
 struct RoutePress
 {
@@ -355,8 +315,6 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
 bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& bindings);
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
-
-[[nodiscard]] bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out);
 
 [[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
                                               EventVBlankFn event_vblank,

@@ -95,4 +95,14 @@ std::string NormalizeDiscPath(std::string_view path);
 std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena) noexcept;
 [[nodiscard]] std::optional<std::string> SerialInSystemCnf(std::string_view text);
 
+struct DiscVerifyResult
+{
+    bool ok = false;
+    std::optional<std::string> found_serial;
+    std::string reason;
+};
+
+[[nodiscard]] DiscVerifyResult VerifyDisc(IDiscSource& disc, std::string_view expected_serial,
+                                          std::string_view boot_exe);
+
 }

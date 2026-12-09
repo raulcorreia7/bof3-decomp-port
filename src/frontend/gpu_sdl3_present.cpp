@@ -196,8 +196,8 @@ void RunFxaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
         return;
     }
     const SDL_Rect fxaa_dst{0, 0, src.rect.w, src.rect.h};
-    const PresentUbo fxaa_ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, fxaa_dst, 0.0F);
-    DrawFullscreenPass(cmd, fxaa_pipe, fxaa_tex, false, fxaa_dst, src.tex, fxaa_ubo);
+    DrawFullscreenPass(cmd, fxaa_pipe, fxaa_tex, false, fxaa_dst, src.tex,
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, fxaa_dst, 0.0F));
     src = {fxaa_tex, fxaa_dst, static_cast<unsigned>(fxaa_dst.w),
            static_cast<unsigned>(fxaa_dst.h)};
 }
@@ -216,14 +216,13 @@ bool TryRunCrtPass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUText
         return false;
     }
     const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
-    const PresentUbo scale_ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, scaled_rect,
-                                                static_cast<float>(output_filter));
-    DrawFullscreenPass(cmd, scale_pipe, crt_in_tex, false, scaled_rect, src.tex, scale_ubo);
-
-    const PresentUbo crt_ubo = MakePresentUbo(
-        scaled_rect, static_cast<unsigned>(dst_rect.w), static_cast<unsigned>(dst_rect.h), dst_rect,
-        static_cast<float>(std::max(1, EffectiveDisplayWidth())));
-    DrawFullscreenPass(cmd, crt_pipe, target_tex, true, dst_rect, crt_in_tex, crt_ubo);
+    DrawFullscreenPass(cmd, scale_pipe, crt_in_tex, false, scaled_rect, src.tex,
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, scaled_rect,
+                                      static_cast<float>(output_filter)));
+    DrawFullscreenPass(cmd, crt_pipe, target_tex, true, dst_rect, crt_in_tex,
+                       MakePresentUbo(scaled_rect, static_cast<unsigned>(dst_rect.w),
+                                      static_cast<unsigned>(dst_rect.h), dst_rect,
+                                      static_cast<float>(std::max(1, EffectiveDisplayWidth()))));
     return true;
 }
 
@@ -444,16 +443,9 @@ SDL_GPUTexture* EnsureCompositeTexture(unsigned w, unsigned h, SDL_GPUTextureFor
         return ActiveGpu().composite_tex.Get();
     }
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = format;
-    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = w;
-    info.height = h;
-    info.layer_count_or_depth = 1;
-    info.num_levels = 1;
-    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    ActiveGpu().composite_tex.Reset(dev, SDL_CreateGPUTexture(dev, &info));
+    ActiveGpu().composite_tex.Reset(
+        dev, CreateTexture2D(dev, w, h, format,
+                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
     ActiveGpu().composite_tex_w = ActiveGpu().composite_tex ? w : 0U;
     ActiveGpu().composite_tex_h = ActiveGpu().composite_tex ? h : 0U;
     ActiveGpu().composite_tex_format =
@@ -661,24 +653,15 @@ unsigned char* AllocCapturedFrame(int& width, int& height)
     return PsxBackend_VideoAllocCapturedFrame(&width, &height);
 }
 
-unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
+namespace
 {
-    if (!ActiveGpu().device || ActiveGpu().overlay_hooks == nullptr)
-    {
-        return AllocCapturedFrame(width, height);
-    }
-    int cap_w = 0;
-    int cap_h = 0;
-    SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
-    if (!ResolveCompositeTargetParams(cap_w, cap_h, fmt))
-    {
-        return AllocCapturedFrame(width, height);
-    }
+unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureFormat fmt, bool bgra)
+{
     SDL_GPUTexture* target =
-        EnsureCompositeTexture(static_cast<unsigned>(cap_w), static_cast<unsigned>(cap_h), fmt);
+        EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), fmt);
     if (target == nullptr)
     {
-        return AllocCapturedFrame(width, height);
+        return nullptr;
     }
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(true);
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
@@ -686,12 +669,30 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     {
         return nullptr;
     }
-    PresentToSwapchain(cmd, target, fmt, static_cast<Uint32>(cap_w), static_cast<Uint32>(cap_h),
+    PresentToSwapchain(cmd, target, fmt, static_cast<Uint32>(width), static_cast<Uint32>(height),
                        rgb24);
     SubmitCmdAndWait();
-    width = cap_w;
-    height = cap_h;
-    return AllocRgb888Region(target, 0, 0, cap_w, cap_h, IsBgraFormat(fmt));
+    return AllocRgb888Region(target, 0, 0, width, height, bgra);
+}
+} // namespace
+
+unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
+{
+    int cap_w = 0;
+    int cap_h = 0;
+    SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    if (!ActiveGpu().device || ActiveGpu().overlay_hooks == nullptr ||
+        !ResolveCompositeTargetParams(cap_w, cap_h, fmt))
+    {
+        return AllocCapturedFrame(width, height);
+    }
+    if (unsigned char* out = CapturePresentedTarget(cap_w, cap_h, fmt, IsBgraFormat(fmt)))
+    {
+        width = cap_w;
+        height = cap_h;
+        return out;
+    }
+    return AllocCapturedFrame(width, height);
 }
 
 unsigned char* AllocCapturedPresentFrame(int width, int height)
@@ -700,23 +701,7 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
     {
         return nullptr;
     }
-    constexpr SDL_GPUTextureFormat kFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    SDL_GPUTexture* target =
-        EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), kFmt);
-    if (target == nullptr)
-    {
-        return nullptr;
-    }
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets(true);
-    SDL_GPUCommandBuffer* cmd = AcquireCmd();
-    if (cmd == nullptr)
-    {
-        return nullptr;
-    }
-    PresentToSwapchain(cmd, target, kFmt, static_cast<Uint32>(width), static_cast<Uint32>(height),
-                       rgb24);
-    SubmitCmdAndWait();
-    return AllocRgb888Region(target, 0, 0, width, height, false);
+    return CapturePresentedTarget(width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
 }
 
 }

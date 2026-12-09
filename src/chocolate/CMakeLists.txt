@@ -21,7 +21,7 @@ if(NOT BOF3_BUILD_GAME)
     return()
 endif()
 
-add_executable(bof3-chocolate main.cpp input.cpp)
+add_executable(bof3-chocolate main.cpp)
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
     OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)

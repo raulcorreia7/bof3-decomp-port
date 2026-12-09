@@ -806,51 +806,52 @@ extern "C"
         return GetTPage(tp, abr, x, y);
     }
 
-    std::uint16_t LoadClut(std::uint32_t* clut, int x, int y)
+    static std::uint16_t LoadClutImpl(std::uint32_t* clut, int x, int y, std::int16_t w)
     {
-        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kClut256Width, 1};
+        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), w, 1};
         LoadImage(&rect, clut);
         return GetClut(x, y);
+    }
+
+    static void SetDraw2(void* p, std::uint32_t w0, std::uint32_t w1)
+    {
+        GpuSetLen(p, 2);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = w0;
+        code[1] = w1;
+    }
+
+    std::uint16_t LoadClut(std::uint32_t* clut, int x, int y)
+    {
+        return LoadClutImpl(clut, x, y, kClut256Width);
     }
 
     std::uint16_t LoadClut2(std::uint32_t* clut, int x, int y)
     {
-        RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kClut16Width, 1};
-        LoadImage(&rect, clut);
-        return GetClut(x, y);
+        return LoadClutImpl(clut, x, y, kClut16Width);
     }
 
     void SetDrawMode(DR_MODE* p, int dfe, int dtd, int tpage, RECT* tw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = DrawModeWord(dfe, dtd, tpage);
-        code[1] = TexWindowWord(tw);
+        SetDraw2(p, DrawModeWord(dfe, dtd, tpage), TexWindowWord(tw));
     }
 
     void SetTexWindow(DR_TWIN* p, RECT* tw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = TexWindowWord(tw);
-        code[1] = 0;
+        SetDraw2(p, TexWindowWord(tw), 0);
     }
 
     void SetDrawArea(DR_AREA* p, RECT* r)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
-        code[1] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
-                                kAreaCoordMask, kAreaYShift);
+        SetDraw2(p, CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift),
+                 CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
+                               kAreaCoordMask, kAreaYShift));
     }
 
     void SetDrawOffset(DR_OFFSET* p, std::uint16_t* ofs)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
-        code[1] = 0;
+        SetDraw2(p, CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift),
+                 0);
     }
 
     void SetDrawMove(DR_MOVE* p, RECT* rect, int x, int y)
@@ -887,10 +888,7 @@ extern "C"
 
     void SetDrawStp(DR_STP* p, int pbw)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
-        code[0] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
-        code[1] = 0;
+        SetDraw2(p, kGp0MaskBit | (pbw != 0 ? 1U : 0U), 0);
     }
 }
 // NOLINTEND(readability-identifier-naming)

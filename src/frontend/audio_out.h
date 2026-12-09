@@ -62,10 +62,9 @@ public:
 private:
     bool OpenStream();
     void PullIntoStream(SDL_AudioStream* stream, int additional_amount);
-    void PullFloatIntoStream(SDL_AudioStream* stream, int additional_amount, bool paused,
-                             float target_gain, bool low_pass);
-    void PullS16IntoStream(SDL_AudioStream* stream, int additional_amount, bool paused,
-                           float target_gain, bool low_pass);
+    template <typename Sample, typename PullFn, typename LowPassFn>
+    void PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
+                             PullFn pull, LowPassFn low_pass_fn, bool low_pass);
     bool HandleAppEvent(std::uint32_t event_type);
     static void OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                                int total_amount);

@@ -87,7 +87,7 @@ struct FixedWriter
         data[len] = '\0';
     }
 
-    void PutInt(std::int64_t value) noexcept
+    template <typename T> void PutNum(T value) noexcept
     {
         std::array<char, kDecBufSize> buf{};
         const auto [end, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
@@ -97,15 +97,9 @@ struct FixedWriter
         }
     }
 
-    void PutUint(std::uint64_t value) noexcept
-    {
-        std::array<char, kDecBufSize> buf{};
-        const auto [end, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
-        if (ec == std::errc{})
-        {
-            Put(std::string_view(buf.data(), static_cast<std::size_t>(end - buf.data())));
-        }
-    }
+    void PutInt(std::int64_t value) noexcept { PutNum(value); }
+
+    void PutUint(std::uint64_t value) noexcept { PutNum(value); }
 
     void PutPress(const RoutePress& press) noexcept
     {
@@ -740,28 +734,40 @@ void CCrashReporter::WatchdogLoop()
     }
 }
 
-void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
+namespace
+{
+template <typename Fn> void WithRawFile(const char* dir, const char* name, Fn&& write) noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
-    JoinPathRaw(path, dir, "input.txt");
+    JoinPathRaw(path, dir, name);
     const int fd = core::OpenWriteFileRaw(path.data());
-    if (fd < 0)
+    if (fd >= 0)
     {
-        return;
+        write(fd);
+        core::CloseFileRaw(fd);
     }
-    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
-    const std::size_t count = std::min(total, kSpanRingCapacity);
-    const std::size_t start = total - count;
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        WritePressLineRaw(fd, m_spans[(start + i) % kSpanRingCapacity]);
-    }
-    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
-    if (open_slot == 0 || open_slot == 1)
-    {
-        WritePressLineRaw(fd, m_open_span_bufs[static_cast<std::size_t>(open_slot)]);
-    }
-    core::CloseFileRaw(fd);
+}
+} // namespace
+
+void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
+{
+    WithRawFile(dir, "input.txt",
+                [this](int fd)
+                {
+                    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
+                    const std::size_t count = std::min(total, kSpanRingCapacity);
+                    const std::size_t start = total - count;
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        WritePressLineRaw(fd, m_spans[(start + i) % kSpanRingCapacity]);
+                    }
+                    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
+                    if (open_slot == 0 || open_slot == 1)
+                    {
+                        WritePressLineRaw(fd,
+                                          m_open_span_bufs[static_cast<std::size_t>(open_slot)]);
+                    }
+                });
 }
 
 void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
@@ -776,30 +782,23 @@ void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
     {
         return;
     }
-    std::array<char, kJoinPathBufSize> path{};
-    JoinPathRaw(path, dir, "snapshot.bin");
-    const int fd = core::OpenWriteFileRaw(path.data());
-    if (fd < 0)
-    {
-        return;
-    }
-    core::WriteBytesRaw(
-        fd, std::span<const char>(reinterpret_cast<const char*>(buf.data()), buf.size()));
-    core::CloseFileRaw(fd);
+    WithRawFile(
+        dir, "snapshot.bin",
+        [&buf](int fd)
+        {
+            core::WriteBytesRaw(
+                fd, std::span<const char>(reinterpret_cast<const char*>(buf.data()), buf.size()));
+        });
 }
 
 void CCrashReporter::WriteLogFileRaw(const char* dir) noexcept
 {
-    std::array<char, kJoinPathBufSize> path{};
-    JoinPathRaw(path, dir, "log.txt");
-    const int fd = core::OpenWriteFileRaw(path.data());
-    if (fd < 0)
-    {
-        return;
-    }
-    const std::size_t bytes = core::Log::CopyTailUnsafe(m_log_scratch);
-    core::WriteBytesRaw(fd, std::span<const char>(m_log_scratch.data(), bytes));
-    core::CloseFileRaw(fd);
+    WithRawFile(dir, "log.txt",
+                [this](int fd)
+                {
+                    const std::size_t bytes = core::Log::CopyTailUnsafe(m_log_scratch);
+                    core::WriteBytesRaw(fd, std::span<const char>(m_log_scratch.data(), bytes));
+                });
 }
 
 void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const char* reason,
@@ -857,22 +856,19 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
 void CCrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
                                            std::span<const std::uintptr_t> stack) const noexcept
 {
-    std::array<char, kJoinPathBufSize> path{};
-    JoinPathRaw(path, dir, "backtrace.txt");
-    const int fd = core::OpenWriteFileRaw(path.data());
-    if (fd < 0)
-    {
-        return;
-    }
-    std::array<char, kBacktraceHeaderBufSize> hdr{};
-    std::size_t hdr_len = 0U;
-    FormatBacktraceHeaderRaw(hdr.data(), hdr.size(), reason, hdr_len);
-    core::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
-    const auto& imgs = m_images_bufs[static_cast<std::size_t>(m_images_active.load())];
-    core::WriteTextRaw(fd, std::string_view(imgs.data()));
-    core::WriteTextRaw(fd, "\n\nStack:\n");
-    core::WriteStackTraceRaw(fd, stack);
-    core::CloseFileRaw(fd);
+    WithRawFile(dir, "backtrace.txt",
+                [this, reason, stack](int fd)
+                {
+                    std::array<char, kBacktraceHeaderBufSize> hdr{};
+                    std::size_t hdr_len = 0U;
+                    FormatBacktraceHeaderRaw(hdr.data(), hdr.size(), reason, hdr_len);
+                    core::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
+                    const auto& imgs =
+                        m_images_bufs[static_cast<std::size_t>(m_images_active.load())];
+                    core::WriteTextRaw(fd, std::string_view(imgs.data()));
+                    core::WriteTextRaw(fd, "\n\nStack:\n");
+                    core::WriteStackTraceRaw(fd, stack);
+                });
 }
 
 std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcept
@@ -894,22 +890,18 @@ std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcep
 
 void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept
 {
-    std::array<char, kJoinPathBufSize> path{};
-    JoinPathRaw(path, dir, "replay.txt");
-    const int fd = core::OpenWriteFileRaw(path.data());
-    if (fd < 0)
-    {
-        return;
-    }
-    core::WriteTextRaw(fd, cmd);
-    core::WriteTextRaw(fd, "\n");
-    if (m_backup_state[0] != '\0')
-    {
-        core::WriteTextRaw(fd, "backup_state: ");
-        core::WriteTextRaw(fd, std::string_view(m_backup_state.data()));
-        core::WriteTextRaw(fd, "\n");
-    }
-    core::CloseFileRaw(fd);
+    WithRawFile(dir, "replay.txt",
+                [this, cmd](int fd)
+                {
+                    core::WriteTextRaw(fd, cmd);
+                    core::WriteTextRaw(fd, "\n");
+                    if (m_backup_state[0] != '\0')
+                    {
+                        core::WriteTextRaw(fd, "backup_state: ");
+                        core::WriteTextRaw(fd, std::string_view(m_backup_state.data()));
+                        core::WriteTextRaw(fd, "\n");
+                    }
+                });
 }
 
 void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,

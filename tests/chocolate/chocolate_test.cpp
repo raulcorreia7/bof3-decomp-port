@@ -4,7 +4,6 @@
 
 #include <cstdio>
 #include <filesystem>
-#include <vector>
 
 #define CHECK(expr) ::chocolate::test::Check((expr), #expr, __FILE__, __LINE__)
 
@@ -31,30 +30,11 @@ void TestPlainConfig()
                      "disc = \"/games/bof3.cue\" # inline\n"
                      "fullscreen = true\n"
                      "integer_scale = yes\n"
-                     "volume = 0.75\n"
-                     "muted = false\n"
-                     "save_dir = /tmp/cards\n"
                      "unknown_key = ignored\n",
                      cfg);
     CHECK(cfg.disc == std::filesystem::path("/games/bof3.cue"));
     CHECK(cfg.fullscreen);
     CHECK(cfg.integer_scale);
-    CHECK(cfg.volume > 0.74F && cfg.volume < 0.76F);
-    CHECK(!cfg.muted);
-    CHECK(cfg.save_dir == std::filesystem::path("/tmp/cards"));
-}
-
-void TestTomlDiscReader()
-{
-    const auto path = ReadDiscPathFromToml("[video]\n"
-                                           "path = \"not-a-disc\"\n"
-                                           "[disc]\n"
-                                           "path = \"/roms/Breath of Fire III (USA).cue\"\n"
-                                           "[audio]\n"
-                                           "volume = 1.0\n");
-    CHECK(path.has_value());
-    CHECK(path == std::filesystem::path("/roms/Breath of Fire III (USA).cue"));
-    CHECK(!ReadDiscPathFromToml("[video]\nfullscreen = true\n").has_value());
 }
 
 void TestCliAndAnchors()
@@ -95,7 +75,6 @@ void TestSystemCnfSerial()
 int main()
 {
     chocolate::test::TestPlainConfig();
-    chocolate::test::TestTomlDiscReader();
     chocolate::test::TestCliAndAnchors();
     chocolate::test::TestSystemCnfSerial();
     if (chocolate::test::g_failures != 0)

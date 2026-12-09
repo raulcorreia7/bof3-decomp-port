@@ -116,6 +116,8 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
                 "${PROJECT_SOURCE_DIR}/tools/check_chocolate_symbols.py"
                 --binary "$<TARGET_FILE:bof3-chocolate>"
                 --nm "${_bof3_nm}"
+                --source-dir "${PROJECT_SOURCE_DIR}/src/chocolate"
+                --max-lines 580
         )
         set_tests_properties(chocolate_symbol_check PROPERTIES LABELS medium)
     endif()

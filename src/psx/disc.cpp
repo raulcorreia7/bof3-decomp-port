@@ -211,4 +211,28 @@ std::optional<std::string> SerialInSystemCnf(std::string_view text)
     return std::nullopt;
 }
 
+DiscVerifyResult VerifyDisc(IDiscSource& disc, std::string_view expected_serial,
+                            std::string_view boot_exe)
+{
+    const auto system = disc.ReadFile("SYSTEM.CNF");
+    if (!system)
+    {
+        return {.ok = false, .found_serial = std::nullopt, .reason = "SYSTEM.CNF is missing"};
+    }
+    const auto found =
+        SerialInSystemCnf({reinterpret_cast<const char*>(system->data()), system->size()});
+    if (found != expected_serial)
+    {
+        return {.ok = false,
+                .found_serial = found,
+                .reason = std::format("SYSTEM.CNF does not boot {}", expected_serial)};
+    }
+    if (!disc.Find(boot_exe))
+    {
+        return {
+            .ok = false, .found_serial = found, .reason = std::format("{} is missing", boot_exe)};
+    }
+    return {.ok = true, .found_serial = found, .reason = {}};
+}
+
 }

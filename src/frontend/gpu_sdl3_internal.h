@@ -528,6 +528,8 @@ std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect);
 void EnsurePresentTexture(unsigned w, unsigned h);
+SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 SDL_GPUTexture* PrepareRgb24();
 void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);

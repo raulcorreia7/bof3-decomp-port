@@ -2,19 +2,30 @@
 
 #include "psx/backend.h"
 #include "psx/video.h"
+#include "psx/vsync.h"
 
+#include "core/clock.h"
+#include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
 #include "frontend/video_sdl3.h"
 #include "platform/platform.h"
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
+#include <ratio>
 #include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
 
 namespace psx::gpu_detail
 {
@@ -35,31 +46,19 @@ constexpr int kDefaultWindowHeight = 960;
 constexpr std::size_t kTitleCapacity = 256U;
 constexpr float kRoundHalf = 0.5F;
 
-struct SDLWindowDeleter
+template <auto DestroyFn> struct SdlDeleter
 {
-    void operator()(SDL_Window* win) const noexcept
+    template <typename T> void operator()(T* ptr) const noexcept
     {
-        if (win != nullptr)
+        if (ptr != nullptr)
         {
-            SDL_DestroyWindow(win);
+            DestroyFn(ptr);
         }
     }
 };
 
-using UniqueWindow = core::UniqueHandle<SDL_Window, SDLWindowDeleter>;
-
-struct SDLSurfaceDeleter
-{
-    void operator()(SDL_Surface* surf) const noexcept
-    {
-        if (surf != nullptr)
-        {
-            SDL_DestroySurface(surf);
-        }
-    }
-};
-
-using UniqueSurface = core::UniqueHandle<SDL_Surface, SDLSurfaceDeleter>;
+using UniqueWindow = core::UniqueHandle<SDL_Window, SdlDeleter<SDL_DestroyWindow>>;
+using UniqueSurface = core::UniqueHandle<SDL_Surface, SdlDeleter<SDL_DestroySurface>>;
 
 constexpr int kRgbBpp = 3;
 constexpr int kRgbaBpp = 4;
@@ -338,6 +337,11 @@ void SetFullscreen(bool fullscreen)
     s_host.fullscreen_dirty = true;
 }
 
+void ToggleFullscreen()
+{
+    SetFullscreen(!IsFullscreen());
+}
+
 bool IsFullscreen()
 {
     return s_host.fullscreen_dirty ? s_host.pending_fullscreen : s_host.fullscreen;
@@ -378,6 +382,163 @@ bool SaveRgba32Png(const std::filesystem::path& path, std::span<const std::uint8
                    int h)
 {
     return SavePngSurface(path, SDL_PIXELFORMAT_RGBA32, rgba, w * kRgbaBpp, 0, 0, w, h, kRgbaBpp);
+}
+
+std::filesystem::path ExecutableDir()
+{
+    const char* base = SDL_GetBasePath();
+    return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
+}
+
+std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string_view extra_marker)
+{
+    std::error_code ec;
+    std::filesystem::path exe_dir = ExecutableDir();
+    if (!exe_dir.empty() &&
+        (std::filesystem::exists(exe_dir / "portable.txt", ec) ||
+         std::filesystem::exists(exe_dir / std::format("{}.toml", config_name), ec) ||
+         (!extra_marker.empty() && std::filesystem::exists(exe_dir / extra_marker, ec))))
+    {
+        return exe_dir;
+    }
+    const std::string pref_app = std::format("{}-port", config_name);
+    const core::UniqueHandle<char, SdlDeleter<SDL_free>> pref(
+        SDL_GetPrefPath("", pref_app.c_str()));
+    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+}
+
+bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite)
+{
+    int w = 0;
+    int h = 0;
+    const core::UniqueMalloc<unsigned char> rgb(composite ? AllocCapturedCompositeFrame(w, h)
+                                                          : AllocCapturedFrame(w, h));
+    if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
+    {
+        return false;
+    }
+    return SaveRgb24Png(path,
+                        {rgb.get(), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) *
+                                        static_cast<std::size_t>(kRgbBpp)},
+                        w, 0, 0, w, h);
+}
+
+bool SaveVramPpm(const std::filesystem::path& path, int* width_out, int* height_out)
+{
+    int w = 0;
+    int h = 0;
+    const core::UniqueMalloc<unsigned char> rgb(AllocVramDump(w, h));
+    if (width_out != nullptr)
+    {
+        *width_out = w;
+    }
+    if (height_out != nullptr)
+    {
+        *height_out = h;
+    }
+    if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
+    {
+        return false;
+    }
+    const core::UniqueFile out = core::OpenFile(path, "wb");
+    if (!out)
+    {
+        return false;
+    }
+    std::fprintf(out.get(), "P6\n%d %d\n255\n", w, h);
+    std::fwrite(rgb.get(), static_cast<std::size_t>(kRgbBpp),
+                static_cast<std::size_t>(w) * static_cast<std::size_t>(h), out.get());
+    return true;
+}
+
+PacedLoop::PacedLoop(bool is_pal) noexcept
+    : m_clock(is_pal ? core::VideoStandard::Pal : core::VideoStandard::Ntsc),
+      m_prev_clock_tp(std::chrono::steady_clock::now()), m_prev_frame_tp(m_prev_clock_tp)
+{
+}
+
+void PacedLoop::ResetClock() noexcept
+{
+    m_clock.Reset();
+    m_prev_clock_tp = m_prev_frame_tp = std::chrono::steady_clock::now();
+}
+
+PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
+{
+    constexpr Uint64 kBackgroundSleepNs = 4'000'000ULL;
+    PacedPlan out{};
+    if (IsHostInBackground())
+    {
+        SDL_DelayNS(kBackgroundSleepNs);
+        ResetClock();
+        out.slept = true;
+        return out;
+    }
+    if (ConsumeHostTimingReset())
+    {
+        ResetClock();
+    }
+    m_clock.SetVideoStandard(IsPalVideoMode() ? core::VideoStandard::Pal
+                                              : core::VideoStandard::Ntsc);
+    out.sim_start = std::chrono::steady_clock::now();
+    const std::int64_t dt_ns =
+        m_first_frame
+            ? m_clock.VBlankDurationNs()
+            : std::chrono::duration_cast<std::chrono::nanoseconds>(out.sim_start - m_prev_clock_tp)
+                  .count();
+    m_prev_clock_tp = out.sim_start;
+    m_first_frame = false;
+
+    const unsigned mult = std::max(1U, speed);
+    if (uncapped)
+    {
+        m_clock.Reset();
+        out.vblanks = mult;
+        return out;
+    }
+    m_clock.SetSpeedRatio(1, 1);
+    out.clock_plan = m_clock.Advance(dt_ns);
+    out.vblanks = std::min(out.clock_plan.vblanks * mult, kMaxBatchVBlanks);
+    if (out.vblanks == 0U && !GetVideoStats().driver_vsync &&
+        out.clock_plan.time_to_next_tick_ns > 0)
+    {
+        SDL_DelayPrecise(static_cast<Uint64>(std::clamp<std::int64_t>(
+            out.clock_plan.time_to_next_tick_ns, 0, m_clock.VBlankDurationNs())));
+        out.slept = true;
+    }
+    return out;
+}
+
+PacedTickTiming PacedLoop::EndTick(CSDL3Video& video, const PacedPlan& plan, bool uncapped,
+                                   bool flush)
+{
+    const auto present_start = std::chrono::steady_clock::now();
+    video.Present(flush);
+    const auto present_end = std::chrono::steady_clock::now();
+    if (!uncapped && !GetVideoStats().driver_vsync)
+    {
+        const auto spent_ns =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(present_end - plan.sim_start)
+                .count();
+        const std::int64_t sleep_ns = std::clamp<std::int64_t>(
+            plan.clock_plan.time_to_next_tick_ns - spent_ns, 0, m_clock.VBlankDurationNs());
+        if (sleep_ns > 0)
+        {
+            SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+        }
+    }
+    const auto after_tp = std::chrono::steady_clock::now();
+    const auto ms = [](auto a, auto b)
+    { return static_cast<float>(std::chrono::duration<double, std::milli>(b - a).count()); };
+    const PacedTickTiming timing{
+        .total_ms = ms(m_prev_frame_tp, after_tp),
+        .sim_ms = ms(plan.sim_start, present_start),
+        .present_wall_ms = ms(present_start, present_end),
+        .pace_ms = ms(present_end, after_tp),
+        .vblanks = plan.vblanks,
+    };
+    m_prev_frame_tp = after_tp;
+    return timing;
 }
 
 void SetWindowTitle(const char* title)

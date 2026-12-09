@@ -179,24 +179,23 @@ void ToggleNoEncountersCommand()
               ActiveTheme().accent);
 }
 
+void RunCheatCommand(void (CCheats::*fn)(), const char* msg)
+{
+    if (CCheats* cheats = Ov().cfg.cheats; cheats != nullptr)
+    {
+        (cheats->*fn)();
+        PushToast(msg, ActiveTheme().accent);
+    }
+}
+
 void RestorePartyCommand()
 {
-    OverlayState& ov = Ov();
-    if (ov.cfg.cheats != nullptr)
-    {
-        ov.cfg.cheats->RequestRestoreParty();
-        PushToast("Party HP / AP restored", ActiveTheme().accent);
-    }
+    RunCheatCommand(&CCheats::RequestRestoreParty, "Party HP / AP restored");
 }
 
 void GrantMaxZennyCommand()
 {
-    OverlayState& ov = Ov();
-    if (ov.cfg.cheats != nullptr)
-    {
-        ov.cfg.cheats->RequestMaxZenny();
-        PushToast("Granted Max Zenny", ActiveTheme().accent);
-    }
+    RunCheatCommand(&CCheats::RequestMaxZenny, "Granted Max Zenny");
 }
 
 struct CommandSpec

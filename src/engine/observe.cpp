@@ -3,6 +3,7 @@
 #include "psx/psyq_ext.h"
 
 #include "audio_out.h"
+#include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
@@ -20,7 +21,6 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -49,9 +49,7 @@ namespace
 constexpr std::size_t kLogTailLines = 20;
 constexpr int kVramWidth = 1024;
 constexpr int kBytesPerPixel = 3;
-constexpr std::int64_t kDisplayOffDebounce = 2;
 constexpr std::string_view kImageEvent = "image:";
-constexpr std::string_view kDisplayEvent = "display:";
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
@@ -156,20 +154,11 @@ SessionObserver* SessionObserver::Active() noexcept
 
 void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
-    int width = 0;
-    int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    const std::size_t byte_count =
-        rgb ? (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kBytesPerPixel)
-            : 0U;
-    if (rgb && psx::SaveRgb24Png(path, {rgb.get(), byte_count}, width, 0, 0, width, height))
+    if (psx::SaveCapturedFramePng(path, true))
     {
-        m_shots.push_back({.at = anchor.event.empty()
-                                     ? std::to_string(anchor.offset)
-                                     : std::format("{}+{}", anchor.event, anchor.offset),
-                           .vblank = vblank,
-                           .path = path.string()});
+        m_shots.push_back(
+            {.at = core::FormatAnchorPath("{}", anchor), .vblank = vblank, .path = path.string()});
     }
 }
 
@@ -245,11 +234,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
 void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 {
     m_vblank = vblank;
-    if (display_on && m_display_off_run >= kDisplayOffDebounce)
-    {
-        m_display_edges.push_back(vblank);
-    }
-    m_display_off_run = display_on ? 0 : m_display_off_run + 1;
+    m_display.Note(vblank, display_on);
 
     if (m_options == nullptr)
     {
@@ -295,10 +280,6 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 
 std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event) const
 {
-    if (event.empty())
-    {
-        return 0;
-    }
     if (event.starts_with(kImageEvent))
     {
         const std::string_view name = event.substr(kImageEvent.size());
@@ -306,15 +287,7 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
             std::ranges::find_if(m_loaded, [&](const LoadedImage& x) { return name == x.image; });
         return hit == m_loaded.end() ? std::nullopt : std::optional(hit->vblank);
     }
-    std::size_t nth = 0;
-    const std::string_view digits = event.substr(std::min(kDisplayEvent.size(), event.size()));
-    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), nth);
-    if (!event.starts_with(kDisplayEvent) || error != std::errc{} ||
-        end != digits.data() + digits.size() || nth == 0 || nth > m_display_edges.size())
-    {
-        return std::nullopt;
-    }
-    return m_display_edges[nth - 1];
+    return m_display.Resolve(event);
 }
 
 void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
@@ -362,7 +335,7 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
         {"images",
          MapToTomlArray(m_loaded, [](const LoadedImage& x)
                         { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
-        {"display_on", MapToTomlArray(m_display_edges, [](std::int64_t v) { return v; })},
+        {"display_on", MapToTomlArray(m_display.edges, [](std::int64_t v) { return v; })},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
                                {"low_read_sites", low_read_sites}}},
         {"low_reads", std::move(low_reads)},

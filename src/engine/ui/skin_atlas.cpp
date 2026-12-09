@@ -26,18 +26,21 @@ constexpr std::uint32_t kCacheMagic = 0x4B533342U; // "B3SK"
 constexpr std::uint32_t kCacheVersion = 2U;
 constexpr std::size_t kRgbaBytes = 4U;
 
-void AppendU32(std::vector<std::uint8_t>& buf, std::uint32_t v)
+template <typename T> void AppendLe(std::vector<std::uint8_t>& buf, T v)
 {
     const std::size_t off = buf.size();
-    buf.resize(off + sizeof(std::uint32_t));
-    core::WriteInt<std::uint32_t, false>(buf.data() + off, v);
+    buf.resize(off + sizeof(T));
+    core::WriteInt<T, false>(buf.data() + off, v);
+}
+
+void AppendU32(std::vector<std::uint8_t>& buf, std::uint32_t v)
+{
+    AppendLe(buf, v);
 }
 
 void AppendU64(std::vector<std::uint8_t>& buf, std::uint64_t v)
 {
-    const std::size_t off = buf.size();
-    buf.resize(off + sizeof(std::uint64_t));
-    core::WriteInt<std::uint64_t, false>(buf.data() + off, v);
+    AppendLe(buf, v);
 }
 
 void AppendF32(std::vector<std::uint8_t>& buf, float v)
@@ -76,27 +79,20 @@ struct Reader
     std::span<const std::uint8_t> data;
     std::size_t pos = 0U;
 
-    bool ReadU32(std::uint32_t& out) noexcept
+    template <typename T> bool ReadLe(T& out) noexcept
     {
-        if (pos + sizeof(std::uint32_t) > data.size())
+        if (pos + sizeof(T) > data.size())
         {
             return false;
         }
-        out = core::ReadLe32(data.data() + pos);
-        pos += sizeof(std::uint32_t);
+        out = core::ReadInt<T, false>(data.data() + pos);
+        pos += sizeof(T);
         return true;
     }
 
-    bool ReadU64(std::uint64_t& out) noexcept
-    {
-        if (pos + sizeof(std::uint64_t) > data.size())
-        {
-            return false;
-        }
-        out = core::ReadLe64(data.data() + pos);
-        pos += sizeof(std::uint64_t);
-        return true;
-    }
+    bool ReadU32(std::uint32_t& out) noexcept { return ReadLe(out); }
+
+    bool ReadU64(std::uint64_t& out) noexcept { return ReadLe(out); }
 
     bool ReadF32(float& out) noexcept
     {

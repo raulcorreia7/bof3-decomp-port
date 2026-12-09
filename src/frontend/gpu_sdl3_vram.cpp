@@ -25,42 +25,21 @@ namespace
 GpuTextureHandle CreateVramTexture(unsigned width, unsigned height, SDL_GPUTextureUsageFlags usage)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUTextureCreateInfo info{
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = usage,
-        .width = width,
-        .height = height,
-        .layer_count_or_depth = 1,
-        .num_levels = 1,
-        .sample_count = SDL_GPU_SAMPLECOUNT_1,
-        .props = 0,
-    };
-    return {dev, SDL_CreateGPUTexture(dev, &info)};
+    return {dev, CreateTexture2D(dev, width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage)};
 }
 
 GpuSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUSamplerCreateInfo sampler_info{
-        .min_filter = filter,
-        .mag_filter = filter,
-        .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
-        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-        .mip_lod_bias = 0.0F,
-        .max_anisotropy = 1.0F,
-        .compare_op = SDL_GPU_COMPAREOP_NEVER,
-        .min_lod = 0.0F,
-        .max_lod = 0.0F,
-        .enable_anisotropy = false,
-        .enable_compare = false,
-        .padding1 = 0,
-        .padding2 = 0,
-        .props = 0,
-    };
-    return {dev, SDL_CreateGPUSampler(dev, &sampler_info)};
+    SDL_GPUSamplerCreateInfo info{};
+    info.min_filter = filter;
+    info.mag_filter = filter;
+    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.max_anisotropy = 1.0F;
+    return {dev, SDL_CreateGPUSampler(dev, &info)};
 }
 
 bool CreateVramAndSampler()
@@ -100,9 +79,14 @@ unsigned ResolveTargetInternalRes()
     return ClampInternalRes(ActiveGpu().pending_internal_res);
 }
 
+bool HasRgb24Shadow() noexcept
+{
+    return ActiveGpu().rgb24_shadow_valid && ActiveGpu().rgb24_shadow.size() == kVramPixels;
+}
+
 void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
 {
-    if (!ActiveGpu().rgb24_shadow_valid || ActiveGpu().rgb24_shadow.size() != kVramPixels)
+    if (!HasRgb24Shadow())
     {
         return;
     }
@@ -116,7 +100,7 @@ void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
 
 void UpdateRgb24ShadowLoad(const RECT& rect, const SDL_Rect& area, const std::uint16_t* src)
 {
-    if (!ActiveGpu().rgb24_shadow_valid || ActiveGpu().rgb24_shadow.size() != kVramPixels)
+    if (!HasRgb24Shadow())
     {
         return;
     }
@@ -134,7 +118,7 @@ void UpdateRgb24ShadowLoad(const RECT& rect, const SDL_Rect& area, const std::ui
 
 void UpdateRgb24ShadowMove(const SDL_Rect& src_r, int dst_x, int dst_y)
 {
-    if (!ActiveGpu().rgb24_shadow_valid || ActiveGpu().rgb24_shadow.size() != kVramPixels)
+    if (!HasRgb24Shadow())
     {
         return;
     }
@@ -204,22 +188,22 @@ bool StageRgb24Pixels(Uint32& offset)
     return true;
 }
 
-void EnsureRgb24Texture(unsigned w, unsigned h)
+bool EnsureSamplerTexture(GpuTextureHandle& tex, unsigned& tw, unsigned& th, unsigned w, unsigned h)
 {
-    if (ActiveGpu().rgb24_tex && ActiveGpu().rgb24_tex_w == w && ActiveGpu().rgb24_tex_h == h)
+    if (w == 0U || h == 0U || (tex && tw == w && th == h))
     {
-        return;
+        return false;
     }
-    if (ActiveGpu().rgb24_tex)
+    if (tex)
     {
         SubmitCmdAndWait();
         SDL_WaitForGPUIdle(ActiveGpu().device.get());
-        ActiveGpu().rgb24_tex.Reset();
+        tex.Reset();
     }
-    ActiveGpu().rgb24_tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    ActiveGpu().rgb24_tex_w = ActiveGpu().rgb24_tex ? w : 0U;
-    ActiveGpu().rgb24_tex_h = ActiveGpu().rgb24_tex ? h : 0U;
-    ActiveGpu().rgb24_dirty = true;
+    tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    tw = tex ? w : 0U;
+    th = tex ? h : 0U;
+    return true;
 }
 
 void ConvertRgb5551QuadSwar(const std::uint16_t* src, std::uint8_t* dst) noexcept
@@ -404,28 +388,26 @@ bool CreateBuffersAndTextures()
         return false;
     }
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUBufferCreateInfo vb_info{SDL_GPU_BUFFERUSAGE_VERTEX,
-                                          static_cast<Uint32>(kMaxVertices * sizeof(GpuVertex)), 0};
-    const SDL_GPUBufferCreateInfo ib_info{
-        SDL_GPU_BUFFERUSAGE_INDEX, static_cast<Uint32>(kMaxIndices * sizeof(std::uint16_t)), 0};
-    const SDL_GPUBufferCreateInfo cb_info{
-        SDL_GPU_BUFFERUSAGE_VERTEX, static_cast<Uint32>(kQuadVertices * sizeof(ClearVertex)), 0};
-    ActiveGpu().vbuf.Reset(dev, SDL_CreateGPUBuffer(dev, &vb_info));
-    ActiveGpu().ibuf.Reset(dev, SDL_CreateGPUBuffer(dev, &ib_info));
-    ActiveGpu().clear_vbuf.Reset(dev, SDL_CreateGPUBuffer(dev, &cb_info));
-
-    const SDL_GPUTransferBufferCreateInfo vtx_tb{
-        SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-        static_cast<Uint32>((kMaxVertices * sizeof(GpuVertex)) +
-                            (kMaxIndices * sizeof(std::uint16_t))),
-        0};
-    const SDL_GPUTransferBufferCreateInfo up_tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVramBytes, 0};
-    const SDL_GPUTransferBufferCreateInfo dn_tb{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kVramBytes,
-                                                0};
-    ActiveGpu().vtx_transfer.Reset(dev, SDL_CreateGPUTransferBuffer(dev, &vtx_tb));
-    ActiveGpu().upload_transfer.Reset(dev, SDL_CreateGPUTransferBuffer(dev, &up_tb));
-    ActiveGpu().download_transfer.Reset(dev, SDL_CreateGPUTransferBuffer(dev, &dn_tb));
-
+    const auto make_buf = [dev](SDL_GPUBufferUsageFlags usage, std::size_t bytes) -> GpuBufferHandle
+    {
+        const SDL_GPUBufferCreateInfo info{usage, static_cast<Uint32>(bytes), 0};
+        return {dev, SDL_CreateGPUBuffer(dev, &info)};
+    };
+    const auto make_xfer = [dev](SDL_GPUTransferBufferUsage usage,
+                                 std::size_t bytes) -> GpuTransferBufferHandle
+    {
+        const SDL_GPUTransferBufferCreateInfo info{usage, static_cast<Uint32>(bytes), 0};
+        return {dev, SDL_CreateGPUTransferBuffer(dev, &info)};
+    };
+    ActiveGpu().vbuf = make_buf(SDL_GPU_BUFFERUSAGE_VERTEX, kMaxVertices * sizeof(GpuVertex));
+    ActiveGpu().ibuf = make_buf(SDL_GPU_BUFFERUSAGE_INDEX, kMaxIndices * sizeof(std::uint16_t));
+    ActiveGpu().clear_vbuf =
+        make_buf(SDL_GPU_BUFFERUSAGE_VERTEX, kQuadVertices * sizeof(ClearVertex));
+    ActiveGpu().vtx_transfer =
+        make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                  (kMaxVertices * sizeof(GpuVertex)) + (kMaxIndices * sizeof(std::uint16_t)));
+    ActiveGpu().upload_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVramBytes);
+    ActiveGpu().download_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kVramBytes);
     return ActiveGpu().vbuf && ActiveGpu().ibuf && ActiveGpu().clear_vbuf &&
            ActiveGpu().vtx_transfer && ActiveGpu().upload_transfer && ActiveGpu().download_transfer;
 }
@@ -764,28 +746,19 @@ std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset)
 
 void EnsurePresentTexture(unsigned w, unsigned h)
 {
-    if (w == 0U || h == 0U ||
-        (ActiveGpu().present_tex && ActiveGpu().present_tex_w == w &&
-         ActiveGpu().present_tex_h == h))
-    {
-        return;
-    }
-    if (ActiveGpu().present_tex)
-    {
-        SubmitCmdAndWait();
-        SDL_WaitForGPUIdle(ActiveGpu().device.get());
-        ActiveGpu().present_tex.Reset();
-    }
-    ActiveGpu().present_tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    ActiveGpu().present_tex_w = ActiveGpu().present_tex ? w : 0U;
-    ActiveGpu().present_tex_h = ActiveGpu().present_tex ? h : 0U;
+    (void)EnsureSamplerTexture(ActiveGpu().present_tex, ActiveGpu().present_tex_w,
+                               ActiveGpu().present_tex_h, w, h);
 }
 
 SDL_GPUTexture* PrepareRgb24()
 {
     const auto w = static_cast<unsigned>(std::max(1, ActiveGpu().disp_w));
     const auto h = static_cast<unsigned>(std::max(1, ActiveGpu().disp_h));
-    EnsureRgb24Texture(w, h);
+    if (EnsureSamplerTexture(ActiveGpu().rgb24_tex, ActiveGpu().rgb24_tex_w,
+                             ActiveGpu().rgb24_tex_h, w, h))
+    {
+        ActiveGpu().rgb24_dirty = true;
+    }
     if (ActiveGpu().rgb24_tex && !ActiveGpu().rgb24_dirty)
     {
         return ActiveGpu().rgb24_tex.Get();

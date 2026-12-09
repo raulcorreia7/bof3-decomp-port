@@ -757,33 +757,31 @@ void OnOverlayFrame()
     ov.active_backend->EndFrame();
 }
 
-void OnGpuPrepare(SDL_GPUCommandBuffer* cmd)
+auto* ReadyGpuBackend()
 {
     if (s_active_ov == nullptr)
     {
-        return;
+        return static_cast<decltype(overlay_detail::Ov().active_backend)>(nullptr);
     }
     const OverlayState& ov = overlay_detail::Ov();
-    if (!ov.gpu_ready || ov.active_backend == nullptr)
+    return ov.gpu_ready ? ov.active_backend : nullptr;
+}
+
+void OnGpuPrepare(SDL_GPUCommandBuffer* cmd)
+{
+    if (auto* backend = ReadyGpuBackend())
     {
-        return;
+        overlay_detail::UploadDirtyThumbnails(cmd);
+        backend->PrepareGpu(cmd);
     }
-    overlay_detail::UploadDirtyThumbnails(cmd);
-    ov.active_backend->PrepareGpu(cmd);
 }
 
 void OnGpuRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 {
-    if (s_active_ov == nullptr)
+    if (auto* backend = ReadyGpuBackend())
     {
-        return;
+        backend->RenderGpu(cmd, pass);
     }
-    const OverlayState& ov = overlay_detail::Ov();
-    if (!ov.gpu_ready || ov.active_backend == nullptr)
-    {
-        return;
-    }
-    ov.active_backend->RenderGpu(cmd, pass);
 }
 
 void OnGpuDestroy()

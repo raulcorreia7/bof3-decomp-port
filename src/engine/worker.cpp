@@ -144,17 +144,7 @@ void CDiskWorker::WatchFile(std::filesystem::path path)
 void CDiskWorker::SyncWatchedFile()
 {
     std::scoped_lock lock(m_mutex);
-    if (m_watch_path.empty())
-    {
-        return;
-    }
-    std::error_code ec;
-    const auto mtime = std::filesystem::last_write_time(m_watch_path, ec);
-    if (!ec)
-    {
-        m_watch_mtime = mtime;
-        m_watch_has_mtime = true;
-    }
+    PollWatchedFileLocked();
     m_watch_changed.store(false, std::memory_order_release);
 }
 
@@ -177,11 +167,7 @@ void CDiskWorker::PollWatchedFileLocked()
     }
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(m_watch_path, ec);
-    if (ec)
-    {
-        return;
-    }
-    if (!m_watch_has_mtime || mtime != m_watch_mtime)
+    if (!ec && (!m_watch_has_mtime || mtime != m_watch_mtime))
     {
         m_watch_mtime = mtime;
         m_watch_has_mtime = true;

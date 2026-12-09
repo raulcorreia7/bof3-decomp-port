@@ -22,6 +22,32 @@ namespace psx
 {
 namespace gpu_detail
 {
+
+SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
+                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
+                                  std::uint32_t uniform_buffers)
+{
+    if ((SDL_GetGPUShaderFormats(dev) & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
+    {
+        core::Log::Error("psyz", "SDL_GPU device does not support Vulkan SPIR-V shaders");
+        return nullptr;
+    }
+    SDL_GPUShaderCreateInfo info{};
+    info.stage = stage;
+    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.code = code;
+    info.code_size = len;
+    info.entrypoint = "main";
+    info.num_samplers = samplers;
+    info.num_uniform_buffers = uniform_buffers;
+    SDL_GPUShader* shader = SDL_CreateGPUShader(dev, &info);
+    if (shader == nullptr)
+    {
+        core::Log::Error("psyz", "SDL_CreateGPUShader: {}", SDL_GetError());
+    }
+    return shader;
+}
+
 namespace
 {
 GpuContext s_active_gpu;
@@ -38,57 +64,34 @@ struct SpvShaderDesc
 GpuShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(dev);
-    if ((formats & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
-    {
-        core::Log::Error("psyz", "SDL_GPU device does not support Vulkan SPIR-V shaders");
-        return {};
-    }
-    SDL_GPUShaderCreateInfo info{};
-    info.stage = desc.stage;
-    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-    info.code = desc.spv;
-    info.code_size = desc.spv_len;
-    info.entrypoint = "main";
-    info.num_samplers = desc.samplers;
-    info.num_uniform_buffers = desc.uniform_buffers;
-    SDL_GPUShader* shader = SDL_CreateGPUShader(dev, &info);
-    if (shader == nullptr)
-    {
-        core::Log::Error("psyz", "SDL_CreateGPUShader: {}", SDL_GetError());
-        return {};
-    }
-    return {dev, shader};
+    SDL_GPUShader* shader = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage,
+                                               desc.samplers, desc.uniform_buffers);
+    return shader != nullptr ? GpuShaderHandle{dev, shader} : GpuShaderHandle{};
 }
 
-GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+GpuPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
+                                         SDL_GPUTextureFormat format, SDL_GPUPrimitiveType prim,
+                                         Uint32 pitch,
+                                         std::span<const SDL_GPUVertexAttribute> attribs)
 {
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUVertexBufferDescription vb_desc{
-        .slot = 0,
-        .pitch = sizeof(GpuVertex),
-        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
-        .instance_step_rate = 0,
-    };
-    const std::array<SDL_GPUVertexAttribute, 6> attribs = {{
-        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GpuVertex, x))},
-        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GpuVertex, u))},
-        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GpuVertex, clut))},
-        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
-         static_cast<Uint32>(offsetof(GpuVertex, r))},
-        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GpuVertex, twin))},
-        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GpuVertex, u_min))},
-    }};
+    const SDL_GPUVertexBufferDescription vb_desc{.slot = 0,
+                                                 .pitch = pitch,
+                                                 .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
+                                                 .instance_step_rate = 0};
     SDL_GPUColorTargetDescription target{};
-    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    target.format = format;
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vs;
     info.fragment_shader = fs;
-    info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;
-    info.vertex_input_state.num_vertex_buffers = 1;
-    info.vertex_input_state.vertex_attributes = attribs.data();
-    info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attribs.size());
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    if (!attribs.empty())
+    {
+        info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;
+        info.vertex_input_state.num_vertex_buffers = 1;
+        info.vertex_input_state.vertex_attributes = attribs.data();
+        info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attribs.size());
+    }
+    info.primitive_type = prim;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -101,62 +104,37 @@ GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
     return {dev, pipe};
 }
 
+GpuPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+{
+    static constexpr std::array<SDL_GPUVertexAttribute, 6> kAttribs = {{
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GpuVertex, x))},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GpuVertex, u))},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GpuVertex, clut))},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+         static_cast<Uint32>(offsetof(GpuVertex, r))},
+        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GpuVertex, twin))},
+        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GpuVertex, u_min))},
+    }};
+    return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                  SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GpuVertex), kAttribs);
+}
+
 GpuPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
 {
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const SDL_GPUVertexBufferDescription vb_desc{
-        .slot = 0,
-        .pitch = sizeof(ClearVertex),
-        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
-        .instance_step_rate = 0,
-    };
-    const std::array<SDL_GPUVertexAttribute, 2> attribs = {{
+    static constexpr std::array<SDL_GPUVertexAttribute, 2> kAttribs = {{
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(ClearVertex, x))},
         {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
          static_cast<Uint32>(offsetof(ClearVertex, r))},
     }};
-    SDL_GPUColorTargetDescription target{};
-    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    SDL_GPUGraphicsPipelineCreateInfo info{};
-    info.vertex_shader = vs;
-    info.fragment_shader = fs;
-    info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;
-    info.vertex_input_state.num_vertex_buffers = 1;
-    info.vertex_input_state.vertex_attributes = attribs.data();
-    info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attribs.size());
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
-    info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
-    if (pipe == nullptr)
-    {
-        core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (clear): {}", SDL_GetError());
-        return {};
-    }
-    return {dev, pipe};
+    return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                  SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, sizeof(ClearVertex),
+                                  kAttribs);
 }
 
 GpuPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
                                         SDL_GPUTextureFormat format)
 {
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
-    SDL_GPUColorTargetDescription target{};
-    target.format = format;
-    SDL_GPUGraphicsPipelineCreateInfo info{};
-    info.vertex_shader = vs;
-    info.fragment_shader = fs;
-    info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
-    info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
-    if (pipe == nullptr)
-    {
-        core::Log::Error("psyz", "SDL_CreateGPUGraphicsPipeline (present): {}", SDL_GetError());
-        return {};
-    }
-    return {dev, pipe};
+    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {});
 }
 
 bool CreatePipelines()
@@ -305,14 +283,31 @@ SDL_GPUCommandBuffer* AcquireCmd()
     return ActiveGpu().cmd;
 }
 
+namespace
+{
+void ResetSubmittedCmd()
+{
+    ActiveGpu().cmd = nullptr;
+    ActiveGpu().upload_used = 0;
+    ActiveGpu().upload_needs_cycle = true;
+}
+
+void WaitFence(SDL_GPUDevice* dev, const GpuFenceHandle& fence)
+{
+    if (fence)
+    {
+        SDL_GPUFence* raw = fence.Get();
+        SDL_WaitForGPUFences(dev, true, &raw, 1);
+    }
+}
+} // namespace
+
 void SubmitCmd()
 {
     if (ActiveGpu().cmd != nullptr)
     {
         SDL_SubmitGPUCommandBuffer(ActiveGpu().cmd);
-        ActiveGpu().cmd = nullptr;
-        ActiveGpu().upload_used = 0;
-        ActiveGpu().upload_needs_cycle = true;
+        ResetSubmittedCmd();
     }
 }
 
@@ -324,14 +319,8 @@ void SubmitCmdAndWait()
     }
     SDL_GPUDevice* dev = ActiveGpu().device.get();
     const GpuFenceHandle fence(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
-    ActiveGpu().cmd = nullptr;
-    ActiveGpu().upload_used = 0;
-    ActiveGpu().upload_needs_cycle = true;
-    if (fence)
-    {
-        SDL_GPUFence* raw = fence.Get();
-        SDL_WaitForGPUFences(dev, true, &raw, 1);
-    }
+    ResetSubmittedCmd();
+    WaitFence(dev, fence);
 }
 
 void SubmitFrame()
@@ -347,67 +336,63 @@ void SubmitFrame()
     }
     SDL_GPUDevice* dev = ActiveGpu().device.get();
     GpuFenceHandle& fence = ActiveGpu().frame_fences[ActiveGpu().frame_fence_idx];
-    if (fence)
-    {
-        SDL_GPUFence* raw = fence.Get();
-        SDL_WaitForGPUFences(dev, true, &raw, 1);
-        fence.Reset();
-    }
+    WaitFence(dev, fence);
     fence.Reset(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
-    ActiveGpu().cmd = nullptr;
-    ActiveGpu().upload_used = 0;
-    ActiveGpu().upload_needs_cycle = true;
+    ResetSubmittedCmd();
     ActiveGpu().frame_fence_idx = (ActiveGpu().frame_fence_idx + 1) % kMaxFramesInFlight;
 }
 
 namespace
 {
-GpuPipelineHandle BuildFullscreenPipeline(const std::uint8_t* frag_spv, std::size_t frag_spv_len,
-                                          SDL_GPUTextureFormat format)
+SDL_GPUGraphicsPipeline* EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe,
+                                                        SDL_GPUTextureFormat& cached_fmt,
+                                                        const std::uint8_t* frag_spv,
+                                                        std::size_t frag_spv_len,
+                                                        SDL_GPUTextureFormat format)
 {
+    if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return nullptr;
+    }
+    if (pipe && cached_fmt == format)
+    {
+        return pipe.Get();
+    }
     const GpuShaderHandle vs = CreateSpvShader(
         {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GpuShaderHandle fs =
         CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
-    if (!vs || !fs)
-    {
-        return {};
-    }
-    return CreatePresentPipeline(vs.Get(), fs.Get(), format);
+    pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GpuPipelineHandle{};
+    cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
+    return pipe.Get();
 }
 } // namespace
 
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
-    if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
-    {
-        return nullptr;
-    }
-    if (ActiveGpu().present_pipe && ActiveGpu().present_pipe_format == format)
-    {
-        return ActiveGpu().present_pipe.Get();
-    }
-    ActiveGpu().present_pipe =
-        BuildFullscreenPipeline(psx::kPresentFragSpv, psx::kPresentFragSpvLen, format);
-    ActiveGpu().present_pipe_format =
-        ActiveGpu().present_pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
-    return ActiveGpu().present_pipe.Get();
+    return EnsureCachedFullscreenPipeline(ActiveGpu().present_pipe, ActiveGpu().present_pipe_format,
+                                          psx::kPresentFragSpv, psx::kPresentFragSpvLen, format);
 }
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format)
 {
-    if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
-    {
-        return nullptr;
-    }
-    if (slot.pipe && slot.pipe_format == format)
-    {
-        return slot.pipe.Get();
-    }
-    slot.pipe = BuildFullscreenPipeline(spv, spv_len, format);
-    slot.pipe_format = slot.pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
-    return slot.pipe.Get();
+    return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, spv, spv_len, format);
+}
+
+SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage)
+{
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = format;
+    info.usage = usage;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    return SDL_CreateGPUTexture(dev, &info);
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
@@ -421,16 +406,9 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
         return slot.target.Get();
     }
     SDL_GPUDevice* dev = ActiveGpu().device.get();
-    SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = w;
-    info.height = h;
-    info.layer_count_or_depth = 1;
-    info.num_levels = 1;
-    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    slot.target.Reset(dev, SDL_CreateGPUTexture(dev, &info));
+    slot.target.Reset(
+        dev, CreateTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
     slot.target_w = slot.target ? w : 0U;
     slot.target_h = slot.target ? h : 0U;
     return slot.target.Get();

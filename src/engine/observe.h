@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/clock.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "machine/images.h"
@@ -76,8 +77,7 @@ private:
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};
-    std::int64_t m_display_off_run = 0;
-    std::vector<std::int64_t> m_display_edges;
+    core::DisplayEdgeTracker m_display;
     std::vector<bool> m_shot_taken;
     struct FrametimeHistory;
     std::unique_ptr<FrametimeHistory> m_frametime;

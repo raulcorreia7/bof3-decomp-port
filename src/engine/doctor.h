@@ -1,10 +1,10 @@
 #pragma once
 
-#include "engine/game.h"
-#include "engine/options.h"
-
 namespace engine
 {
+
+struct Game;
+struct Options;
 
 [[nodiscard]] int RunDoctor(const Options& options, const Game& game);
 

@@ -1,6 +1,6 @@
 #include "engine/doctor.h"
 
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/memcard.h"
 
 #include "engine/game.h"

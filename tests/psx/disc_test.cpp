@@ -1,4 +1,4 @@
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 
 #include <array>
 #include <chrono>

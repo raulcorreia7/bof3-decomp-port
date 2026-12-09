@@ -48,6 +48,7 @@ struct Game
 
     std::span<const ProgramImage> overlays{};
     std::span<const StateRegion> resident_state{};
+    std::span<const StatePointerSpan> resident_pointers{};
     bool (*on_boot)(psx::IDiscSource& disc, OverlayRegistry& overlays) = nullptr;
     void (*main)() = nullptr;
     ISimSetup* sim_setup = nullptr;

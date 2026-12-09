@@ -26,6 +26,10 @@ extern "C"
         {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
     };
     extern const std::size_t bof3_resident_bss_region_count = 1;
+    extern const engine::StatePointerSpan bof3_resident_pointer_spans[1] = {
+        {0U, 0U, 0U, 0U},
+    };
+    extern const std::size_t bof3_resident_pointer_span_count = 0;
 
     void bof3_zero_resident_bss(void) {}
 

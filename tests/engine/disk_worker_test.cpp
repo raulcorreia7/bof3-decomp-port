@@ -1,5 +1,5 @@
 #include "core/fs.h"
-#include "engine/disk_worker.h"
+#include "engine/worker.h"
 
 #include <atomic>
 #include <chrono>
@@ -41,7 +41,7 @@ fs::path MakeTempDir()
 
 void TestAtomicWriteAndFlush(const fs::path& dir)
 {
-    DiskWorker worker;
+    CDiskWorker worker;
     worker.Start();
     CHECK(worker.IsRunning());
 
@@ -68,7 +68,7 @@ void TestWatchedFileChange(const fs::path& dir)
     const fs::path cfg = dir / "bof3.toml";
     CHECK(core::WriteFileAtomic(cfg, std::vector<std::uint8_t>{'a', '\n'}));
 
-    DiskWorker worker;
+    CDiskWorker worker;
     worker.Start();
     worker.WatchFile(cfg);
     CHECK(!worker.ConsumeWatchedFileChanged());

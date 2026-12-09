@@ -149,4 +149,16 @@ RawProcessCounters ReadProcessCountersPlatform() noexcept;
 
 bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept;
 
+struct MappedFileView
+{
+    const std::uint8_t* data = nullptr;
+    std::size_t size = 0U;
+    void* os_handle = nullptr;
+};
+
+[[nodiscard]] bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path,
+                                           MappedFileView& out, bool sequential = false) noexcept;
+
+void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
+
 }

@@ -72,11 +72,6 @@ AdvanceVBlankDeadline(std::uint64_t now, std::uint64_t deadline, std::uint64_t p
     return {target, target - now};
 }
 
-using OverlayGpuInitFn = void (*)(SDL_Window* window, SDL_GPUDevice* device);
-using OverlayGpuPrepareFn = void (*)(SDL_GPUCommandBuffer* cmd);
-using OverlayGpuRenderFn = void (*)(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
-using OverlayFrameFn = void (*)();
-using OverlayDestroyFn = void (*)();
 using Gp0PacketObserverFn = void (*)(std::span<const std::uint32_t> words);
 
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
@@ -108,11 +103,20 @@ void ResetGpuForSoftReset();
 unsigned char* AllocVramDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
-OverlayGpuInitFn SetOverlayGpuInitCallback(OverlayGpuInitFn callback);
-OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback);
-OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback);
-OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback);
-OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback);
+
+class IOverlayHooks
+{
+public:
+    virtual ~IOverlayHooks() = default;
+
+    virtual void OnInit(SDL_Window* window, SDL_GPUDevice* device) = 0;
+    virtual void OnPrepare(SDL_GPUCommandBuffer* cmd) = 0;
+    virtual void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) = 0;
+    virtual void OnFrame() = 0;
+    virtual void OnDestroy() = 0;
+};
+
+void SetOverlayHooks(IOverlayHooks* hooks);
 
 class IGPU
 {

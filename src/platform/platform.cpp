@@ -23,6 +23,7 @@
 #include <linux/prctl.h>
 #include <pthread.h>
 #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -37,6 +38,7 @@
 #include <fcntl.h>
 #include <mach/mach.h>
 #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -58,6 +60,7 @@
 #else
 #include <fcntl.h>
 #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -746,6 +749,97 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
 #else
     return localtime_r(&seconds, &out) != nullptr;
 #endif
+}
+
+namespace
+{
+#if CORE_PLATFORM_WINDOWS
+bool MapReadOnlyImpl(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool sequential) noexcept
+{
+    const DWORD flags =
+        FILE_ATTRIBUTE_NORMAL | (sequential ? FILE_FLAG_SEQUENTIAL_SCAN : FILE_FLAG_RANDOM_ACCESS);
+    HANDLE file = CreateFileW(file_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, flags, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    LARGE_INTEGER file_size{};
+    if (GetFileSizeEx(file, &file_size) == 0 || file_size.QuadPart <= 0)
+    {
+        CloseHandle(file);
+        return false;
+    }
+    HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    CloseHandle(file);
+    if (mapping == nullptr)
+    {
+        return false;
+    }
+    const void* base = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    if (base == nullptr)
+    {
+        CloseHandle(mapping);
+        return false;
+    }
+    out.data = static_cast<const std::uint8_t*>(base);
+    out.size = static_cast<std::size_t>(file_size.QuadPart);
+    out.os_handle = mapping;
+    return true;
+}
+#else
+bool MapReadOnlyImpl(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool sequential) noexcept
+{
+    const int fd = ::open(file_path.c_str(), O_RDONLY);
+    if (fd < 0)
+    {
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0)
+    {
+        ::close(fd);
+        return false;
+    }
+    const auto size = static_cast<std::size_t>(st.st_size);
+    void* base = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    ::close(fd);
+    if (base == MAP_FAILED)
+    {
+        return false;
+    }
+    (void)::madvise(base, size, sequential ? MADV_SEQUENTIAL : MADV_RANDOM);
+    out.data = static_cast<const std::uint8_t*>(base);
+    out.size = size;
+    return true;
+}
+#endif
+}
+
+bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileView& out,
+                             bool sequential) noexcept
+{
+    out = {};
+    return MapReadOnlyImpl(file_path, out, sequential);
+}
+
+void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
+{
+    if (view.data != nullptr)
+    {
+#if CORE_PLATFORM_WINDOWS
+        UnmapViewOfFile(view.data);
+        if (view.os_handle != nullptr)
+        {
+            CloseHandle(static_cast<HANDLE>(view.os_handle));
+        }
+#else
+        ::munmap(const_cast<std::uint8_t*>(view.data), view.size);
+#endif
+    }
+    view = {};
 }
 
 }

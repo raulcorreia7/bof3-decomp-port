@@ -1,5 +1,5 @@
 #include "psx/backend.h"
-#include "psx/host_platform.h"
+#include "psx/host.h"
 #include "psx/video.h"
 
 #include "core/log.h"
@@ -167,20 +167,18 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
 
 void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
 {
-    if (ActiveGpu().overlay_prepare_cb != nullptr)
+    if (ActiveGpu().overlay_hooks == nullptr)
     {
-        ActiveGpu().overlay_prepare_cb(cmd);
+        return;
     }
-    if (ActiveGpu().overlay_render_cb != nullptr)
-    {
-        SDL_GPUColorTargetInfo target{};
-        target.texture = swapchain;
-        target.load_op = SDL_GPU_LOADOP_LOAD;
-        target.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-        ActiveGpu().overlay_render_cb(cmd, pass);
-        SDL_EndGPURenderPass(pass);
-    }
+    ActiveGpu().overlay_hooks->OnPrepare(cmd);
+    SDL_GPUColorTargetInfo target{};
+    target.texture = swapchain;
+    target.load_op = SDL_GPU_LOADOP_LOAD;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+    ActiveGpu().overlay_hooks->OnRender(cmd, pass);
+    SDL_EndGPURenderPass(pass);
 }
 
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
@@ -211,9 +209,9 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending)
     }
     ApplyPendingInternalRes();
     ApplyPendingDisplaySettings();
-    if (ActiveGpu().overlay_frame_cb != nullptr)
+    if (ActiveGpu().overlay_hooks != nullptr)
     {
-        ActiveGpu().overlay_frame_cb();
+        ActiveGpu().overlay_hooks->OnFrame();
         ApplyPendingInternalRes();
         ApplyPendingDisplaySettings();
     }
@@ -472,7 +470,7 @@ unsigned char* AllocCapturedFrame(int& width, int& height)
 
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
 {
-    if (!ActiveGpu().device || ActiveGpu().overlay_render_cb == nullptr)
+    if (!ActiveGpu().device || ActiveGpu().overlay_hooks == nullptr)
     {
         return AllocCapturedFrame(width, height);
     }

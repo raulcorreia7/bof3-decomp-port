@@ -26,11 +26,6 @@
 #define PsxBackend_KernelPost Psyz_KernelPost
 #define PsxBackend_KernelRaise Psyz_KernelRaise
 #define PsxBackend_KernelVBlank Psyz_KernelVBlank
-#define PsxBackend_OverlayDestroyCB Psyz_OverlayDestroyCB
-#define PsxBackend_OverlayEvent_SDL3 Psyz_OverlayEvent_SDL3
-#define PsxBackend_OverlayFrameCB Psyz_OverlayFrameCB
-#define PsxBackend_OverlayInit_SDL3GPU Psyz_OverlayInit_SDL3GPU
-#define PsxBackend_OverlayRender_SDL3GPU Psyz_OverlayRender_SDL3GPU
 #define PsxBackend_PadsGet Psyz_PadsGet
 #define PsxBackend_PadsPoll Psyz_PadsPoll
 #define PsxBackend_PadsSet Psyz_PadsSet

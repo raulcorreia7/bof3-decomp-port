@@ -37,7 +37,7 @@ void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
 bool SpuLogger::Open(const std::filesystem::path& file)
 {
     Close();
-    m_log.reset(core::OpenFile(file, "w"));
+    m_log = core::OpenFile(file, "w");
     if (!m_log)
     {
         core::Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());

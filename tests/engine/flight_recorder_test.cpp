@@ -1,6 +1,6 @@
 #include "core/fs.h"
 #include "core/log.h"
-#include "engine/crash_reporter.h"
+#include "engine/crash.h"
 #include "engine/keybindings.h"
 #include "platform/platform.h"
 

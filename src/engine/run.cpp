@@ -1,8 +1,8 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
-#include "psx/host_platform.h"
+#include "psx/disc.h"
+#include "psx/host.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/pad_bits.h"
@@ -16,13 +16,13 @@
 #include "core/profile.h"
 #include "core/raii.h"
 #include "engine/cheats.h"
-#include "engine/crash_reporter.h"
+#include "engine/clock.h"
+#include "engine/crash.h"
 #include "engine/digest_log.h"
-#include "engine/disk_worker.h"
 #include "engine/doctor.h"
-#include "engine/frame_clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
+#include "engine/input_sdl.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -30,8 +30,8 @@
 #include "engine/overlay_registry.h"
 #include "engine/plugin.h"
 #include "engine/save_cli.h"
-#include "engine/save_states.h"
-#include "engine/sdl_input.h"
+#include "engine/saves.h"
+#include "engine/worker.h"
 #include "machine.h"
 #include "observe.h"
 #include "spu_log.h"
@@ -66,7 +66,7 @@ constexpr unsigned kUncappedAudioDecimation = 4U;
 constexpr int kUsageExitCode = 2;
 constexpr std::string_view kPsyzMarkers = "DIWE";
 
-core::Log::Level SdlLevelOf(SDL_LogPriority priority)
+core::Log::Level SDLLevelOf(SDL_LogPriority priority)
 {
     switch (priority)
     {
@@ -82,7 +82,7 @@ core::Log::Level SdlLevelOf(SDL_LogPriority priority)
     }
 }
 
-std::string_view SdlCategoryOf(int category)
+std::string_view SDLCategoryOf(int category)
 {
     switch (category)
     {
@@ -101,7 +101,7 @@ std::string_view SdlCategoryOf(int category)
     }
 }
 
-core::Log::Level SdlPsyzLevel(std::string_view& message, core::Log::Level fallback)
+core::Log::Level SDLPsyzLevel(std::string_view& message, core::Log::Level fallback)
 {
     constexpr std::size_t kTagSize = 3;
     if (message.size() <= kTagSize || message[0] != '[' || message[2] != ']' ||
@@ -121,21 +121,21 @@ core::Log::Level SdlPsyzLevel(std::string_view& message, core::Log::Level fallba
     return kLevels[marker];
 }
 
-void ForwardSdlLog([[maybe_unused]] void* user, int category, SDL_LogPriority priority,
+void ForwardSDLLog([[maybe_unused]] void* user, int category, SDL_LogPriority priority,
                    const char* message)
 {
     std::string_view text = message;
-    core::Log::Level level = SdlLevelOf(priority);
+    core::Log::Level level = SDLLevelOf(priority);
     if (category == SDL_LOG_CATEGORY_APPLICATION)
     {
-        level = SdlPsyzLevel(text, level);
+        level = SDLPsyzLevel(text, level);
     }
-    core::Log::Write(level, SdlCategoryOf(category), text);
+    core::Log::Write(level, SDLCategoryOf(category), text);
 }
 
-void InstallSdlLog()
+void InstallSDLLog()
 {
-    SDL_SetLogOutputFunction(ForwardSdlLog, nullptr);
+    SDL_SetLogOutputFunction(ForwardSDLLog, nullptr);
 }
 
 std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
@@ -157,9 +157,52 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
     return script;
 }
 
+class CAsyncCardStore final : public psx::ICardStore
+{
+public:
+    void Configure(std::filesystem::path save_dir, IFileWorker* worker)
+    {
+        m_disk.SetSaveDir(std::move(save_dir));
+        m_worker = worker;
+    }
+
+    void EnsureReady() override { m_disk.EnsureReady(); }
+
+    [[nodiscard]] psx::CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override
+    {
+        return m_disk.Read(port, out);
+    }
+
+    bool Write(int port, std::span<const std::uint8_t> data) override
+    {
+        if (!m_disk.Active())
+        {
+            return true;
+        }
+        if (m_worker != nullptr)
+        {
+            const std::filesystem::path target = m_disk.CardPath(port);
+            if (!m_worker->EnqueueAtomicWrite(target,
+                                              std::vector<std::uint8_t>(data.begin(), data.end())))
+            {
+                core::Log::Warn("memcard", "failed to enqueue async write for \"{}\"",
+                                target.string());
+                return false;
+            }
+            return true;
+        }
+        return m_disk.Write(port, data);
+    }
+
+private:
+    psx::CDiskCardStore m_disk;
+    IFileWorker* m_worker = nullptr;
+};
+
 struct Session
 {
     psx::Console console;
+    CAsyncCardStore async_card_store;
     const Game* game = nullptr;
     const Machine* machine = nullptr;
     Options options;
@@ -229,7 +272,7 @@ void Shutdown(int status, const char* why)
     {
         s_session->input.Close();
     }
-    psx::SetMemCardWriteSink(nullptr);
+    psx::SetMemCardStore(nullptr);
     SharedDiskWorker().Shutdown();
     if (s_session != nullptr)
     {
@@ -262,7 +305,7 @@ bool DumpVram(const VBlankAnchor& at)
         file.replace(slot, 2, label);
     }
     const char* path = file.c_str();
-    core::UniqueFile out(rgb ? core::OpenFile(file, "wb") : nullptr);
+    core::UniqueFile out = rgb ? core::OpenFile(file, "wb") : core::UniqueFile{};
     const bool ok = static_cast<bool>(out);
     if (out)
     {
@@ -646,12 +689,11 @@ void ApplyRuntimeCliHints(Session& app)
 void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& disc)
 {
     SharedDiskWorker().Start();
-    psx::SetMemCardWriteSink(
-        [](const std::filesystem::path& path, std::span<const std::uint8_t> data)
-        {
-            return SharedDiskWorker().EnqueueAtomicWrite(
-                path, std::vector<std::uint8_t>(data.begin(), data.end()));
-        });
+    if (!app.save_dir.empty())
+    {
+        app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        psx::SetMemCardStore(&app.async_card_store);
+    }
     app.input.Install(app.settings_file);
     psx::InitAudio();
     app.overlay.Install(OverlayConfig{
@@ -691,6 +733,10 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, machine, disc);
+    }
+    else if (!app.options.save_snapshot.empty() || !app.options.load_snapshot.empty())
+    {
+        psx::InitSpu();
     }
     if (!OpenTelemetryOutputs(app))
     {
@@ -1253,6 +1299,7 @@ public:
         }
         if (m_host.HandlePaused(m_app))
         {
+            m_turbo_confirm.Reset();
             return true;
         }
         bool should_sleep = false;
@@ -1270,7 +1317,7 @@ public:
         };
         if (vblanks > 0U)
         {
-            step_pads.port1 = ApplyTurboConfirmBit(
+            step_pads.port1 = m_turbo_confirm.Apply(
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
             m_app.plugins.BeforeFrameAll();
@@ -1292,6 +1339,7 @@ private:
     Session& m_app;
     Machine& m_machine;
     IHost& m_host;
+    TurboConfirm m_turbo_confirm{};
 };
 
 void RunGame(Session& app, Machine& machine, std::chrono::steady_clock::time_point started)
@@ -1462,7 +1510,7 @@ int Run(int argc, char** argv, const Game& game)
     {
         return kUsageExitCode;
     }
-    InstallSdlLog();
+    InstallSDLLog();
     app->observer.Start(app->options, game.overlays, &app->audio_out, &app->digest_log);
     return RunSession(*app, started);
 }

@@ -1,5 +1,8 @@
 #include "psx/snapshot.h"
 
+#include "core/codec.h"
+#include "core/rewind.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +15,12 @@
 
 namespace psx::test
 {
+using core::CLZ4DeltaCodec;
+using core::RewindBuffer;
+using core::RewindConfig;
+using core::XorRleDecode;
+using core::XorRleEncode;
+
 namespace
 {
 int g_failures = 0;

@@ -1,5 +1,8 @@
 #include "psx/arena.h"
 
+#include "psx/address_space.h"
+
+#include "core/endian.h"
 #include "platform/platform.h"
 
 #include <cstddef>
@@ -27,7 +30,51 @@ constexpr std::uint32_t kScratchAfterAreaLoadHostOffset =
     kScratchAfterAreaLoadPs1Offset + kScratchPtrDelta1;
 constexpr std::uint32_t kScratchAfterSelfHostOffset =
     kScratchAfterSelfPs1Offset + kScratchPtrDelta2;
-} // namespace
+constexpr std::size_t kScratchCellsBytes = 0x10U;
+constexpr std::size_t kScratchVectorsBytes = 0x30U;
+constexpr std::size_t kScratchTailBytes = 0x3B8U;
+constexpr std::size_t kScratchPs1AreaLoadOff = 0x10U;
+constexpr std::size_t kScratchPs1VecOff = 0x14U;
+constexpr std::size_t kScratchPs1SelfOff = 0x44U;
+constexpr std::size_t kScratchPs1TailOff = 0x48U;
+constexpr std::size_t kScratchHostAreaLoadOff = 0x10U;
+constexpr std::size_t kScratchHostVecOff = kScratchPs1VecOff + kScratchPtrDelta1;
+constexpr std::size_t kScratchHostSelfOff = kScratchPs1SelfOff + kScratchPtrDelta1;
+constexpr std::size_t kScratchHostTailOff = kScratchPs1TailOff + kScratchPtrDelta2;
+
+std::uint32_t PackScratchPointerSlot(const std::uint8_t* slot) noexcept
+{
+    std::uintptr_t val = 0U;
+    std::memcpy(&val, slot, sizeof(val));
+    if (val == 0U)
+    {
+        return 0U;
+    }
+    if (const std::uint32_t guest = PackableGuestAddress(reinterpret_cast<const void*>(val));
+        guest != 0U)
+    {
+        return guest;
+    }
+    return core::ReadLe32(slot);
+}
+
+void UnpackScratchPointerSlot(std::uint32_t token, std::uint8_t* slot) noexcept
+{
+    std::uintptr_t val = 0U;
+    if (token != 0U)
+    {
+        if (std::uint8_t* host = HostPointer(token); host != nullptr)
+        {
+            val = reinterpret_cast<std::uintptr_t>(host);
+        }
+        else
+        {
+            val = static_cast<std::uintptr_t>(token);
+        }
+    }
+    std::memcpy(slot, &val, sizeof(val));
+}
+}
 
 MemoryArenas& DefaultArenas()
 {
@@ -202,12 +249,56 @@ std::uint32_t MemoryArenas::GuestAddress(const void* host) const noexcept
     return 0U;
 }
 
+bool MemoryArenas::CanonicalizeScratchpad(std::span<std::uint8_t> out) const noexcept
+{
+    if (out.size() < kArenaScratchpadBytes)
+    {
+        return false;
+    }
+    if (m_external_scratchpad == nullptr)
+    {
+        std::memcpy(out.data(), ScratchpadData(), kArenaScratchpadBytes);
+        return true;
+    }
+    const std::uint8_t* const ext = m_external_scratchpad;
+    std::memcpy(out.data(), ext, kScratchCellsBytes);
+    core::WriteInt<std::uint32_t, false>(out.data() + kScratchPs1AreaLoadOff,
+                                         PackScratchPointerSlot(ext + kScratchHostAreaLoadOff));
+    std::memcpy(out.data() + kScratchPs1VecOff, ext + kScratchHostVecOff, kScratchVectorsBytes);
+    core::WriteInt<std::uint32_t, false>(out.data() + kScratchPs1SelfOff,
+                                         PackScratchPointerSlot(ext + kScratchHostSelfOff));
+    std::memcpy(out.data() + kScratchPs1TailOff, ext + kScratchHostTailOff, kScratchTailBytes);
+    return true;
+}
+
+bool MemoryArenas::RestoreCanonicalScratchpad(std::span<const std::uint8_t> in) noexcept
+{
+    if (in.size() != kArenaScratchpadBytes)
+    {
+        return false;
+    }
+    if (m_external_scratchpad == nullptr)
+    {
+        std::memcpy(ScratchpadData(), in.data(), kArenaScratchpadBytes);
+        return true;
+    }
+    std::uint8_t* const ext = m_external_scratchpad;
+    std::memcpy(ext, in.data(), kScratchCellsBytes);
+    UnpackScratchPointerSlot(core::ReadLe32(in.data() + kScratchPs1AreaLoadOff),
+                             ext + kScratchHostAreaLoadOff);
+    std::memcpy(ext + kScratchHostVecOff, in.data() + kScratchPs1VecOff, kScratchVectorsBytes);
+    UnpackScratchPointerSlot(core::ReadLe32(in.data() + kScratchPs1SelfOff),
+                             ext + kScratchHostSelfOff);
+    std::memcpy(ext + kScratchHostTailOff, in.data() + kScratchPs1TailOff, kScratchTailBytes);
+    return true;
+}
+
 bool MemoryArenas::CaptureSnapshot(std::vector<std::uint8_t>& out) const
 {
     out.resize(SnapshotSize());
     std::memcpy(out.data(), SlabData(), kArenaTotalBytes);
-    std::memcpy(out.data() + kArenaTotalBytes, ScratchpadData(), kArenaScratchpadBytes);
-    return true;
+    return CanonicalizeScratchpad(
+        std::span<std::uint8_t>(out.data() + kArenaTotalBytes, kArenaScratchpadBytes));
 }
 
 bool MemoryArenas::RestoreSnapshot(std::span<const std::uint8_t> in) noexcept
@@ -217,8 +308,7 @@ bool MemoryArenas::RestoreSnapshot(std::span<const std::uint8_t> in) noexcept
         return false;
     }
     std::memcpy(SlabData(), in.data(), kArenaTotalBytes);
-    std::memcpy(ScratchpadData(), in.data() + kArenaTotalBytes, kArenaScratchpadBytes);
-    return true;
+    return RestoreCanonicalScratchpad(in.subspan(kArenaTotalBytes, kArenaScratchpadBytes));
 }
 
 MemoryArenas* ActiveArenas()

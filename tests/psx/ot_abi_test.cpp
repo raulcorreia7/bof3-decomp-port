@@ -188,3 +188,8 @@ int RunOtAbiTest()
 }
 
 } // namespace psx::test
+
+int main()
+{
+    return psx::test::RunOtAbiTest();
+}

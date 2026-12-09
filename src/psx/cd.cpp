@@ -3,7 +3,8 @@
 #include "psx/address_space.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
+#include "psx/disc.h"
+#include "psx/event_sink.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
 
@@ -195,10 +196,16 @@ void SyncToPsyqGlobals(const CdDrive& drive) noexcept
     CD_com = drive.Command();
 }
 
-void RaiseCdKernelEvent(std::uint32_t desc, std::uint32_t spec)
+class CKernelCdEventSink final : public IEventSink
 {
-    PsxBackend_KernelRaise(desc, spec);
-}
+public:
+    void Raise(std::uint32_t desc, std::uint32_t spec) override
+    {
+        PsxBackend_KernelRaise(desc, spec);
+    }
+};
+
+CKernelCdEventSink s_cd_kernel_events;
 
 void FlushSpuCdRingShim()
 {
@@ -228,13 +235,13 @@ void CdDrive::Reset()
 {
     IDiscSource* saved_source = m_source;
     XaDecoder* saved_xa = m_xa;
-    const RaiseEventFn saved_raise = m_raise_event;
+    IEventSink* const saved_sink = m_event_sink;
     const FlushSpuFn saved_flush = m_flush_spu;
     const bool saved_fast = m_fast_load;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
-    m_raise_event = saved_raise;
+    m_event_sink = saved_sink;
     m_flush_spu = saved_flush;
     m_fast_load = saved_fast;
 }
@@ -503,9 +510,9 @@ int CdDrive::ControlWrite(std::uint8_t command, const std::uint8_t* param, std::
     {
         m_cbsync(static_cast<unsigned char>(m_last_interrupt), m_last_result.data());
     }
-    if (m_raise_event != nullptr)
+    if (m_event_sink != nullptr)
     {
-        m_raise_event(kHwCdRom, kEvSpTrap);
+        m_event_sink->Raise(kHwCdRom, kEvSpTrap);
     }
     return status;
 }
@@ -714,7 +721,7 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
 bool AttachDisc(IDiscSource& source)
 {
     CdDrive& drive = ActiveCd();
-    drive.SetEventSink(&RaiseCdKernelEvent);
+    drive.SetEventSink(&s_cd_kernel_events);
     drive.SetSpuFlushSink(&FlushSpuCdRingShim);
     drive.AttachDisc(source);
     return true;
@@ -814,7 +821,7 @@ extern "C"
     {
         (void)timeout;
         psx::CdDrive& drive = psx::ActiveCd();
-        drive.SetEventSink(&psx::RaiseCdKernelEvent);
+        drive.SetEventSink(&psx::s_cd_kernel_events);
         drive.SetSpuFlushSink(&psx::FlushSpuCdRingShim);
         psx::SyncFromPsyqGlobals(drive);
         const int status = drive.ControlWrite(command, param, result);

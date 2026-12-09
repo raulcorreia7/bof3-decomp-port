@@ -1,5 +1,5 @@
 #include "psx/backend.h"
-#include "psx/host_platform.h"
+#include "psx/host.h"
 #include "psx/shaders/psx_spv.h"
 #include "psx/video.h"
 
@@ -431,18 +431,18 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     ActiveGpu().vsync_dirty = false;
     UpdateTargetFramerate(kNtscFps);
     ActiveGpu().init_ok = true;
-    if (ActiveGpu().overlay_init_cb != nullptr && ActiveGpu().window != nullptr)
+    if (ActiveGpu().overlay_hooks != nullptr && ActiveGpu().window != nullptr)
     {
-        ActiveGpu().overlay_init_cb(ActiveGpu().window, ActiveGpu().device.get());
+        ActiveGpu().overlay_hooks->OnInit(ActiveGpu().window, ActiveGpu().device.get());
     }
     return true;
 }
 
 void ShutdownGpuDevice()
 {
-    if (ActiveGpu().overlay_destroy_cb != nullptr)
+    if (ActiveGpu().overlay_hooks != nullptr)
     {
-        ActiveGpu().overlay_destroy_cb();
+        ActiveGpu().overlay_hooks->OnDestroy();
     }
     if (ActiveGpu().device)
     {
@@ -566,31 +566,13 @@ constexpr int kVsyncLimitlessMode = 3;
 
 using namespace gpu_detail;
 
-OverlayGpuInitFn SetOverlayGpuInitCallback(OverlayGpuInitFn callback)
+void SetOverlayHooks(IOverlayHooks* hooks)
 {
-    return PsxBackend_OverlayInit_SDL3GPU(callback);
-}
-
-OverlayGpuPrepareFn SetOverlayGpuPrepareCallback(OverlayGpuPrepareFn callback)
-{
-    const OverlayGpuPrepareFn prev = ActiveGpu().overlay_prepare_cb;
-    ActiveGpu().overlay_prepare_cb = callback;
-    return prev;
-}
-
-OverlayGpuRenderFn SetOverlayGpuRenderCallback(OverlayGpuRenderFn callback)
-{
-    return PsxBackend_OverlayRender_SDL3GPU(callback);
-}
-
-OverlayFrameFn SetOverlayFrameCallback(OverlayFrameFn callback)
-{
-    return PsxBackend_OverlayFrameCB(callback);
-}
-
-OverlayDestroyFn SetOverlayDestroyCallback(OverlayDestroyFn callback)
-{
-    return PsxBackend_OverlayDestroyCB(callback);
+    ActiveGpu().overlay_hooks = hooks;
+    if (hooks != nullptr && ActiveGpu().device && ActiveGpu().window != nullptr)
+    {
+        hooks->OnInit(ActiveGpu().window, ActiveGpu().device.get());
+    }
 }
 
 void PresentVBlank()
@@ -972,38 +954,6 @@ extern "C"
         }
         *stats = ActiveGpu().stats;
         return 0;
-    }
-
-    PsyzOverlayInitCB_SDL3GPU PsxBackend_OverlayInit_SDL3GPU(PsyzOverlayInitCB_SDL3GPU cb)
-    {
-        PsyzOverlayInitCB_SDL3GPU prev = ActiveGpu().overlay_init_cb;
-        ActiveGpu().overlay_init_cb = cb;
-        if (cb != nullptr && ActiveGpu().device && ActiveGpu().window != nullptr)
-        {
-            cb(ActiveGpu().window, ActiveGpu().device.get());
-        }
-        return prev;
-    }
-
-    PsyzOverlayRenderCB_SDL3GPU PsxBackend_OverlayRender_SDL3GPU(PsyzOverlayRenderCB_SDL3GPU cb)
-    {
-        PsyzOverlayRenderCB_SDL3GPU prev = ActiveGpu().overlay_render_cb;
-        ActiveGpu().overlay_render_cb = cb;
-        return prev;
-    }
-
-    PsyzOverlayFrameCB PsxBackend_OverlayFrameCB(PsyzOverlayFrameCB cb)
-    {
-        PsyzOverlayFrameCB prev = ActiveGpu().overlay_frame_cb;
-        ActiveGpu().overlay_frame_cb = cb;
-        return prev;
-    }
-
-    PsyzOverlayDestroyCB PsxBackend_OverlayDestroyCB(PsyzOverlayDestroyCB cb)
-    {
-        PsyzOverlayDestroyCB prev = ActiveGpu().overlay_destroy_cb;
-        ActiveGpu().overlay_destroy_cb = cb;
-        return prev;
     }
 }
 // NOLINTEND(readability-identifier-naming)

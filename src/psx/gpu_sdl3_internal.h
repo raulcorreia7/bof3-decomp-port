@@ -1,6 +1,6 @@
 #pragma once
 
-#include "psx/backend_sdl3.h"
+#include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
 
@@ -389,11 +389,7 @@ struct GpuContext
     std::uint32_t last_hazard_flushes = 0;
     std::vector<std::uint8_t> vram_rgba_scratch;
 
-    PsyzOverlayInitCB_SDL3GPU overlay_init_cb = nullptr;
-    psx::OverlayGpuPrepareFn overlay_prepare_cb = nullptr;
-    PsyzOverlayRenderCB_SDL3GPU overlay_render_cb = nullptr;
-    PsyzOverlayFrameCB overlay_frame_cb = nullptr;
-    PsyzOverlayDestroyCB overlay_destroy_cb = nullptr;
+    psx::IOverlayHooks* overlay_hooks = nullptr;
 };
 
 namespace gpu_detail

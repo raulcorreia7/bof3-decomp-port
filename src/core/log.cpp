@@ -386,7 +386,7 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-    UniqueFile opened(OpenFile(file, "w"));
+    UniqueFile opened = OpenFile(file, "w");
     if (!opened)
     {
         Warn("log", "cannot write the log file \"{}\"; logging to the terminal only",

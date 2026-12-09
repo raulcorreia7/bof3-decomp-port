@@ -4,8 +4,9 @@
 
 #include "core/endian.h"
 #include "core/log.h"
+#include "core/rewind.h"
 #include "engine/cheats.h"
-#include "engine/frame_clock.h"
+#include "engine/clock.h"
 #include "engine/game.h"
 #include "engine/images.h"
 #include "engine/keybindings.h"
@@ -14,9 +15,9 @@
 #include "engine/overlay.h"
 #include "engine/overlay_registry.h"
 #include "engine/plugin.h"
-#include "engine/save_states.h"
+#include "engine/saves.h"
 #ifdef BOF3_WITH_SIM
-#include "sim/sim_setup.h"
+#include "sim/setup.h"
 #endif
 
 #include <array>
@@ -483,7 +484,6 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.mute_output = true;
     extended.mute_on_focus_loss = false;
     extended.pause_on_focus_loss = true;
-    CHECK(!Settings{}.mute_fast_forward);
     extended.fast_forward_speed = 4;
     extended.fast_forward_toggle = true;
     extended.mute_fast_forward = true;
@@ -570,8 +570,8 @@ void CheckSettingsFile()
 
 void CheckRewindScrub()
 {
-    psx::RewindBuffer rewind(
-        psx::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
+    core::RewindBuffer rewind(
+        core::RewindConfig{.max_memory_bytes = 65536U, .keyframe_interval = 4U});
     std::vector<std::uint8_t> state(64U, 0U);
     for (std::uint64_t i = 0; i < 6U; ++i)
     {
@@ -1041,11 +1041,30 @@ void CheckTurboConfirmAndDefaults()
 
     constexpr std::uint16_t kCross = 0x4000U;
     constexpr std::uint16_t kUp = 0x0010U;
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, false, 1, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 0, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 1, kCross) == kUp);
-    CHECK(ApplyTurboConfirmBit(kCross | kUp, true, 2, kCross) == (kCross | kUp));
-    CHECK(ApplyTurboConfirmBit(kUp, true, 1, kCross) == kUp);
+    TurboConfirm turbo{};
+    CHECK(turbo.Apply(kCross | kUp, false, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
+
+    // Short taps (including on odd frames) pass through unmodified without dropping or repeating.
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, 1, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 1U);
+    CHECK(turbo.Apply(kUp, true, 2, kCross) == kUp);
+    CHECK(turbo.held_frames == 0U);
+
+    // Holding past kTurboConfirmDelayFrames keeps Cross solid during the delay, then pulses.
+    for (std::uint32_t f = 0; f < kTurboConfirmDelayFrames; ++f)
+    {
+        CHECK(turbo.Apply(kCross | kUp, true, static_cast<std::int64_t>(10 + f), kCross) ==
+              (kCross | kUp));
+    }
+    const std::int64_t after_delay =
+        std::int64_t{10} + static_cast<std::int64_t>(kTurboConfirmDelayFrames);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 1, kCross) == (kCross | kUp));
+    CHECK(turbo.Apply(kCross | kUp, true, after_delay + 2, kCross) == kUp);
+    CHECK(turbo.Apply(kCross | kUp, false, after_delay + 3, kCross) == (kCross | kUp));
+    CHECK(turbo.held_frames == 0U);
 }
 
 void CheckCheatsPlugin()
@@ -1132,3 +1151,8 @@ int RunEngineTest()
 }
 
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunEngineTest();
+}

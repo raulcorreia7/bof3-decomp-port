@@ -1,6 +1,6 @@
 #include "game/game.h"
 
-#include "game/emi_loader.h"
+#include "game/emi.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 

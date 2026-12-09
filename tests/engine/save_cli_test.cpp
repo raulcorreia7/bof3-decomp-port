@@ -208,3 +208,8 @@ int RunSaveCliTest()
 }
 
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunSaveCliTest();
+}

@@ -138,3 +138,8 @@ int RunDigestLogTest()
 }
 
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunDigestLogTest();
+}

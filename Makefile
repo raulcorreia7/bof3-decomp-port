@@ -1,6 +1,5 @@
 # Port build, check and run targets driven by CMakePresets.json.
 PRESET ?= linux-x64
-RELEASE_PRESET ?= linux-x64-release
 BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
@@ -14,17 +13,19 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump build package run test format lint check slice soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice soak doctor clean
 
 help:
 	@echo "Build:"
 	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
 	@echo "  update       Fast-forward repo and sync submodules to their pinned commits."
 	@echo "  decomp-bump  Sync and advance third_party/bof3-decomp to latest upstream branch."
-	@echo "  build        Build PRESET and verify public headers (default PRESET=$(PRESET))."
-	@echo "  package      Build and package the Release ($(RELEASE_PRESET)) archive via CPack."
-	@echo "  presets      List all OS/arch CMake presets (default PRESET=linux-x64)."
-	@echo "  clean        Remove the build folder."
+	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
+	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
+	@echo "  build    Alias for debug."
+	@echo "  package  Package the standalone bof3 release archive via CPack."
+	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
+	@echo "  clean    Remove the build folder."
 	@echo ""
 	@echo "Run & Test:"
 	@echo "  run      Run the game: DISC=<.cue or extracted folder>."
@@ -34,7 +35,7 @@ help:
 	@echo ""
 	@echo "Quality:"
 	@echo "  format   Format C++, Python and Markdown; pass CHECK=1 to verify only."
-	@echo "  lint     Run clang-tidy, ruff, architecture rules and ast-grep."
+	@echo "  lint     Run clang-tidy, cppcheck, architecture rules and ast-grep."
 	@echo "  check    Run format, build, lint, tests, and slice when BOF3_DISC is set."
 	@echo ""
 	@echo "Tools:"
@@ -42,7 +43,6 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  PRESET=$(PRESET) (native 64-bit playable default)"
-	@echo "  RELEASE_PRESET=$(RELEASE_PRESET) (optimised CPack release preset)"
 	@echo "  BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR)"
 	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=..."
 
@@ -69,13 +69,22 @@ decomp-bump:
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
+debug:
+	cmake --preset $(PRESET) -DCMAKE_BUILD_TYPE=Debug -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
+	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
+	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+
+release:
+	cmake --preset $(PRESET) -DCMAKE_BUILD_TYPE=Release -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
+	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
+	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+
 build: $(BUILD_DIR)/build.ninja
 	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
 
-package:
-	$(MAKE) build PRESET=$(RELEASE_PRESET)
-	cpack --config build/$(RELEASE_PRESET)/CPackConfig.cmake -B build/$(RELEASE_PRESET)/dist
+package: build
+	cpack --config $(BUILD_DIR)/CPackConfig.cmake -B $(BUILD_DIR)/dist
 
 # ------------------------------------------------------------------------------
 # Run & Test

@@ -1,5 +1,5 @@
-#include "psx/audio_resampler.h"
 #include "psx/cd_xa.h"
+#include "psx/resampler.h"
 #include "psx/spu.h"
 
 #include <algorithm>
@@ -518,3 +518,8 @@ int RunAudioTest()
 }
 
 } // namespace psx::test
+
+int main()
+{
+    return psx::test::RunAudioTest();
+}

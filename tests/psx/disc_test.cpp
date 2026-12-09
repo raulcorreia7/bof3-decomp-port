@@ -1,4 +1,4 @@
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 
 #include <array>
 #include <chrono>
@@ -267,3 +267,8 @@ int RunDiscTest()
 }
 
 } // namespace psx::test
+
+int main()
+{
+    return psx::test::RunDiscTest();
+}

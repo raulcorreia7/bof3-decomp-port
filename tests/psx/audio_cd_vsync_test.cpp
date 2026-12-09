@@ -1,7 +1,7 @@
 #include "psx/cd.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/libcd.h"
 #include "psx/video.h"
@@ -537,3 +537,8 @@ int RunAudioCdVsyncTest()
 }
 
 } // namespace psx::test
+
+int main()
+{
+    return psx::test::RunAudioCdVsyncTest();
+}

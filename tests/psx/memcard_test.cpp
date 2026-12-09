@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/event_sink.h"
 #include "psx/memcard.h"
 
 #include <array>
@@ -40,7 +41,6 @@ namespace
 {
 
 int g_failures = 0;
-std::vector<std::pair<unsigned int, unsigned int>> g_events;
 
 void Check(bool ok, const char* what, const char* file, int line)
 {
@@ -216,22 +216,44 @@ void TestDiskPersistenceRoundTrip()
     std::filesystem::remove_all(dir, ec);
 }
 
+class CMemoryEventSink final : public IEventSink
+{
+public:
+    void Raise(std::uint32_t desc, std::uint32_t spec) override
+    {
+        m_events.emplace_back(desc, spec);
+    }
+
+    void Clear() noexcept { m_events.clear(); }
+
+    [[nodiscard]] const std::vector<std::pair<std::uint32_t, std::uint32_t>>&
+    Events() const noexcept
+    {
+        return m_events;
+    }
+
+private:
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_events;
+};
+
 void TestCardEventsAndRawSectors()
 {
     ConfigureMemCards({});
-    g_events.clear();
+    CMemoryEventSink events;
+    SetMemCardEventSink(&events);
+
     CHECK(_card_info(0x00) == 1);
     CHECK(_card_chan() == 0x00U);
-    CHECK(g_events.size() == 2);
-    CHECK(g_events[0] ==
-          std::pair(static_cast<unsigned int>(SwCARD), static_cast<unsigned int>(EvSpIOE)));
-    CHECK(g_events[1] ==
-          std::pair(static_cast<unsigned int>(HwCARD), static_cast<unsigned int>(EvSpIOE)));
+    CHECK(events.Events().size() == 2);
+    CHECK(events.Events()[0] ==
+          std::pair(static_cast<std::uint32_t>(SwCARD), static_cast<std::uint32_t>(EvSpIOE)));
+    CHECK(events.Events()[1] ==
+          std::pair(static_cast<std::uint32_t>(HwCARD), static_cast<std::uint32_t>(EvSpIOE)));
 
-    g_events.clear();
+    events.Clear();
     CHECK(_card_load(0x01) == 1); // Multitap slot 1 times out.
-    CHECK(g_events.size() == 2);
-    CHECK(g_events[0].second == static_cast<unsigned int>(EvSpTIMOUT));
+    CHECK(events.Events().size() == 2);
+    CHECK(events.Events()[0].second == static_cast<std::uint32_t>(EvSpTIMOUT));
 
     // _card_clear calls _card_write(chan, 0x3F, nullptr).
     CHECK(_card_write(0x00, 0x3F, nullptr) == 1);
@@ -244,17 +266,53 @@ void TestCardEventsAndRawSectors()
     CHECK(_card_read(0x00, 64, readback.data()) == 1);
     CHECK(readback == sector);
 
+    SetMemCardEventSink(nullptr);
     CHECK(ResolveSaveDir("/tmp/cfg", true).empty());
     CHECK(ResolveSaveDir("/tmp/cfg", false) == std::filesystem::path("/tmp/cfg/saves"));
+}
+
+void TestMissingCardCreatesBlank()
+{
+    CMemoryCardStore store;
+    SetMemCardStore(&store);
+
+    const auto& card0 = store.Raw(0);
+    const auto& card1 = store.Raw(1);
+    CHECK(store.WriteCount(0) == 1 && store.WriteCount(1) == 1);
+    CHECK(card0.has_value() && card0->size() == kMemCardSize);
+    CHECK(card1.has_value() && card1->size() == kMemCardSize);
+    if (card0.has_value())
+    {
+        CHECK((*card0)[0] == 'M' && (*card0)[1] == 'C');
+    }
+
+    SetMemCardStore(nullptr);
+}
+
+void TestCorruptCardFallback()
+{
+    CMemoryCardStore store;
+    const std::vector<std::uint8_t> junk = {'C', 'O', 'R', 'R', 'U', 'P', 'T'};
+    store.SetRaw(0, junk);
+
+    SetMemCardStore(&store);
+    const auto card0 = MemCardData(0);
+    CHECK(card0.size() == kMemCardSize);
+    CHECK(card0[0] == 'M' && card0[1] == 'C');
+    CHECK(HasValidChecksum(card0, 0));
+    CHECK(store.WriteCount(0) == 0);
+    CHECK(store.Raw(0) == junk);
+
+    SetMemCardStore(nullptr);
 }
 
 } // namespace
 } // namespace psx::test
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec)
+extern "C" void PsxBackend_KernelRaise([[maybe_unused]] unsigned int desc,
+                                       [[maybe_unused]] unsigned int spec)
 {
-    psx::test::g_events.emplace_back(desc, spec);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -266,5 +324,7 @@ int main()
     psx::test::TestListingCapacityAndFragmentedErase();
     psx::test::TestDiskPersistenceRoundTrip();
     psx::test::TestCardEventsAndRawSectors();
+    psx::test::TestMissingCardCreatesBlank();
+    psx::test::TestCorruptCardFallback();
     return psx::test::g_failures == 0 ? 0 : 1;
 }

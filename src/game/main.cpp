@@ -4,7 +4,7 @@
 #include "engine/cheats.h"
 #include "engine/game.h"
 #ifdef BOF3_WITH_SIM
-#include "sim/bof3_sim_setup.h"
+#include "sim/game_setup.h"
 #endif
 
 #include <cstddef>

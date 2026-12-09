@@ -1,10 +1,10 @@
 #include "engine/doctor.h"
 
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/memcard.h"
 
 #include "engine/build_info.h"
-#include "engine/crash_reporter.h"
+#include "engine/crash.h"
 #include "engine/game.h"
 #include "engine/options.h"
 #include "engine/overlay.h"

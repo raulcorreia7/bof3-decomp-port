@@ -1,9 +1,9 @@
 #include "engine/keybindings.h"
 #include "engine/options.h"
-#include "engine/overlay_views.h"
-#include "engine/save_states.h"
-#include "engine/ui_nav.h"
-#include "engine/ui_theme.h"
+#include "engine/saves.h"
+#include "engine/ui/nav.h"
+#include "engine/ui/theme.h"
+#include "engine/ui/views.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -435,3 +435,8 @@ int RunOverlayNavTest()
     return 0;
 }
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunOverlayNavTest();
+}

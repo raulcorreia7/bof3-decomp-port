@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <deque>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -24,8 +23,6 @@ inline constexpr std::size_t kSnapshotHeaderSize = 32;
 inline constexpr std::size_t kSnapshotChunkHeaderSize = 12;
 inline constexpr std::size_t kMaxSnapshotChunkBytes = 64U * 1024U * 1024U;
 inline constexpr std::uint32_t kMaxSnapshotChunkCount = 1024U;
-inline constexpr std::size_t kDefaultRewindBytes = 32U * 1024U * 1024U;
-inline constexpr std::size_t kDefaultKeyframeInterval = 16U;
 
 struct ChunkId
 {
@@ -203,108 +200,6 @@ public:
 private:
     SnapshotHeader m_header{};
     std::vector<SnapshotChunk> m_chunks;
-};
-
-[[nodiscard]] bool XorRleEncode(std::span<const std::uint8_t> base,
-                                std::span<const std::uint8_t> target,
-                                std::vector<std::uint8_t>& out_delta);
-
-[[nodiscard]] bool XorRleDecode(std::span<const std::uint8_t> base,
-                                std::span<const std::uint8_t> delta,
-                                std::vector<std::uint8_t>& out_target);
-
-[[nodiscard]] bool XorRleApplyInPlace(std::span<std::uint8_t> state,
-                                      std::span<const std::uint8_t> delta);
-
-class CLZ4DeltaCodec
-{
-public:
-    CLZ4DeltaCodec();
-
-    void Reserve(std::size_t raw_bytes);
-
-    [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
-                              std::span<const std::uint8_t> target,
-                              std::vector<std::uint8_t>& out_delta);
-
-    [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
-                                std::vector<std::uint8_t>& out_compressed);
-
-    [[nodiscard]] static bool Decompress(std::span<const std::uint8_t> compressed,
-                                         std::vector<std::uint8_t>& out_raw);
-
-    [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
-                                    std::span<const std::uint8_t> delta) const;
-
-    [[nodiscard]] bool Decode(std::span<const std::uint8_t> base,
-                              std::span<const std::uint8_t> delta,
-                              std::vector<std::uint8_t>& out_target) const;
-
-private:
-    std::vector<std::uint64_t> m_lz4_state;
-    mutable std::vector<std::uint8_t> m_xor_scratch;
-    std::vector<std::uint8_t> m_compress_scratch;
-};
-
-struct RewindConfig
-{
-    std::size_t max_memory_bytes = kDefaultRewindBytes;
-    std::size_t keyframe_interval = kDefaultKeyframeInterval;
-};
-
-class RewindBuffer
-{
-public:
-    explicit RewindBuffer(RewindConfig config = {});
-
-    bool Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
-
-    [[nodiscard]] bool CanRewind() const { return m_frame_count > 0; }
-
-    [[nodiscard]] bool Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_bytes);
-
-    [[nodiscard]] bool PeekAt(std::size_t index, std::uint64_t& out_vsync,
-                              std::vector<std::uint8_t>& out_bytes) const;
-
-    [[nodiscard]] std::optional<std::uint64_t> VSyncAt(std::size_t index) const;
-
-    void TruncateTo(std::size_t keep_count);
-
-    [[nodiscard]] std::size_t Size() const { return m_frame_count; }
-
-    [[nodiscard]] std::size_t MemoryBytes() const { return m_stored_bytes; }
-
-    [[nodiscard]] std::size_t GopCount() const { return m_gops.size(); }
-
-    void Clear();
-
-private:
-    struct DeltaFrame
-    {
-        std::uint64_t vsync = 0;
-        std::vector<std::uint8_t> delta;
-    };
-
-    struct Gop
-    {
-        std::uint64_t keyframe_vsync = 0;
-        std::size_t keyframe_raw_size = 0;
-        bool keyframe_compressed = false;
-        std::vector<std::uint8_t> keyframe;
-        std::vector<DeltaFrame> deltas;
-        std::size_t total_bytes = 0;
-    };
-
-    void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
-    void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes);
-    [[nodiscard]] static bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes);
-
-    RewindConfig m_config{};
-    CLZ4DeltaCodec m_codec;
-    std::deque<Gop> m_gops;
-    std::vector<std::uint8_t> m_active_keyframe;
-    std::size_t m_frame_count = 0;
-    std::size_t m_stored_bytes = 0;
 };
 
 }

@@ -1,7 +1,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "engine/build_info.h"
-#include "engine/crash_reporter.h"
+#include "engine/crash.h"
 #include "engine/keybindings.h"
 #include "platform/platform.h"
 
@@ -349,3 +349,8 @@ int RunFlightRecorderTest()
 }
 
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunFlightRecorderTest();
+}

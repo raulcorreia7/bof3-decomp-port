@@ -5,7 +5,7 @@ message: OS-specific headers (<unistd.h>, <fcntl.h>, <sys/*>, <dlfcn.h>, <window
 ignores:
   - "src/platform/**"
   - "src/psx/psyq/**"
-  - "src/game/bof3_port.h"
+  - "src/game/port.h"
 rule:
   kind: preproc_include
   has:

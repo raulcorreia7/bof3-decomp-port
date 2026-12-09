@@ -1,7 +1,7 @@
 id: gpu-no-subsystem-leak
 language: cpp
 severity: error
-message: GPU code must only do GPU work; keep SDL lifecycle/events, window creation, audio, and pad hooks in host_platform/audio/vsync.
+message: GPU code must only do GPU work; keep SDL lifecycle/events, window creation, audio, and pad hooks in host/audio/vsync.
 files:
   - "src/psx/gpu*.cpp"
   - "src/psx/gpu*.h"

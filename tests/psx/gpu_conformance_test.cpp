@@ -1,4 +1,4 @@
-#include "psx/host_platform.h"
+#include "psx/host.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
 
@@ -706,4 +706,9 @@ int RunGpuConformanceTest()
     }
     return 0;
 }
+}
+
+int main()
+{
+    return psx::test::RunGpuConformanceTest();
 }

@@ -1,6 +1,6 @@
 #include "psx/cd.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
+#include "psx/disc.h"
 #include "psx/memcard.h"
 #include "psx/vsync.h"
 
@@ -200,3 +200,8 @@ int RunConsoleTest()
 }
 
 } // namespace psx::test
+
+int main()
+{
+    return psx::test::RunConsoleTest();
+}

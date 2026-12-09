@@ -5,7 +5,7 @@ message: Raw PS1 address literal outside a named constant; use psx/address_space
 ignores:
   - "src/psx/psyq/**"
   - "src/psx/shaders/**"
-  - "src/game/bof3_port.h"
+  - "src/game/port.h"
 rule:
   kind: number_literal
   regex: '^0[xX](80[0-1][0-9a-fA-F]{5}|1[fF]80[0-9a-fA-F]{4}|[aA]0[0-1][0-9a-fA-F]{5}|[bB][fF][cC][0-9a-fA-F]{5})[uUlL]*$'

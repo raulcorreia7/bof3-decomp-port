@@ -1,33 +1,33 @@
 set(_engine_sources
     build_info.cpp
-    disk_worker.cpp
+    worker.cpp
     cheats.cpp
-    crash_reporter.cpp
-    frame_clock.cpp
+    crash.cpp
+    clock.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     overlay_registry.cpp
     save_cli.cpp
-    save_states.cpp
+    saves.cpp
 )
 
 set(_engine_headers
     build_info.h
-    disk_worker.h
+    worker.h
     cheats.h
-    crash_reporter.h
+    crash.h
     plugin.h
-    frame_clock.h
+    clock.h
     game.h
     images.h
-    input_state.h
+    input.h
     keybindings.h
     metrics.h
     options.h
     overlay_registry.h
     save_cli.h
-    save_states.h
+    saves.h
 )
 
 if(BOF3_HAS_SDL)
@@ -36,29 +36,29 @@ if(BOF3_HAS_SDL)
         audio_out.cpp
         digest_log.cpp
         doctor.cpp
-        input_state.cpp
+        input.cpp
         machine.cpp
         observe.cpp
-        overlay.cpp
-        overlay_boot.cpp
-        overlay_hud.cpp
-        overlay_radial.cpp
-        overlay_saves.cpp
-        overlay_settings.cpp
-        overlay_views.cpp
         run.cpp
         spu_log.cpp
-        ui_fonts.cpp
-        ui_fonts_data.cpp
-        ui_nav.cpp
-        ui_theme.cpp
+        ui/boot.cpp
+        ui/fonts.cpp
+        ui/fonts_data.cpp
+        ui/hud.cpp
+        ui/nav.cpp
+        ui/overlay.cpp
+        ui/radial.cpp
+        ui/saves.cpp
+        ui/settings.cpp
+        ui/theme.cpp
+        ui/views.cpp
     )
     list(
         APPEND _engine_headers
         digest_log.h
         doctor.h
         overlay.h
-        ui_fonts.h
+        ui/fonts.h
     )
 endif()
 

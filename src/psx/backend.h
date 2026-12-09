@@ -7,7 +7,6 @@
 
 #include <psyz/audio.h>
 #include <psyz/input.h>
-#include <psyz/overlay.h>
 #include <psyz/spu.h>
 #include <psyz/system.h>
 #include <psyz/video.h>

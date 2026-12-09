@@ -5,8 +5,8 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/console.h"
-#include "psx/disc_source.h"
-#include "psx/host_platform.h"
+#include "psx/disc.h"
+#include "psx/host.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/movie.h"
@@ -194,26 +194,30 @@ std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexce
 ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
                                         std::span<const StatePointerSpan> pointers) noexcept
 {
-    static constexpr char kBuildStamp[] = __DATE__ "@" __TIME__;
-    std::uint64_t build_hash = core::kFnv1a64OffsetBasis;
-    build_hash = core::Fnv1a64Update(
-        build_hash, {reinterpret_cast<const std::uint8_t*>(kBuildStamp), sizeof(kBuildStamp) - 1U});
+    std::uint64_t layout_hash = core::kFnv1a64OffsetBasis;
     const auto ptr_width = static_cast<std::uint64_t>(sizeof(void*));
-    build_hash = core::Fnv1a64Update(
-        build_hash, {reinterpret_cast<const std::uint8_t*>(&ptr_width), sizeof(ptr_width)});
+    layout_hash = core::Fnv1a64Update(
+        layout_hash, {reinterpret_cast<const std::uint8_t*>(&ptr_width), sizeof(ptr_width)});
     const auto count = static_cast<std::uint64_t>(regions.size());
-    build_hash = core::Fnv1a64Update(
-        build_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
+    layout_hash = core::Fnv1a64Update(
+        layout_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
     for (const StateRegion& region : regions)
     {
         const auto sz = static_cast<std::uint64_t>(region.size);
-        build_hash = core::Fnv1a64Update(build_hash,
-                                         {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
+        layout_hash = core::Fnv1a64Update(layout_hash,
+                                          {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
     }
     const auto span_count = static_cast<std::uint64_t>(pointers.size());
-    build_hash = core::Fnv1a64Update(
-        build_hash, {reinterpret_cast<const std::uint8_t*>(&span_count), sizeof(span_count)});
-    return ResidentStateGuard{.build_id = build_hash, .reloc_version = kResidentRelocVersion};
+    layout_hash = core::Fnv1a64Update(
+        layout_hash, {reinterpret_cast<const std::uint8_t*>(&span_count), sizeof(span_count)});
+    for (const StatePointerSpan& span : pointers)
+    {
+        const std::array<std::uint32_t, 4> fields = {span.region_index, span.base_offset,
+                                                     span.stride, span.count};
+        layout_hash = core::Fnv1a64Update(
+            layout_hash, {reinterpret_cast<const std::uint8_t*>(fields.data()), sizeof(fields)});
+    }
+    return ResidentStateGuard{.build_id = layout_hash, .reloc_version = kResidentRelocVersion};
 }
 
 void ZeroBindingInRegions(std::span<const StateRegion> regions,

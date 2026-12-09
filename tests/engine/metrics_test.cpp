@@ -140,3 +140,8 @@ int RunMetricsTest()
 }
 
 } // namespace engine::test
+
+int main()
+{
+    return engine::test::RunMetricsTest();
+}

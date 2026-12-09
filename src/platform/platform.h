@@ -182,4 +182,16 @@ struct SymbolizeResult
                                                          std::uintptr_t module_base,
                                                          std::span<const std::uintptr_t> addresses);
 
+struct MappedFileView
+{
+    const std::uint8_t* data = nullptr;
+    std::size_t size = 0U;
+    void* os_handle = nullptr;
+};
+
+[[nodiscard]] bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path,
+                                           MappedFileView& out, bool sequential = false) noexcept;
+
+void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
+
 }

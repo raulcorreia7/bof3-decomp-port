@@ -592,17 +592,42 @@ def _subseg_end(sub_ends: list[tuple[int, int]], addr: int, fallback: int) -> in
     return fallback
 
 
-def build_defined_spans(
+def _single_symbol_subsegment_spans(
+    img: Image,
+    units: list[Unit],
+    decomp: Path,
+    unit_cache: dict[Path, UnitSymbols],
+) -> dict[str, tuple[int, int]]:
+    subseg_counts: dict[str, int] = {}
+    for s in img.subsegments:
+        subseg_counts[s.name] = subseg_counts.get(s.name, 0) + 1
+    units_by_stem: dict[str, list[Unit]] = {}
+    for u in units:
+        units_by_stem.setdefault(Path(u.file).stem, []).append(u)
+    inferred: dict[str, tuple[int, int]] = {}
+    for s in img.subsegments:
+        if s.section not in (".data", ".rodata", "data", "rodata") or s.end <= s.start:
+            continue
+        if subseg_counts.get(s.name, 0) != 1:
+            continue
+        matching = units_by_stem.get(s.name, [])
+        if len(matching) != 1:
+            continue
+        syms = unit_cache[decomp / matching[0].file]
+        if len(syms.all_vars) != 1 or syms.ext_fns or syms.static_fns:
+            continue
+        var = next(iter(syms.all_vars))
+        inferred[var] = (s.start, s.end - s.start)
+    return inferred
+
+
+def _collect_defined_row_map(
     img: Image,
     all_defined: AbstractSet[str],
     is_res: bool,
     global_data_by_sym: dict[str, tuple[int, int]],
-) -> tuple[list[tuple[int, str, int]], list[DataSpan]]:
-    sub_ends = [
-        (s.start, s.end)
-        for s in img.subsegments
-        if s.section in (".data", ".rodata", "data", "rodata")
-    ]
+    inferred_subseg_rows: dict[str, tuple[int, int]] | None,
+) -> dict[str, tuple[int, int]]:
     row_map: dict[str, tuple[int, int]] = {}
     for entry in img.data:
         prev = row_map.get(entry.name)
@@ -615,11 +640,32 @@ def build_defined_spans(
                 prev = row_map.get(sym)
                 if prev is None or gsz > prev[1]:
                     row_map[sym] = (ga, gsz)
+    for sym, pair in (inferred_subseg_rows or {}).items():
+        if sym in all_defined:
+            row_map.setdefault(sym, pair)
     for sym in all_defined:
         if sym not in row_map:
             m = GAP_ADDR_RE.match(sym)
             if m:
                 row_map[sym] = (int(m.group(1), 16), 0)
+    return row_map
+
+
+def build_defined_spans(
+    img: Image,
+    all_defined: AbstractSet[str],
+    is_res: bool,
+    global_data_by_sym: dict[str, tuple[int, int]],
+    inferred_subseg_rows: dict[str, tuple[int, int]] | None = None,
+) -> tuple[list[tuple[int, str, int]], list[DataSpan]]:
+    sub_ends = [
+        (s.start, s.end)
+        for s in img.subsegments
+        if s.section in (".data", ".rodata", "data", "rodata")
+    ]
+    row_map = _collect_defined_row_map(
+        img, all_defined, is_res, global_data_by_sym, inferred_subseg_rows
+    )
     data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
     defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
     spans: list[DataSpan] = []
@@ -793,7 +839,10 @@ def _collect_image_sub_aliases(
         unit_vars[p.as_posix()] = syms.all_vars
         all_defined.update(syms.all_vars)
 
-    data_rows, spans = build_defined_spans(img, all_defined, is_res, global_data_by_sym)
+    inferred_rows = _single_symbol_subsegment_spans(img, units, decomp, unit_cache)
+    data_rows, spans = build_defined_spans(
+        img, all_defined, is_res, global_data_by_sym, inferred_rows
+    )
     if not spans:
         return [], {}
     cands = _candidate_sub_aliases(

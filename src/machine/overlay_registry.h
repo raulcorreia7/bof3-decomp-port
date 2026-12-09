@@ -19,6 +19,13 @@ public:
     using OnChangeFn = void (*)(const OverlayRegistry&, void*);
     using AfterRestoreFn = void (*)();
 
+    struct SlotHooks
+    {
+        void (*on_activate)(std::uint32_t image_index, bool reset_mutable) = nullptr;
+        void (*on_forget)(std::uint32_t image_index) = nullptr;
+        void (*on_forget_all)() = nullptr;
+    };
+
     static constexpr std::uint32_t kNoExecImage = std::numeric_limits<std::uint32_t>::max();
 
     struct InstalledImageRecord
@@ -100,6 +107,8 @@ public:
 
     void SetAfterRestore(AfterRestoreFn after_restore) { m_after_restore = after_restore; }
 
+    void SetSlotHooks(SlotHooks hooks) { m_slot_hooks = hooks; }
+
     [[nodiscard]] std::vector<const ImageFunction*> MissingBodies() const;
 
 private:
@@ -126,6 +135,7 @@ private:
     OnChangeFn m_on_change = nullptr;
     void* m_on_change_user = nullptr;
     AfterRestoreFn m_after_restore = nullptr;
+    SlotHooks m_slot_hooks{};
     const OverlayRegistry* m_prev_active = nullptr;
 };
 

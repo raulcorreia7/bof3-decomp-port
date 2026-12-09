@@ -21,10 +21,10 @@ endfunction()
 
 # Python unit tests
 add_test(
-    NAME gen_test
+    NAME tools_test
     COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${PROJECT_SOURCE_DIR}/tools/tests"
 )
-set_tests_properties(gen_test PROPERTIES LABELS small)
+set_tests_properties(tools_test PROPERTIES LABELS small)
 
 add_test(
     NAME lockstep_test
@@ -120,23 +120,9 @@ if(BOF3_HAS_SDL)
 endif()
 
 # Game symbol & determinism integration tests
-if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
+if(BOF3_BUILD_GAME AND NOT WIN32)
     find_program(_bof3_nm nm)
     if(_bof3_nm)
-        add_test(
-            NAME symbol_check
-            COMMAND
-                "${Python3_EXECUTABLE}"
-                "${PROJECT_SOURCE_DIR}/tools/gen.py"
-                check-symbols
-                --decomp "${_bof3_decomp_resolved}"
-                --gen "${CMAKE_BINARY_DIR}/src/game"
-                --binary "$<TARGET_FILE:bof3>"
-                --sym-prefix "${BOF3_SYM_PREFIX}"
-                --nm "${_bof3_nm}"
-        )
-        set_tests_properties(symbol_check PROPERTIES LABELS medium)
-
         add_test(
             NAME chocolate_symbol_check
             COMMAND

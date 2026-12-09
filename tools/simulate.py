@@ -38,6 +38,7 @@ from media import (
     analyze_audio,
     analyze_shot,
     compare_adjacent_shots,
+    compare_vram_ppm,
 )
 from media import (
     wav_rms as _wav_rms,
@@ -730,12 +731,14 @@ def check_compare(check: routes.Check, disc: Path, case_dir: Path) -> str | None
         return f"expected a VRAM dump at {check.at}; none was written"
     ref = ensure_reference_ppm(disc, name, check.at)
     for rect in COMPARE_RECTS[target]:
-        cmd = [sys.executable, str(REPO_ROOT / "tools/gen.py"), "compare", str(ppm), str(ref)]
-        done = subprocess.run(
-            cmd + ["--rect", rect, "--min", minimum], capture_output=True, text=True, check=False
-        )
-        if done.returncode != 0:
-            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {done.stdout.strip() or done.stderr.strip()}"
+        try:
+            share, summary = compare_vram_ppm(ppm, ref, rect)
+        except (OSError, ValueError) as exc:
+            return (
+                f"expected {target} {rect} to match reference {name} at least {minimum}; saw {exc}"
+            )
+        if share < float(minimum):
+            return f"expected {target} {rect} to match reference {name} at least {minimum}; saw {summary}"
     return None
 
 

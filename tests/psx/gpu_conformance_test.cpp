@@ -354,7 +354,7 @@ std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
     }
     for (int x = 0; x < pixels * scale; ++x)
     {
-        const std::size_t off = GridIdx(x, y * scale + (scale / 2), cw) * 3U;
+        const std::size_t off = GridIdx(x, (y * scale) + (scale / 2), cw) * 3U;
         columns.push_back((rgb[off] >> 3U) | ((rgb[off + 1U] >> 3U) << 5U));
     }
     std::free(rgb);

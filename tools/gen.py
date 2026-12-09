@@ -140,6 +140,7 @@ class UnitSymbols:
     static_vars: frozenset[str]
     undefs: frozenset[str]
     idents: frozenset[str]
+    ptr_arrays: frozenset[str] = frozenset()
 
     @property
     def all_vars(self) -> frozenset[str]:
@@ -292,6 +293,16 @@ FN_PTR_VAR_RE = re.compile(
     r"(?m)^(?![ \t]|(?:static|extern|typedef)\b)[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*"
     r"(?:\[[^\]]*\])*\s*\)\s*\([^;{}]*\)\s*(?:ALIGNED\([^)]*\)\s*)?[=;]"
 )
+PTR_ARRAY_RE = re.compile(
+    r"(?m)^(?!extern\b|typedef\b)(?:static\s+)?(?:(?:const|volatile|struct)\s+)*"
+    r"(?:[A-Za-z_]\w*\s*(?:\*\s*(?:const\s+|volatile\s+)*)+|"
+    r"(?:[A-Za-z0-9_]*Callback|[A-Za-z0-9_]*Handler|uptr|sptr|OT_TYPE|O_TAG)\s+)"
+    r"([A-Za-z_]\w*)\s*\[[^;{}]*\]\s*(?:ALIGNED\([^)]*\)\s*)?[=;]"
+)
+FN_PTR_ARRAY_RE = re.compile(
+    r"(?m)^(?!extern\b|typedef\b)(?:static\s+)?[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*"
+    r"\[[^\]]*\]\s*\)\s*\([^;{}]*\)\s*(?:ALIGNED\([^)]*\)\s*)?[=;]"
+)
 EXT_FN_RE = re.compile(
     r"(?m)^(?:MATCH\s+|NON_MATCHING\s+)?(?!static\b|typedef\b|extern\b|return\b|if\b|for\b|while\b|switch\b)"
     r"[A-Za-z_][A-Za-z0-9_\s\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{"
@@ -435,6 +446,11 @@ def scan_unit_symbols(path: Path, decomp_src: Path | None = None) -> UnitSymbols
         for n in STATIC_VAR_RE.findall(txt)
         if n not in static_fns and n not in ext_fns and n not in C_KW
     )
+    ptr_arrays = frozenset(
+        n
+        for n in (set(PTR_ARRAY_RE.findall(txt)) | set(FN_PTR_ARRAY_RE.findall(txt)))
+        if n not in static_fns and n not in ext_fns and n not in C_KW
+    )
     return UnitSymbols(
         ext_fns=ext_fns,
         ext_vars=ext_vars,
@@ -442,6 +458,7 @@ def scan_unit_symbols(path: Path, decomp_src: Path | None = None) -> UnitSymbols
         static_vars=static_vars,
         undefs=undefs,
         idents=frozenset(IDENT_RE.findall(txt)),
+        ptr_arrays=ptr_arrays,
     )
 
 
@@ -527,6 +544,12 @@ def _emit_anchor_lines(specs: list[AliasSpec]) -> list[str]:
         *anchors,
         "#endif",
     ]
+
+
+def _sub_alias_offset(parent: str, off: int, ptr_arrays: AbstractSet[str]) -> int | str:
+    if parent in ptr_arrays and off > 0 and off % 4 == 0:
+        return f"({off // 4}U * sizeof({parent}[0]))"
+    return off
 
 
 def emit_aliases(
@@ -1032,11 +1055,12 @@ def _emit_overlay_unity_tu(
             tu_lines.extend(pair)
         win_meta.append([win_sym, dptr, dsz])
 
+    ov_ptr_arrays = frozenset().union(*(unit_cache[decomp / u.file].ptr_arrays for u in active))
     all_alias_specs = [
         AliasSpec(
             sym=f"{pref}{sub_sym}",
             parent=f"{pref}{parent}" if parent in pref_var_set else parent,
-            offset=off,
+            offset=_sub_alias_offset(parent, off, ov_ptr_arrays),
             is_global=True,
             parent_c_name=parent,
         )
@@ -1148,7 +1172,12 @@ def _emit_resident_groups(
         if aliases:
             syms = unit_cache[src_file]
             specs = [
-                AliasSpec(sym=sub_sym, parent=parent, offset=off, parent_c_name=parent)
+                AliasSpec(
+                    sym=sub_sym,
+                    parent=parent,
+                    offset=_sub_alias_offset(parent, off, syms.ptr_arrays),
+                    parent_c_name=parent,
+                )
                 for sub_sym, parent, off in sorted(aliases)
             ]
             w_lines = [

@@ -243,6 +243,29 @@ class TestDataOnlyGen(unittest.TestCase):
                 gen.main(["compare", str(a), str(b), "--rect", "0,0,16,16", "--min", "1.0"]), 0
             )
 
+    def test_ptr_array_sub_alias_scales_by_sizeof(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            c = Path(td) / "tables.c"
+            c.write_text(
+                "extern Callback g_ExternOnly[4];\n"
+                "const BundleOpcodeCallback g_BundleOpcodes[7] = {0};\n"
+                "const void* const g_ExceptionNames[51] = {0};\n"
+                "void (*g_StepHandlers[4])(void) = {0};\n"
+                "u8 g_RawBytes[16] = {0};\n"
+            )
+            syms = gen.scan_unit_symbols(c)
+            self.assertIn("g_BundleOpcodes", syms.ptr_arrays)
+            self.assertIn("g_ExceptionNames", syms.ptr_arrays)
+            self.assertIn("g_StepHandlers", syms.ptr_arrays)
+            self.assertNotIn("g_ExternOnly", syms.ptr_arrays)
+            self.assertNotIn("g_RawBytes", syms.ptr_arrays)
+            self.assertEqual(
+                gen._sub_alias_offset("g_BundleOpcodes", 12, syms.ptr_arrays),
+                "(3U * sizeof(g_BundleOpcodes[0]))",
+            )
+            self.assertEqual(gen._sub_alias_offset("g_RawBytes", 12, syms.ptr_arrays), 12)
+            self.assertEqual(gen._sub_alias_offset("g_BundleOpcodes", 0, syms.ptr_arrays), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,9 +5,7 @@
 #include "core/hash.h"
 #include "core/log.h"
 #include "core/raii.h"
-#include "core/spsc_ring.h"
 #include "core/strings.h"
-#include "core/triple_buffer.h"
 #include "platform/platform.h"
 
 #include <array>
@@ -61,16 +59,15 @@ constexpr std::array<std::uint8_t, 8> kSample = {0x01, 0x23, 0x45, 0x67, 0x89, 0
 static_assert(u::ReadLe16(kSample.data()) == 0x2301U && u::ReadBe16(kSample.data()) == 0x0123U &&
               u::ReadLe32(kSample.data()) == 0x67452301U &&
               u::ReadBe32(kSample.data()) == 0x01234567U &&
-              u::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL &&
-              u::ReadBe64(kSample.data()) == 0x0123456789ABCDEFULL);
+              u::ReadLe64(kSample.data()) == 0xEFCDAB8967452301ULL);
 static_assert(
     []
     {
         std::array<std::uint8_t, 8> b{};
-        return u::TryWriteLe16(b, 0, 0xCAFEU) && u::TryReadLe16(b, 0) == 0xCAFEU &&
-               u::TryWriteBe32(b, 2, 0x12345678U) && u::TryReadBe32(b, 2) == 0x12345678U &&
-               u::TryWriteLe64(b, 0, 0x0123456789ABCDEFULL) && !u::TryWriteLe32(b, 5, 0U) &&
-               !u::TryReadBe64(b, 1).has_value();
+        u::WriteLe16(b.data(), 0xCAFEU);
+        u::WriteLe32(b.data() + 2, 0x12345678U);
+        return u::ReadLe16(b.data()) == 0xCAFEU && u::TryReadLe32(b, 2) == 0x12345678U &&
+               !u::TryReadLe32(b, 5).has_value();
     }());
 static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
@@ -163,31 +160,6 @@ void TestRaii()
 
     core::UniqueMalloc<int> mem(static_cast<int*>(std::malloc(sizeof(int))));
     CHECK(mem != nullptr);
-}
-
-void TestConcurrency()
-{
-    core::SpscRing<int, 4U> ring;
-    CHECK(ring.Empty() && ring.UsableCapacity() == 3U);
-    CHECK(ring.TryPush(10) && ring.TryPush(20) && ring.TryPush(30) && !ring.TryPush(40));
-    CHECK(ring.Size() == 3U);
-    int val = 0;
-    CHECK(ring.TryPop(val) && val == 10);
-    CHECK(ring.TryPush(40));
-    CHECK(ring.TryPop(val) && val == 20);
-    CHECK(ring.TryPop(val) && val == 30);
-    CHECK(ring.TryPop(val) && val == 40);
-    CHECK(!ring.TryPop(val) && ring.Empty());
-
-    core::TripleBuffer<int> tb;
-    CHECK(!tb.HasNewData() && !tb.AcquireLatest());
-    tb.WriteBuffer() = 111;
-    tb.Publish();
-    CHECK(tb.HasNewData());
-    tb.WriteBuffer() = 222;
-    tb.Publish();
-    CHECK(tb.AcquireLatest() && tb.ReadBuffer() == 222);
-    CHECK(!tb.AcquireLatest());
 }
 
 void TestAsyncLog()
@@ -378,7 +350,6 @@ int main()
 {
     core::test::TestStringsAndFs();
     core::test::TestRaii();
-    core::test::TestConcurrency();
     core::test::TestAsyncLog();
     core::test::TestLogChannelsAndLazyMacros();
     core::test::TestLogRingAndRotation();

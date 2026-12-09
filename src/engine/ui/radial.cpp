@@ -267,7 +267,7 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
          {
              if (OverlayState& ov = Ov(); ov.cfg.settings != nullptr)
              {
-                 ov.cfg.settings->fullscreen = !psx::IsFullscreen();
+                 ov.cfg.settings->fullscreen = !frontend::IsFullscreen();
                  SaveCurrentSettings();
              }
          }},
@@ -300,7 +300,8 @@ constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count
          OpenSoftResetDialog},
         {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
         {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
-        {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false}, [] { psx::RequestQuit(); }},
+        {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false},
+         [] { frontend::RequestQuit(); }},
     }};
 
 constexpr auto kCommandInfos = []()

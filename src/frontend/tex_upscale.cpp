@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <span>
 
-namespace psx
+namespace frontend
 {
 namespace
 {
@@ -557,4 +557,4 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
     }
 }
 
-} // namespace psx
+} // namespace frontend

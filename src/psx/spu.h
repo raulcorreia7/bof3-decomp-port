@@ -15,7 +15,7 @@ inline constexpr std::size_t kSpuRegHalfwords = 0x100U;
 inline constexpr std::size_t kSpuRegBytes = kSpuRegHalfwords * sizeof(std::uint16_t);
 
 using SpuCdPullFn = std::size_t (*)(std::int16_t* out, std::size_t frames);
-using SpuWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value);
+using SpuWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
 
 enum class AdsrPhase : std::uint8_t
 {
@@ -175,6 +175,6 @@ private:
 };
 
 Spu& GlobalSpu();
-void SetGlobalSpuWriteObserver(SpuWriteObserver observer);
+void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);
 
 }

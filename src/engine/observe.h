@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 class DigestLogger;
 }
@@ -38,17 +38,18 @@ public:
     SessionObserver(const SessionObserver&) = delete;
     SessionObserver& operator=(const SessionObserver&) = delete;
 
-    void Start(const Options& options, std::span<const ProgramImage> images,
-               AudioRecorder* audio_out = nullptr, psx::DigestLogger* digest_log = nullptr);
+    void Start(const Options& options, std::span<const machine::ProgramImage> images,
+               AudioRecorder* audio_out = nullptr, frontend::DigestLogger* digest_log = nullptr);
+
+    void SetDigestLogger(frontend::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
     void SetHangStack(std::span<const std::uintptr_t> stack);
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
-
-    static SessionObserver* Active() noexcept;
 
 private:
     struct LoadedImage
@@ -69,10 +70,10 @@ private:
     void WriteReportJson(int status, const char* reason) const;
 
     const Options* m_options = nullptr;
-    std::span<const ProgramImage> m_images;
-    const OverlayRegistry* m_registry = nullptr;
+    std::span<const machine::ProgramImage> m_images;
+    const machine::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
-    psx::DigestLogger* m_digest_log = nullptr;
+    frontend::DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};
@@ -86,9 +87,5 @@ private:
     std::vector<std::uintptr_t> m_hang_stack;
     std::atomic<bool> m_finishing{false};
 };
-
-void ObserveImagesChanged(const OverlayRegistry& registry);
-[[nodiscard]] std::optional<std::int64_t> ObservedEventVBlank(std::string_view event);
-[[noreturn]] void ObserveFinish(int status, const char* reason);
 
 } // namespace engine

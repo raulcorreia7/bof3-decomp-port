@@ -17,7 +17,7 @@
 #include <memory>
 #include <span>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
@@ -49,7 +49,7 @@ ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::
                              std::uint32_t uniform_buffers)
 {
     SDL_GPUShader* s =
-        psx::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
+        frontend::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
     return s != nullptr ? ShaderHandle{dev, s} : ShaderHandle{};
 }
 
@@ -230,10 +230,12 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
         return false;
     }
     m_impl->device = device;
-    const ShaderHandle vs = CreateSpvShader(device, psx::kUi2dVertSpv, psx::kUi2dVertSpvLen,
-                                            SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    const ShaderHandle fs = CreateSpvShader(device, psx::kUi2dFragSpv, psx::kUi2dFragSpvLen,
-                                            SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+    const ShaderHandle vs =
+        CreateSpvShader(device, frontend::kUi2dVertSpv, frontend::kUi2dVertSpvLen,
+                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    const ShaderHandle fs =
+        CreateSpvShader(device, frontend::kUi2dFragSpv, frontend::kUi2dFragSpvLen,
+                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     if (!vs || !fs)
     {
         Shutdown();
@@ -266,7 +268,7 @@ SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
     {
         return nullptr;
     }
-    return psx::gpu_detail::CreateTexture2D(
+    return frontend::gpu_detail::CreateTexture2D(
         m_impl->device, static_cast<unsigned>(width), static_cast<unsigned>(height),
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }

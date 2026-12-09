@@ -205,7 +205,7 @@ void ExtrudeBorder1px(std::vector<std::uint8_t>& atlas, int x, int y, int w, int
     }
 }
 
-engine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
+machine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 {
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
@@ -221,7 +221,7 @@ engine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 
 void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
                          const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                         engine::BakedUiSkin& out)
+                         machine::BakedUiSkin& out)
 {
     // g_UISpriteRects896[40..47] on FIRST.EMI entry #5 (896,256) packs a 24x21 bevelled
     // stone-and-gold window frame with transparent interior at (0, 192) using clut(176, 481).
@@ -238,7 +238,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
     ExtrudeBorder1px(out.rgba, kDstX, kDstY, kFrameW, kFrameH);
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
-    out.frame = engine::SkinNineSlice{
+    out.frame = machine::SkinNineSlice{
         .u0 = static_cast<float>(kDstX) * inv_w,
         .v0 = static_cast<float>(kDstY) * inv_h,
         .u1 = static_cast<float>(kDstX + kFrameW) * inv_w,
@@ -256,7 +256,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
 
 void BakeFontGlyphs(const VramPage4bpp& font_page,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                    engine::BakedUiSkin& out)
+                    machine::BakedUiSkin& out)
 {
     constexpr int kMsgCols = 31;
     constexpr int kGlyphW = 8;
@@ -266,8 +266,8 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
     constexpr int kPsDstX = 104;
     constexpr int kPsDstY = 4;
     constexpr int kPsStepX = 12;
-    constexpr std::array<int, engine::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
-    for (std::size_t i = 0U; i < engine::kSkinPsButtonCount; ++i)
+    constexpr std::array<int, machine::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
+    for (std::size_t i = 0U; i < machine::kSkinPsButtonCount; ++i)
     {
         const int rel = (kPsFirstCode + static_cast<int>(i)) - static_cast<int>('0');
         const int su = (rel % kMsgCols) * kGlyphW;
@@ -287,7 +287,7 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
         const int rel = static_cast<int>(c) - static_cast<int>('0');
         const int su = (rel % kMsgCols) * kGlyphW;
         const int sv = ((rel / kMsgCols) * kGlyphH) + kMsgBaseY;
-        const std::size_t slot = c - engine::kSkinAsciiStart;
+        const std::size_t slot = c - machine::kSkinAsciiStart;
         const int dx = 4 + (static_cast<int>(slot % kAsciiCols) * kAsciiStepX);
         const int dy = kAsciiDstY + (static_cast<int>(slot / kAsciiCols) * kAsciiStepY);
         Blit4bppRegion(font_page, su, sv, kGlyphW, kGlyphH, clut480, 0, out.rgba, dx, dy);
@@ -298,7 +298,7 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
 void BakeFontAndSprites(const VramPage4bpp& font_page,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                        engine::BakedUiSkin& out)
+                        machine::BakedUiSkin& out)
 {
     constexpr int kTileSrcY = 240;
     constexpr int kTileDim = 16;
@@ -321,7 +321,7 @@ void BakeFontAndSprites(const VramPage4bpp& font_page,
     BakeFontGlyphs(font_page, clut480, out);
 }
 
-class CBof3UiSkinProvider final : public engine::IUiSkinProvider
+class CBof3UiSkinProvider final : public machine::IUiSkinProvider
 {
 public:
     [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
@@ -334,7 +334,7 @@ public:
         return core::Fnv1a64(*bytes);
     }
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& disc, engine::BakedUiSkin& out) const override
+    [[nodiscard]] bool Bake(psx::IDiscSource& disc, machine::BakedUiSkin& out) const override
     {
         const auto bytes = disc.ReadFile(kFirstEmiPath);
         if (!bytes || bytes->empty())
@@ -353,7 +353,7 @@ bof3::EmiLoader& DefaultLoader()
     return s_default;
 }
 
-bool TransferCoversCode(const engine::ProgramImage& image, std::uint32_t destination,
+bool TransferCoversCode(const machine::ProgramImage& image, std::uint32_t destination,
                         std::uint32_t size)
 {
     if (!image.HasCodeRange())
@@ -418,7 +418,7 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
         ForgetClamped(load_arg, bytes_left);
-        if (const engine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
+        if (const machine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
         {
             if (TransferCoversCode(*candidate, load_arg, bytes_left))
             {
@@ -451,14 +451,14 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     return 0;
 }
 
-bool EmiLoader::Install(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                         const EmiLoaderBindings& bindings)
 {
     disc.BindSlotLbas({bindings.slot_lbas, bindings.slot_count});
 
     m_registry = &registry;
     m_bindings = bindings;
-    const engine::ProgramImage* exe = registry.Named(bindings.exe_image_name);
+    const machine::ProgramImage* exe = registry.Named(bindings.exe_image_name);
     if (exe == nullptr)
     {
         core::Log::Error("game",
@@ -483,7 +483,7 @@ void EmiLoader::ResetPending()
     }
 }
 
-bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings)
 {
     return DefaultLoader().Install(registry, disc, bindings);
@@ -553,7 +553,7 @@ const EmiTocEntry* FindTocEntry(std::span<const EmiTocEntry> entries, std::uint1
     return nullptr;
 }
 
-bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, engine::BakedUiSkin& out)
+bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUiSkin& out)
 {
     std::vector<EmiTocEntry> entries;
     if (!ParseEmiToc(first_emi, entries))
@@ -588,7 +588,7 @@ bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, engine::BakedUiSk
     return out.Valid();
 }
 
-const engine::IUiSkinProvider& Bof3UiSkinProvider()
+const machine::IUiSkinProvider& Bof3UiSkinProvider()
 {
     static const CBof3UiSkinProvider s_provider;
     return s_provider;

@@ -1,0 +1,11 @@
+id: frontend-namespace-matches-dir
+language: cpp
+severity: error
+message: Code in src/frontend/ must define symbols in namespace frontend, not namespace psx.
+files:
+  - "src/frontend/**"
+rule:
+  kind: namespace_definition
+  has:
+    field: name
+    regex: '^psx(::|$)'

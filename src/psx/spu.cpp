@@ -440,6 +440,7 @@ struct SpuSnapshotPod
 };
 
 SpuWriteObserver s_write_observer = nullptr;
+void* s_write_observer_user = nullptr;
 
 }
 
@@ -1929,9 +1930,10 @@ Spu& GlobalSpu()
     return ActiveConsole()->spu;
 }
 
-void SetGlobalSpuWriteObserver(SpuWriteObserver observer)
+void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user)
 {
     s_write_observer = observer;
+    s_write_observer_user = user;
 }
 
 }
@@ -1958,7 +1960,7 @@ extern "C"
     {
         if (psx::s_write_observer != nullptr)
         {
-            psx::s_write_observer(reg_offset, value);
+            psx::s_write_observer(reg_offset, value, psx::s_write_observer_user);
         }
         psx::GlobalSpu().WriteReg(reg_offset, value);
     }

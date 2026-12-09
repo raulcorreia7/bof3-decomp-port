@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace machine
 {
 namespace
 {
@@ -391,13 +391,13 @@ void OverlayRegistry::Forget(const ProgramImage& image)
     std::erase(m_installed, &image);
 }
 
-} // namespace engine
+} // namespace machine
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char* name)
 {
     core::Log::Error("game", "{}",
-                     engine::FormatUnboundCall(engine::OverlayRegistry::Active(), address, name));
+                     machine::FormatUnboundCall(machine::OverlayRegistry::Active(), address, name));
     core::Log::Flush();
     std::abort();
 }

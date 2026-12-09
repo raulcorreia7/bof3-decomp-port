@@ -47,7 +47,8 @@ struct CrashReporterConfig
     int hang_timeout_seconds = kDefaultHangTimeoutSeconds;
     bool install_handlers = true;
     bool capture_snapshots = true;
-    void (*on_hang_exit)(int status, const char* reason) = nullptr;
+    void (*on_hang_exit)(int status, const char* reason, void* user) = nullptr;
+    void* on_hang_exit_user = nullptr;
     CrashRuntimeSettings settings{};
 };
 
@@ -169,7 +170,8 @@ private:
     int m_hang_timeout_seconds = 0;
     bool m_handlers_installed = false;
     bool m_capture_snapshots = false;
-    void (*m_on_hang_exit)(int status, const char* reason) = nullptr;
+    void (*m_on_hang_exit)(int status, const char* reason, void* user) = nullptr;
+    void* m_on_hang_exit_user = nullptr;
     std::thread m_watchdog;
 };
 

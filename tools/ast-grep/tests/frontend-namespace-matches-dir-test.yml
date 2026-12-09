@@ -1,0 +1,7 @@
+id: frontend-namespace-matches-dir
+valid:
+  - 'namespace frontend { class AudioOut {}; }'
+  - 'namespace frontend::gpu_detail { struct GpuContext {}; }'
+invalid:
+  - 'namespace psx { class AudioOut {}; }'
+  - 'namespace psx::gpu_detail { struct GpuContext {}; }'

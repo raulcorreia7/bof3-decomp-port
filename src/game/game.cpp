@@ -32,9 +32,9 @@ extern "C"
     extern std::uint8_t bof3_slus_bss_2[kSlusBss2Size];
     extern std::uint8_t bof3_game_bss[kGameBssSize];
     extern std::uint8_t bof3_overlay_bss[kOverlayBssSize];
-    extern const engine::StateRegion bof3_resident_bss_regions[];
+    extern const machine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
-    extern const engine::StatePointerSpan bof3_resident_pointer_spans[];
+    extern const machine::StatePointerSpan bof3_resident_pointer_spans[];
     extern const std::size_t bof3_resident_pointer_span_count;
     void bof3_zero_resident_bss(void);
     void bof3_fixup_overlay_entries(void);
@@ -50,7 +50,7 @@ extern "C"
 
 namespace bof3::generated
 {
-extern const std::span<const engine::ProgramImage> kProgramImages;
+extern const std::span<const machine::ProgramImage> kProgramImages;
 }
 
 namespace bof3
@@ -60,7 +60,7 @@ namespace
 constexpr std::size_t kEmiSlotCount = 887;
 constexpr std::uint32_t kLogoMovieSectors = 1155;
 
-bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
+bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     psx::BindDefaultArenas(bof3_psx_arenas, bof3_psx_scratchpad);
     psx::ActiveArenas()->Reset();
@@ -72,7 +72,7 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
     psx::ClearResidentRegions();
     for (std::size_t i = 0; i < bof3_resident_bss_region_count; ++i)
     {
-        const engine::StateRegion& region = bof3_resident_bss_regions[i];
+        const machine::StateRegion& region = bof3_resident_bss_regions[i];
         psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
                                     region.ResolvedSize());
     }
@@ -94,10 +94,10 @@ void RunMain()
 
 }
 
-const engine::Game& GameDescriptor()
+const machine::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
-    static const engine::Game kGame{
+    static const machine::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
         .serial = "SLUS-00422",

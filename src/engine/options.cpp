@@ -1,8 +1,6 @@
 #include "engine/options.h"
 
 #include "core/clock.h"
-#include "core/fs.h"
-#include "core/log.h"
 #include "core/strings.h"
 #include "engine/settings_table.h"
 #include "machine/game.h"
@@ -16,15 +14,11 @@
 #include <format>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#define TOML_EXCEPTIONS 0
-#include <toml++/toml.hpp>
 
 namespace engine
 {
@@ -265,20 +259,6 @@ std::string FormatUnknownOptionError(std::string_view flag)
     return std::format(R"(unknown option "{}"; try --help)", flag);
 }
 
-std::optional<bool> ParseBoolText(std::string_view text)
-{
-    const std::string lower = core::LowerAscii(core::TrimAscii(text));
-    if (lower == "true" || lower == "1" || lower == "yes" || lower == "on")
-    {
-        return true;
-    }
-    if (lower == "false" || lower == "0" || lower == "no" || lower == "off")
-    {
-        return false;
-    }
-    return std::nullopt;
-}
-
 struct SettingOptionBinding
 {
     std::string_view id;
@@ -357,205 +337,6 @@ void ApplyDefaults(Options& options)
     }
 }
 
-int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
-{
-    if (spec.id == "video.filter" && lower == "linear")
-    {
-        return 1;
-    }
-    if (spec.id == "video.aspect")
-    {
-        if (lower == "native")
-        {
-            return 1;
-        }
-        if (lower == "stretch")
-        {
-            return 2;
-        }
-    }
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (opt.config_name == lower)
-        {
-            return opt.value;
-        }
-    }
-    return spec.default_int;
-}
-
-int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
-{
-    if (spec.normalize_int != nullptr)
-    {
-        return spec.normalize_int(raw);
-    }
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (opt.value == raw)
-        {
-            return opt.value;
-        }
-    }
-    return spec.default_int;
-}
-
-int ParseChoiceFromSpec(toml::node_view<const toml::node> node, const SettingSpec& spec)
-{
-    if (const auto text = node.value<std::string>())
-    {
-        return MatchChoiceString(core::LowerAscii(core::TrimAscii(*text)), spec);
-    }
-    if (const auto raw = node.value<std::int64_t>())
-    {
-        return MatchChoiceInt(*raw, spec);
-    }
-    return spec.default_int;
-}
-
-int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
-{
-    if (spec.normalize_int != nullptr)
-    {
-        return spec.normalize_int(raw);
-    }
-    return static_cast<int>(std::clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
-}
-
-void ReadStringOrPathFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
-                              Settings& out)
-{
-    if (spec.set_string != nullptr)
-    {
-        if (const auto text = node.value<std::string>())
-        {
-            spec.set_string(out, *text);
-        }
-    }
-}
-
-void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Settings& out)
-{
-    const auto node = table[spec.section][spec.key];
-    if (!node)
-    {
-        return;
-    }
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
-    {
-        spec.set_bool(out, node.value_or(spec.default_bool));
-    }
-    else if (spec.type == SettingType::Choice && spec.set_int != nullptr)
-    {
-        spec.set_int(out, ParseChoiceFromSpec(node, spec));
-    }
-    else if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
-    {
-        spec.set_int(out, NormalizedIntValue(node.value_or<std::int64_t>(spec.default_int), spec));
-    }
-    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
-    {
-        const float raw =
-            static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
-        spec.set_float(out, std::clamp(raw, spec.float_min, spec.float_max));
-    }
-    else if (spec.type == SettingType::String || spec.type == SettingType::Path)
-    {
-        ReadStringOrPathFromToml(node, spec, out);
-    }
-}
-
-toml::table& SubTable(toml::table& table, std::string_view name)
-{
-    if (!table[name].is_table())
-    {
-        table.insert_or_assign(name, toml::table{});
-    }
-    return *table[name].as_table();
-}
-
-void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Settings& settings)
-{
-    int value = spec.get_int(settings);
-    if (spec.normalize_int != nullptr)
-    {
-        value = spec.normalize_int(value);
-    }
-    if (spec.config_as_int)
-    {
-        section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
-    }
-    else
-    {
-        section.insert_or_assign(spec.key, ChoiceConfigName(spec, value));
-    }
-}
-
-void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Settings& settings)
-{
-    toml::table& section = SubTable(table, spec.section);
-    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
-    {
-        section.insert_or_assign(spec.key, spec.get_bool(settings));
-    }
-    else if (spec.type == SettingType::Choice && spec.get_int != nullptr)
-    {
-        WriteChoiceToToml(section, spec, settings);
-    }
-    else if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
-    {
-        const int value = NormalizedIntValue(spec.get_int(settings), spec);
-        section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
-    }
-    else if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
-    {
-        const float value = std::clamp(spec.get_float(settings), spec.float_min, spec.float_max);
-        section.insert_or_assign(spec.key, static_cast<double>(value));
-    }
-    else if ((spec.type == SettingType::String || spec.type == SettingType::Path) &&
-             spec.get_string != nullptr)
-    {
-        section.insert_or_assign(spec.key, spec.get_string(settings));
-    }
-}
-
-template <typename Fn> bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate)
-{
-    if (file.empty())
-    {
-        return false;
-    }
-    toml::table table;
-    std::error_code ec;
-    if (std::filesystem::exists(file, ec))
-    {
-        toml::parse_result parsed = toml::parse_file(file.string());
-        if (!parsed)
-        {
-            core::Log::Warn(
-                "settings",
-                "\"{}\" is malformed; leaving it untouched, so this change is not saved",
-                file.string());
-            return false;
-        }
-        table = std::move(parsed).table();
-    }
-    std::forward<Fn>(mutate)(table);
-    std::ostringstream out;
-    out << table << '\n';
-    const std::string text = out.str();
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    std::string error;
-    if (!core::WriteFileAtomic(file, bytes, &error))
-    {
-        core::Log::Warn("settings", "cannot write \"{}\": {}; the setting is not saved",
-                        file.string(), error);
-        return false;
-    }
-    return true;
-}
-
 bool IsDiscArgument(std::string_view arg)
 {
     std::error_code ec;
@@ -598,9 +379,9 @@ void AppendHelpGroup(std::string& text, std::string_view group, std::string_view
     }
 }
 
-} // namespace
+}
 
-std::string HelpText(bool all, const Game& game)
+std::string HelpText(bool all, const machine::Game& game)
 {
     std::string text =
         std::format("Usage: {} [options] [DISC]\n\nPlay {} ({}) from your own disc.\n",
@@ -712,7 +493,7 @@ bool ParseSingleArg(int& idx, int argc, char** argv, Options& options)
     }
     return true;
 }
-} // namespace
+}
 
 Options ParseOptions(int argc, char** argv)
 {
@@ -728,254 +509,18 @@ Options ParseOptions(int argc, char** argv)
     return options;
 }
 
-Settings ReadSettings(const std::filesystem::path& file)
+std::optional<bool> ParseBoolText(std::string_view text)
 {
-    std::error_code ec;
-    if (file.empty() || !std::filesystem::exists(file, ec))
+    const std::string lower = core::LowerAscii(core::TrimAscii(text));
+    if (lower == "true" || lower == "1" || lower == "yes" || lower == "on")
     {
-        return {};
+        return true;
     }
-
-    toml::parse_result parsed = toml::parse_file(file.string());
-    if (!parsed)
-    {
-        const std::string reason(parsed.error().description());
-        core::Log::Warn("settings", "cannot read \"{}\": {}; using the defaults", file.string(),
-                        reason);
-        return {};
-    }
-    const toml::table& table = parsed.table();
-    Settings out;
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        ReadSettingFromToml(table, spec, out);
-    }
-    if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
-    {
-        out.metrics_hud_mode = out.show_fps ? 1 : 0;
-    }
-    out.show_fps = (out.metrics_hud_mode > 0);
-    return out;
-}
-
-bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc)
-{
-    return !disc.empty() &&
-           UpdateSettingsFile(
-               file, [&](toml::table& table)
-               { SubTable(table, "disc").insert_or_assign("path", disc.generic_string()); });
-}
-
-bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned height)
-{
-    return width != 0 && height != 0 &&
-           UpdateSettingsFile(
-               file,
-               [&](toml::table& table)
-               {
-                   toml::table& window = SubTable(table, "window");
-                   window.insert_or_assign("width", static_cast<std::int64_t>(width));
-                   window.insert_or_assign("height", static_cast<std::int64_t>(height));
-               });
-}
-
-bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
-{
-    Settings normalized = settings;
-    constexpr int kMaxHudMode = 2;
-    const int hud_mode = (normalized.metrics_hud_mode == 0 && normalized.show_fps)
-                             ? 1
-                             : std::clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
-    normalized.metrics_hud_mode = hud_mode;
-    normalized.show_fps = (hud_mode > 0);
-    return UpdateSettingsFile(file,
-                              [&](toml::table& table)
-                              {
-                                  for (const SettingSpec& spec : SettingsTable())
-                                  {
-                                      if (spec.save_in_bulk)
-                                      {
-                                          WriteSettingToToml(table, spec, normalized);
-                                      }
-                                  }
-                              });
-}
-
-bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
-                         std::string_view section_toml)
-{
-    toml::parse_result parsed_section = toml::parse(section_toml);
-    if (!parsed_section)
+    if (lower == "false" || lower == "0" || lower == "no" || lower == "off")
     {
         return false;
     }
-    toml::table section_table = std::move(parsed_section).table();
-    return UpdateSettingsFile(file, [&](toml::table& table)
-                              { table.insert_or_assign(section, std::move(section_table)); });
-}
-
-namespace
-{
-const SettingSpec* FindSettingByKeyOrSection(std::string_view key)
-{
-    if (const SettingSpec* exact = FindSetting(key))
-    {
-        return exact;
-    }
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (key.size() == spec.section.size() + 1U + spec.key.size() &&
-            key.starts_with(spec.section) && key[spec.section.size()] == '.' &&
-            key.ends_with(spec.key))
-        {
-            return &spec;
-        }
-    }
-    return nullptr;
-}
-
-bool SetAssignmentError(std::string* error_out, std::string message)
-{
-    if (error_out != nullptr)
-    {
-        *error_out = std::move(message);
-    }
-    return false;
-}
-
-bool AssignChoiceIntValue(const SettingSpec& spec, std::int64_t num, std::string_view trimmed,
-                          Settings& settings, std::string* error_out)
-{
-    if (spec.normalize_int != nullptr)
-    {
-        spec.set_int(settings, spec.normalize_int(num));
-        return true;
-    }
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (opt.value == num)
-        {
-            spec.set_int(settings, opt.value);
-            return true;
-        }
-    }
-    return SetAssignmentError(error_out,
-                              std::format(R"(invalid choice "{}" for "{}")", trimmed, spec.id));
-}
-
-bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
-                       std::string* error_out)
-{
-    std::int64_t num = 0;
-    const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), num);
-    if (ec == std::errc{} && ptr == trimmed.data() + trimmed.size())
-    {
-        return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
-    }
-    const std::string lower = core::LowerAscii(trimmed);
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (core::LowerAscii(opt.config_name) == lower || core::LowerAscii(opt.label) == lower)
-        {
-            spec.set_int(settings, opt.value);
-            return true;
-        }
-    }
-    return SetAssignmentError(error_out,
-                              std::format(R"(unknown choice "{}" for "{}")", trimmed, spec.id));
-}
-
-bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
-                       std::string* error_out)
-{
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
-    {
-        const auto parsed = ParseBoolText(trimmed);
-        if (!parsed)
-        {
-            return SetAssignmentError(
-                error_out, std::format(R"(invalid boolean "{}" for "{}")", trimmed, spec.id));
-        }
-        spec.set_bool(settings, *parsed);
-        return true;
-    }
-    if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
-    {
-        std::int64_t num = 0;
-        const auto [ptr, ec] =
-            std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), num);
-        if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size())
-        {
-            return SetAssignmentError(
-                error_out,
-                std::format(R"(expected integer for "{}" (got "{}"))", spec.id, trimmed));
-        }
-        spec.set_int(settings, NormalizedIntValue(num, spec));
-        return true;
-    }
-    const std::string copy(trimmed);
-    char* end = nullptr;
-    const float val = std::strtof(copy.c_str(), &end);
-    if (copy.empty() || end != copy.c_str() + copy.size() || spec.set_float == nullptr)
-    {
-        return SetAssignmentError(
-            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
-    }
-    spec.set_float(settings, std::clamp(val, spec.float_min, spec.float_max));
-    return true;
-}
-} // namespace
-
-bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std::string* error_out)
-{
-    const std::size_t eq = assignment.find('=');
-    if (eq == std::string_view::npos)
-    {
-        return SetAssignmentError(error_out,
-                                  std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
-    }
-    const std::string_view key = core::TrimAscii(assignment.substr(0U, eq));
-    const std::string_view raw_val = assignment.substr(eq + 1U);
-    const std::string_view trimmed = core::TrimAscii(raw_val);
-    const SettingSpec* spec = FindSettingByKeyOrSection(key);
-    if (spec == nullptr)
-    {
-        return SetAssignmentError(error_out, std::format(R"(unknown setting "{}")", key));
-    }
-    if (spec->type == SettingType::Choice && spec->set_int != nullptr)
-    {
-        return AssignChoiceValue(*spec, trimmed, settings, error_out);
-    }
-    if ((spec->type == SettingType::String || spec->type == SettingType::Path) &&
-        spec->set_string != nullptr)
-    {
-        spec->set_string(settings, std::string(raw_val));
-        return true;
-    }
-    return AssignScalarValue(*spec, trimmed, settings, error_out);
-}
-
-bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::string* error_out)
-{
-    bool ok = true;
-    if (options.fullscreen_override.has_value())
-    {
-        settings.fullscreen = *options.fullscreen_override;
-    }
-    for (const std::string& assignment : options.set_overrides)
-    {
-        std::string err;
-        if (!ApplySettingAssignment(settings, assignment, &err))
-        {
-            if (error_out != nullptr)
-            {
-                *error_out = err;
-            }
-            ok = false;
-        }
-    }
-    settings.show_fps = (settings.metrics_hud_mode > 0);
-    return ok;
+    return std::nullopt;
 }
 
 std::filesystem::path ResolveConfigPath(const Options& options,

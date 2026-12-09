@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -23,6 +24,9 @@ struct AudioStats
 
 using AudioTapFn = void (*)(const std::int16_t* samples, int frames, void* userdata);
 using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value);
+using SndSnapshotSizeFn = std::size_t (*)();
+using SndCaptureSnapshotFn = int (*)(void* dst, std::size_t size);
+using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
 
 void InitAudio();
 void InitSpu();
@@ -40,6 +44,11 @@ void SetAudioPaused(bool paused);
 [[nodiscard]] AudioStats GetAudioStats();
 [[nodiscard]] bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out);
 [[nodiscard]] bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in);
+void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture_fn,
+                         SndRestoreSnapshotFn restore_fn) noexcept;
+[[nodiscard]] bool CaptureSndSnapshot(std::vector<std::uint8_t>& out);
+[[nodiscard]] bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept;
+[[nodiscard]] bool RestoreSndSnapshot(std::span<const std::uint8_t> in);
 void SetSpuWriteObserver(SpuWriteObserverFn observer);
 void SetAudioTap(AudioTapFn tap, void* userdata);
 void SetAudioDigestTap(AudioTapFn tap, void* userdata);

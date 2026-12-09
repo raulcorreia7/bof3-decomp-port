@@ -1,5 +1,6 @@
 #include "psx/console.h"
 
+#include "psx/address_space.h"
 #include "psx/arena.h"
 #include "psx/vsync.h"
 
@@ -742,6 +743,7 @@ struct EventSlotSnapshotPod
     std::uint32_t desc = 0;
     std::uint32_t spec = 0;
     std::int32_t mode = 0;
+    std::uint32_t handler_guest = 0;
 };
 
 struct RootCounterSnapshotPod
@@ -779,6 +781,9 @@ struct EventKernelSnapshotPod
     std::array<EventSlotSnapshotPod, EventKernel::kEventCount> events{};
     std::array<RootCounterSnapshotPod, EventKernel::kCounterCount> counters{};
     std::array<PendingEventSnapshotPod, EventKernel::kPendingCap> pending{};
+    std::array<std::uint32_t, EventKernel::kVSyncChCount> vsync_callbacks{};
+    std::array<std::uint32_t, EventKernel::kIrqCount> irq_callbacks{};
+    std::array<std::uint32_t, EventKernel::kDmaChCount> dma_callbacks{};
 };
 
 constexpr std::uint32_t kEventFlagDefaultVSync = 1U << 0U;
@@ -827,7 +832,9 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
         pod.events[i] = {static_cast<std::int32_t>(m_events[i].status), m_events[i].desc,
-                         m_events[i].spec, static_cast<std::int32_t>(m_events[i].mode)};
+                         m_events[i].spec, static_cast<std::int32_t>(m_events[i].mode),
+                         PackableGuestAddress(reinterpret_cast<const void*>(
+                             reinterpret_cast<std::uintptr_t>(m_events[i].handler)))};
     }
     for (std::size_t i = 0; i < kCounterCount; ++i)
     {
@@ -838,6 +845,21 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     for (std::size_t i = 0; i < kPendingCap; ++i)
     {
         pod.pending[i] = {m_pending[i].desc, m_pending[i].spec};
+    }
+    for (std::size_t i = 0; i < kVSyncChCount; ++i)
+    {
+        pod.vsync_callbacks[i] = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_vsync_callbacks[i])));
+    }
+    for (std::size_t i = 0; i < kIrqCount; ++i)
+    {
+        pod.irq_callbacks[i] = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_irq_callbacks[i])));
+    }
+    for (std::size_t i = 0; i < kDmaChCount; ++i)
+    {
+        pod.dma_callbacks[i] = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_dma_callbacks[i])));
     }
     out.resize(sizeof(pod));
     std::memcpy(out.data(), &pod, sizeof(pod));
@@ -876,6 +898,11 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
         m_events[i].desc = pod.events[i].desc;
         m_events[i].spec = pod.events[i].spec;
         m_events[i].mode = pod.events[i].mode;
+        m_events[i].handler =
+            pod.events[i].handler_guest != 0U
+                ? reinterpret_cast<EventHandlerFn>(
+                      reinterpret_cast<std::uintptr_t>(HostPointer(pod.events[i].handler_guest)))
+                : nullptr;
     }
     for (std::size_t i = 0; i < kCounterCount; ++i)
     {
@@ -886,6 +913,27 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     for (std::size_t i = 0; i < kPendingCap; ++i)
     {
         m_pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
+    }
+    for (std::size_t i = 0; i < kVSyncChCount; ++i)
+    {
+        m_vsync_callbacks[i] = pod.vsync_callbacks[i] != 0U
+                                   ? reinterpret_cast<CallbackFn>(reinterpret_cast<std::uintptr_t>(
+                                         HostPointer(pod.vsync_callbacks[i])))
+                                   : nullptr;
+    }
+    for (std::size_t i = 0; i < kIrqCount; ++i)
+    {
+        m_irq_callbacks[i] = pod.irq_callbacks[i] != 0U
+                                 ? reinterpret_cast<CallbackFn>(reinterpret_cast<std::uintptr_t>(
+                                       HostPointer(pod.irq_callbacks[i])))
+                                 : nullptr;
+    }
+    for (std::size_t i = 0; i < kDmaChCount; ++i)
+    {
+        m_dma_callbacks[i] = pod.dma_callbacks[i] != 0U
+                                 ? reinterpret_cast<CallbackFn>(reinterpret_cast<std::uintptr_t>(
+                                       HostPointer(pod.dma_callbacks[i])))
+                                 : nullptr;
     }
     m_posted_len = 0U;
     return true;

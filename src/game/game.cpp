@@ -33,6 +33,8 @@ extern "C"
     extern std::uint8_t bof3_overlay_bss[kOverlayBssSize];
     extern const engine::StateRegion bof3_resident_bss_regions[];
     extern const std::size_t bof3_resident_bss_region_count;
+    extern const engine::StatePointerSpan bof3_resident_pointer_spans[];
+    extern const std::size_t bof3_resident_pointer_span_count;
     void bof3_zero_resident_bss(void);
     void bof3_fixup_overlay_entries(void);
     void SYS_Main(void);
@@ -101,6 +103,7 @@ const engine::Game& GameDescriptor()
         .logo_movie_sectors = kLogoMovieSectors,
         .overlays = generated::kProgramImages,
         .resident_state = {bof3_resident_bss_regions, bof3_resident_bss_region_count},
+        .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
     };

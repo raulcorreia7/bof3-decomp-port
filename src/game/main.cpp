@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "psx/audio.h"
 
 #include "engine/cheats.h"
 #include "engine/game.h"
@@ -6,12 +7,17 @@
 #include "sim/bof3_sim_setup.h"
 #endif
 
+#include <cstddef>
+
 extern "C"
 {
     void Bof3CheatSetNoEncounters(int enabled);
     void Bof3CheatRestorePartyHpAp(void);
     void Bof3CheatGrantMaxZenny(void);
     void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult);
+    std::size_t Psx_SndSnapshotSize(void);
+    int Psx_SndCaptureSnapshot(void* dst, std::size_t size);
+    int Psx_SndRestoreSnapshot(const void* src, std::size_t size);
 }
 
 namespace
@@ -31,6 +37,8 @@ constexpr engine::GameCheats kBof3Cheats{
 
 int main(int argc, char** argv)
 {
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     engine::Game game = bof3::GameDescriptor();
 #ifdef BOF3_WITH_SIM
     game.sim_setup = sim::Bof3SimSetup();

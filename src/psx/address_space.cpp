@@ -20,8 +20,8 @@ constexpr std::uint32_t kResidentWindowBase = 0x40000000U;
 constexpr unsigned kResidentRegionShift = 20U;
 constexpr std::uint32_t kResidentRegionLimit = 1U << kResidentRegionShift;
 constexpr std::uint32_t kResidentOffsetMask = kResidentRegionLimit - 1U;
-constexpr std::uint32_t kResidentWindowSize =
-    static_cast<std::uint32_t>(kMaxResidentRegions) << kResidentRegionShift;
+constexpr std::uint32_t kResidentWindowSize = static_cast<std::uint32_t>(kMaxResidentRegions)
+                                              << kResidentRegionShift;
 constexpr std::uint32_t kStaticWindowBase = 0x30000000U;
 constexpr std::uint32_t kStaticWindowHalf = 0x10000000U;
 constexpr std::uint64_t kGpuTagTermAddr = 0x00FFFFFFFFFFFFFFULL;

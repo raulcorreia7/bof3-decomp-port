@@ -1,4 +1,6 @@
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <psyz.h>
 #include <libspu.h>
@@ -909,3 +911,214 @@ void _SsSndStop(short sep_access_num, short seq_num) {
 void SsSeqStop(short seq_access_num) { _SsSndStop(seq_access_num, 0); }
 
 void SsSepStop(short sep_access_num, short seq_num) { _SsSndStop(sep_access_num, seq_num); }
+
+extern void* bof3_host_ptr(uint32_t address);
+extern uint32_t bof3_guest_addr(const void* host);
+
+typedef struct {
+    int32_t snd_openflag;
+    int32_t snd_ev_flag;
+    int16_t snd_seq_s_max;
+    int16_t snd_seq_t_max;
+    uint32_t vblank_minus;
+    uint32_t score_ptrs[32];
+    uint8_t vab_used[NUM_VAB];
+    uint32_t vab_vh[NUM_VAB];
+    uint32_t vab_pg[NUM_VAB];
+    uint32_t vab_tn[NUM_VAB];
+    uint32_t vab_start[NUM_VAB];
+    int32_t vab_total[NUM_VAB];
+    uint32_t cur_vh;
+    uint32_t cur_pg;
+    uint32_t cur_tn;
+    uint32_t cur_vg;
+    uint16_t vab_count;
+    int16_t stereo_mono;
+    int16_t damper;
+    uint16_t okon1;
+    uint16_t okon2;
+    uint16_t okof1;
+    uint16_t okof2;
+    uint16_t orev1;
+    uint16_t orev2;
+    char vm_max_voice;
+    int32_t tick_mode;
+    int32_t manual_tick;
+    uint32_t tick_cb;
+    uint32_t vsync_cb;
+    uint8_t vsync_tick;
+    uint8_t tick_unk11;
+    uint8_t alarm_tick;
+    int32_t tick_unk14;
+    struct struct_svm cur;
+    struct SpuVoice voices[NUM_VOICES];
+    int envx_hist[16];
+    SpuReverbAttr rattr;
+    SPU_VOICE_REG sreg_buf[NUM_VOICES];
+    char sreg_dirty[NUM_VOICES];
+    SeqNrpnState nrpn[32][16];
+    unsigned short damper_mask[32][16];
+    unsigned char voice_damper_deferred[NUM_VOICES];
+    uint32_t mark_cb[32][16];
+    uint32_t fcall_noteon;
+    uint32_t fcall_programchange;
+    uint32_t fcall_pitchbend;
+    uint32_t fcall_metaevent;
+    uint32_t fcall_control[13];
+    uint32_t fcall_ccentry[20];
+} PsxSndSnapshotPod;
+
+size_t Psx_SndSnapshotSize(void) { return sizeof(PsxSndSnapshotPod); }
+
+int Psx_SndCaptureSnapshot(void* dst, size_t size) {
+    PsxSndSnapshotPod pod;
+    int i, j;
+
+    if (dst == NULL || size != sizeof(pod)) {
+        return 0;
+    }
+    memset(&pod, 0, sizeof(pod));
+    pod.snd_openflag = _snd_openflag;
+    pod.snd_ev_flag = _snd_ev_flag;
+    pod.snd_seq_s_max = _snd_seq_s_max;
+    pod.snd_seq_t_max = _snd_seq_t_max;
+    pod.vblank_minus = VBLANK_MINUS;
+    for (i = 0; i < 32; i++) {
+        pod.score_ptrs[i] = bof3_guest_addr(_ss_score[i]);
+    }
+    for (i = 0; i < NUM_VAB; i++) {
+        pod.vab_used[i] = _svm_vab_used[i];
+        pod.vab_vh[i] = bof3_guest_addr(_svm_vab_vh[i]);
+        pod.vab_pg[i] = bof3_guest_addr(_svm_vab_pg[i]);
+        pod.vab_tn[i] = bof3_guest_addr(_svm_vab_tn[i]);
+        pod.vab_start[i] = _svm_vab_start[i];
+        pod.vab_total[i] = _svm_vab_total[i];
+    }
+    pod.cur_vh = bof3_guest_addr(_svm_vh);
+    pod.cur_pg = bof3_guest_addr(_svm_pg);
+    pod.cur_tn = bof3_guest_addr(_svm_tn);
+    pod.cur_vg = bof3_guest_addr(_svm_vg);
+    pod.vab_count = _svm_vab_count;
+    pod.stereo_mono = _svm_stereo_mono;
+    pod.damper = _svm_damper;
+    pod.okon1 = _svm_okon1;
+    pod.okon2 = _svm_okon2;
+    pod.okof1 = _svm_okof1;
+    pod.okof2 = _svm_okof2;
+    pod.orev1 = _svm_orev1;
+    pod.orev2 = _svm_orev2;
+    pod.vm_max_voice = _SsVmMaxVoice;
+    pod.tick_mode = _snd_seq_tick_env.tick_mode;
+    pod.manual_tick = _snd_seq_tick_env.manual_tick;
+    pod.tick_cb = bof3_guest_addr((const void*)(uintptr_t)_snd_seq_tick_env.tick_cb);
+    pod.vsync_cb = bof3_guest_addr((const void*)(uintptr_t)_snd_seq_tick_env.vsync_cb);
+    pod.vsync_tick = _snd_seq_tick_env.vsync_tick;
+    pod.tick_unk11 = _snd_seq_tick_env.unk11;
+    pod.alarm_tick = _snd_seq_tick_env.alarm_tick;
+    pod.tick_unk14 = _snd_seq_tick_env.unk14;
+    pod.cur = _svm_cur;
+    memcpy(pod.voices, _svm_voice, sizeof(pod.voices));
+    memcpy(pod.envx_hist, _svm_envx_hist, sizeof(pod.envx_hist));
+    pod.rattr = _svm_rattr;
+    memcpy(pod.sreg_buf, _svm_sreg_buf, sizeof(pod.sreg_buf));
+    memcpy(pod.sreg_dirty, _svm_sreg_dirty, sizeof(pod.sreg_dirty));
+    memcpy(pod.nrpn, s_nrpn, sizeof(pod.nrpn));
+    memcpy(pod.damper_mask, s_damper_mask, sizeof(pod.damper_mask));
+    memcpy(pod.voice_damper_deferred, s_voice_damper_deferred,
+           sizeof(pod.voice_damper_deferred));
+    for (j = 0; j < 32; j++) {
+        for (i = 0; i < 16; i++) {
+            pod.mark_cb[j][i] =
+                bof3_guest_addr((const void*)(uintptr_t)_SsMarkCallback[j][i]);
+        }
+    }
+    pod.fcall_noteon = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.noteon);
+    pod.fcall_programchange = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.programchange);
+    pod.fcall_pitchbend = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.pitchbend);
+    pod.fcall_metaevent = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.metaevent);
+    for (i = 0; i < 13; i++) {
+        pod.fcall_control[i] = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.control[i]);
+    }
+    for (i = 0; i < 20; i++) {
+        pod.fcall_ccentry[i] = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.ccentry[i]);
+    }
+    memcpy(dst, &pod, sizeof(pod));
+    return 1;
+}
+
+int Psx_SndRestoreSnapshot(const void* src, size_t size) {
+    PsxSndSnapshotPod pod;
+    int i, j;
+
+    if (src == NULL || size != sizeof(pod)) {
+        return 0;
+    }
+    memcpy(&pod, src, sizeof(pod));
+    _svm_sreg = (SPU_RXX*)_spu_RXX;
+    Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
+    _snd_openflag = pod.snd_openflag;
+    _snd_ev_flag = pod.snd_ev_flag;
+    _snd_seq_s_max = pod.snd_seq_s_max;
+    _snd_seq_t_max = pod.snd_seq_t_max;
+    VBLANK_MINUS = pod.vblank_minus;
+    for (i = 0; i < 32; i++) {
+        _ss_score[i] = (struct SeqStruct*)bof3_host_ptr(pod.score_ptrs[i]);
+    }
+    for (i = 0; i < NUM_VAB; i++) {
+        _svm_vab_used[i] = pod.vab_used[i];
+        _svm_vab_vh[i] = (VabHdr*)bof3_host_ptr(pod.vab_vh[i]);
+        _svm_vab_pg[i] = (ProgAtr*)bof3_host_ptr(pod.vab_pg[i]);
+        _svm_vab_tn[i] = (VagAtr*)bof3_host_ptr(pod.vab_tn[i]);
+        _svm_vab_start[i] = pod.vab_start[i];
+        _svm_vab_total[i] = pod.vab_total[i];
+    }
+    _svm_vh = (VabHdr*)bof3_host_ptr(pod.cur_vh);
+    _svm_pg = (ProgAtr*)bof3_host_ptr(pod.cur_pg);
+    _svm_tn = (VagAtr*)bof3_host_ptr(pod.cur_tn);
+    _svm_vg = (u_long*)bof3_host_ptr(pod.cur_vg);
+    _svm_vab_count = pod.vab_count;
+    _svm_stereo_mono = pod.stereo_mono;
+    _svm_damper = pod.damper;
+    _svm_okon1 = pod.okon1;
+    _svm_okon2 = pod.okon2;
+    _svm_okof1 = pod.okof1;
+    _svm_okof2 = pod.okof2;
+    _svm_orev1 = pod.orev1;
+    _svm_orev2 = pod.orev2;
+    _SsVmMaxVoice = pod.vm_max_voice;
+    _snd_seq_tick_env.tick_mode = pod.tick_mode;
+    _snd_seq_tick_env.manual_tick = pod.manual_tick;
+    _snd_seq_tick_env.tick_cb = (void (*)(void))(uintptr_t)bof3_host_ptr(pod.tick_cb);
+    _snd_seq_tick_env.vsync_cb = (void (*)())(uintptr_t)bof3_host_ptr(pod.vsync_cb);
+    _snd_seq_tick_env.vsync_tick = pod.vsync_tick;
+    _snd_seq_tick_env.unk11 = pod.tick_unk11;
+    _snd_seq_tick_env.alarm_tick = pod.alarm_tick;
+    _snd_seq_tick_env.unk14 = pod.tick_unk14;
+    _svm_cur = pod.cur;
+    memcpy(_svm_voice, pod.voices, sizeof(_svm_voice));
+    memcpy(_svm_envx_hist, pod.envx_hist, sizeof(_svm_envx_hist));
+    _svm_rattr = pod.rattr;
+    memcpy(_svm_sreg_buf, pod.sreg_buf, sizeof(_svm_sreg_buf));
+    memcpy(_svm_sreg_dirty, pod.sreg_dirty, sizeof(_svm_sreg_dirty));
+    memcpy(s_nrpn, pod.nrpn, sizeof(s_nrpn));
+    memcpy(s_damper_mask, pod.damper_mask, sizeof(s_damper_mask));
+    memcpy(s_voice_damper_deferred, pod.voice_damper_deferred,
+           sizeof(s_voice_damper_deferred));
+    for (j = 0; j < 32; j++) {
+        for (i = 0; i < 16; i++) {
+            _SsMarkCallback[j][i] =
+                (SndSsMarkCallbackProc)(uintptr_t)bof3_host_ptr(pod.mark_cb[j][i]);
+        }
+    }
+    SsFCALL.noteon = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_noteon);
+    SsFCALL.programchange = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_programchange);
+    SsFCALL.pitchbend = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_pitchbend);
+    SsFCALL.metaevent = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_metaevent);
+    for (i = 0; i < 13; i++) {
+        SsFCALL.control[i] = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_control[i]);
+    }
+    for (i = 0; i < 20; i++) {
+        SsFCALL.ccentry[i] = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_ccentry[i]);
+    }
+    return 1;
+}

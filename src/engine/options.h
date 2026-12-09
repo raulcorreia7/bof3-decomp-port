@@ -91,6 +91,7 @@ struct Settings
     int dither_mode = 0;
     bool color_24bit = false;
     int post_shader = 0;
+    int post_filter = 0;
     bool flash_reduction = false;
     int vsync_mode = 0;
     int metrics_hud_mode = 0;
@@ -104,10 +105,12 @@ struct Settings
     float music_volume = 1.0F;
     float sfx_volume = 1.0F;
     int audio_latency_mode = 1;
+    bool audio_low_pass = false;
     bool muted = false;
     bool mute_output = false;
     bool mute_on_focus_loss = true;
     bool pause_on_focus_loss = false;
+    std::string audio_device = {};
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;

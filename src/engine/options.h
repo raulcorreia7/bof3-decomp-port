@@ -89,6 +89,7 @@ struct Settings
 
     bool fullscreen = false;
     int aspect_mode = 0;
+    int widescreen_mode = 0;
     bool linear_filter = false;
     int present_shader = 0;
     int tex_3d_filter = 0;

@@ -908,14 +908,18 @@ void SyncPresentationFeatures(Session& app)
 {
     if (app.options.vanilla)
     {
+        app.widescreen.Disable();
         app.video_filters.Disable();
         app.audio_filters.Disable();
     }
     else
     {
+        app.widescreen.OnSettings(app.settings);
         app.video_filters.OnSettings(app.settings);
         app.audio_filters.OnSettings(app.settings);
     }
+    psx::SetAspectMode(app.widescreen.AspectMode());
+    psx::SetWidescreenExtraCols(app.widescreen.ExtraCols());
     psx::SetTextureFilter(app.video_filters.TextureFilter());
     psx::SetOutputFilter(app.video_filters.OutputFilter());
     psx::SetPostFilter(app.video_filters.PostFilter());
@@ -984,7 +988,6 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
-    psx::SetAspectMode(app.widescreen.AspectMode());
     SyncPresentationFeatures(app);
     UpdateFlightRuntimeSettings(app);
     return true;

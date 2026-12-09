@@ -232,18 +232,37 @@ public:
 class CWidescreenFeature final : public IFeature
 {
 public:
+    static constexpr int kExtraColsOff = 0;
+    static constexpr int kExtraCols16x10 = 32;
+    static constexpr int kExtraCols16x9 = 54;
+    static constexpr int kExtraCols21x9 = 120;
+
+    [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_aspect_mode != 0; }
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_aspect_mode != 0 || m_widescreen_mode != 0;
+    }
 
-    void Disable() override { m_aspect_mode = 0; }
+    void Disable() override
+    {
+        m_aspect_mode = 0;
+        m_widescreen_mode = 0;
+    }
 
     void OnSettings(const Settings& settings) override;
 
     [[nodiscard]] int AspectMode() const noexcept { return m_aspect_mode; }
 
+    [[nodiscard]] int WidescreenMode() const noexcept { return m_widescreen_mode; }
+
+    [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
+
 private:
     int m_aspect_mode = 0;
+    int m_widescreen_mode = 0;
 };
 
 class CVideoFiltersFeature final : public IFeature

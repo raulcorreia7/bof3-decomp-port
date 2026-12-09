@@ -645,6 +645,28 @@ void SetAspectMode(int mode)
     ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
 }
 
+void SetWidescreenExtraCols(int extra_cols)
+{
+    const int clamped = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+    if (ActiveGpu().widescreen_extra_cols == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    if (ActiveGpu().device && (ActiveGpu().wide_target || ActiveGpu().wide_dst))
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+        ReleaseWideTargets();
+    }
+    ActiveGpu().widescreen_extra_cols = clamped;
+}
+
+int GetWidescreenExtraCols()
+{
+    return ActiveGpu().widescreen_extra_cols;
+}
+
 void SetPresentLinearFilter(bool linear)
 {
     ActiveGpu().present_linear = linear;
@@ -733,7 +755,7 @@ DisplayViewport GetDisplayViewport()
         .y = r.y,
         .w = r.w,
         .h = r.h,
-        .disp_w = ActiveGpu().disp_w,
+        .disp_w = EffectiveDisplayWidth(),
         .disp_h = ActiveGpu().disp_h,
     };
 }
@@ -804,6 +826,8 @@ std::uint64_t ComputeGpuMemoryBytes() noexcept
     bytes += add_tex(gpu.vram_sample, kVramWidth, kVramHeight);
     bytes += add_tex(gpu.display_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
     bytes += add_tex(gpu.dst_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    bytes += add_tex(gpu.wide_target, gpu.wide_target_w, gpu.wide_target_h);
+    bytes += add_tex(gpu.wide_dst, gpu.wide_target_w, gpu.wide_target_h);
     bytes += add_tex(gpu.present_tex, gpu.present_tex_w, gpu.present_tex_h);
     bytes += add_tex(gpu.rgb24_tex, gpu.rgb24_tex_w, gpu.rgb24_tex_h);
     bytes += add_tex(gpu.composite_tex, gpu.composite_tex_w, gpu.composite_tex_h);
@@ -864,6 +888,14 @@ void ResetGpuForSoftReset()
             FillTargetRect(ActiveGpu().display_nx.Get(), kVramWidth * ActiveGpu().internal_res,
                            kVramHeight * ActiveGpu().internal_res,
                            ScaleRect(full, ActiveGpu().internal_res), 0, 0, 0);
+        }
+        if (ActiveGpu().wide_target)
+        {
+            FillTargetRect(ActiveGpu().wide_target.Get(), ActiveGpu().wide_target_w,
+                           ActiveGpu().wide_target_h,
+                           {0, 0, static_cast<int>(ActiveGpu().wide_target_w),
+                            static_cast<int>(ActiveGpu().wide_target_h)},
+                           0, 0, 0);
         }
     }
 }

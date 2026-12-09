@@ -103,6 +103,8 @@ void PresentPausedFrame();
 void SetInternalResolution(std::uint32_t scale);
 [[nodiscard]] std::uint32_t GetInternalResolution();
 void SetAspectMode(int mode);
+void SetWidescreenExtraCols(int extra_cols);
+[[nodiscard]] int GetWidescreenExtraCols();
 void SetPresentLinearFilter(bool linear);
 void SetPresentShader(int preset);
 void SetOutputFilter(int mode);

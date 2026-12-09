@@ -2133,6 +2133,108 @@ void TestPostFilterChainAndLazyMemory()
     psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
 }
 
+void EmitWidescreenTestScene()
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1;
+    draw.r0 = 0;
+    draw.g0 = 0;
+    draw.b0 = 0;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+
+    auto emit_tile =
+        [](int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b, bool semi)
+    {
+        auto* t = AllocPrim<TILE>();
+        SetTile(t);
+        SetSemiTrans(t, semi ? 1 : 0);
+        t->x0 = static_cast<std::int16_t>(x);
+        t->y0 = static_cast<std::int16_t>(y);
+        t->w = static_cast<std::int16_t>(w);
+        t->h = static_cast<std::int16_t>(h);
+        t->r0 = r;
+        t->g0 = g;
+        t->b0 = b;
+        SubmitPrim(t);
+    };
+    // Left extra-column marker, right extra-column marker, centred UI marker, fullscreen dim fade.
+    emit_tile(-40, 20, 20, 20, 240U, 0U, 0U, false);
+    emit_tile(330, 20, 20, 20, 0U, 0U, 240U, false);
+    emit_tile(10, 100, 20, 20, 0U, 240U, 0U, false);
+    emit_tile(0, 0, 320, 240, 64U, 64U, 64U, true);
+    DrawSync(0);
+}
+
+void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int cw, int extra)
+{
+    const auto px_at = [&](int x, int y)
+    {
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(cw) +
+                                 static_cast<std::size_t>(x)) *
+                                3U;
+        return std::array<unsigned char, 3>{wide_rgb[off], wide_rgb[off + 1U], wide_rgb[off + 2U]};
+    };
+    const auto left_red = px_at(extra - 30, 30);
+    const auto right_blue = px_at(extra + 340, 30);
+    const auto center_green = px_at(extra + 20, 110);
+    const auto left_fade = px_at(4, 200);
+    const auto right_fade = px_at(cw - 5, 200);
+    CHECK(left_red[0] > 120U && left_red[2] < 60U);
+    CHECK(right_blue[2] > 120U && right_blue[0] < 60U);
+    CHECK(center_green[1] > 120U && center_green[0] < 60U);
+    CHECK(left_fade[0] > 16U && left_fade[1] > 16U && left_fade[2] > 16U);
+    CHECK(right_fade[0] == left_fade[0] && right_fade[1] == left_fade[1] &&
+          right_fade[2] == left_fade[2]);
+}
+
+void TestWidescreenWideTargetAndSnapshot()
+{
+    constexpr int kExtra16x9 = 54;
+    constexpr int kWideW = 320 + (2 * kExtra16x9);
+    constexpr int kDispH = 240;
+    constexpr std::size_t kSentinelPixels = std::size_t{16U} * std::size_t{16U};
+
+    BeginCanvas(1U);
+    psx::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+
+    std::vector<std::uint16_t> sentinel(kSentinelPixels, Rgb5551(31U, 0U, 31U));
+    RECT tex_r{320, 0, 16, 16};
+    LoadImage(&tex_r, reinterpret_cast<std::uint32_t*>(sentinel.data()));
+    EmitWidescreenTestScene();
+
+    std::vector<std::uint8_t> vram_43;
+    std::vector<std::uint8_t> gpu_43;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+
+    psx::SetWidescreenExtraCols(kExtra16x9);
+    CHECK(psx::GetWidescreenExtraCols() == kExtra16x9);
+    EmitWidescreenTestScene();
+    CHECK(psx::GetVideoStats().vram_used_bytes > bytes_off);
+
+    int cw = 0;
+    int ch = 0;
+    const auto wide_rgb = CaptureFrameVec(cw, ch);
+    CHECK(cw == kWideW && ch == kDispH);
+    CheckWidescreenFramePixels(wide_rgb, cw, kExtra16x9);
+
+    std::vector<std::uint8_t> vram_wide;
+    std::vector<std::uint8_t> gpu_wide;
+    CHECK(psx::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
+    CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
+    CHECK(psx::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
+
+    psx::SetWidescreenExtraCols(0);
+    CHECK(psx::GetWidescreenExtraCols() == 0);
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -2162,6 +2264,7 @@ int RunGpuConformanceTest()
     TestTextureFilterSelectors();
     TestOutputFilterSelectors();
     TestPostFilterChainAndLazyMemory();
+    TestWidescreenWideTargetAndSnapshot();
     ShutdownPlatform();
 
     if (s_failures != 0)

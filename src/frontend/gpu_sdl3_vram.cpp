@@ -446,10 +446,126 @@ bool EnsureDstNx()
     return static_cast<bool>(ActiveGpu().dst_nx);
 }
 
+void ReleaseWideTargets()
+{
+    ActiveGpu().wide_target.Reset();
+    ActiveGpu().wide_dst.Reset();
+    ActiveGpu().wide_target_w = 0U;
+    ActiveGpu().wide_target_h = 0U;
+}
+
 void ReleaseScaledTargets()
 {
     ActiveGpu().display_nx.Reset();
     ActiveGpu().dst_nx.Reset();
+    ReleaseWideTargets();
+}
+
+int WideLogicalWidth() noexcept
+{
+    return kWideBaseWidth + (2 * ActiveGpu().widescreen_extra_cols);
+}
+
+bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept
+{
+    return sc.w > 0 && sc.h > 0 && sc.x >= 0 && (sc.x + sc.w) <= kWideBaseWidth && sc.y >= 0 &&
+           (sc.y + sc.h) <= kWideBaseHeight;
+}
+
+bool IsFullWidthMainDisplayScissor(const SDL_Rect& sc) noexcept
+{
+    return IsMainDisplayScissor(sc) && sc.x == 0 && sc.w == kWideBaseWidth;
+}
+
+SDL_Rect WideScissorRect(const SDL_Rect& sc, int extra_cols) noexcept
+{
+    if (sc.w <= 0 || sc.h <= 0)
+    {
+        return {0, 0, 0, 0};
+    }
+    if (sc.x == 0 && sc.w == kWideBaseWidth)
+    {
+        return {0, sc.y, kWideBaseWidth + (2 * extra_cols), sc.h};
+    }
+    return {sc.x + extra_cols, sc.y, sc.w, sc.h};
+}
+
+SDL_Rect ClampToWide(const SDL_Rect& r) noexcept
+{
+    const int max_w = WideLogicalWidth();
+    const int x0 = std::clamp(r.x, 0, max_w);
+    const int y0 = std::clamp(r.y, 0, kWideBaseHeight);
+    const int x1 = std::clamp(r.x + r.w, x0, max_w);
+    const int y1 = std::clamp(r.y + r.h, y0, kWideBaseHeight);
+    return {x0, y0, x1 - x0, y1 - y0};
+}
+
+void SyncVramDisplayBuffersToWide()
+{
+    if (!ActiveGpu().wide_target || !ActiveGpu().vram_1x || ActiveGpu().widescreen_extra_cols <= 0)
+    {
+        return;
+    }
+    FillTargetRect(ActiveGpu().wide_target.Get(), ActiveGpu().wide_target_w,
+                   ActiveGpu().wide_target_h,
+                   {0, 0, static_cast<int>(ActiveGpu().wide_target_w),
+                    static_cast<int>(ActiveGpu().wide_target_h)},
+                   0, 0, 0);
+    const SDL_Rect src{0, 0, kWideBaseWidth, kWideBaseHeight};
+    const SDL_Rect dst =
+        ScaleRect({ActiveGpu().widescreen_extra_cols, 0, kWideBaseWidth, kWideBaseHeight},
+                  ActiveGpu().internal_res);
+    BlitTexture(ActiveGpu().vram_1x.Get(), src, ActiveGpu().wide_target.Get(), dst, false);
+}
+
+bool EnsureWideTarget()
+{
+    if (ActiveGpu().widescreen_extra_cols <= 0 || !ActiveGpu().device || !ActiveGpu().init_ok)
+    {
+        return false;
+    }
+    const unsigned w = static_cast<unsigned>(WideLogicalWidth()) * ActiveGpu().internal_res;
+    const unsigned h = static_cast<unsigned>(kWideBaseHeight) * ActiveGpu().internal_res;
+    if (w == 0U || h == 0U || w > kMaxTextureDim || h > kMaxTextureDim)
+    {
+        return false;
+    }
+    if (ActiveGpu().wide_target && ActiveGpu().wide_target_w == w && ActiveGpu().wide_target_h == h)
+    {
+        return true;
+    }
+    if (ActiveGpu().wide_target || ActiveGpu().wide_dst)
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+        ReleaseWideTargets();
+    }
+    ActiveGpu().wide_target =
+        CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (!ActiveGpu().wide_target)
+    {
+        return false;
+    }
+    ActiveGpu().wide_target_w = w;
+    ActiveGpu().wide_target_h = h;
+    SyncVramDisplayBuffersToWide();
+    return true;
+}
+
+bool EnsureWideDst()
+{
+    if (!ActiveGpu().wide_target || ActiveGpu().wide_target_w == 0U ||
+        ActiveGpu().wide_target_h == 0U)
+    {
+        return false;
+    }
+    if (ActiveGpu().wide_dst)
+    {
+        return true;
+    }
+    ActiveGpu().wide_dst = CreateVramTexture(ActiveGpu().wide_target_w, ActiveGpu().wide_target_h,
+                                             SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    return static_cast<bool>(ActiveGpu().wide_dst);
 }
 
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
@@ -753,6 +869,10 @@ void HandleRgb24ModeTransition(bool prev_rgb24)
             BlitTexture(ActiveGpu().vram_1x.Get(), full, ActiveGpu().display_nx.Get(),
                         ScaleRect(full, ActiveGpu().internal_res), false);
         }
+        if (ActiveGpu().wide_target)
+        {
+            SyncVramDisplayBuffersToWide();
+        }
     }
 }
 
@@ -931,6 +1051,10 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
         BlitTexture(ActiveGpu().vram_1x.Get(), full, ActiveGpu().display_nx.Get(),
                     ScaleRect(full, ActiveGpu().internal_res), false);
     }
+    if (ActiveGpu().wide_target)
+    {
+        SyncVramDisplayBuffersToWide();
+    }
     GpuSnapshotPod pod{};
     std::memcpy(&pod, gpu_in.data(), sizeof(pod));
     ApplyGpuSnapshotPod(pod);
@@ -981,6 +1105,14 @@ extern "C"
                            kVramHeight * ActiveGpu().internal_res,
                            ScaleRect(area, ActiveGpu().internal_res), r5, g5, b5);
         }
+        if (ActiveGpu().widescreen_extra_cols > 0 && !ActiveGpu().display_rgb24 &&
+            IsMainDisplayScissor(area) && EnsureWideTarget())
+        {
+            const SDL_Rect wide_area = WideScissorRect(area, ActiveGpu().widescreen_extra_cols);
+            FillTargetRect(ActiveGpu().wide_target.Get(), ActiveGpu().wide_target_w,
+                           ActiveGpu().wide_target_h,
+                           ScaleRect(wide_area, ActiveGpu().internal_res), r5, g5, b5);
+        }
     }
 
     const std::uint16_t* ResolveLoadImageSource(const GpuPacketWord* p)
@@ -1027,6 +1159,14 @@ extern "C"
         {
             BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
                         ScaleRect(area, ActiveGpu().internal_res), false);
+        }
+        if (ActiveGpu().widescreen_extra_cols > 0 && !ActiveGpu().display_rgb24 &&
+            IsMainDisplayScissor(area) && EnsureWideTarget())
+        {
+            const SDL_Rect wide_dst{area.x + ActiveGpu().widescreen_extra_cols, area.y, area.w,
+                                    area.h};
+            BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().wide_target.Get(),
+                        ScaleRect(wide_dst, ActiveGpu().internal_res), false);
         }
         return true;
     }
@@ -1150,6 +1290,39 @@ extern "C"
         return 0;
     }
 
+    void MirrorMoveImageWideCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
+                                 bool overlaps)
+    {
+        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
+        if (ActiveGpu().widescreen_extra_cols <= 0 || ActiveGpu().display_rgb24 ||
+            !ActiveGpu().wide_target || !IsMainDisplayScissor(src_r) ||
+            !IsMainDisplayScissor(dst_r) || !EnsureWideDst())
+        {
+            return;
+        }
+        const int extra = ActiveGpu().widescreen_extra_cols;
+        const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
+        const SDL_Rect wide_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
+                                           : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
+        const int wide_dx = full_w ? 0 : (dx + extra);
+        CopyMoveImageTarget(copy, ActiveGpu().wide_target.Get(), ActiveGpu().wide_dst.Get(),
+                            wide_src_r, wide_dx, dy, overlaps,
+                            static_cast<int>(ActiveGpu().internal_res));
+    }
+
+    void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
+    {
+        if (ActiveGpu().widescreen_extra_cols <= 0 || ActiveGpu().display_rgb24 ||
+            !ActiveGpu().wide_target || IsMainDisplayScissor(src_r) || !IsMainDisplayScissor(dst_r))
+        {
+            return;
+        }
+        const SDL_Rect wide_dst_r{dst_r.x + ActiveGpu().widescreen_extra_cols, dst_r.y, dst_r.w,
+                                  dst_r.h};
+        BlitTexture(ActiveGpu().vram_1x.Get(), dst_r, ActiveGpu().wide_target.Get(),
+                    ScaleRect(wide_dst_r, ActiveGpu().internal_res), false);
+    }
+
     void Draw_MoveImage(RECT* rect, unsigned int x, unsigned int y)
     {
         if (rect == nullptr || (std::cmp_equal(rect->x, x) && std::cmp_equal(rect->y, y)))
@@ -1176,7 +1349,8 @@ extern "C"
         }
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
         const SDL_Rect src_r{sx, sy, cw, ch};
-        const bool overlaps = RectsIntersect(src_r, {dx, dy, cw, ch});
+        const SDL_Rect dst_r{dx, dy, cw, ch};
+        const bool overlaps = RectsIntersect(src_r, dst_r);
         CopyMoveImageTarget(copy, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), src_r,
                             dx, dy, overlaps, 1);
         if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && EnsureDstNx())
@@ -1184,9 +1358,11 @@ extern "C"
             CopyMoveImageTarget(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(), src_r,
                                 dx, dy, overlaps, static_cast<int>(ActiveGpu().internal_res));
         }
+        MirrorMoveImageWideCopy(copy, src_r, dx, dy, overlaps);
         SDL_EndGPUCopyPass(copy);
+        MirrorMoveImageWideFromOffscreen(src_r, dst_r);
         UpdateRgb24ShadowMove(src_r, dx, dy);
-        MarkVramDirty({dx, dy, cw, ch});
+        MarkVramDirty(dst_r);
     }
 }
 // NOLINTEND(readability-identifier-naming)

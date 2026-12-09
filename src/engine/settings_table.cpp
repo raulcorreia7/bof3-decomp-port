@@ -335,12 +335,6 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_right", "Bottom Right", 3},
 }};
 
-// Only the game-skinned overlay ships; with a single choice the menu hides the row. Saved
-// "modern" values load as the default.
-constexpr std::array<ChoiceOption, 1> kUiStyleChoices = {{
-    {"game", "Game", 0},
-}};
-
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
     {"low", "Low (25 ms)", 0},
     {"balanced", "Balanced (35 ms)", 1},
@@ -809,24 +803,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::debug_vram>,
         .set_bool = &SetBoolField<&Settings::debug_vram>,
-    },
-    {
-        .id = "video.ui_style",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "ui_style",
-        .cli_flag = "--ui-style",
-        .cli_usage = "--ui-style NAME",
-        .cli_group = "Settings",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Overlay Style",
-        .apply_mode = ApplyMode::Immediate,
-        .help = "Overlay visual style",
-        .default_int = 0,
-        .choices = kUiStyleChoices,
-        .get_int = &GetIntField<&Settings::ui_style>,
-        .set_int = &SetIntField<&Settings::ui_style>,
     },
     {
         .id = "audio.volume",

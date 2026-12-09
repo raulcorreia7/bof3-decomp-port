@@ -872,14 +872,6 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void EnsureSkinAtlasLoaded()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        if (ov.skin_atlas.Loaded())
-        {
-            ov.skin_atlas.Release(ov.active_backend);
-        }
-        return;
-    }
     ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
@@ -910,12 +902,6 @@ void TickSkinIdleEviction(float dt_sec)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && st->ui_style != 0)
-    {
-        ov.skin_atlas.Release(ov.active_backend);
-        ov.skin_idle_sec = 0.0F;
-        return;
-    }
     const bool hud_needs_skin = st != nullptr && (st->metrics_hud_mode > 0 || st->input_display);
     const bool overlay_busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
                               !ov.cfg.initial_surface.empty() || hud_needs_skin;
@@ -940,7 +926,7 @@ void PlayUiSfx(machine::SkinSfxId id)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output))
+    if (st != nullptr && (st->muted || st->mute_output))
     {
         return;
     }
@@ -951,10 +937,6 @@ void PlayUiSfx(machine::SkinSfxId id)
 theme::UiTheme ActiveTheme()
 {
     const OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        return theme::MakeNeutralTheme();
-    }
     return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 

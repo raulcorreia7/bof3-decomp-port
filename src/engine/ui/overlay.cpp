@@ -47,7 +47,6 @@ namespace engine
 {
 namespace
 {
-constexpr float kFadeSpeedPerSec = 9.0F;
 constexpr float kGameWindowStepSpeedPerSec = 12.0F;
 constexpr float kToastDurationSec = 2.55F;
 constexpr std::size_t kMaxToasts = 3U;
@@ -384,10 +383,8 @@ void TickTimersAndToasts(float dt_sec)
 {
     OverlayState& ov = overlay_detail::Ov();
     ov.ui_anim_sec += dt_sec;
-    const bool game_style = ov.cfg.settings == nullptr || ov.cfg.settings->ui_style == 0;
     const float target_alpha = (ov.mode == OverlayMode::MainMenu) ? 1.0F : 0.0F;
-    const float speed = game_style ? kGameWindowStepSpeedPerSec : kFadeSpeedPerSec;
-    const float step = speed * dt_sec;
+    const float step = kGameWindowStepSpeedPerSec * dt_sec;
     if (ov.menu_alpha < target_alpha)
     {
         ov.menu_alpha = std::min(target_alpha, ov.menu_alpha + step);

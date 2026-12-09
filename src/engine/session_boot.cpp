@@ -282,10 +282,6 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
-    if (app.options.ui_style >= 0)
-    {
-        app.settings.ui_style = 0; // only the game style ships
-    }
     if (app.options.dev_mode)
     {
         app.settings.developer_mode = true;

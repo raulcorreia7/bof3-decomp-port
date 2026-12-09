@@ -292,12 +292,6 @@ constexpr SettingOptionBinding kSettingOptionBindings[] = {
          (void)std::from_chars(sv.data(), sv.data() + sv.size(), mode);
          o.hud_mode = mode;
      }},
-    {"video.ui_style",
-     [](Options& o, std::string_view sv)
-     {
-         (void)sv; // only the game style ships
-         o.ui_style = 0;
-     }},
     {"audio.mute_output",
      [](Options& o, std::string_view sv) { o.mute_audio = ParseBoolText(sv).value_or(true); }},
     {"gameplay.fast_cd_load",

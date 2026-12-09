@@ -631,8 +631,7 @@ public:
 };
 
 void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& disc,
-                            CFakeSkinProvider& provider, const std::filesystem::path& cache_dir,
-                            Settings& settings)
+                            CFakeSkinProvider& provider, const std::filesystem::path& cache_dir)
 {
     CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded() && provider.bake_calls == 0);
     CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
@@ -647,17 +646,12 @@ void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& 
 
     CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
     CHECK(ov.skin_atlas.Loaded() && ov.skin_atlas.SfxBytes() > 0U && provider.bake_calls == 1);
-
-    settings.ui_style = 1;
-    overlay_detail::TickSkinIdleEviction(0.1F);
-    CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded());
 }
 
 void TestLazySkinAtlas()
 {
     Gui native;
     Settings settings;
-    settings.ui_style = 0;
     CDummyDisc disc;
     CFakeSkinProvider provider;
     machine::Game game{};
@@ -679,7 +673,7 @@ void TestLazySkinAtlas()
     controller.Install(cfg);
     OverlayState& ov = overlay_detail::Ov();
     ov.active_backend = native.backend.get();
-    CheckSkinEvictionCycle(ov, native.backend.get(), disc, provider, tmp_dir / "cache", settings);
+    CheckSkinEvictionCycle(ov, native.backend.get(), disc, provider, tmp_dir / "cache");
     ov.skin_atlas.Release(native.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
@@ -900,8 +894,6 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[1], "Output Filter"));
     CHECK(HasRowLabel(model[1], "Texture Filter"));
     CHECK(HasRowLabel(model[1], "Post Filter"));
-    // One overlay style ships, so there is nothing to pick and the row is hidden.
-    CHECK(!HasRowLabel(model[1], "Overlay Style"));
     ov.menu.advanced_open[1] = false;
 
     // Choice rows track their live options: a lone default device hides the picker, and it
@@ -1037,11 +1029,10 @@ void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CheckCheatMultiplierCommands(ov, settings);
 }
 
-void RunPadOnlySimulationForStyle(int style)
+void RunPadOnlySimulation()
 {
     Gui native;
     Settings settings;
-    settings.ui_style = style;
     CFakeInput input;
     input.Install({});
     OverlayController controller;
@@ -1054,10 +1045,7 @@ void RunPadOnlySimulationForStyle(int style)
     ov.active_backend = native.backend.get();
     ov.last_input_gamepad = true;
     ov.pad_device = ui::Device::PlayStation;
-    if (style == 0)
-    {
-        CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
-    }
+    CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
 
     const ui::Vec2 win(1280.0F, 720.0F);
     native.Begin(win);
@@ -1092,8 +1080,7 @@ void RunPadOnlySimulationForStyle(int style)
 
 void TestPadOnlySimulation()
 {
-    RunPadOnlySimulationForStyle(1);
-    RunPadOnlySimulationForStyle(0);
+    RunPadOnlySimulation();
 }
 
 void VerifyStructuralProbe(ui::Backend* backend, int w, int h, const ui::Probe& probe,

@@ -19,6 +19,7 @@ height = 0  # Saved window height in pixels
 
 [log]
 level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)
+channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
 [video]
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
@@ -52,6 +53,9 @@ crash_backup_minutes = 5  # Rolling crash-recovery backup interval in minutes (0
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
 fast_story = false  # Display message text instantly and advance non-choice dialogue waits
 intro_fade = true  # Smoothly fade in the first frame on launch
+battle_fast_forward = false  # Speed up simulation automatically while in battle
+skip_logo = false  # Skip the startup publisher logo movie
+auto_save_area = false  # Automatically write an auto-save state when entering a new area
 developer_mode = false  # Reveal the Developer tab and enable the debug console
 glyph_style = "auto"  # Controller button icon style
 turbo_confirm = false  # Rapid-fire confirm button while held
@@ -166,8 +170,8 @@ flags, and headless options; see also [observe.md](observe.md)).
 Save card CLI:
 
 ```sh
-bof3 save export <card.mcr> <out.toml> [--slot N] [--format toml|json]
-bof3 save import <card.mcr> <in.toml> [--slot N] [--format toml|json]
+bof3 --save-export <card.mcr> <out.toml> [--slot N] [--format toml|json]
+bof3 --save-import <card.mcr> <in.toml> [--slot N] [--format toml|json]
 ```
 
 ## First run

@@ -1,8 +1,11 @@
 #include "psx/memcard.h"
 
 #include "psx/console.h"
+#include "psx/kernel.h"
+#include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/kernel.h"
+#include "psx/vsync.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -311,7 +314,7 @@ int AllocateFile(std::array<std::uint8_t, kMemCardSize>& data, bool& dirty, std:
     return free_slots[0];
 }
 
-void EraseFile(std::array<std::uint8_t, kMemCardSize>& data, bool& dirty, int first_slot)
+std::size_t EraseFile(std::array<std::uint8_t, kMemCardSize>& data, bool& dirty, int first_slot)
 {
     std::array<int, kMemCardSlotCount> chain{};
     const std::size_t count = CollectBlockChain(data, first_slot, chain);
@@ -324,6 +327,7 @@ void EraseFile(std::array<std::uint8_t, kMemCardSize>& data, bool& dirty, int fi
         UpdateFrameChecksum(entry);
     }
     dirty = true;
+    return count;
 }
 
 bool ValidateChan(std::int32_t chan)
@@ -578,13 +582,34 @@ void MemoryCards::RaiseEvent(std::uint32_t desc, std::uint32_t spec) const
     }
 }
 
-std::int32_t MemoryCards::RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan)
+void MemoryCards::PaceVBlanks(int vblanks)
+{
+    if (vblanks <= 0)
+    {
+        return;
+    }
+    m_paced_vblanks += static_cast<std::uint64_t>(vblanks);
+    if (!IsInGameFiber())
+    {
+        return;
+    }
+    EventKernel& events = ActiveConsole()->events;
+    for (int i = 0; i < vblanks; ++i)
+    {
+        events.SetPendingVBlanks(1);
+        events.SetLastYieldMode(0);
+        YieldAtVSync();
+    }
+}
+
+std::int32_t MemoryCards::RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan, int vblanks)
 {
     if (!ValidateChan(chan))
     {
         return 0;
     }
     m_last_chan = chan;
+    PaceVBlanks(vblanks);
     const std::uint32_t spec = (chan & kChanCardMask) != 0 ? EvSpTIMOUT : EvSpIOE;
     if (sw_desc != 0)
     {
@@ -618,7 +643,8 @@ std::int32_t MemoryCards::TransferCardSector(std::int32_t chan, std::int32_t blo
             std::memcpy(buf, frame, kMemCardFrameSize);
         }
     }
-    return RaiseCardOp(0, chan);
+    const int vblanks = is_write ? kMemCardWriteFrameVBlanks : kMemCardReadFrameVBlanks;
+    return RaiseCardOp(0, chan, vblanks);
 }
 
 bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
@@ -656,13 +682,14 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
 int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, std::string_view name,
                                 int flag)
 {
+    std::size_t dir_writes = 0;
     if (existing_slot >= 0)
     {
         if ((flag & kFlagTrunc) == 0)
         {
             return -1;
         }
-        EraseFile(card.data, card.dirty, existing_slot);
+        dir_writes += EraseFile(card.data, card.dirty, existing_slot);
     }
     const auto requested = static_cast<std::size_t>(
         (static_cast<unsigned>(flag) >> kBlockCountShift) & kBlockCountMask);
@@ -670,8 +697,10 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
     const int slot = AllocateFile(card.data, card.dirty, name, blocks);
     if (slot >= 0)
     {
+        dir_writes += blocks;
         PersistCard(port);
     }
+    PaceVBlanks(static_cast<int>(dir_writes) * kMemCardWriteFrameVBlanks);
     return slot;
 }
 
@@ -713,6 +742,9 @@ std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, b
         card.dirty = true;
         PersistCard(file->port);
     }
+    const std::size_t frames = (done + kMemCardFrameSize - 1U) / kMemCardFrameSize;
+    const int per_frame = is_write ? kMemCardWriteFrameVBlanks : kMemCardReadFrameVBlanks;
+    PaceVBlanks(static_cast<int>(frames) * per_frame);
     if ((file->flags & kFlagAsync) != 0)
     {
         RaiseEvent(SwCARD, EvSpIOE);
@@ -799,12 +831,15 @@ std::span<const std::uint8_t> MemoryCards::Data(int port)
 
 std::int32_t MemoryCards::CardInfo(std::int32_t chan)
 {
-    return RaiseCardOp(SwCARD, chan);
+    return RaiseCardOp(SwCARD, chan, kMemCardInfoVBlanks);
 }
 
 std::int32_t MemoryCards::CardLoad(std::int32_t chan)
 {
-    return RaiseCardOp(SwCARD, chan);
+    const int vblanks = (chan & kChanCardMask) == 0
+                            ? (kMemCardLoadFrames * kMemCardReadFrameVBlanks)
+                            : kMemCardInfoVBlanks;
+    return RaiseCardOp(SwCARD, chan, vblanks);
 }
 
 std::int32_t MemoryCards::ReadSector(std::int32_t chan, std::int32_t block, std::uint8_t* buf)
@@ -876,8 +911,9 @@ std::int32_t MemoryCards::Erase(const char* path)
     {
         return 0;
     }
-    EraseFile(card.data, card.dirty, slot);
+    const std::size_t freed = EraseFile(card.data, card.dirty, slot);
     PersistCard(parsed->port);
+    PaceVBlanks(static_cast<int>(freed) * kMemCardWriteFrameVBlanks);
     return 1;
 }
 
@@ -897,6 +933,7 @@ std::int32_t MemoryCards::Format(const char* fs)
     card.loaded = true;
     card.dirty = true;
     PersistCard(parsed->port);
+    PaceVBlanks(kMemCardFormatFrames * kMemCardWriteFrameVBlanks);
     return 1;
 }
 
@@ -1090,6 +1127,16 @@ std::span<const std::uint8_t> MemCardData(int port)
     return ActiveConsole()->memcards.Data(port);
 }
 
+std::uint64_t MemCardPacedVBlanks() noexcept
+{
+    return ActiveConsole()->memcards.PacedVBlanks();
+}
+
+void ResetMemCardPacedVBlanks() noexcept
+{
+    ActiveConsole()->memcards.ResetPacedVBlanks();
+}
+
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame)
 {
     return core::XorChecksum(frame.first(kMemCardFrameSize - 1));
@@ -1207,7 +1254,7 @@ extern "C"
         return psx::ActiveConsole()->memcards.LastChan();
     }
 
-    void InitCARD2([[maybe_unused]] std::int32_t val) {}
+    void InitCARD2([[maybe_unused]] psx_long_t val) {}
 
     std::int32_t StartCARD2(void)
     {
@@ -1266,12 +1313,12 @@ extern "C"
         return out_entry;
     }
 
-    std::int32_t my_erase(const char* path)
+    psx_long_t my_erase(char* path)
     {
         return psx::ActiveConsole()->memcards.Erase(path);
     }
 
-    std::int32_t my_format(const char* fs)
+    psx_long_t my_format(char* fs)
     {
         return psx::ActiveConsole()->memcards.Format(fs);
     }

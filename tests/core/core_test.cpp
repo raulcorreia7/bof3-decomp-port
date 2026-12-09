@@ -227,6 +227,65 @@ void TestAsyncLog()
     u::Log::SetStderr(true);
 }
 
+void TestLogChannelsAndLazyMacros()
+{
+    u::Log::SetStderr(false);
+    u::Log::ClearChannelLevels();
+    u::Log::SetLevel(u::LogLevel::Warn);
+    CHECK(u::Log::ApplyChannelSpec("cd=debug,spu=off"));
+    CHECK(u::Log::ShouldLog(u::LogLevel::Debug, "cd"));
+    CHECK(!u::Log::ShouldLog(u::LogLevel::Error, "spu"));
+    CHECK(!u::Log::ShouldLog(u::LogLevel::Info, "other"));
+
+    int evals = 0;
+    constexpr int kProbeValue = 42;
+    auto probe = [&]()
+    {
+        ++evals;
+        return kProbeValue;
+    };
+    BOF3_LOG_INFO("other", "skip {}", probe());
+    BOF3_LOG_ERROR("spu", "skip {}", probe());
+    CHECK(evals == 0);
+    BOF3_LOG_DEBUG("cd", "emit {}", probe());
+    CHECK(evals == 1);
+    u::Log::ClearChannelLevels();
+    u::Log::SetStderr(true);
+}
+
+void TestLogRingAndRotation()
+{
+    std::error_code ec;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path log_file =
+        fs::temp_directory_path(ec) / ("bof3-log-rot-" + std::to_string(stamp) + ".log");
+    fs::path prev_file = log_file;
+    prev_file.replace_extension(".previous.log");
+
+    u::Log::SetStderr(false);
+    std::vector<u::LogEntry> latest;
+    const std::uint64_t seq_before = u::Log::ReadRing(0U, latest, 1U);
+    constexpr std::size_t kCapBytes = 120U;
+    constexpr int kRotLines = 6;
+    u::Log::SetMaxFileBytes(kCapBytes);
+    CHECK(u::Log::Open(log_file));
+    for (int i = 0; i < kRotLines; ++i)
+    {
+        u::Log::Error("cd", "rotation-entry-{:02}-payload-padding", i);
+    }
+    u::Log::Flush();
+    u::Log::Close();
+    u::Log::SetMaxFileBytes(u::Log::kDefaultMaxFileBytes);
+
+    std::vector<u::LogEntry> ring;
+    u::Log::ReadRing(seq_before, ring);
+    CHECK(ring.size() >= static_cast<std::size_t>(kRotLines));
+    CHECK(fs::exists(prev_file, ec));
+    fs::remove(log_file, ec);
+    fs::remove(prev_file, ec);
+    u::Log::SetStderr(true);
+}
+
 void TestArenaAndMappedFile()
 {
     u::StackArena<256> stack_arena;
@@ -297,6 +356,8 @@ int main()
     core::test::TestRaii();
     core::test::TestConcurrency();
     core::test::TestAsyncLog();
+    core::test::TestLogChannelsAndLazyMacros();
+    core::test::TestLogRingAndRotation();
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
     return core::test::g_failures == 0 ? 0 : 1;

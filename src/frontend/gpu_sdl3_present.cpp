@@ -379,7 +379,7 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     RenderSwapchainOverlay(cmd, swapchain);
 }
 
-SDL_GPUTexture* PrepareFrameTargets(bool flush_pending)
+SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true)
 {
     if (flush_pending)
     {
@@ -393,7 +393,8 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending)
         ApplyPendingInternalRes();
         ApplyPendingDisplaySettings();
     }
-    return (ActiveGpu().disp_on && ActiveGpu().display_rgb24 && !ActiveGpu().debug_show_vram)
+    return (need_rgb24 && ActiveGpu().disp_on && ActiveGpu().display_rgb24 &&
+            !ActiveGpu().debug_show_vram)
                ? PrepareRgb24()
                : nullptr;
 }
@@ -485,17 +486,18 @@ void UpdateFlashDamping()
     ActiveGpu().frame_flash_peak = 0.0F;
 }
 
-void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
+bool HasVisibleSwapchain() noexcept
 {
     if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
     {
-        return;
+        return false;
     }
     const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGpu().window);
-    if ((wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0U)
-    {
-        return;
-    }
+    return (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
+}
+
+void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
+{
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
@@ -530,13 +532,17 @@ void PresentFrame(bool flush_pending)
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
         return;
     }
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending);
-    SDL_GPUCommandBuffer* cmd = AcquireCmd();
-    if (cmd == nullptr)
+    const bool visible = HasVisibleSwapchain();
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible);
+    if (visible)
     {
-        return;
+        SDL_GPUCommandBuffer* cmd = AcquireCmd();
+        if (cmd == nullptr)
+        {
+            return;
+        }
+        PresentToVisibleSwapchain(cmd, rgb24);
     }
-    PresentSwapchainIfVisible(cmd, rgb24);
     UpdateFlashDamping();
     if (ActiveGpu().frame_batches > 0U || ActiveGpu().frame_triangles > 0U)
     {
@@ -548,7 +554,11 @@ void PresentFrame(bool flush_pending)
     ActiveGpu().frame_triangles = 0;
     ActiveGpu().frame_hazard_flushes = 0;
     ActiveGpu().finish_time = SDL_GetPerformanceCounter();
-    SubmitFrame();
+    // Only submit if a visible swapchain or GPU draw batches actually acquired a command buffer.
+    if (ActiveGpu().cmd != nullptr)
+    {
+        SubmitFrame();
+    }
 }
 
 }

@@ -1,7 +1,11 @@
 #include "psx/movie.h"
 
 #include "psx/audio.h"
+#include "psx/cd.h"
+#include "psx/console.h"
 #include "psx/disc.h"
+#include "psx/psyq/_abi.h"
+#include "psx/psyq/libcd.h"
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/psyq/libpress.h"
@@ -17,6 +21,8 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <string_view>
+#include <vector>
 
 namespace
 {
@@ -44,9 +50,9 @@ constexpr int kMdecRgb24 = 1;
 constexpr int kClearWidth = 960;
 constexpr int kClearHeight = 480;
 constexpr int kVSyncsPerFrame = 2;
-constexpr int kFullVolume = 128;
-constexpr int kFadeStep = 8;
-constexpr std::uint32_t kFadeOutLeadFrames = 16U;
+constexpr std::uint8_t kFullVolume = 128;
+constexpr int kExeReadMode = 0x80; // CdlModeSpeed (2x), matches sys_load_exe.c
+constexpr std::size_t kSectorWords = psx::kSectorSize / sizeof(std::uint32_t);
 
 struct FrameBuffer
 {
@@ -87,7 +93,7 @@ public:
     static constexpr std::size_t kQueueFrames = 2U;
 
     Stream(psx::IDiscSource& disc, psx::DiscFile file, const psx::LogoMovieSpec& spec)
-        : m_disc(disc), m_next(file.lba), m_end(file.lba + spec.sectors),
+        : m_disc(disc), m_start(file.lba), m_next(file.lba), m_end(file.lba + spec.sectors),
           m_audio_file(spec.audio_file), m_audio_channel(spec.audio_channel)
     {
     }
@@ -119,6 +125,12 @@ public:
         return true;
     }
 
+    [[nodiscard]] std::uint32_t CurrentLba() const noexcept { return m_next; }
+
+    [[nodiscard]] std::uint32_t SectorsConsumed() const noexcept { return m_next - m_start; }
+
+    bool ReadInitialFrame(FrameBuffer& frame) { return ReadOneFrame(frame); }
+
 private:
     bool ReadOneFrame(FrameBuffer& frame)
     {
@@ -149,6 +161,7 @@ private:
     }
 
     psx::IDiscSource& m_disc;
+    std::uint32_t m_start;
     std::uint32_t m_next;
     std::uint32_t m_end;
     std::uint8_t m_audio_file;
@@ -158,29 +171,53 @@ private:
     std::size_t m_count = 0U;
 };
 
-void WaitVSyncs(int count)
+void WaitCyclesAsVSyncs(std::uint64_t cycles, bool is_pal)
 {
-    for (int v = 0; v < count; ++v)
+    const std::uint64_t per_vblank = psx::CdDrive::CyclesPerVBlank(is_pal);
+    const std::uint64_t vblanks = (cycles + per_vblank - 1U) / per_vblank;
+    for (std::uint64_t v = 0; v < vblanks; ++v)
     {
         VSync(0);
     }
 }
 
-void UpdateAudioFade(int& volume, std::uint32_t frame_num, std::uint32_t last_frame,
-                     bool fading_out)
+void PaceLogoExeLoad(psx::IDiscSource& disc, std::string_view exe_path)
 {
-    const bool near_end = fading_out || (last_frame > kFadeOutLeadFrames &&
-                                         frame_num + kFadeOutLeadFrames >= last_frame);
-    if (near_end)
+    if (exe_path.empty() || psx::IsFastCdLoadEnabled())
     {
-        volume = std::max(0, volume - kFadeStep);
+        return;
     }
-    else if (volume < kFullVolume)
+    const auto exe = disc.Find(exe_path);
+    if (!exe || exe->size == 0U)
     {
-        volume = std::min(kFullVolume, volume + kFadeStep);
+        return;
     }
-    const auto v = static_cast<std::uint8_t>(volume);
-    psx::XaSetVolume({v, 0, v, 0});
+    const auto total_sectors =
+        static_cast<int>((exe->size + psx::kSectorSize - 1U) / psx::kSectorSize);
+    const int body_sectors = std::max(total_sectors - 1, 0);
+    std::vector<std::uint32_t> scratch(
+        static_cast<std::size_t>(std::max(body_sectors, 1)) * kSectorWords, 0U);
+
+    // Matches retail SYS_LoadExe: read 1 header sector, then body sectors at 2x via CdRead.
+    CdlLOC loc{};
+    CdIntToPos(static_cast<int>(exe->lba), &loc);
+    CdControl(CdlSetloc, reinterpret_cast<std::uint8_t*>(&loc), nullptr);
+    CdRead(1, scratch.data(), kExeReadMode);
+    while (CdReadSync(1, nullptr) > 0)
+    {
+        VSync(0);
+    }
+    if (body_sectors > 0)
+    {
+        CdIntToPos(static_cast<int>(exe->lba + 1U), &loc);
+        CdControlB(CdlSetloc, reinterpret_cast<std::uint8_t*>(&loc), nullptr);
+        CdRead(body_sectors, scratch.data(), kExeReadMode);
+        while (CdReadSync(1, nullptr) > 0)
+        {
+            VSync(0);
+        }
+    }
+    CdInit();
 }
 
 void InitMovieDisplay(std::array<DISPENV, 2>& env, bool is_pal)
@@ -220,10 +257,10 @@ struct MovieDecoder
     void DecodeCurrentSlot(int y)
     {
         DecDCTReset(1);
-        DecDCTin(runlevel[slot].data(), kMdecRgb24);
+        DecDCTin(reinterpret_cast<psyq_ulong_t*>(runlevel[slot].data()), kMdecRgb24);
         for (int x = 0; x < kRgb24Width; x += kSliceWidth)
         {
-            DecDCTout(slice.data(), static_cast<int>(kSliceWords));
+            DecDCTout(reinterpret_cast<psyq_ulong_t*>(slice.data()), static_cast<int>(kSliceWords));
             DecDCToutSync(0);
             RECT rect{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kSliceWidth,
                       kScreenHeight};
@@ -232,19 +269,35 @@ struct MovieDecoder
         DrawSync(0);
     }
 
-    bool DecodeAndPresent(FrameBuffer& frame, std::uint32_t last_frame, int& volume)
+    bool DecodeAndPresent(FrameBuffer& frame, std::uint32_t last_frame)
     {
         std::memset(frame.bytes.data() + frame.size, 0, kFramePadBytes);
-        DecDCTvlc(reinterpret_cast<std::uint32_t*>(frame.bytes.data()), runlevel[slot].data());
+        DecDCTvlc(reinterpret_cast<psyq_ulong_t*>(frame.bytes.data()),
+                  reinterpret_cast<psyq_ulong_t*>(runlevel[slot].data()));
         DecodeCurrentSlot(page == 0U ? 0 : kScreenHeight);
-        UpdateAudioFade(volume, frame.number, last_frame, false);
-        WaitVSyncs(kVSyncsPerFrame);
+        VSync(kVSyncsPerFrame);
         PutDispEnv(&env[page]);
         page ^= 1U;
         slot ^= 1U;
         return frame.number < last_frame;
     }
 };
+
+void PaceStreamStart(const Stream& stream, std::uint32_t file_lba, bool is_pal)
+{
+    if (!psx::IsFastCdLoadEnabled())
+    {
+        const std::uint32_t head = psx::ActiveConsole()->cd.HeadLba();
+        const std::uint64_t seek_cycles =
+            head != file_lba ? psx::CdDrive::SeekCycles(head, file_lba) : 0ULL;
+        const std::uint64_t prebuffer_cycles =
+            seek_cycles + psx::CdDrive::ReadStartOverheadCycles() +
+            (static_cast<std::uint64_t>(stream.SectorsConsumed()) *
+             psx::CdDrive::SectorCycles(true));
+        WaitCyclesAsVSyncs(prebuffer_cycles, is_pal);
+    }
+    psx::ActiveConsole()->cd.SetHeadLba(stream.CurrentLba());
+}
 
 }
 
@@ -259,37 +312,37 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
         return false;
     }
 
+    PaceLogoExeLoad(disc, spec.exe_path);
+
     auto decoder = std::make_unique<MovieDecoder>();
     decoder->Init(spec.is_pal);
     XaReset();
     FlushSpuCdRing();
-    int volume = 0;
     XaSetVolume({0, 0, 0, 0});
 
-    constexpr std::uint32_t kMinSkipFrames = 15U;
     constexpr std::uint32_t kSkipButtons = PADstart | PADRdown;
     auto stream = std::make_unique<Stream>(disc, *file, spec);
     auto frame = std::make_unique<FrameBuffer>();
-    std::uint32_t decoded_frames = 0U;
-    while (stream->Next(*frame))
+    bool have_frame = stream->ReadInitialFrame(*frame);
+    if (have_frame)
     {
-        if (decoded_frames >= kMinSkipFrames && (PadRead(0) & kSkipButtons) != 0U)
-        {
-            break;
-        }
-        ++decoded_frames;
-        if (!decoder->DecodeAndPresent(*frame, spec.last_frame, volume))
-        {
-            break;
-        }
+        PaceStreamStart(*stream, file->lba, spec.is_pal);
     }
-    while (volume > 0)
+    XaSetVolume({kFullVolume, 0, kFullVolume, 0});
+
+    while (have_frame && (PadRead(0) & kSkipButtons) == 0U)
     {
-        UpdateAudioFade(volume, spec.last_frame, spec.last_frame, true);
-        WaitVSyncs(1);
+        const bool keep_going = decoder->DecodeAndPresent(*frame, spec.last_frame);
+        ActiveConsole()->cd.SetHeadLba(stream->CurrentLba());
+        have_frame = keep_going && stream->Next(*frame);
     }
+    XaSetVolume({0, 0, 0, 0});
     XaReset();
     FlushSpuCdRing();
+    if (!IsFastCdLoadEnabled())
+    {
+        WaitCyclesAsVSyncs(CdDrive::PauseCycles(true), spec.is_pal);
+    }
     SetDispMask(0);
     decoder->env[0].isrgb24 = 0;
     PutDispEnv(decoder->env.data());

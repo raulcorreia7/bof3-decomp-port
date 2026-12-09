@@ -276,6 +276,15 @@ void YieldAtVSync()
     YieldCurrentFiber();
 }
 
+bool IsInGameFiber() noexcept
+{
+#if PSX_KERNEL_USE_UCONTEXT
+    return s_kernel.active_fiber != nullptr;
+#else
+    return mco_running() != nullptr;
+#endif
+}
+
 int ActiveThreadIndex()
 {
     return s_kernel.current;

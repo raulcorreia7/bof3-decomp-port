@@ -1341,6 +1341,46 @@ void RowSemiTransparency(RefGpu& ref)
     EmitAndRefSprt(ref, 4, 22, 16, 10, 0, 0, 0U, false, true);
 }
 
+void RowFadeSemi5Bit(RefGpu& ref)
+{
+    // Verify PS1 fade-pass blend maths: 8-bit -> 5-bit truncation (>> 3) before blending, clamping
+    // at [0, 31], undithered TILE fade passes, and dithered semi-transparent POLY_G4 across abr
+    // 0..3.
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, 48, 173U, 99U, 29U);
+    for (int abr = 0; abr < 4; ++abr)
+    {
+        SyncDrawMode(ref, 2, abr, true, false, false);
+        const int x0 = 2 + (abr * 15);
+        // Semi-transparent TILE with non-multiple-of-8 fade colour must NOT dither and must
+        // truncate each 8-bit channel via >> 3 before 5-bit semi-transparency blending.
+        EmitAndRefTile(ref, x0, 4, 12, 16, 117U, 103U, 45U, true);
+
+        // Semi-transparent Gouraud quad with dither=true applies dither before >> 3 and blending.
+        auto* q = AllocPrim<POLY_G4>();
+        SetPolyG4(q);
+        SetSemiTrans(q, 1);
+        q->r0 = q->r1 = q->r2 = q->r3 = 117U;
+        q->g0 = q->g1 = q->g2 = q->g3 = 103U;
+        q->b0 = q->b1 = q->b2 = q->b3 = 45U;
+        q->x0 = static_cast<std::int16_t>(x0);
+        q->y0 = 24;
+        q->x1 = static_cast<std::int16_t>(x0 + 12);
+        q->y1 = 24;
+        q->x2 = static_cast<std::int16_t>(x0);
+        q->y2 = 40;
+        q->x3 = static_cast<std::int16_t>(x0 + 12);
+        q->y3 = 40;
+        SubmitPrim(q);
+        const RefVertex v0{.x = x0, .y = 24, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v1{.x = x0 + 12, .y = 24, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v2{.x = x0, .y = 40, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v3{.x = x0 + 12, .y = 40, .r = 117U, .g = 103U, .b = 45U};
+        ref.DrawTri(v0, v1, v2, false, true, true, true);
+        ref.DrawTri(v1, v3, v2, false, true, true, true);
+    }
+}
+
 void RowTextureWindow(RefGpu& ref)
 {
     ref.tex = BuildUniqueTex15();
@@ -1644,12 +1684,13 @@ void RunConformanceRow(const ConformanceRow& row)
 
 void TestPs1RuleConformanceTable()
 {
-    static constexpr std::array<ConformanceRow, 11> kRows = {{
+    static constexpr std::array<ConformanceRow, 12> kRows = {{
         {"poly_flat_and_tex", &RowPolyFlatAndTex},
         {"sprites_and_rects", &RowSpritesAndRects},
         {"lines", &RowLines},
         {"lines_diagonal", &RowLinesDiagonal},
         {"semi_transparency", &RowSemiTransparency},
+        {"fade_semi_5bit", &RowFadeSemi5Bit},
         {"texture_window", &RowTextureWindow},
         {"mask_bit", &RowMaskBit},
         {"dithering", &RowDithering},

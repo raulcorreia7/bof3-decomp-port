@@ -3,7 +3,6 @@
 #include "engine/features.h"
 
 #include <cstdint>
-#include <string_view>
 
 namespace engine
 {
@@ -99,4 +98,6 @@ private:
     bool m_max_zenny_pending = false;
 };
 
-}
+[[nodiscard]] int NextCheatMultiplier(int current) noexcept;
+
+} // namespace engine

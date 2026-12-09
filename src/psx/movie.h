@@ -13,6 +13,7 @@ inline constexpr std::uint8_t kDefaultLogoAudioChannel = 1U;
 
 struct LogoMovieSpec
 {
+    std::string_view exe_path{};
     std::string_view path;
     std::uint32_t sectors = 0;
     bool is_pal = false;

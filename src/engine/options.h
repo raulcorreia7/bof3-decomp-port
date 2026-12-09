@@ -7,7 +7,9 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace engine
@@ -27,9 +29,11 @@ struct Options
     std::filesystem::path config;
     std::filesystem::path log_file;
     std::string log_level;
+    std::string log_channels;
     int verbosity = 0;
     bool help = false;
     bool help_all = false;
+    bool version = false;
     bool doctor = false;
     bool load_only = false;
     bool list_missing = false;
@@ -73,6 +77,9 @@ struct Options
     std::filesystem::path save_snapshot;
     std::filesystem::path sim_setup;
     int hang_timeout = kDefaultHangTimeoutSec;
+    std::optional<bool> fullscreen_override;
+    std::vector<std::string> set_overrides;
+    std::string parse_error;
 };
 
 std::string HelpText(bool all, const Game& game);
@@ -86,6 +93,7 @@ struct Settings
     unsigned window_width = 0;
     unsigned window_height = 0;
     std::string log_level = {};
+    std::string log_channels = {};
 
     bool fullscreen = false;
     int aspect_mode = 0;
@@ -119,12 +127,15 @@ struct Settings
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
+    bool battle_fast_forward = false;
     bool mute_fast_forward = false;
     bool rewind_enabled = true;
     int glyph_style = 0;
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
+    bool auto_save_area = false;
+    bool skip_logo = false;
     int crash_backup_minutes = 5;
     bool fast_cd_load = false;
     bool fast_story = false;
@@ -148,6 +159,12 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
 
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
                          std::string_view section_toml);
+
+bool ApplySettingAssignment(Settings& settings, std::string_view assignment,
+                            std::string* error_out = nullptr);
+
+bool ApplyCliSettingOverrides(const Options& options, Settings& settings,
+                              std::string* error_out = nullptr);
 
 [[nodiscard]] std::filesystem::path ResolveConfigPath(const Options& options,
                                                       const std::filesystem::path& settings_dir,

@@ -498,6 +498,52 @@ void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
     CHECK(st.ring_fill_ms < 45.0F);
 }
 
+void TestSpuReverbFirNoQuietBias()
+{
+    // Verify the 39-tap reverb FIR accumulates before shifting (no negative-tap bias on small DC).
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    spu.Init();
+    // Configure unity pass-through reverb (mLSAME=1, vIIR=0x7FFF, vCOMB1=0x7FFF, vLIN=0x7FFF).
+    spu.WriteReg(0x180U, 0x0000U); // MainVolL = 0 (isolate reverb output)
+    spu.WriteReg(0x182U, 0x0000U); // MainVolR = 0
+    spu.WriteReg(0x184U, 0x7FFFU); // RevVolL = +1.0
+    spu.WriteReg(0x186U, 0x7FFFU); // RevVolR = +1.0
+    spu.WriteReg(0x1A2U, 0xE000U); // mBASE = 0x70000
+    spu.WriteReg(0x1C4U, 0x7FFFU); // vIIR = +1.0
+    spu.WriteReg(0x1C6U, 0x7FFFU); // vCOMB1 = +1.0
+    spu.WriteReg(0x1D0U, 0x7FFFU); // vAPF1 = +1.0
+    spu.WriteReg(0x1D2U, 0x7FFFU); // vAPF2 = +1.0
+    spu.WriteReg(0x1D4U, 0x0001U); // mLSAME
+    spu.WriteReg(0x1D6U, 0x0002U); // mRSAME
+    spu.WriteReg(0x1D8U, 0x0001U); // mLCOMB1
+    spu.WriteReg(0x1DAU, 0x0002U); // mRCOMB1
+    spu.WriteReg(0x1F4U, 0x0100U); // mLAPF1
+    spu.WriteReg(0x1F6U, 0x0200U); // mRAPF1
+    spu.WriteReg(0x1F8U, 0x0300U); // mLAPF2
+    spu.WriteReg(0x1FAU, 0x0400U); // mRAPF2
+    spu.WriteReg(0x1FCU, 0x7FFFU); // vLIN = +1.0
+    spu.WriteReg(0x1FEU, 0x7FFFU); // vRIN = +1.0
+    spu.WriteReg(0x1AAU, 0xC085U); // SPU on, unmute, reverb master enable, CD enable + CD reverb
+    spu.WriteReg(0x1B0U, 0x7FFFU); // CD vol L
+    spu.WriteReg(0x1B2U, 0x7FFFU); // CD vol R
+
+    // Feed quiet constant +32 DC into CD input (reverb send); steady-state reverb output must stay
+    // near +24..+32 (prior per-tap shifting lost ~10 LSB per FIR pass and inverted tiny signals).
+    const auto cd_dc_provider = [](std::int16_t* dst, std::size_t frames) -> std::size_t
+    {
+        std::fill_n(dst, frames * 2U, std::int16_t{32});
+        return frames;
+    };
+    std::array<std::int16_t, 512> out{};
+    spu.PullSamples(out.data(), 256, cd_dc_provider);
+    for (std::size_t i = 200U; i < 256U; ++i)
+    {
+        CHECK(out[i * 2U] >= 24 && out[i * 2U] <= 32);
+        CHECK(out[(i * 2U) + 1U] >= 24 && out[(i * 2U) + 1U] <= 32);
+    }
+}
+
 void TestAudioRingResamplerFastForwardAtDisplayRates()
 {
     for (const double hz : {60.0, 120.0, 144.0})
@@ -517,6 +563,7 @@ int RunAudioTest()
     TestSpuAdsrCurve();
     TestSpuNoisePmonSweep();
     TestSpuReverbWrapAndSnapshot();
+    TestSpuReverbFirNoQuietBias();
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();

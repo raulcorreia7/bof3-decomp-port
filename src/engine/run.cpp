@@ -16,6 +16,7 @@
 #include "core/log.h"
 #include "core/profile.h"
 #include "core/raii.h"
+#include "engine/build_info.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
 #include "engine/crash.h"
@@ -293,6 +294,9 @@ struct Session
     CAsyncCardStore async_card_store;
     InputScript script;
     CCrashBackupFeature crash_backup;
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    CAutoSaveAreaFeature auto_save_area;
     Settings settings;
     CCrashRecorderFeature flight;
     SessionObserver observer;
@@ -351,6 +355,7 @@ void Shutdown(int status, const char* why)
         {
             s_session->crash_backup.EndSession();
         }
+        s_session->logo_skip.BindMachine(nullptr);
         s_session->features.DisableAll();
         s_session->overlay.Close();
     }
@@ -560,7 +565,31 @@ std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path, 
     return problem.empty() ? std::move(disc) : nullptr;
 }
 
-void ConfigureLogging(const Session& app, const std::filesystem::path& settings_dir)
+void OpenLogSink(const Session& app, const std::filesystem::path& exe_dir,
+                 const std::filesystem::path& settings_dir)
+{
+    if (!app.options.log_file.empty())
+    {
+        core::Log::Open(app.options.log_file);
+        return;
+    }
+    if (!Windowed(app.options))
+    {
+        return;
+    }
+    const std::string log_name = std::format("{}.log", app.game->config_name);
+    if (!exe_dir.empty() && core::Log::Open(exe_dir / log_name))
+    {
+        return;
+    }
+    if (!settings_dir.empty())
+    {
+        core::Log::Open(settings_dir / log_name);
+    }
+}
+
+void ConfigureLogging(const Session& app, const std::filesystem::path& exe_dir,
+                      const std::filesystem::path& settings_dir)
 {
     auto level = core::Log::Level::Info;
     for (const std::string& name : {app.settings.log_level, app.options.log_level})
@@ -569,27 +598,29 @@ void ConfigureLogging(const Session& app, const std::filesystem::path& settings_
         {
             continue;
         }
-        if (const auto parsed = core::Log::ParseLevel(name))
+        if (const auto parsed = core::Log::ParseChannelLevel(name))
         {
             level = *parsed;
         }
         else
         {
-            core::Log::Warn("settings",
-                            R"("{}" is not a log level (error, warn, info or debug); using "info")",
-                            name);
+            core::Log::Warn(
+                "settings",
+                R"("{}" is not a log level (off, error, warn, info, debug, trace); using "info")",
+                name);
         }
     }
     core::Log::SetLevel(core::Log::Shift(level, app.options.verbosity));
-    std::filesystem::path file = app.options.log_file;
-    if (file.empty() && Windowed(app.options) && !settings_dir.empty())
+    core::Log::ClearChannelLevels();
+    for (const std::string& spec : {app.settings.log_channels, app.options.log_channels})
     {
-        file = settings_dir / std::format("{}.log", app.game->config_name);
+        std::string err;
+        if (!spec.empty() && !core::Log::ApplyChannelSpec(spec, &err))
+        {
+            core::Log::Warn("settings", R"(invalid log channel filter "{}": {})", spec, err);
+        }
     }
-    if (!file.empty())
-    {
-        core::Log::Open(file);
-    }
+    OpenLogSink(app, exe_dir, settings_dir);
 }
 
 std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
@@ -689,9 +720,15 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
-    ConfigureLogging(app, settings_dir);
+    std::string override_err;
+    const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
+    ConfigureLogging(app, exe_dir, settings_dir);
+    if (!overrides_ok)
+    {
+        core::Log::Warn("settings", "{}", override_err);
+    }
     app.settings_file = WritableSettingsFile(app.options, game, settings_path,
-                                             exe_dir.empty() ? settings_dir : exe_dir);
+                                             settings_dir.empty() ? exe_dir : settings_dir);
 
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
@@ -771,16 +808,28 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
+void OnSessionImagesChanged(const OverlayRegistry& registry)
+{
+    ObserveImagesChanged(registry);
+    if (s_session != nullptr)
+    {
+        s_session->battle_ff.OnImagesChanged(registry);
+        s_session->auto_save_area.OnImagesChanged(registry);
+    }
+}
+
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
+    app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
     app.machine = Machine::Create(disc, *app.game, video);
     if (!app.machine)
     {
         return false;
     }
-    app.machine->SetOnImagesChanged(&ObserveImagesChanged);
-    ObserveImagesChanged(app.machine->Images());
+    app.machine->SetOnImagesChanged(&OnSessionImagesChanged);
+    OnSessionImagesChanged(app.machine->Images());
+    app.logo_skip.BindMachine(app.machine.get());
     psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
     {
@@ -943,10 +992,16 @@ void RegisterAndEnableFeatures(Session& app)
     app.video_filters.BindApply(&ApplyVideoFiltersFeature);
     app.texture_scale.BindApply(&ApplyTextureScaleFeature);
     app.audio_filters.BindApply(&ApplyAudioFiltersFeature, &app.live_audio);
-    for (IFeature* f : std::array<IFeature*, 14>{
+    if (app.game != nullptr)
+    {
+        app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
+        app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+    }
+    for (IFeature* f : std::array<IFeature*, 17>{
              &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
              &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
-             &app.video_filters, &app.texture_scale, &app.audio_filters, &app.crash_backup})
+             &app.video_filters, &app.texture_scale, &app.audio_filters, &app.crash_backup,
+             &app.battle_ff, &app.logo_skip, &app.auto_save_area})
     {
         app.features.Register(*f);
     }
@@ -964,9 +1019,12 @@ void RegisterAndEnableFeatures(Session& app)
         app.settings.fast_story = true;
     }
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
-    if (app.crash_backup.IsEnabled())
+    if (app.crash_backup.IsEnabled() || app.auto_save_area.IsEnabled())
     {
         SharedDiskWorker().Start();
+    }
+    if (app.crash_backup.IsEnabled())
+    {
         app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
         MaybePromptAndRestoreCrashBackup(app);
     }
@@ -980,6 +1038,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     psx::SetHeadlessMode(!Windowed(app.options));
+    ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
                                   app.settings.mute_output);
     psx::SetWindowTitle(std::string(app.game->title).c_str());
@@ -1037,9 +1096,10 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
         if (!bytes || machine.Restore(*bytes) != psx::SnapshotError::Ok)
         {
-            core::Log::Error("snapshot", "failed to restore snapshot \"{}\"",
+            core::Log::Error("snapshot", R"(failed to restore snapshot "{}")",
                              app.options.load_snapshot.string());
             Shutdown(1, "failed to restore snapshot");
+            std::_Exit(1);
         }
         else
         {
@@ -1051,11 +1111,31 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         app.sim_setup_pending = false;
         if (app.game->sim_setup == nullptr || !app.game->sim_setup->Apply())
         {
-            core::Log::Error("sim", "failed to apply simulation setup \"{}\"",
+            core::Log::Error("sim", R"(failed to apply simulation setup "{}")",
                              app.options.sim_setup.string());
             Shutdown(1, "failed to apply simulation setup");
+            std::_Exit(1);
         }
     }
+}
+
+bool CaptureMachineSnapshot(const Machine& machine, SnapshotFileWriter& writer,
+                            const std::filesystem::path& path, IFileWorker* worker)
+{
+    if (path.empty())
+    {
+        return false;
+    }
+    core::ScratchLease lease;
+    lease.Acquire();
+    core::ArenaScope scope(core::SharedScratchArena());
+    std::span<const std::uint8_t> view;
+    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    {
+        writer.DiscardScratch();
+        return false;
+    }
+    return writer.Commit(path, worker, view);
 }
 
 void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankStep& step)
@@ -1069,18 +1149,24 @@ void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankS
     {
         return;
     }
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
-    std::span<const std::uint8_t> view;
-    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    if (CaptureMachineSnapshot(machine, app.crash_backup.Writer(), app.crash_backup.BackupPath(),
+                               &SharedDiskWorker()))
     {
-        app.crash_backup.DiscardScratch();
+        app.crash_backup.RecordCapture(step.vsync, img_count);
+    }
+}
+
+void MaybeCaptureAreaAutoSave(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    if (!step.presented || !machine.CanSnapshot() || !app.auto_save_area.ShouldCapture(step.vsync))
+    {
         return;
     }
-    auto& buf = app.crash_backup.ScratchBuffer();
-    buf.assign(view.begin(), view.end());
-    (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
+    if (CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
+                               &SharedDiskWorker()))
+    {
+        app.auto_save_area.MarkCaptured();
+    }
 }
 
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
@@ -1187,6 +1273,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     {
         MaybeCaptureFlightSnapshot(app, machine, step);
         MaybeCaptureCrashBackup(app, machine, step);
+        MaybeCaptureAreaAutoSave(app, machine, step);
     }
     return step;
 }
@@ -1224,7 +1311,16 @@ void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool unc
 unsigned FastForwardSpeed(const Session& app)
 {
     const unsigned turbo = TurboSpeed(app);
-    return turbo != 0U ? turbo : app.overlay.FastForwardSteps();
+    if (turbo != 0U)
+    {
+        return turbo;
+    }
+    return std::max(app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps());
+}
+
+bool IsFastForwardUncapped(const Session& app)
+{
+    return app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped();
 }
 
 unsigned AudioDecimationFor(const Session& app, bool uncapped)
@@ -1334,7 +1430,7 @@ void StepPausedPacedFrame(Session& app, FrameClock& clock, std::uint16_t& latche
 
 bool IsUncappedPacedMode(const Session& app)
 {
-    return app.options.unthrottled || app.overlay.IsUncappedFastForward() ||
+    return app.options.unthrottled || IsFastForwardUncapped(app) ||
            app.settings.vsync_mode == psx::kVsyncLimitless;
 }
 
@@ -1483,7 +1579,7 @@ public:
 private:
     void SyncFastForwardVsync(const Session& app)
     {
-        const bool want_limitless = app.overlay.IsUncappedFastForward();
+        const bool want_limitless = IsFastForwardUncapped(app);
         if (want_limitless && !m_state.ff_vsync_overridden)
         {
             m_saved_vsync_mode = app.settings.vsync_mode;
@@ -1894,6 +1990,20 @@ int Run(int argc, char** argv, const Game& game)
     app->game = &game;
     app->executable = argc > 0 ? std::filesystem::path(argv[0]) : std::filesystem::path("bof3");
     app->options = ParseOptions(argc, argv);
+    if (!app->options.parse_error.empty())
+    {
+        const std::string msg = std::format("{}: {}\n", game.config_name, app->options.parse_error);
+        std::fputs(msg.c_str(), stderr);
+        return kUsageExitCode;
+    }
+    if (app->options.version)
+    {
+        const BuildInfo& build = GetBuildInfo();
+        const std::string ver =
+            std::format("{} ({} {})\n", game.config_name, build.git_commit, build.build_type);
+        std::fputs(ver.c_str(), stdout);
+        return 0;
+    }
     if (app->options.help || app->options.help_all)
     {
         std::fputs(HelpText(app->options.help_all, game).c_str(), stdout);

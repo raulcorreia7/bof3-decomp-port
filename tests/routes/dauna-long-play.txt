@@ -18,7 +18,7 @@ hold cross for 11
 
 step "Name entry"
 wait image emi/etc/start/09
-wait vblanks 20
+wait vblanks 56
 hold cross for 4
 wait vblanks 52
 tap cross

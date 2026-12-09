@@ -70,6 +70,10 @@ public:
 
     void SetOnImagesChanged(OverlayRegistry::OnChangeFn fn);
 
+    void SetSkipLogo(bool skip) noexcept { m_skip_logo = skip; }
+
+    [[nodiscard]] bool SkipLogo() const noexcept { return m_skip_logo; }
+
     [[nodiscard]] std::int64_t FrameCount() const { return m_frame; }
 
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
@@ -90,6 +94,7 @@ private:
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;
     bool m_running = true;
+    bool m_skip_logo = false;
 };
 
 }

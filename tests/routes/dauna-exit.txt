@@ -11,7 +11,7 @@ hold start for 30
 
 step "Start screen"
 wait image emi/etc/start/09
-wait vblanks 431
+wait vblanks 467
 hold cross for 30
 wait vblanks 130
 hold start for 30

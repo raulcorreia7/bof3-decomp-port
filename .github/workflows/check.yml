@@ -132,7 +132,10 @@ jobs:
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
           make package RELEASE_PRESET="$RELEASE_PRESET" CMAKE_ARGS="-DBOF3_GAME=ON"
-          tar -tzf "build/$RELEASE_PRESET/dist/bof3-"*.tar.gz | grep -E '/bof3$'
+          PKG_BASE="$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$/\1/p' "build/$RELEASE_PRESET/CPackConfig.cmake")"
+          DIST_DIR="build/$RELEASE_PRESET/dist"
+          tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
+          tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

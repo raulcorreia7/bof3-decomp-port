@@ -4,6 +4,8 @@
 #include "engine/options.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -100,6 +102,19 @@ void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
 void CCheats::OnSettings(const engine::Settings& settings)
 {
     SetSettings(settings.cheats);
+}
+
+int NextCheatMultiplier(int current) noexcept
+{
+    constexpr std::array<int, 4> kSteps = {1, 2, 4, 8};
+    for (std::size_t i = 0U; i < kSteps.size(); ++i)
+    {
+        if (kSteps[i] == current)
+        {
+            return kSteps[(i + 1U) % kSteps.size()];
+        }
+    }
+    return 1;
 }
 
 } // namespace engine

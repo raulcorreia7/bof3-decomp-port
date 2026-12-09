@@ -439,51 +439,159 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     return at;
 }
 
+void EmitLineQuad(int x0, int y0, int x1, int y1, std::uint32_t color, std::uint16_t lt,
+                  bool is_semi)
+{
+    std::array<GpuVertex, kQuadVertices> q{};
+    constexpr std::size_t kV3 = 3U;
+    q[0].x = static_cast<std::int16_t>(x0);
+    q[0].y = static_cast<std::int16_t>(y0);
+    q[1].x = static_cast<std::int16_t>(x1);
+    q[1].y = static_cast<std::int16_t>(y0);
+    q[2].x = static_cast<std::int16_t>(x1);
+    q[2].y = static_cast<std::int16_t>(y1);
+    q[kV3].x = static_cast<std::int16_t>(x0);
+    q[kV3].y = static_cast<std::int16_t>(y1);
+    for (GpuVertex& v : q)
+    {
+        SetVertexColor(v, color, true, is_semi);
+        v.tpage = lt;
+        v.twin = ActiveGpu().cur_twin;
+    }
+    const SDL_Rect box = VerticesBounds(q.data(), q.size());
+    if (box.w <= 0 || box.h <= 0)
+    {
+        return;
+    }
+    if (ActiveGpu().vertex_count + kQuadVertices > kMaxVertices ||
+        ActiveGpu().index_count + kQuadIndices > kMaxIndices)
+    {
+        Draw_FlushBuffer();
+    }
+    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 0, 2, 3};
+    AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), false, is_semi, box);
+}
+
+std::uint32_t LerpLineColor(std::uint32_t c0, std::uint32_t c1, int step, int steps)
+{
+    constexpr unsigned kShiftG = 8U;
+    constexpr unsigned kShiftB = 16U;
+    constexpr unsigned kDdaShift = 32U;
+    constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+    constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+    const auto interp = [step, steps](std::uint32_t a, std::uint32_t b) -> std::uint32_t
+    {
+        const auto da = static_cast<std::int64_t>(b) - static_cast<std::int64_t>(a);
+        const std::int64_t inc = (da * kDdaOne) / steps;
+        const std::int64_t val =
+            (static_cast<std::int64_t>(a) * kDdaOne) + kDdaHalf + (inc * step);
+        return static_cast<std::uint32_t>(
+            std::clamp<std::int64_t>(val >> kDdaShift, 0, kChannel8Max));
+    };
+    const std::uint32_t r = interp(c0 & kByteMask, c1 & kByteMask);
+    const std::uint32_t g = interp((c0 >> kShiftG) & kByteMask, (c1 >> kShiftG) & kByteMask);
+    const std::uint32_t b = interp((c0 >> kShiftB) & kByteMask, (c1 >> kShiftB) & kByteMask);
+    return r | (g << kShiftG) | (b << kShiftB);
+}
+
+void EmitFlatLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t color,
+                     std::uint16_t lt, bool is_semi)
+{
+    constexpr unsigned kDdaShift = 32U;
+    constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+    constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+    const bool horiz = std::abs(dx) >= std::abs(dy);
+    const std::int64_t step_x = (static_cast<std::int64_t>(dx) * kDdaOne) / steps;
+    const std::int64_t step_y = (static_cast<std::int64_t>(dy) * kDdaOne) / steps;
+    std::int64_t cx = (static_cast<std::int64_t>(x0) * kDdaOne) + kDdaHalf - (dx < 0 ? 1 : 0);
+    std::int64_t cy = (static_cast<std::int64_t>(y0) * kDdaOne) + kDdaHalf - (dy < 0 ? 1 : 0);
+
+    int run_x0 = static_cast<int>(cx >> kDdaShift);
+    int run_y0 = static_cast<int>(cy >> kDdaShift);
+    int run_x1 = run_x0;
+    int run_y1 = run_y0;
+    for (int i = 1; i <= steps; ++i)
+    {
+        cx += step_x;
+        cy += step_y;
+        const int px = static_cast<int>(cx >> kDdaShift);
+        const int py = static_cast<int>(cy >> kDdaShift);
+        if (horiz ? (py == run_y0) : (px == run_x0))
+        {
+            run_x1 = px;
+            run_y1 = py;
+            continue;
+        }
+        EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1),
+                     std::max(run_x0, run_x1) + 1, std::max(run_y0, run_y1) + 1, color, lt,
+                     is_semi);
+        run_x0 = run_x1 = px;
+        run_y0 = run_y1 = py;
+    }
+    EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1), std::max(run_x0, run_x1) + 1,
+                 std::max(run_y0, run_y1) + 1, color, lt, is_semi);
+}
+
+void EmitGouraudLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t c0,
+                        std::uint32_t c1, std::uint16_t lt, bool is_semi)
+{
+    constexpr unsigned kDdaShift = 32U;
+    constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+    constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+    const std::int64_t step_x = (static_cast<std::int64_t>(dx) * kDdaOne) / steps;
+    const std::int64_t step_y = (static_cast<std::int64_t>(dy) * kDdaOne) / steps;
+    std::int64_t cx = (static_cast<std::int64_t>(x0) * kDdaOne) + kDdaHalf - (dx < 0 ? 1 : 0);
+    std::int64_t cy = (static_cast<std::int64_t>(y0) * kDdaOne) + kDdaHalf - (dy < 0 ? 1 : 0);
+    for (int i = 0; i <= steps; ++i)
+    {
+        const int px = static_cast<int>(cx >> kDdaShift);
+        const int py = static_cast<int>(cy >> kDdaShift);
+        EmitLineQuad(px, py, px + 1, py + 1, LerpLineColor(c0, c1, i, steps), lt, is_semi);
+        cx += step_x;
+        cy += step_y;
+    }
+}
+
 void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1,
                      std::uint32_t c0, std::uint32_t c1, bool is_semi)
 {
-    const int dx = x1 - x0;
-    const int dy = y1 - y0;
-    const bool horiz = std::abs(dx) >= std::abs(dy);
-    if ((horiz && dx < 0) || (!horiz && dy < 0))
+    const int dx = static_cast<int>(x1) - static_cast<int>(x0);
+    const int dy = static_cast<int>(y1) - static_cast<int>(y0);
+    if (std::abs(dx) >= kVramWidth || std::abs(dy) >= kVramHeight)
     {
-        std::swap(x0, x1);
-        std::swap(y0, y1);
-        std::swap(c0, c1);
+        return;
     }
-    const std::int16_t ox = horiz ? std::int16_t{0} : std::int16_t{1};
-    const std::int16_t oy = horiz ? std::int16_t{1} : std::int16_t{0};
-    const std::int16_t ex = horiz ? std::int16_t{1} : std::int16_t{0};
-    const std::int16_t ey = horiz ? std::int16_t{0} : std::int16_t{1};
+    const int min_x = std::min(static_cast<int>(x0), static_cast<int>(x1));
+    const int min_y = std::min(static_cast<int>(y0), static_cast<int>(y1));
+    const int max_x = std::max(static_cast<int>(x0), static_cast<int>(x1));
+    const int max_y = std::max(static_cast<int>(y0), static_cast<int>(y1));
+    const SDL_Rect raw{min_x + ActiveGpu().draw_offset_x, min_y + ActiveGpu().draw_offset_y,
+                       max_x - min_x + 1, max_y - min_y + 1};
+    SDL_Rect seg_box{};
+    if (!SDL_GetRectIntersection(&raw, &ActiveGpu().scissor, &seg_box))
+    {
+        return;
+    }
+    FlushForHazard(false, is_semi, ActiveGpu().cur_tpage, 0, seg_box, kQuadVertices, kQuadIndices);
 
     auto lt = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit);
     if (ShouldDither())
     {
         lt = static_cast<std::uint16_t>(lt | kTpageDitherBit);
     }
-    std::array<GpuVertex, kQuadVertices> q{};
-    constexpr std::size_t kV3 = 3U;
-    q[0].x = x0;
-    q[0].y = y0;
-    q[1].x = static_cast<std::int16_t>(x1 + ex);
-    q[1].y = static_cast<std::int16_t>(y1 + ey);
-    q[2].x = static_cast<std::int16_t>(x1 + ex + ox);
-    q[2].y = static_cast<std::int16_t>(y1 + ey + oy);
-    q[kV3].x = static_cast<std::int16_t>(x0 + ox);
-    q[kV3].y = static_cast<std::int16_t>(y0 + oy);
-    SetVertexColor(q[0], c0, true, is_semi);
-    SetVertexColor(q[kV3], c0, true, is_semi);
-    SetVertexColor(q[1], c1, true, is_semi);
-    SetVertexColor(q[2], c1, true, is_semi);
-    for (GpuVertex& v : q)
+    const int steps = std::max(std::abs(dx), std::abs(dy));
+    if (steps == 0)
     {
-        v.tpage = lt;
-        v.twin = ActiveGpu().cur_twin;
+        EmitLineQuad(x0, y0, x0 + 1, y0 + 1, c0, lt, is_semi);
+        return;
     }
-    const SDL_Rect box = VerticesBounds(q.data(), q.size());
-    FlushForHazard(false, is_semi, ActiveGpu().cur_tpage, 0, box, kQuadVertices, kQuadIndices);
-    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 0, 2, 3};
-    AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), false, is_semi, box);
+    constexpr std::uint32_t kRgbMask = 0x00FFFFFFU;
+    if ((c0 & kRgbMask) == (c1 & kRgbMask))
+    {
+        EmitFlatLineDda(x0, y0, dx, dy, steps, c0, lt, is_semi);
+        return;
+    }
+    EmitGouraudLineDda(x0, y0, dx, dy, steps, c0, c1, lt, is_semi);
 }
 
 int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code)

@@ -1275,6 +1275,9 @@ void RowLinesDiagonal(RefGpu& ref)
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefLine(ref, 4, 4, 14, 5, 240U, 120U, 32U);
     EmitAndRefLine(ref, 4, 12, 11, 19, 32U, 200U, 240U);
+    EmitAndRefLine(ref, 14, 28, 4, 25, 240U, 64U, 200U);
+    EmitAndRefLine(ref, 30, 4, 26, 18, 64U, 240U, 96U);
+    EmitAndRefLine(ref, 40, 20, 45, 5, 240U, 224U, 64U);
 }
 
 void UploadSemiBandTexture(RefGpu& ref)
@@ -1610,7 +1613,6 @@ struct ConformanceRow
 {
     const char* name = nullptr;
     void (*run)(RefGpu&) = nullptr;
-    const char* expected_fail = nullptr;
 };
 
 void RunConformanceRow(const ConformanceRow& row)
@@ -1626,15 +1628,7 @@ void RunConformanceRow(const ConformanceRow& row)
     row.run(ref4);
     const DiffSummary d4 = CompareCapturedNx(ref4);
 
-    const bool failed = d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0;
-    if (row.expected_fail != nullptr)
-    {
-        std::fprintf(stderr, "conformance [%s]: XFAIL (1x_vram=%d 1x_cap=%d 4x=%d): %s\n", row.name,
-                     d1_vram.count, d1_cap.count, d4.count, row.expected_fail);
-        CHECK(failed);
-        return;
-    }
-    if (failed)
+    if (d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0)
     {
         std::fprintf(
             stderr,
@@ -1650,19 +1644,17 @@ void RunConformanceRow(const ConformanceRow& row)
 void TestPs1RuleConformanceTable()
 {
     static constexpr std::array<ConformanceRow, 11> kRows = {{
-        {"poly_flat_and_tex", &RowPolyFlatAndTex, nullptr},
-        {"sprites_and_rects", &RowSpritesAndRects, nullptr},
-        {"lines", &RowLines, nullptr},
-        {"lines_diagonal", &RowLinesDiagonal,
-         "EmitLineSegment draws a quad of slope dy/(dx+1) instead of PS1 DDA (1px off at 1x, "
-         "smooth ribbon at 4x)"},
-        {"semi_transparency", &RowSemiTransparency, nullptr},
-        {"texture_window", &RowTextureWindow, nullptr},
-        {"mask_bit", &RowMaskBit, nullptr},
-        {"dithering", &RowDithering, nullptr},
-        {"offset_and_clip", &RowOffsetAndClip, nullptr},
-        {"clut_formats", &RowClutFormats, nullptr},
-        {"sprite_bounds_clip", &RowSpriteBoundsClip, nullptr},
+        {"poly_flat_and_tex", &RowPolyFlatAndTex},
+        {"sprites_and_rects", &RowSpritesAndRects},
+        {"lines", &RowLines},
+        {"lines_diagonal", &RowLinesDiagonal},
+        {"semi_transparency", &RowSemiTransparency},
+        {"texture_window", &RowTextureWindow},
+        {"mask_bit", &RowMaskBit},
+        {"dithering", &RowDithering},
+        {"offset_and_clip", &RowOffsetAndClip},
+        {"clut_formats", &RowClutFormats},
+        {"sprite_bounds_clip", &RowSpriteBoundsClip},
     }};
     for (const ConformanceRow& row : kRows)
     {

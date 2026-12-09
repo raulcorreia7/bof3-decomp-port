@@ -7,6 +7,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Native *Breath of Fire III* overlay style (`[video] ui_style = "game" | "modern"`, default `game`,
+  `--ui-style`), drawing the pause menu, settings, save states, Memory Cards, boosters, radial, and
+  console with the disc's own window frames, stone tiles, 8×12 pixel font, cursor, icons, and lazily
+  decoded menu SFX.
+
 - Unified CLI switches generated from the settings and option tables (`--help`, `--help-all`,
   `-V`/`--version`, `--set KEY=VALUE`, `--fullscreen`, `--windowed`, `--save-export`,
   `--save-import`, inline `--flag=value` syntax, and nearest-match typo suggestions).

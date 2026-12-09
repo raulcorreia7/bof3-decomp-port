@@ -624,7 +624,7 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
     const theme::UiTheme& ui_theme = ResolveTheme(s);
     const ui::UiFrame& fr = c.Frame();
     const std::string label = "PAUSED";
-    const ui::Vec2 lsz = c.Measure(label, f, true);
+    const ui::Vec2 lsz = ui::MeasureUiText(c, label, f, ui_theme, true);
     const ui::Rect probe =
         ui::DrawHints(c, ui::Rect{0.0F, 0.0F, fr.size.x, f * kDouble}, f * kHintFontEm,
                       ui::kPauseHints, *s.bindings, s.device, false, &ui_theme);
@@ -636,7 +636,11 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
     {
         return;
     }
-    if (ui_theme.HasSkin())
+    if (ui_theme.HasGameStyle())
+    {
+        ui::DrawGameSubBox(c, r, ui_theme, kBannerBgAlpha, false, true);
+    }
+    else if (ui_theme.HasSkin())
     {
         ui::DrawThemedPanel(c, r, ui_theme, kBannerBgAlpha, f * kHalf);
     }
@@ -646,7 +650,7 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
         c.Border(r, ui::Color(ui_theme.accent), 1.0F, f * kHalf);
     }
     const float ly = r.y0 + ((r.H() - lsz.y) * kHalf);
-    c.Text(ui::Vec2(r.x0 + pad, ly), f, ui::Color(ui_theme.text_primary), label, true);
+    ui::DrawUiText(c, ui::Vec2(r.x0 + pad, ly), f, ui_theme.accent, 1.0F, label, ui_theme, true);
     c.Note(ui::ProbeKind::Region, "banner", r);
     c.Note(ui::ProbeKind::Label, "paused", Rect{r.x0 + pad, ly, r.x0 + pad + lsz.x, ly + lsz.y});
     ui::DrawHints(c, Rect{r.x0 + pad + lsz.x + f, r.y0, r.x1 - pad, r.y1}, f * kHintFontEm,

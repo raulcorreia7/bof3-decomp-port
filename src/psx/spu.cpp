@@ -1,5 +1,6 @@
 #include "psx/spu.h"
 
+#include "psx/audio.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/psyq/_backend.h"
@@ -24,8 +25,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kRamMask = static_cast<std::uint32_t>(kSpuRamSize - 1U);
-constexpr std::size_t kAdpcmBlockBytes = 16U;
-constexpr std::size_t kAdpcmBlockSamples = 28U;
 constexpr std::size_t kVoiceWindowPrefix = 3U;
 constexpr std::uint32_t kBlockCounterLimit = static_cast<std::uint32_t>(kAdpcmBlockSamples) << 12U;
 constexpr std::size_t kAdpcmDataBytes = 14U;
@@ -372,8 +371,8 @@ inline std::int16_t InterpolateGaussPtr(const std::int16_t* h, std::uint32_t cou
     return core::Clamp16(acc);
 }
 
-void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
-                      std::int16_t* out) noexcept
+void DecodeAdpcmBlockImpl(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                          std::int16_t* out) noexcept
 {
     int shift = block[0] & kNibbleMask;
     if (shift > kMaxAdpcmShift)
@@ -774,8 +773,8 @@ void Spu::DecodeBlock(std::size_t voice)
     {
         v.repeat_addr = v.cur_addr;
     }
-    DecodeAdpcmBlock(raw, v.adpcm_prev1, v.adpcm_prev2,
-                     m_voice_window[voice].data() + kVoiceWindowPrefix);
+    DecodeAdpcmBlockImpl(raw, v.adpcm_prev1, v.adpcm_prev2,
+                         m_voice_window[voice].data() + kVoiceWindowPrefix);
     v.pushed = 0U;
 }
 
@@ -1832,7 +1831,13 @@ void RestoreReverbSnapshot(const SpuReverbSnapshot& src, SpuReverbState& dst) no
         }
     }
 }
-} // namespace
+}
+
+void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                      std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept
+{
+    DecodeAdpcmBlockImpl(block, prev1, prev2, out.data());
+}
 
 bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
 {

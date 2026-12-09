@@ -636,6 +636,93 @@ def _run_no_disc_case(case: SimCase, binary: Path, case_dir: Path) -> CaseResult
     )
 
 
+def _read_digest_rows(path: Path) -> list[list[str]]:
+    rows = [line.rstrip("\n").split("\t") for line in path.read_text(encoding="utf-8").splitlines()]
+    return rows[1:]
+
+
+def _wav_rms(path: Path) -> float:
+    with wave.open(str(path), "rb") as w:
+        data = w.readframes(w.getnframes())
+    count = len(data) // 2
+    if count == 0:
+        return 0.0
+    samples = struct.unpack(f"<{count}h", data[: count * 2])
+    return math.sqrt(sum(v * v for v in samples) / count)
+
+
+def _turbo_mismatch(base_dir: Path, turbo_dir: Path) -> str | None:
+    base = _read_digest_rows(base_dir / "digest.log")
+    turbo = _read_digest_rows(turbo_dir / "digest.log")
+    if len(base) != len(turbo):
+        return f"digest rows {len(base)} vs {len(turbo)}"
+    empty_vram = "0" * 16
+    for b, t in zip(base, turbo, strict=True):
+        if b[:3] + b[4:] != t[:3] + t[4:]:
+            return f"state digest differs at VBlank {b[0]}"
+        if t[3] != empty_vram and b[3] != t[3]:
+            return f"VRAM digest differs at VBlank {b[0]}"
+    if (base_dir / "audio.wav").read_bytes() != (turbo_dir / "audio.wav").read_bytes():
+        return "recorded audio differs"
+    return None
+
+
+def _run_turbo_equivalence_case(
+    case: SimCase, binary: Path, disc: Path, case_dir: Path
+) -> CaseResult:
+    env = build_isolated_env(case_dir, watch=False)
+    speeds = [int(v) for v in case.expect.get("speeds", [2, 4, 8])]
+    t0 = time.monotonic()
+    replay = ""
+    error: str | None = None
+    for speed in [1, *speeds]:
+        run_dir = case_dir / f"turbo-{speed}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            str(binary),
+            *case.non_vanilla,
+            "--headless",
+            "--turbo",
+            str(speed),
+            "--frames",
+            str(case.frames),
+            "--digest-log",
+            str(run_dir / "digest.log"),
+            "--audio-out",
+            str(run_dir / "audio.wav"),
+            "--out",
+            str(run_dir / "obs"),
+            "--disc",
+            str(disc),
+        ]
+        replay = format_replay_cmd(cmd, case_dir / "xdg", watch=False)
+        proc = subprocess.run(
+            cmd, env=env, capture_output=True, text=True, check=False, timeout=300
+        )
+        if proc.returncode != 0:
+            error = f"turbo {speed} exited {proc.returncode}"
+            break
+        if speed == 1:
+            if _wav_rms(run_dir / "audio.wav") <= 0.0:
+                error = "baseline audio is silent"
+                break
+            continue
+        error = _turbo_mismatch(case_dir / "turbo-1", run_dir)
+        if error is not None:
+            error = f"turbo {speed}: {error}"
+            break
+    return CaseResult(
+        case_id=case.case_id,
+        suite=case.suite,
+        status="PASS" if error is None else "FAIL",
+        exit_code=0 if error is None else 1,
+        elapsed_sec=round(time.monotonic() - t0, 3),
+        out_dir=str(case_dir),
+        replay_cmd=replay,
+        error=error,
+    )
+
+
 def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path) -> CaseResult:
     log_path = case_dir / "quiet.log"
     out_dir = case_dir / "obs"
@@ -857,6 +944,8 @@ def run_case(
         res = _run_no_disc_case(case, binary, case_dir)
     elif case.kind == "golden_log":
         res = _run_golden_log_case(case, binary, disc, case_dir)
+    elif case.kind == "turbo_equivalence":
+        res = _run_turbo_equivalence_case(case, binary, disc, case_dir)
     elif case.kind == "vram_reference":
         res = _run_vram_reference_case(case, binary, disc, case_dir)
     else:

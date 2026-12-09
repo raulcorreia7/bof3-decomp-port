@@ -480,9 +480,10 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     extended.mute_output = true;
     extended.mute_on_focus_loss = false;
     extended.pause_on_focus_loss = true;
+    CHECK(!Settings{}.mute_fast_forward);
     extended.fast_forward_speed = 4;
     extended.fast_forward_toggle = true;
-    extended.mute_fast_forward = false;
+    extended.mute_fast_forward = true;
     extended.rewind_enabled = false;
     extended.fast_cd_load = true;
     CHECK(SaveSettings(file, extended));
@@ -493,7 +494,7 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(std::abs(roundtrip.volume - 0.65F) < 0.01F && roundtrip.muted && roundtrip.mute_output &&
           !roundtrip.mute_on_focus_loss && roundtrip.pause_on_focus_loss);
     CHECK(roundtrip.fast_forward_speed == 4 && roundtrip.fast_forward_toggle &&
-          !roundtrip.mute_fast_forward && !roundtrip.rewind_enabled && roundtrip.fast_cd_load);
+          roundtrip.mute_fast_forward && !roundtrip.rewind_enabled && roundtrip.fast_cd_load);
     CHECK(EffectiveFastCdLoad(Options{}, roundtrip));
     CHECK(!EffectiveFastCdLoad(Options{}, base));
     CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));

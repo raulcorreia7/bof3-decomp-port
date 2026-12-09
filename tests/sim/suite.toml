@@ -88,6 +88,14 @@ start = "boot"
 frames = 758
 expect = { golden_log = "tests/golden/start.log" }
 
+[[cases]]
+id = "slice-turbo-equivalence"
+suite = "slice"
+kind = "turbo_equivalence"
+start = "boot"
+frames = 1500
+expect = { speeds = [2, 4, 8] }
+
 # --- Rendering & video mode matrix ---
 
 [[cases]]

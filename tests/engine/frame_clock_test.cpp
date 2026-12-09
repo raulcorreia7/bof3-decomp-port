@@ -1,5 +1,6 @@
 #include "engine/frame_clock.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -110,12 +111,44 @@ void TestSpeedPauseClampAndReset()
     CHECK(overflow_safe.clamped && overflow_safe.vblanks == FrameClock::kDefaultMaxCatchupTicks &&
           overflow_safe.alpha == 0.0);
 }
+
+void TestTurboVBlankRateAtDisplayRates()
+{
+    constexpr std::int64_t kTicks = 120'000;
+    for (const std::int64_t hz : {60, 120, 144})
+    {
+        for (const std::int64_t speed : {2, 3, 4, 8})
+        {
+            FrameClock clock(VideoStandard::Ntsc);
+            clock.SetSpeedRatio(speed, 1);
+            std::int64_t prev_ns = 0;
+            std::uint64_t total = 0;
+            std::uint32_t most = 0U;
+            for (std::int64_t i = 0; i < kTicks; ++i)
+            {
+                const std::int64_t jitter = ((i % 7) == 0) ? 150'000 : -25'000;
+                const std::int64_t next_ns = (((i + 1) * kSec) / hz) + jitter;
+                const StepPlan p = clock.Advance(next_ns - prev_ns);
+                prev_ns = next_ns;
+                total += p.vblanks;
+                most = std::max(most, p.vblanks);
+            }
+            const double wall_s = static_cast<double>(kTicks) / static_cast<double>(hz);
+            const double rate = static_cast<double>(total) / wall_s;
+            const double want = static_cast<double>(speed) * 60000.0 / 1001.0;
+            CHECK(std::abs(rate - want) / want < 0.002);
+            CHECK(most <= FrameClock::kDefaultMaxCatchupTicks);
+        }
+    }
+}
 } // namespace
+
 } // namespace engine::test
 
 int main()
 {
     engine::test::TestCadenceAndZeroDrift();
     engine::test::TestSpeedPauseClampAndReset();
+    engine::test::TestTurboVBlankRateAtDisplayRates();
     return engine::test::g_failures == 0 ? 0 : 1;
 }

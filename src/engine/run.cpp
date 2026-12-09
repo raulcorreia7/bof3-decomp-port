@@ -62,6 +62,7 @@ namespace engine
 {
 namespace
 {
+constexpr unsigned kUncappedAudioDecimation = 4U;
 constexpr int kUsageExitCode = 2;
 constexpr std::string_view kPsyzMarkers = "DIWE";
 
@@ -779,8 +780,17 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
     DumpDueVram(app, vblank);
 }
 
+unsigned TurboSpeed(const Session& app)
+{
+    if (app.options.vanilla || app.options.turbo < kMinFastForwardSpeed)
+    {
+        return 0U;
+    }
+    return std::min(app.options.turbo, kMaxFastForwardSpeed);
+}
+
 VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
-                     bool present_last)
+                     bool present_last, unsigned audio_factor)
 {
     VBlankStep step{.vsync = machine.VSync(),
                     .frame = machine.FrameCount(),
@@ -790,7 +800,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     for (unsigned s = 0; s < substeps; ++s)
     {
         app.flight.RecordVBlank(machine.VSync(), pads.port1);
-        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), substeps);
+        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), audio_factor);
         if (step.running)
         {
             MaybeApplyStartSnapshotAndSimSetup(app, machine);
@@ -844,6 +854,18 @@ void PaceDisplayIfNeeded(const FrameClock& clock, const StepPlan& plan, bool unc
     }
 }
 
+unsigned FastForwardSpeed(const Session& app)
+{
+    const unsigned turbo = TurboSpeed(app);
+    return turbo != 0U ? turbo : app.overlay.FastForwardSteps();
+}
+
+unsigned AudioDecimationFor(const Session& app, bool uncapped)
+{
+    const unsigned speed = FastForwardSpeed(app);
+    return (uncapped && speed < kUncappedAudioDecimation) ? kUncappedAudioDecimation : speed;
+}
+
 unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
                           std::int64_t dt_ns, StepPlan& plan)
 {
@@ -851,9 +873,9 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
     if (uncapped_ff)
     {
         clock.Reset();
-        return app.overlay.FastForwardSteps();
+        return FastForwardSpeed(app);
     }
-    const unsigned ff_speed = app.overlay.FastForwardSteps();
+    const unsigned ff_speed = FastForwardSpeed(app);
     clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
     plan = clock.Advance(dt_ns);
     return plan.vblanks;
@@ -966,6 +988,7 @@ public:
     [[nodiscard]] virtual bool ShouldQuit() const = 0;
     virtual bool HandlePaused(Session& app) = 0;
     virtual unsigned PlanTicks(Session& app, bool& should_sleep) = 0;
+    [[nodiscard]] virtual unsigned AudioDecimation() const = 0;
     virtual Pads PollInput(Session& app) = 0;
     virtual void AfterStep(Session& app, Machine& machine, const VBlankStep& step) = 0;
     virtual FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) = 0;
@@ -1022,6 +1045,7 @@ public:
             app.overlay.PollFastForward(m_router);
         }
         m_uncapped_ff = IsUncappedPacedMode(app);
+        m_audio_factor = AudioDecimationFor(app, m_uncapped_ff);
         SyncFastForwardVsync(app);
         m_sim_start = std::chrono::steady_clock::now();
         const std::int64_t clock_dt_ns = PacedClockDeltaNs(m_state.first_frame, m_state.clock,
@@ -1080,6 +1104,8 @@ public:
 
     [[nodiscard]] bool PresentInsideStep() const override { return false; }
 
+    [[nodiscard]] unsigned AudioDecimation() const override { return m_audio_factor; }
+
 private:
     void SyncFastForwardVsync(const Session& app)
     {
@@ -1111,6 +1137,7 @@ private:
     RouterOutput m_router{};
     StepPlan m_plan{};
     bool m_uncapped_ff = false;
+    unsigned m_audio_factor = 1U;
     int m_saved_vsync_mode = psx::kVsyncAuto;
     std::chrono::steady_clock::time_point m_sim_start = std::chrono::steady_clock::now();
 };
@@ -1130,11 +1157,13 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
-        (void)app;
         should_sleep = false;
         m_sim_start = std::chrono::steady_clock::now();
-        return 1U;
+        m_turbo = std::max(1U, TurboSpeed(app));
+        return m_turbo;
     }
+
+    [[nodiscard]] unsigned AudioDecimation() const override { return m_turbo; }
 
     Pads PollInput(Session& app) override
     {
@@ -1198,6 +1227,7 @@ private:
     std::chrono::steady_clock::time_point m_prev_frame_tp = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_sim_start = m_prev_frame_tp;
     Pads m_pads{};
+    unsigned m_turbo = 1U;
     bool m_first_frame = true;
 };
 
@@ -1244,7 +1274,8 @@ public:
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
             m_app.plugins.BeforeFrameAll();
-            step = StepBatch(m_app, m_machine, step_pads, vblanks, m_host.PresentInsideStep());
+            step = StepBatch(m_app, m_machine, step_pads, vblanks, m_host.PresentInsideStep(),
+                             m_host.AudioDecimation());
             m_app.plugins.AfterFrameAll();
             if (!step.running)
             {

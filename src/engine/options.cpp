@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -119,6 +119,8 @@ constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
      { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--seed", 1, [](Options& o, std::span<const char* const> a)
      { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
+    {"--turbo", 1, [](Options& o, std::span<const char* const> a)
+     { o.turbo = static_cast<unsigned>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
     {"--frames", 1, [](Options& o, std::span<const char* const> a)
      { o.frames = std::strtol(a[0], nullptr, kDecimalBase); }},
     {"--until", 1,
@@ -295,7 +297,7 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     const std::string ff_mode =
         core::LowerAscii(table["gameplay"]["fast_forward_mode"].value_or(std::string{"hold"}));
     out.fast_forward_toggle = (ff_mode == "toggle");
-    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(true);
+    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(false);
     out.rewind_enabled = table["gameplay"]["rewind_enabled"].value_or(true);
     out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
     out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
@@ -411,6 +413,8 @@ constexpr HelpLine kHelp[] = {
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
     {"--hud-mode N", "Developer",
      "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
+    {"--turbo N", "Developer",
+     "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla"},
     {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},

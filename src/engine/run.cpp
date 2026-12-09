@@ -164,7 +164,7 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
 class CAsyncCardStore final : public psx::ICardStore
 {
 public:
-    void Configure(std::filesystem::path save_dir, IFileWorker* worker)
+    void Configure(std::filesystem::path save_dir, DiskWorker* worker)
     {
         m_disk.SetSaveDir(std::move(save_dir));
         m_worker = worker;
@@ -204,7 +204,7 @@ public:
 
 private:
     psx::CDiskCardStore m_disk;
-    IFileWorker* m_worker = nullptr;
+    DiskWorker* m_worker = nullptr;
 };
 
 class CDigestLogFeature final : public IFeature
@@ -1088,7 +1088,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
 }
 
 bool CaptureMachineSnapshot(const Machine& machine, SnapshotFileWriter& writer,
-                            const std::filesystem::path& path, IFileWorker* worker)
+                            const std::filesystem::path& path, DiskWorker* worker)
 {
     if (path.empty())
     {

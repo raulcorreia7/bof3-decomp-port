@@ -1,21 +1,12 @@
-#include "psx/arena.h"
-
-#include "core/endian.h"
 #include "core/hash.h"
 #include "engine/digest_log.h"
-#include "engine/images.h"
 #include "engine/options.h"
-#include "platform/platform.h"
 
-#include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <span>
 #include <string>
-#include <vector>
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
 
@@ -134,81 +125,6 @@ void TestParseDigestLogOption()
     CHECK(opts.digest_log == "/tmp/digests.tsv");
 }
 
-void WritePtr(std::uint8_t* dst, const void* ptr)
-{
-    const auto val = reinterpret_cast<std::uintptr_t>(ptr);
-    std::memcpy(dst, &val, sizeof(val));
-}
-
-void PopulateExternalScratchpad(std::uint8_t* ext_sp, const psx::MemoryArenas& arenas,
-                                std::uint32_t guest_addr, const void* self_ptr)
-{
-    constexpr std::size_t kHostAreaLoadOff = 0x10U;
-#if CORE_PTR32
-    constexpr std::size_t kHostSelfOff = 0x44U;
-    constexpr std::size_t kHostTailLastOff = 0x3FFU;
-#else
-    constexpr std::size_t kHostSelfOff = 0x48U;
-    constexpr std::size_t kHostTailLastOff = 0x407U;
-#endif
-    ext_sp[0x00U] = 0x5AU;
-    WritePtr(ext_sp + kHostAreaLoadOff, arenas.Resolve(guest_addr));
-    WritePtr(ext_sp + kHostSelfOff, self_ptr);
-    ext_sp[kHostTailLastOff] = 0xE7U;
-}
-
-void TestCanonicalScratchpadNormalizesHostPointers()
-{
-    constexpr std::uint32_t kMapBundleTestAddr = 0x80104123U;
-    constexpr std::size_t kSelfOffset = 0x40U;
-#if CORE_PTR32
-    constexpr std::size_t kHostSelfOff = 0x44U;
-#else
-    constexpr std::size_t kHostSelfOff = 0x48U;
-#endif
-
-    std::vector<std::uint8_t> slab_a(psx::kArenaTotalBytes, 0U);
-    std::vector<std::uint8_t> slab_b(psx::kArenaTotalBytes, 0U);
-    alignas(16) std::array<std::uint8_t, psx::kArenaScratchpadBytes + psx::kArenaAlign> ext_sp_a{};
-    alignas(16) std::array<std::uint8_t, psx::kArenaScratchpadBytes + psx::kArenaAlign> ext_sp_b{};
-
-    std::array<std::uint8_t, 128> res_a1{};
-    std::array<std::uint8_t, 128> res_b1{};
-    const std::array<StateRegion, 1> regions_a{{{res_a1.data(), res_a1.size()}}};
-    const std::array<StateRegion, 1> regions_b{{{res_b1.data(), res_b1.size()}}};
-
-    psx::MemoryArenas* const prev = psx::SetActiveArenas(nullptr);
-
-    psx::BindDefaultArenas(slab_a.data(), ext_sp_a.data());
-    psx::MemoryArenas& def = *psx::ActiveArenas();
-    PopulateExternalScratchpad(ext_sp_a.data(), def, kMapBundleTestAddr,
-                               res_a1.data() + kSelfOffset);
-    std::array<std::uint8_t, psx::kArenaScratchpadBytes> canon_a{};
-    const std::span<const std::uint8_t> view_a = CanonicalScratchpadView(def, regions_a, canon_a);
-    CHECK(view_a.size() == psx::kArenaScratchpadBytes);
-    CHECK(core::ReadLe32(view_a.data() + 0x10U) == kMapBundleTestAddr);
-    CHECK(view_a[0x3FFU] == 0xE7U);
-
-    psx::BindDefaultArenas(slab_b.data(), ext_sp_b.data());
-    PopulateExternalScratchpad(ext_sp_b.data(), def, kMapBundleTestAddr,
-                               res_b1.data() + kSelfOffset);
-    std::array<std::uint8_t, psx::kArenaScratchpadBytes> canon_b{};
-    const std::span<const std::uint8_t> view_b = CanonicalScratchpadView(def, regions_b, canon_b);
-    CHECK(std::ranges::equal(view_a, view_b));
-
-    WritePtr(ext_sp_b.data() + kHostSelfOff, res_b1.data() + kSelfOffset + 1U);
-    std::array<std::uint8_t, psx::kArenaScratchpadBytes> canon_mut{};
-    CHECK(!std::ranges::equal(view_a, CanonicalScratchpadView(def, regions_b, canon_mut)));
-
-    const std::array<std::uint8_t, 5> raw_bytes{0x11U, 0x22U, 0x33U, 0x44U, 0xAAU};
-    std::memcpy(ext_sp_b.data() + 0x10U, raw_bytes.data(), raw_bytes.size());
-    std::array<std::uint8_t, psx::kArenaScratchpadBytes> canon_raw_lo{};
-    CHECK(core::ReadLe32(CanonicalScratchpadView(def, regions_b, canon_raw_lo).data() + 0x10U) ==
-          0x44332211U);
-
-    psx::BindDefaultArenas(nullptr, nullptr);
-    psx::SetActiveArenas(prev);
-}
 } // namespace
 
 int RunDigestLogTest()
@@ -218,7 +134,6 @@ int RunDigestLogTest()
     TestMutationSensitivity();
     TestFormatDigestLine();
     TestParseDigestLogOption();
-    TestCanonicalScratchpadNormalizesHostPointers();
     return g_failures == 0 ? 0 : 1;
 }
 

@@ -618,10 +618,7 @@ bool OpenTelemetryOutputs(Session& app)
     {
         return false;
     }
-    if (!app.options.digest_log.empty() &&
-        !app.digest_log.Open(app.options.digest_log, app.game != nullptr
-                                                         ? app.game->resident_state
-                                                         : std::span<const StateRegion>{}))
+    if (!app.options.digest_log.empty() && !app.digest_log.Open(app.options.digest_log))
     {
         return false;
     }

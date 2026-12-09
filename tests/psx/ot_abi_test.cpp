@@ -176,6 +176,36 @@ void TestGteLp64Abi()
     CHECK(mat.m[2][0] == 4096);
 }
 
+void TestFourByteAlignedGpuPackets()
+{
+    auto console_owner = test_util::MakeOnHeap<Console>();
+    Console& console = *console_owner;
+    Console* prev = SetActiveConsole(&console);
+
+    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaId::GfxPrim);
+    auto* ot = reinterpret_cast<OT_TYPE*>(prim_arena.data() + 0x04U);
+    auto* quad = reinterpret_cast<POLY_FT4*>(prim_arena.data() + 0x104U);
+    auto* twin = reinterpret_cast<DR_TWIN*>(prim_arena.data() + 0x204U);
+    auto* mode = reinterpret_cast<DR_MODE*>(prim_arena.data() + 0x304U);
+
+    ClearOTagR(ot, 2);
+    SetPolyFT4(quad);
+    RECT tw{0, 0, 0, 0};
+    SetTexWindow(twin, &tw);
+    SetDrawMode(mode, 0, 1, 0, &tw);
+    AddPrim(&ot[0], quad);
+    AddPrim(&ot[1], twin);
+    AddPrim(&ot[1], mode);
+
+    s_gp0_words.clear();
+    SetGp0PacketObserver(&RecordGp0Packet);
+    DrawOTag(&ot[1]);
+    CHECK(s_gp0_words.size() == 13U);
+    SetGp0PacketObserver(nullptr);
+
+    SetActiveConsole(prev);
+}
+
 } // namespace
 
 int RunOtAbiTest()
@@ -184,6 +214,7 @@ int RunOtAbiTest()
     TestPortableMacros();
     TestArenaOrderingTableUsesGuestAddresses();
     TestGteLp64Abi();
+    TestFourByteAlignedGpuPackets();
     if (g_failures != 0)
     {
         std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", g_failures);

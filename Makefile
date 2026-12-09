@@ -3,6 +3,7 @@ PRESET ?= linux-x64
 RELEASE_PRESET ?= linux-x64-release
 PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
 PACKAGE_DIR := build/$(PACKAGE_PRESET)
+PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
 BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
@@ -90,8 +91,11 @@ build: $(BUILD_DIR)/build.ninja
 
 package:
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
-	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIR)/dist
-	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIR)/dist -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME=bof3-chocolate-$$(uname -s)-$$(uname -m) -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
+	rm -rf $(PACKAGE_DIST_DIR)
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR)
+	@base=$$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$$/\1/p' $(PACKAGE_DIR)/CPackConfig.cmake); \
+	choc="bof3-chocolate-$${base#bof3-}"; \
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR) -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME="$$choc" -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
 
 # ------------------------------------------------------------------------------
 # Run & Test

@@ -1,0 +1,22 @@
+# Title screen -> Continue (Load Game) with an empty memory card: exercises SAVE_DrawSlot on NULL slots.
+include boot-to-title
+
+step "Title menu"
+wait vblanks 968
+hold start for 12
+wait vblanks 388
+hold cross for 12
+wait vblanks 588
+hold start for 12
+wait image emi/etc/start/08 timeout 600
+wait vblanks 90
+
+step "Select Continue and open empty memory card"
+hold right for 12
+wait vblanks 30
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 120
+shot load_empty_slot
+expect no crash

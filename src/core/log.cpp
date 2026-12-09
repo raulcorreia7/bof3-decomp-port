@@ -462,8 +462,10 @@ std::size_t Log::CopyTailUnsafe(std::span<char> out) noexcept
         {
             break;
         }
-        const std::size_t c_len = std::min(static_cast<std::size_t>(slot.cat_len), kMaxCategoryBytes);
-        const std::size_t m_len = std::min(static_cast<std::size_t>(slot.msg_len), kMaxMessageBytes);
+        const std::size_t c_len =
+            std::min(static_cast<std::size_t>(slot.cat_len), kMaxCategoryBytes);
+        const std::size_t m_len =
+            std::min(static_cast<std::size_t>(slot.msg_len), kMaxMessageBytes);
         count = AppendSpanUnsafe(out, count, std::string_view(slot.category.data(), c_len));
         count = AppendSpanUnsafe(out, count, " ");
         count = AppendSpanUnsafe(out, count, std::string_view(slot.message.data(), m_len));

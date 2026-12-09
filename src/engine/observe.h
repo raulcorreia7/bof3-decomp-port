@@ -40,6 +40,9 @@ public:
 
     void Start(const Options& options, std::span<const ProgramImage> images,
                AudioRecorder* audio_out = nullptr, psx::DigestLogger* digest_log = nullptr);
+
+    void SetDigestLogger(psx::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;

@@ -22,6 +22,8 @@ if(BOF3_HAS_SDL)
         input.cpp
         observe.cpp
         run.cpp
+        session_boot.cpp
+        session_loop.cpp
         spu_log.cpp
         ui/backend.cpp
         ui/boot.cpp

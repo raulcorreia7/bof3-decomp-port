@@ -123,8 +123,15 @@ ImU32 ColAlpha(ImVec4 c, float alpha)
 
 void DrawDashedHLine(ImDrawList* dl, float x0, float x1, float y, ImU32 color)
 {
-    for (float x = x0; x < x1; x += kDashLen + kDashGap)
+    const float stride = kDashLen + kDashGap;
+    const int count = static_cast<int>((x1 - x0) / stride) + 1;
+    for (int i = 0; i < count; ++i)
     {
+        const float x = x0 + (static_cast<float>(i) * stride);
+        if (x >= x1)
+        {
+            break;
+        }
         const float seg_end = std::min(x + kDashLen, x1);
         dl->AddLine(ImVec2(x, y), ImVec2(seg_end, y), color, 1.0F);
     }
@@ -776,8 +783,15 @@ void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float a
     constexpr float kScanlineThickFrac = 0.35F;
     const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha));
     const float thick = std::max(1.0F, step * kScanlineThickFrac);
-    for (float y = p0.y + (step * kHalf); y < p1.y; y += step)
+    const float start_y = p0.y + (step * kHalf);
+    const int rows = static_cast<int>((p1.y - start_y) / step) + 1;
+    for (int i = 0; i < rows; ++i)
     {
+        const float y = start_y + (static_cast<float>(i) * step);
+        if (y >= p1.y)
+        {
+            break;
+        }
         dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), col, thick);
     }
 }
@@ -787,8 +801,14 @@ void DrawCrtVignetteAndMask(ImDrawList* dl, ImVec2 p0, ImVec2 p1)
     constexpr float kMaskStep = 3.0F;
     constexpr float kMaskAlpha = 0.08F;
     const ImU32 mask_col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kMaskAlpha));
-    for (float x = p0.x; x < p1.x; x += kMaskStep)
+    const int cols = static_cast<int>((p1.x - p0.x) / kMaskStep) + 1;
+    for (int i = 0; i < cols; ++i)
     {
+        const float x = p0.x + (static_cast<float>(i) * kMaskStep);
+        if (x >= p1.x)
+        {
+            break;
+        }
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), mask_col, 1.0F);
     }
     constexpr float kVignetteFrac = 0.06F;
@@ -816,8 +836,13 @@ void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_
         return;
     }
     const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kLcdAlpha));
-    for (float x = p0.x + step_x; x < p1.x; x += step_x)
+    for (int i = 1; i < disp_w; ++i)
     {
+        const float x = p0.x + (static_cast<float>(i) * step_x);
+        if (x >= p1.x)
+        {
+            break;
+        }
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), col, 1.0F);
     }
 }

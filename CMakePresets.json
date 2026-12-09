@@ -71,6 +71,24 @@
             }
         },
         {
+            "name": "linux-x64-tsan",
+            "displayName": "Linux x86_64 (ThreadSanitizer)",
+            "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread",
+                "BOF3_GAME": "OFF"
+            }
+        },
+        {
             "name": "windows-x64-mingw",
             "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
             "inherits": "base",
@@ -170,6 +188,10 @@
             "configurePreset": "linux-x64-asan"
         },
         {
+            "name": "linux-x64-tsan",
+            "configurePreset": "linux-x64-tsan"
+        },
+        {
             "name": "windows-x64-mingw",
             "configurePreset": "windows-x64-mingw"
         },
@@ -208,6 +230,13 @@
         {
             "name": "linux-x64-asan",
             "configurePreset": "linux-x64-asan",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "linux-x64-tsan",
+            "configurePreset": "linux-x64-tsan",
             "output": {
                 "outputOnFailure": true
             }

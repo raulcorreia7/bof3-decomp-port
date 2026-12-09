@@ -10,6 +10,7 @@ PY_SOURCES = tools
 MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8
 RUFF = uvx --quiet ruff@0.17.6
+TY = uvx --quiet ty
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
@@ -112,7 +113,14 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja
-	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
+	@if command -v ast-grep >/dev/null 2>&1; then \
+		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
+		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
+	fi
+	$(RUFF) check --select E,F,B,SIM,UP,RUF $(PY_SOURCES)
+	$(TY) check $(PY_SOURCES)
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck tools/*.sh; fi
+	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
 	@if command -v cppcheck >/dev/null 2>&1; then \
 		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
 			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
@@ -124,11 +132,7 @@ lint: $(BUILD_DIR)/build.ninja
 			--suppress=CastAddressToIntegerAtReturn:src/psx/address_space.h \
 			--quiet; \
 	fi
-	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
-	@if command -v ast-grep >/dev/null 2>&1; then \
-		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
-		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
-	fi
+	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 check:
 	$(MAKE) format CHECK=1

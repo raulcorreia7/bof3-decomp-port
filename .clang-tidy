@@ -5,6 +5,18 @@ Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  -clang-analyzer-osx.*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  cert-*,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  -cert-err58-cpp,
+  -cert-msc50-cpp,
+  -cert-msc51-cpp,
+  concurrency-*,
+  -concurrency-mt-unsafe,
   performance-*,
   -performance-no-int-to-ptr,
   modernize-*,
@@ -16,9 +28,11 @@ Checks: >
   -readability-implicit-bool-conversion,
   -readability-braces-around-statements,
   -readability-uppercase-literal-suffix,
-  misc-include-cleaner
+  misc-include-cleaner,
+  misc-unused-*,
+  misc-redundant-expression
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(core|engine)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
+HeaderFilterRegex: "src/(core|platform|engine)/.*|src/psx/[^/]+\\.h$|src/game/[^/]+\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
     value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;imgui\\.h;imgui_impl_.*;bits/.*;sys/ucontext.h;signal.h"

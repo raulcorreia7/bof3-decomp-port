@@ -116,8 +116,7 @@ std::optional<std::vector<std::uint8_t>> ReadFileBytes(const std::filesystem::pa
         return std::nullopt;
     }
     const auto raw_size = static_cast<std::uint64_t>(end_pos);
-    if (raw_size > std::numeric_limits<std::size_t>::max() ||
-        raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()))
+    if (raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()))
     {
         SetError(error_out, "file \"" + file_path.string() + "\" is too large to read into memory");
         return std::nullopt;

@@ -378,18 +378,18 @@ void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16
 
 struct SpuSnapshotPod
 {
-    std::array<std::uint8_t, kSpuRamSize> ram{};
     std::array<SpuVoice, kSpuNumVoices> voices{};
-    std::array<std::uint16_t, kSpuRegHalfwords> regs{};
+    VolumeSweep main_vol_l{};
+    VolumeSweep main_vol_r{};
     std::uint32_t active_mask = 0U;
     std::uint32_t transfer_addr = 0U;
     std::uint32_t ticks = 0U;
+    std::int32_t noise_timer = 0;
+    SpuReverbState reverb{};
     std::uint16_t capture_pos = 0U;
     std::int16_t noise_level = 1;
-    std::int32_t noise_timer = 0;
-    VolumeSweep main_vol_l{};
-    VolumeSweep main_vol_r{};
-    SpuReverbState reverb{};
+    std::array<std::uint16_t, kSpuRegHalfwords> regs{};
+    std::array<std::uint8_t, kSpuRamSize> ram{};
 };
 
 SpuWriteObserver s_write_observer = nullptr;

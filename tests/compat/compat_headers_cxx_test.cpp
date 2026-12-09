@@ -68,9 +68,20 @@ int main()
         return 1;
     }
 
-    bool ok = (ABS(-9) == 9) && (std::abs(-9) == 9) && (ONE == 4096) && (PADstart == 0x0800U) &&
-              (CdlSetloc == 0x02) && (SPU_KEYCH(23) == 0x00800000U) && (SS_TICK60 == 1) &&
-              (HwCPU == 0xf0000010U) && (PadStateStable == 6) &&
-              (sizeof(&Psyz_GteCommand) == sizeof(void*));
+    constexpr int kOne = ONE;
+    constexpr int kSetloc = CdlSetloc;
+    constexpr int kTick60 = SS_TICK60;
+    constexpr unsigned kHwCpu = HwCPU;
+    constexpr int kPadStable = PadStateStable;
+    static_assert(kOne == 4096);
+    static_assert(PADstart == 0x0800U);
+    static_assert(kSetloc == 0x02);
+    static_assert(SPU_KEYCH(23) == 0x00800000U);
+    static_assert(kTick60 == 1);
+    static_assert(kHwCpu == 0xf0000010U);
+    static_assert(kPadStable == 6);
+    static_assert(sizeof(&Psyz_GteCommand) == sizeof(void*));
+    volatile int neg_nine = -9;
+    bool ok = (ABS(neg_nine) == 9) && (std::abs(neg_nine) == 9);
     return ok ? 0 : 2;
 }

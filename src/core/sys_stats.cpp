@@ -1,6 +1,6 @@
 #include "core/sys_stats.h"
 
-#include "core/platform.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <chrono>

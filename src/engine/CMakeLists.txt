@@ -45,6 +45,7 @@ if(BOF3_HAS_SDL)
         run.cpp
         spu_log.cpp
         ui_fonts.cpp
+        ui_fonts_data.cpp
         ui_nav.cpp
         ui_theme.cpp
     )
@@ -73,4 +74,16 @@ target_link_libraries(
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(BOF3_HAS_SDL)
     target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
+endif()
+if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+    target_precompile_headers(
+        bof3_engine
+        PRIVATE
+            <algorithm>
+            <cstdint>
+            <memory>
+            <string>
+            <string_view>
+            <vector>
+    )
 endif()

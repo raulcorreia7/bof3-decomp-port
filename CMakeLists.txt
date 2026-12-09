@@ -37,7 +37,33 @@ option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" ON)
 option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
+option(BOF3_FAST_LINKER "Use mold or lld linker on Linux when available" ON)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
+
+if(
+    BOF3_FAST_LINKER
+    AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+    AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+    AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-fuse-ld="
+    AND NOT CMAKE_SHARED_LINKER_FLAGS MATCHES "-fuse-ld="
+    AND NOT CMAKE_MODULE_LINKER_FLAGS MATCHES "-fuse-ld="
+)
+    include(CheckLinkerFlag)
+    foreach(_bof3_ld_candidate IN ITEMS "mold:mold" "lld:ld.lld")
+        string(REPLACE ":" ";" _bof3_ld_pair "${_bof3_ld_candidate}")
+        list(GET _bof3_ld_pair 0 _bof3_ld_name)
+        list(GET _bof3_ld_pair 1 _bof3_ld_bin)
+        find_program(_bof3_ld_${_bof3_ld_name} "${_bof3_ld_bin}")
+        if(_bof3_ld_${_bof3_ld_name})
+            check_linker_flag(CXX "-fuse-ld=${_bof3_ld_name}" _bof3_ld_${_bof3_ld_name}_ok)
+            if(_bof3_ld_${_bof3_ld_name}_ok)
+                add_link_options("-fuse-ld=${_bof3_ld_name}")
+                message(STATUS "bof3 fast linker: ${_bof3_ld_name}")
+                break()
+            endif()
+        endif()
+    endforeach()
+endif()
 
 if(
     BOF3_UNITY_BUILD
@@ -231,8 +257,9 @@ if(BOF3_BUILD_GAME AND NOT BOF3_HAS_SDL)
 endif()
 
 # ==============================================================================
-# Targets (4 flat layers: core -> psx -> engine -> game)
+# Targets (5 flat layers: platform -> core -> psx -> engine -> game)
 # ==============================================================================
+add_subdirectory(src/platform)
 add_subdirectory(src/core)
 if(BOF3_TRACY)
     find_package(Tracy REQUIRED)

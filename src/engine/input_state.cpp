@@ -1,6 +1,7 @@
 #include "psx/host_platform.h"
 
 #include "core/log.h"
+#include "core/raii.h"
 #include "core/strings.h"
 #include "engine/disk_worker.h"
 #include "engine/keybindings.h"
@@ -33,6 +34,11 @@ constexpr float kAxisMax = 32767.0F;
 constexpr float kNsPerUs = 1000.0F;
 
 using KeyChord = Chord<int>;
+
+struct SdlFreeDeleter
+{
+    void operator()(void* ptr) const noexcept { SDL_free(ptr); }
+};
 
 CSDLInput* s_host_listener_owner = nullptr;
 
@@ -523,13 +529,12 @@ void CSDLInput::Install(std::filesystem::path file)
         core::Log::Warn("input", "cannot start gamepad support; keyboard input stays active");
     }
     int count = 0;
-    if (SDL_JoystickID* ids = SDL_GetGamepads(&count))
+    if (const core::UniqueHandle<SDL_JoystickID, SdlFreeDeleter> ids(SDL_GetGamepads(&count)); ids)
     {
         for (int i = 0; i < count; ++i)
         {
-            AddGamepad(static_cast<std::uint32_t>(ids[i]));
+            AddGamepad(static_cast<std::uint32_t>(ids.get()[i]));
         }
-        SDL_free(ids);
     }
     RefreshConnectedCount();
     s_host_listener_owner = this;

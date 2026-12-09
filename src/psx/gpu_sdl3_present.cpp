@@ -53,8 +53,8 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
     }
     const auto width_u = static_cast<std::size_t>(w);
     const auto height_u = static_cast<std::size_t>(h);
-    core::UniqueMalloc<unsigned char> pixels(
-        static_cast<unsigned char*>(std::calloc(width_u * height_u, kRgb24BytesPerPixel)));
+    core::UniqueMalloc<unsigned char> pixels =
+        core::MakeUniqueCalloc<unsigned char>(width_u * height_u * kRgb24BytesPerPixel);
     if (!pixels || x < 0 || x >= kVramWidth || y >= kVramHeight || y <= -h ||
         !ActiveGpu().rgb24_shadow_valid || ActiveGpu().rgb24_shadow.size() != kVramPixels)
     {
@@ -229,8 +229,8 @@ unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h
         return nullptr;
     }
     const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    core::UniqueMalloc<unsigned char> out(
-        static_cast<unsigned char*>(std::malloc(pixels * kRgb24BytesPerPixel)));
+    core::UniqueMalloc<unsigned char> out =
+        core::MakeUniqueMalloc<unsigned char>(pixels * kRgb24BytesPerPixel);
     std::vector<std::uint8_t> rgba(pixels * kRgbaBytesPerPixel);
     if (!out || !DownloadTextureRegion(tex, x, y, w, h, rgba.data()))
     {
@@ -310,7 +310,7 @@ void UpdateFlashDamping()
 
 void PresentSwapchainIfVisible(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 {
-    if (!ActiveGpu().swapchain_ok || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
+    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
     {
         return;
     }
@@ -447,7 +447,7 @@ bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& 
         return false;
     }
     fmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    if (ActiveGpu().swapchain_ok && ActiveGpu().window != nullptr)
+    if (ActiveGpu().window_claim && ActiveGpu().window != nullptr)
     {
         const SDL_GPUTextureFormat sc_fmt =
             SDL_GetGPUSwapchainTextureFormat(ActiveGpu().device.get(), ActiveGpu().window);

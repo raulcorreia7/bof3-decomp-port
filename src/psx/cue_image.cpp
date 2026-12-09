@@ -2,6 +2,7 @@
 
 #include "core/endian.h"
 #include "core/fs.h"
+#include "core/raii.h"
 #include "disc_path.h"
 
 #include <array>
@@ -33,12 +34,7 @@ constexpr std::uint32_t kRecordNameLength = 32;
 constexpr std::uint32_t kRecordName = 33;
 constexpr std::string_view kFilePrefix = "FILE ";
 
-struct FileCloser
-{
-    void operator()(std::FILE* file) const { std::fclose(file); }
-};
-
-using File = std::unique_ptr<std::FILE, FileCloser>;
+using File = core::UniqueFile;
 using RawSector = std::array<std::uint8_t, kRawSectorSize>;
 
 DiscFile RecordExtent(const std::uint8_t* record)

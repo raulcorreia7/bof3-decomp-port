@@ -3,7 +3,6 @@ add_library(
     STATIC
     fs.cpp
     log.cpp
-    platform.cpp
     strings.cpp
     sys_stats.cpp
 )
@@ -18,7 +17,6 @@ target_sources(
             fs.h
             hash.h
             log.h
-            platform.h
             profile.h
             raii.h
             spsc_ring.h
@@ -26,7 +24,8 @@ target_sources(
             sys_stats.h
             triple_buffer.h
 )
-target_link_libraries(bof3_core PRIVATE bof3_warnings)
-if(WIN32)
-    target_link_libraries(bof3_core PRIVATE psapi)
-endif()
+target_link_libraries(
+    bof3_core
+    PUBLIC bof3_platform
+    PRIVATE bof3_warnings
+)

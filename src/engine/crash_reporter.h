@@ -38,7 +38,7 @@ public:
     static constexpr std::size_t kImagesBufSize = 2048U;
     static constexpr std::size_t kLogBufSize = std::size_t{64U} * 1024U;
     static constexpr std::size_t kReplayBufSize = 1536U;
-    static constexpr std::size_t kInitialSpanCapacity = 16384U;
+    static constexpr std::size_t kSpanRingCapacity = 16384U;
 
     CCrashReporter() = default;
     ~CCrashReporter();
@@ -71,6 +71,9 @@ private:
     static void HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack);
     void WatchdogLoop();
 
+    void PushSpan(const RoutePress& span) noexcept;
+    void PublishOpenSpan(const RoutePress& span) noexcept;
+
     void WriteInputFileRaw(const char* dir) const noexcept;
     void WriteSnapshotFileRaw(const char* dir) const noexcept;
     void WriteLogFileRaw(const char* dir) noexcept;
@@ -89,12 +92,12 @@ private:
     std::array<char, kLogBufSize> m_log_scratch{};
     std::filesystem::path m_record_input_out;
 
-    std::vector<RoutePress> m_spans;
-    std::atomic<std::size_t> m_published_spans{0};
+    std::array<RoutePress, kSpanRingCapacity> m_spans{};
+    std::atomic<std::size_t> m_span_write_index{0};
     bool m_has_open_span = false;
     RoutePress m_open_span{};
-    std::atomic<bool> m_open_span_valid{false};
-    RoutePress m_open_span_published{};
+    std::array<RoutePress, 2> m_open_span_bufs{};
+    std::atomic<int> m_open_span_slot{-1};
 
     std::array<std::vector<std::uint8_t>, 2> m_snap_bufs;
     std::array<std::uint64_t, 2> m_snap_vsyncs{};
@@ -116,4 +119,4 @@ private:
     std::thread m_watchdog;
 };
 
-} // namespace engine
+}

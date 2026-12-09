@@ -97,6 +97,8 @@ using GpuPipelineHandle =
 using GpuShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
 using GpuSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
 using GpuFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
+using GpuWindowClaimHandle =
+    core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
 inline constexpr int kVramWidth = 1024;
 inline constexpr int kVramHeight = 512;
@@ -266,7 +268,7 @@ struct GpuContext
 {
     SDL_Window* window = nullptr;
     gpu_detail::GpuDeviceHandle device;
-    bool swapchain_ok = false;
+    gpu_detail::GpuWindowClaimHandle window_claim;
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
     bool initialized = false;

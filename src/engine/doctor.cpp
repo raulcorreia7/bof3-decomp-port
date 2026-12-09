@@ -3,10 +3,10 @@
 #include "psx/disc_source.h"
 #include "psx/memcard.h"
 
-#include "core/platform.h"
 #include "engine/game.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_init.h>

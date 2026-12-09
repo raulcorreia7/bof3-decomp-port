@@ -3,8 +3,8 @@
 #include "psx/audio.h"
 
 #include "core/log.h"
-#include "core/platform.h"
 #include "core/raii.h"
+#include "platform/platform.h"
 #include <SDL3/SDL.h>
 #include <psyz/input.h>
 #include <psyz/overlay_sdl3.h>

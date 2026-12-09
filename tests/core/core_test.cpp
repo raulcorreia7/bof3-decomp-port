@@ -1,11 +1,11 @@
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/fs.h"
-#include "core/platform.h"
 #include "core/raii.h"
 #include "core/spsc_ring.h"
 #include "core/strings.h"
 #include "core/triple_buffer.h"
+#include "platform/platform.h"
 
 #include <array>
 #include <chrono>

@@ -18,62 +18,11 @@ int Port_PlayLogoMovie(void);
 void Port_OnFrameBoundary(void);
 int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
 int Port_WidescreenExtraCols(void);
-int Port_WidescreenRingInset(int inset);
-int Port_WidescreenCellCullX(int sx);
 #define DECOMP_PLAY_LOGO_MOVIE() Port_PlayLogoMovie()
 #define DECOMP_ON_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define DECOMP_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                            \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
-#define DECOMP_WS_RING_INSET(inset) Port_WidescreenRingInset((int)(inset))
-#define DECOMP_WS_CELL_CULL_X(sx) Port_WidescreenCellCullX((int)(sx))
-#define DECOMP_WS_SPRITE_CULL(actor, sx, sy)                                                       \
-    do                                                                                             \
-    {                                                                                              \
-        int _ws_sx = (int)(sx);                                                                    \
-        int _ws_sy = (int)(sy);                                                                    \
-        int _ws_e = Port_WidescreenExtraCols();                                                    \
-        if ((uint16_t)(_ws_sx + 0x40) > 0x1C0U || (uint16_t)(_ws_sy + 0x40) > 0x170U)              \
-        {                                                                                          \
-            (actor)->header.flags |= ACTOR_FLAG_OFFSCREEN;                                         \
-        }                                                                                          \
-        else                                                                                       \
-        {                                                                                          \
-            (actor)->header.flags &= ~ACTOR_FLAG_OFFSCREEN;                                        \
-        }                                                                                          \
-        if ((uint16_t)(_ws_sx + 0x40 + _ws_e) > (uint32_t)(0x1C0U + (2U * (uint32_t)_ws_e)) ||     \
-            (uint16_t)(_ws_sy + 0x40) > 0x170U)                                                    \
-        {                                                                                          \
-            return;                                                                                \
-        }                                                                                          \
-    } while (0)
-#define DECOMP_WS_ACTOR_CULL(actor, x, sy, pad_r, pad_l, pad_b, pad_t)                             \
-    do                                                                                             \
-    {                                                                                              \
-        int32_t _ws_x = (int32_t)(x);                                                              \
-        int16_t _ws_sy = (int16_t)(sy);                                                            \
-        int32_t _ws_pr = (int32_t)(pad_r);                                                         \
-        int32_t _ws_pl = (int32_t)(pad_l);                                                         \
-        int32_t _ws_pb = (int32_t)(pad_b);                                                         \
-        int32_t _ws_pt = (int32_t)(pad_t);                                                         \
-        int32_t _ws_e = (int32_t)Port_WidescreenExtraCols();                                       \
-        if (((_ws_pr + SCREEN_WIDTH) < _ws_x) || (_ws_x < -_ws_pl) ||                              \
-            ((_ws_pb + SCREEN_HEIGHT) < _ws_sy) || (_ws_sy < -_ws_pt))                             \
-        {                                                                                          \
-            (actor)->header.flags |= ACTOR_FLAG_OFFSCREEN;                                         \
-        }                                                                                          \
-        else                                                                                       \
-        {                                                                                          \
-            (actor)->header.flags &= ~ACTOR_FLAG_OFFSCREEN;                                        \
-        }                                                                                          \
-        if (((_ws_pr + SCREEN_WIDTH + _ws_e) < _ws_x) || (_ws_x < -(_ws_pl + _ws_e)) ||            \
-            ((_ws_pb + SCREEN_HEIGHT) < _ws_sy) || (_ws_sy < -_ws_pt))                             \
-        {                                                                                          \
-            return;                                                                                \
-        }                                                                                          \
-    } while (0)
-#define DECOMP_WS_FULLSCREEN_X() (-Port_WidescreenExtraCols())
-#define DECOMP_WS_FULLSCREEN_W() (SCREEN_WIDTH + (2 * Port_WidescreenExtraCols()))
-#define DECOMP_WS_FULLSCREEN_RIGHT() (SCREEN_WIDTH + Port_WidescreenExtraCols())
+#define DECOMP_WIDESCREEN_EXTRA_COLS() Port_WidescreenExtraCols()
 
 #include <psx/mem.h>
 

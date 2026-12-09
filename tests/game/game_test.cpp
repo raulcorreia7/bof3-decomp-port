@@ -46,8 +46,6 @@ extern "C"
     void SYS_Main(void) {}
 
     int Port_WidescreenExtraCols(void);
-    int Port_WidescreenRingInset(int inset);
-    int Port_WidescreenCellCullX(int sx);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -161,22 +159,20 @@ void TestWidescreenHostHooks()
 {
     psx::SetWidescreenHostExtraCols(0);
     CHECK(Port_WidescreenExtraCols() == 0);
-    CHECK(Port_WidescreenRingInset(3) == 3);
-    CHECK(Port_WidescreenCellCullX(-50) == 0 && Port_WidescreenCellCullX(-51) == 1);
-    CHECK(Port_WidescreenCellCullX(370) == 0 && Port_WidescreenCellCullX(371) == 1);
+
+    psx::SetWidescreenHostExtraCols(32);
+    CHECK(Port_WidescreenExtraCols() == 32);
 
     psx::SetWidescreenHostExtraCols(54);
     CHECK(Port_WidescreenExtraCols() == 54);
-    CHECK(Port_WidescreenRingInset(3) == 1 && Port_WidescreenRingInset(1) == 0);
-    CHECK(Port_WidescreenCellCullX(-104) == 0 && Port_WidescreenCellCullX(-105) == 1);
-    CHECK(Port_WidescreenCellCullX(424) == 0 && Port_WidescreenCellCullX(425) == 1);
 
     psx::SetWidescreenHostExtraCols(120);
-    CHECK(Port_WidescreenRingInset(3) == 0);
-    CHECK(Port_WidescreenCellCullX(-170) == 0 && Port_WidescreenCellCullX(490) == 0);
-    CHECK(Port_WidescreenCellCullX(491) == 1);
+    CHECK(Port_WidescreenExtraCols() == 120);
 
-    psx::SetWidescreenHostExtraCols(0);
+    psx::SetWidescreenHostExtraCols(999);
+    CHECK(Port_WidescreenExtraCols() == psx::kMaxWidescreenExtraCols);
+
+    psx::SetWidescreenHostExtraCols(-10);
     CHECK(Port_WidescreenExtraCols() == 0);
 }
 

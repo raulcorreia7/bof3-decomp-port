@@ -21,9 +21,9 @@ else()
     get_filename_component(_bof3_decomp_resolved "${BOF3_DECOMP_DIR}" ABSOLUTE)
 endif()
 
-set(_bof3_manifest "${_bof3_decomp_resolved}/exports/port_manifest.json")
-if(EXISTS "${_bof3_manifest}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_manifest}")
+set(_bof3_native_cmake "${_bof3_decomp_resolved}/cmake/native.cmake")
+if(EXISTS "${_bof3_native_cmake}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_native_cmake}")
 endif()
 
 if(EXISTS "${_bof3_decomp_resolved}/.git")
@@ -48,7 +48,7 @@ if(EXISTS "${_bof3_decomp_resolved}/.git")
 endif()
 
 set(BOF3_HAS_DECOMP FALSE)
-if(EXISTS "${_bof3_manifest}")
+if(EXISTS "${_bof3_native_cmake}")
     set(BOF3_HAS_DECOMP TRUE)
 endif()
 
@@ -64,12 +64,12 @@ if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT BOF3_HAS_DECOMP)
     if(_bof3_game_mode STREQUAL "ON")
         message(
             FATAL_ERROR
-            "No decomp at ${_bof3_decomp_resolved}: set -DBOF3_DECOMP_DIR to a checkout holding exports/port_manifest.json"
+            "No decomp at ${_bof3_decomp_resolved}: set -DBOF3_DECOMP_DIR to a checkout holding cmake/native.cmake"
         )
     elseif(_bof3_decomp_present)
         message(
             FATAL_ERROR
-            "Decomp directory ${_bof3_decomp_resolved} exists but lacks exports/port_manifest.json. Run 'make update' or pass -DBOF3_GAME=OFF."
+            "Decomp directory ${_bof3_decomp_resolved} exists but lacks cmake/native.cmake. Run 'make update' or pass -DBOF3_GAME=OFF."
         )
     endif()
 endif()
@@ -82,9 +82,3 @@ message(
     STATUS
     "bof3 game target: ${BOF3_BUILD_GAME} (BOF3_GAME=${_bof3_game_mode}, decomp=${_bof3_decomp_resolved})"
 )
-
-if(APPLE OR (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4))
-    set(BOF3_SYM_PREFIX "_")
-else()
-    set(BOF3_SYM_PREFIX "")
-endif()

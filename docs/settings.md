@@ -22,25 +22,28 @@ level = "info"  # Log error, warn, info or debug and above (default: info; [log]
 channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
 [video]
+look_preset = "faithful"  # Curated visual preset (faithful, crisp, smooth, crt, modern_hd, or custom)
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "console"  # Viewport aspect ratio (console, display, integer, fill, or crop_16_9)
 widescreen = "off"  # Render extra horizontal columns (off, 16_10, 16_9, or 21_9)
 fullscreen = false  # Borderless fullscreen window
 metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)
 filter = "nearest"  # Output presentation filter (nearest or bilinear)
-present_shader = "nearest"  # Output scaling filter (nearest, sharp_bilinear, bilinear, or bicubic)
-tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, or sharp_bilinear)
-texture_scale = "off"  # Upscale sprites and textures with xBRZ-style filter (off, 2x, or 4x)
-post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, or fxaa_crt)
-dither = "auto"  # PS1 15-bit dithering mode
+present_shader = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
+tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
+texture_scale = "off"  # Upscale sprites and textures using the selected scaler (off, 2x, or 4x)
+texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, or hqx)
+aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
+post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, fxaa_crt, smaa, crt_heavy, ntsc, lcd, smaa_crt, or smaa_crt_heavy)
+dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
 color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
+chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
 flash_reduction = false  # Soften full-screen white flashes
 vsync = "off"  # Vertical sync mode
 hud_opacity = 60  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
 debug_vram = false  # Show the full 1024x512 PS1 VRAM
-ui_style = "game"  # Overlay visual style (game or modern)
 
 [gameplay]
 input_display = false  # On-screen controller input overlay

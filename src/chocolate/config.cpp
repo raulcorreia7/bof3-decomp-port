@@ -164,7 +164,10 @@ void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
     frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
     frontend::SetDitherMode(0);
     frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetAntiAliasMode(0);
     frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScaleAlgo(0);
     frontend::SetTextureScale(0);
     frontend::SetFlashReduction(false);
     frontend::SetVsyncMode(frontend::kVsyncOff);

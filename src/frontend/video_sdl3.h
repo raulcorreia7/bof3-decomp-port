@@ -33,6 +33,7 @@ enum class TextureFilter : int
     Nearest = 0,
     Bilinear = 1,
     SharpBilinear = 2,
+    PixelArtAA = 3,
 };
 
 enum class TextureScale : int
@@ -42,12 +43,40 @@ enum class TextureScale : int
     Scale4x = 4,
 };
 
+enum class TextureScaleAlgo : int
+{
+    Xbrz = 0,
+    Mmpx = 1,
+    ScaleFx = 2,
+    Hqx = 3,
+};
+
+enum class AntiAliasMode : int
+{
+    Off = 0,
+    Msaa2x = 1,
+    Msaa4x = 2,
+    Ssaa2x = 3,
+};
+
+enum class DitherMode : int
+{
+    Auto = 0,
+    Off = 1,
+    On = 2,
+    Deband = 3,
+};
+
 enum class OutputFilter : int
 {
     SharpBilinear = 0,
     Nearest = 1,
     Bilinear = 2,
     Bicubic = 3,
+    PixelArtAA = 4,
+    Lanczos = 5,
+    Cas = 6,
+    Fsr1 = 7,
 };
 
 enum class PostFilter : int
@@ -56,6 +85,12 @@ enum class PostFilter : int
     Fxaa = 1,
     Crt = 2,
     FxaaCrt = 3,
+    Smaa = 4,
+    CrtHeavy = 5,
+    Ntsc = 6,
+    Lcd = 7,
+    SmaaCrt = 8,
+    SmaaCrtHeavy = 9,
 };
 
 struct PresentRect
@@ -90,6 +125,9 @@ struct VideoConfigSnapshot
     int tex_3d_filter = 0;
     int dither_mode = 0;
     bool color_24bit = false;
+    bool chroma_smooth = false;
+    int aa_mode = 0;
+    int tex_scale_algo = 0;
     bool present_linear = false;
     bool flash_reduction = false;
     int vsync_mode = kVsyncAuto;
@@ -141,12 +179,17 @@ void SetOutputFilter(int mode);
 void SetPostFilter(int mode);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
+void SetChromaSmoothing(bool enabled);
+void SetAntiAliasMode(int mode);
+[[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;
 void RegisterTextureUpscaler() noexcept;
 [[nodiscard]] int GetTextureScale();
+void SetTextureScaleAlgo(int algo);
+[[nodiscard]] int GetTextureScaleAlgo();
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 [[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);

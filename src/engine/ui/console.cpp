@@ -46,11 +46,11 @@ constexpr float kGameQuickPadPx = 6.0F;
 constexpr float kGameGlyphBaseH = 12.0F;
 constexpr std::size_t kLogTailBytes = 8192U;
 constexpr std::size_t kMaxOutputLines = 64U;
-constexpr std::size_t kQuickCmdCount = 7U;
+constexpr std::size_t kQuickCmdCount = 6U;
 constexpr int kDecimalBase = 10;
 
 constexpr std::array<const char*, kQuickCmdCount> kQuickCmds = {
-    "help", "status", "style", "hud", "vram", "clear", "close",
+    "help", "status", "hud", "vram", "clear", "close",
 };
 
 constexpr std::array<HintSpec, 4> kConsoleHints = {{
@@ -192,21 +192,6 @@ void HandleGetSet(ConsoleState& st, const std::vector<std::string>& args, Overla
     PushOutput(st, std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
 }
 
-void HandleThemeCmd(ConsoleState& st, const std::vector<std::string>& args, Settings& s)
-{
-    if (args.size() >= 2U)
-    {
-        const std::string lower = core::LowerAscii(args[1]);
-        s.ui_style = (lower == "modern" || lower == "neutral") ? 1 : 0;
-    }
-    else
-    {
-        s.ui_style = s.ui_style == 0 ? 1 : 0;
-    }
-    overlay_detail::SaveCurrentSettings();
-    PushOutput(st, std::string("ui_style = ") + (s.ui_style == 0 ? "game" : "modern"));
-}
-
 void HandleHudCmd(ConsoleState& st, const std::vector<std::string>& args, Settings& s)
 {
     if (args.size() < 2U)
@@ -230,11 +215,6 @@ void HandleToggleShortCmds(ConsoleState& st, const std::vector<std::string>& arg
         return;
     }
     Settings& s = *ov.cfg.settings;
-    if (args[0] == "theme")
-    {
-        HandleThemeCmd(st, args, s);
-        return;
-    }
     if (args[0] == "hud")
     {
         HandleHudCmd(st, args, s);
@@ -251,10 +231,8 @@ void HandleToggleShortCmds(ConsoleState& st, const std::vector<std::string>& arg
 void HandleStatusCmd(ConsoleState& st, const OverlayState& ov)
 {
     const Settings* s = ov.cfg.settings;
-    const char* style = (s != nullptr && s->ui_style != 0) ? "modern" : "game";
-    PushOutput(st, std::format("style={} skin={} slot={} hud={}", style,
-                               ov.skin_atlas.Loaded() ? "loaded" : "none", ov.active_slot,
-                               s != nullptr ? s->metrics_hud_mode : 0));
+    PushOutput(st, std::format("skin={} slot={} hud={}", ov.skin_atlas.Loaded() ? "loaded" : "none",
+                               ov.active_slot, s != nullptr ? s->metrics_hud_mode : 0));
 }
 
 void HandleLogCmd(ConsoleState& st, const std::vector<std::string>& args, OverlayState& ov)
@@ -506,18 +484,11 @@ bool HandleCatalogCmd(ConsoleState& st, std::string_view cmd, const OverlayState
 bool HandleShortToggleDispatch(ConsoleState& st, std::string_view cmd,
                                const std::vector<std::string>& args, OverlayState& ov)
 {
-    if (cmd != "style" && cmd != "theme" && cmd != "hud" && cmd != "vram")
+    if (cmd != "hud" && cmd != "vram")
     {
         return false;
     }
-    if (cmd == "style" && ov.cfg.settings != nullptr)
-    {
-        HandleThemeCmd(st, args, *ov.cfg.settings);
-    }
-    else
-    {
-        HandleToggleShortCmds(st, args, ov);
-    }
+    HandleToggleShortCmds(st, args, ov);
     overlay_detail::PlayUiSfx(machine::SkinSfxId::Confirm);
     return true;
 }

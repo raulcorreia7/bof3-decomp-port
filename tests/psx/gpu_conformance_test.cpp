@@ -1931,12 +1931,18 @@ void TestTextureFilterSelectors()
     const auto nearest = RenderTexFilterScene(tex, frontend::TextureFilter::Nearest, cw, ch);
     const auto bilinear = RenderTexFilterScene(tex, frontend::TextureFilter::Bilinear, cw, ch);
     const auto sharp = RenderTexFilterScene(tex, frontend::TextureFilter::SharpBilinear, cw, ch);
+    const auto pixel_aa = RenderTexFilterScene(tex, frontend::TextureFilter::PixelArtAA, cw, ch);
     frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
 
     CheckTexFilterBand(nearest, cw, false);
     CheckTexFilterBand(bilinear, cw, true);
     CheckTexFilterBand(sharp, cw, true);
     CHECK(sharp != nearest && sharp != bilinear);
+    const auto aa_poly = AnalyzeGreenBand(pixel_aa, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto aa_sprt = AnalyzeGreenBand(pixel_aa, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto aa_edge = AnalyzeGreenBand(pixel_aa, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(aa_poly.red_leaks == 0 && aa_sprt.red_leaks == 0 && aa_edge.red_leaks == 0);
+    CHECK(aa_poly.mid_greens > 0 && aa_sprt.mid_greens == 0 && aa_edge.mid_greens == 0);
 }
 
 void UploadStripePatternFrame()
@@ -2353,6 +2359,358 @@ void TestTextureScalingCacheAndInvariance()
     CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
+void TestExtendedTexScaleAlgorithms()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW) * kH, 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x == y)
+            {
+                src[GridIdx(x, y, kW)] = 0xFF20E040U;
+            }
+            else if (x > y)
+            {
+                src[GridIdx(x, y, kW)] = 0x00E04020U;
+            }
+        }
+    }
+    const frontend::TexWindowParams no_twin{};
+    std::array<std::vector<std::uint32_t>, 4> out2{};
+    std::array<std::vector<std::uint32_t>, 4> out4{};
+    for (int a = 0; a < 4; ++a)
+    {
+        const auto algo = static_cast<frontend::TextureScaleAlgo>(a);
+        const auto w2 = static_cast<std::size_t>(kW) * 2U;
+        const auto h2 = static_cast<std::size_t>(kH) * 2U;
+        const auto w4 = static_cast<std::size_t>(kW) * 4U;
+        const auto h4 = static_cast<std::size_t>(kH) * 4U;
+        out2[static_cast<std::size_t>(a)].assign(w2 * h2, 0U);
+        out4[static_cast<std::size_t>(a)].assign(w4 * h4, 0U);
+        frontend::UpscaleTextureRgba(src, kW, kH, 2, no_twin, out2[static_cast<std::size_t>(a)],
+                                     algo);
+        frontend::UpscaleTextureRgba(src, kW, kH, 4, no_twin, out4[static_cast<std::size_t>(a)],
+                                     algo);
+        CHECK(out2[static_cast<std::size_t>(a)][GridIdx(0, (kH * 2) - 1, kW * 2)] == 0U);
+        CHECK(out4[static_cast<std::size_t>(a)][GridIdx(0, (kH * 4) - 1, kW * 4)] == 0U);
+    }
+    CHECK(out2[0] != out2[1] && out2[1] != out2[2] && out2[1] != out2[3]);
+    CHECK(out4[0] != out4[1] && out4[1] != out4[2] && out4[2] != out4[3]);
+}
+
+void TestExtendedOutputAndPostMethods()
+{
+    BeginCanvas(1U);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+    const auto base = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    for (const frontend::OutputFilter of :
+         {frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
+          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
+    {
+        frontend::SetOutputFilter(static_cast<int>(of));
+        CHECK(CapturePresentVec(kOutW, kOutH) != base);
+    }
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    for (const frontend::PostFilter pf :
+         {frontend::PostFilter::Smaa, frontend::PostFilter::CrtHeavy, frontend::PostFilter::Ntsc,
+          frontend::PostFilter::Lcd, frontend::PostFilter::SmaaCrt,
+          frontend::PostFilter::SmaaCrtHeavy})
+    {
+        frontend::SetPostFilter(static_cast<int>(pf));
+        const auto img = CapturePresentVec(kOutW, kOutH);
+        CHECK(img != base);
+        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+    }
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    (void)CapturePresentVec(kOutW, kOutH);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void EmitDiagGouraudPoly()
+{
+    constexpr std::int16_t kP4 = 4;
+    constexpr std::int16_t kP12 = 12;
+    constexpr std::int16_t kP16 = 16;
+    constexpr std::int16_t kP58 = 58;
+    constexpr std::uint8_t kHi = 240U;
+    constexpr std::uint8_t kLo = 40U;
+    auto* p = AllocPrim<POLY_G3>();
+    SetPolyG3(p);
+    p->x0 = kP4;
+    p->y0 = kP4;
+    p->r0 = kHi;
+    p->g0 = kLo;
+    p->b0 = kLo;
+    p->x1 = kP58;
+    p->y1 = kP12;
+    p->r1 = kLo;
+    p->g1 = kHi;
+    p->b1 = kLo;
+    p->x2 = kP16;
+    p->y2 = kP58;
+    p->r2 = kLo;
+    p->g2 = kLo;
+    p->b2 = kHi;
+    SubmitPrim(p);
+    DrawSync(0);
+}
+
+void TestAaAndCanonicalVramInvariance()
+{
+    BeginCanvas(1U);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    EmitDiagGouraudPoly();
+    std::vector<std::uint8_t> vram_base;
+    std::vector<std::uint8_t> gpu_base;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+
+    for (const frontend::AntiAliasMode aa :
+         {frontend::AntiAliasMode::Msaa2x, frontend::AntiAliasMode::Msaa4x,
+          frontend::AntiAliasMode::Ssaa2x})
+    {
+        BeginCanvas(1U);
+        frontend::SetAntiAliasMode(static_cast<int>(aa));
+        frontend::SetColor24Bit(true);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+        frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::PixelArtAA));
+        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+        frontend::SetTextureScale(2);
+        EmitDiagGouraudPoly();
+        std::vector<std::uint8_t> vram_cur;
+        std::vector<std::uint8_t> gpu_cur;
+        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_cur, gpu_cur));
+        CHECK(vram_cur == vram_base && gpu_cur == gpu_base);
+    }
+
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void UploadBorderedSpriteAtlas()
+{
+    constexpr int kTexX = 512;
+    constexpr int kTexY = 0;
+    constexpr int kAtlasW = 24;
+    constexpr int kAtlasH = 24;
+    constexpr int kSpriteSpan = 16;
+    constexpr int kInnerLo = 4;
+    constexpr int kInnerHi = 12;
+    constexpr std::uint16_t kBrightCyan = 0x7FE0U;
+    constexpr std::uint16_t kWarmOrange = 0x021FU;
+    std::vector<std::uint16_t> atlas(static_cast<std::size_t>(kAtlasW) * kAtlasH, kBrightCyan);
+    for (int y = 0; y < kSpriteSpan; ++y)
+    {
+        for (int x = 0; x < kSpriteSpan; ++x)
+        {
+            const bool inside = x >= kInnerLo && x < kInnerHi && y >= kInnerLo && y < kInnerHi;
+            atlas[GridIdx(x, y, kAtlasW)] = inside ? kWarmOrange : 0U;
+        }
+    }
+    RECT rc{kTexX, kTexY, kAtlasW, kAtlasH};
+    LoadImage(&rc, reinterpret_cast<std::uint32_t*>(atlas.data()));
+    DrawSync(0);
+}
+
+void TestSpriteMsaaNoEdgeBoxArtifact()
+{
+    constexpr unsigned kScale4 = 4U;
+    constexpr int kTexX = 512;
+    constexpr int kQuadX = 32;
+    constexpr int kQuadY = 32;
+    constexpr int kSpan = 16;
+    constexpr std::uint8_t kNeutral = 128U;
+    constexpr int kCyanBThresh = 120;
+    BeginCanvas(kScale4);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    UploadBorderedSpriteAtlas();
+    auto* q = AllocPrim<POLY_FT4>();
+    SetPolyFT4(q);
+    q->r0 = q->g0 = q->b0 = kNeutral;
+    q->tpage = GetTPage(2, 0, kTexX, 0);
+    q->x0 = q->x2 = kQuadX;
+    q->x1 = q->x3 = kQuadX + kSpan;
+    q->y0 = q->y1 = kQuadY;
+    q->y2 = q->y3 = kQuadY + kSpan;
+    q->u0 = q->u2 = 0;
+    q->u1 = q->u3 = kSpan;
+    q->v0 = q->v1 = 0;
+    q->v2 = q->v3 = kSpan;
+    SubmitPrim(q);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    int cyan_leaks = 0;
+    const int s = static_cast<int>(kScale4);
+    for (int y = (kQuadY - 1) * s; y <= (kQuadY + kSpan + 1) * s; ++y)
+    {
+        for (int x = (kQuadX - 1) * s; x <= (kQuadX + kSpan + 1) * s; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off + 2U] > kCyanBThresh)
+            {
+                ++cyan_leaks;
+            }
+        }
+    }
+    CHECK(cyan_leaks == 0);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+}
+
+void TestTexUpscaleTransparentAndEdgeRules()
+{
+    constexpr int kSize = 6;
+    constexpr std::size_t kOut2Pixels = static_cast<std::size_t>(kSize) * 2U * kSize * 2U;
+    constexpr std::uint32_t kBrown = 0x00284068U;
+    constexpr std::uint32_t kCyan = 0x00E0E020U;
+    constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+    const frontend::TexWindowParams no_twin{};
+
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kSize) * kSize, 0U);
+    src[GridIdx(3, 2, kSize)] = kBrown;
+    src[GridIdx(2, 3, kSize)] = kCyan;
+    src[GridIdx(3, 3, kSize)] = kBrown;
+    std::vector<std::uint32_t> dst(kOut2Pixels, 0U);
+    for (const frontend::TextureScaleAlgo algo :
+         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::ScaleFx})
+    {
+        frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst, algo);
+        CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
+    }
+
+    std::vector<std::uint32_t> edge(static_cast<std::size_t>(kSize) * kSize, kOpaqueBlack);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 3; x < kSize; ++x)
+        {
+            edge[GridIdx(x, y, kSize)] = kBrown;
+        }
+    }
+    frontend::UpscaleTextureRgba(edge, kSize, kSize, 2, no_twin, dst,
+                                 frontend::TextureScaleAlgo::Hqx);
+    CHECK(dst[GridIdx(5, 4, kSize * 2)] == kOpaqueBlack);
+    CHECK(dst[GridIdx(5, 5, kSize * 2)] == kOpaqueBlack);
+}
+
+void TestForcedDitherSkipsRects()
+{
+    constexpr std::uint8_t kMidColor = 132U;
+    constexpr int kRectX = 40;
+    constexpr int kRectY = 40;
+    constexpr int kRectSize = 16;
+    BeginCanvas(1U);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+    auto* tile = AllocPrim<TILE>();
+    SetTile(tile);
+    tile->r0 = tile->g0 = tile->b0 = kMidColor;
+    tile->x0 = kRectX;
+    tile->y0 = kRectY;
+    tile->w = kRectSize;
+    tile->h = kRectSize;
+    SubmitPrim(tile);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const std::size_t base_off =
+        (static_cast<std::size_t>(kRectY) * static_cast<std::size_t>(w) + kRectX) * 3U;
+    bool uniform_rect = true;
+    for (int y = kRectY; y < kRectY + kRectSize; ++y)
+    {
+        for (int x = kRectX; x < kRectX + kRectSize; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off] != rgb[base_off] || rgb[off + 1U] != rgb[base_off + 1U] ||
+                rgb[off + 2U] != rgb[base_off + 2U])
+            {
+                uniform_rect = false;
+            }
+        }
+    }
+    CHECK(uniform_rect);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+}
+
+void TestWidescreenDitherPhaseMatches4x3()
+{
+    constexpr int kWideExtraCols = 54;
+    constexpr int kDispW = 320;
+    constexpr int kDispH = 240;
+    auto setup_scene = []()
+    {
+        BeginCanvas(2U);
+        DRAWENV draw{};
+        SetDefDrawEnv(&draw, 0, 0, kDispW, kDispH);
+        draw.dtd = 1U;
+        draw.isbg = 1U;
+        PutDrawEnv(&draw);
+        DISPENV disp{};
+        SetDefDispEnv(&disp, 0, 0, kDispW, kDispH);
+        PutDispEnv(&disp);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+        EmitDiagGouraudPoly();
+    };
+    frontend::SetWidescreenExtraCols(0);
+    setup_scene();
+    int w43 = 0;
+    int h43 = 0;
+    const auto img43 = CaptureFrameVec(w43, h43);
+    frontend::SetWidescreenExtraCols(kWideExtraCols);
+    setup_scene();
+    int w169 = 0;
+    int h169 = 0;
+    const auto img169 = CaptureFrameVec(w169, h169);
+    const int x_pad = (w169 - w43) / 2;
+    bool center_match = (h169 == h43) && (x_pad > 0);
+    for (int y = 0; y < h43 && center_match; ++y)
+    {
+        const std::size_t row43 = static_cast<std::size_t>(y) * static_cast<std::size_t>(w43) * 3U;
+        const std::size_t row169 = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w169) +
+                                    static_cast<std::size_t>(x_pad)) *
+                                   3U;
+        center_match = std::memcmp(img43.data() + row43, img169.data() + row169,
+                                   static_cast<std::size_t>(w43) * 3U) == 0;
+    }
+    CHECK(center_match);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -2384,6 +2742,13 @@ int RunGpuConformanceTest()
     TestWidescreenWideTargetAndSnapshot();
     TestTexUpscaleAlgorithm();
     TestTextureScalingCacheAndInvariance();
+    TestExtendedTexScaleAlgorithms();
+    TestExtendedOutputAndPostMethods();
+    TestAaAndCanonicalVramInvariance();
+    TestSpriteMsaaNoEdgeBoxArtifact();
+    TestTexUpscaleTransparentAndEdgeRules();
+    TestForcedDitherSkipsRects();
+    TestWidescreenDitherPhaseMatches4x3();
     frontend::ShutdownPlatform();
 
     if (s_failures != 0)

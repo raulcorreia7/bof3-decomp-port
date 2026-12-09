@@ -298,12 +298,23 @@ private:
 #endif
 
 #if BOF3_FEATURE_VIDEO_FILTERS
+struct VideoFilterState
+{
+    int texture_filter = 0;
+    int output_filter = 1;
+    int post_filter = 0;
+    int aa_mode = 0;
+    int dither_mode = 0;
+    bool color_24bit = false;
+    bool chroma_smooth = false;
+    bool linear_filter = false;
+};
 class CVideoFiltersFeature final : public IFeature
 {
 public:
     static constexpr int kDefaultOutputFilter = 1;
 
-    using ApplyFn = void (*)(int texture_filter, int output_filter, int post_filter, bool linear);
+    using ApplyFn = void (*)(const VideoFilterState& state);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
@@ -311,26 +322,28 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_texture_filter != 0 || m_output_filter != kDefaultOutputFilter ||
-               m_post_filter != 0 || m_linear_filter;
+        return m_state.texture_filter != 0 || m_state.output_filter != kDefaultOutputFilter ||
+               m_state.post_filter != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
+               m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
     }
 
     void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
-    [[nodiscard]] int TextureFilter() const noexcept { return m_texture_filter; }
+    [[nodiscard]] int TextureFilter() const noexcept { return m_state.texture_filter; }
 
-    [[nodiscard]] int OutputFilter() const noexcept { return m_output_filter; }
+    [[nodiscard]] int OutputFilter() const noexcept { return m_state.output_filter; }
 
-    [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
+    [[nodiscard]] int PostFilter() const noexcept { return m_state.post_filter; }
+
+    [[nodiscard]] int AntiAliasMode() const noexcept { return m_state.aa_mode; }
+
+    [[nodiscard]] bool ChromaSmooth() const noexcept { return m_state.chroma_smooth; }
 
 private:
     ApplyFn m_apply = nullptr;
-    int m_texture_filter = 0;
-    int m_output_filter = kDefaultOutputFilter;
-    int m_post_filter = 0;
-    bool m_linear_filter = false;
+    VideoFilterState m_state{};
 };
 #endif
 
@@ -338,7 +351,7 @@ private:
 class CTextureScaleFeature final : public IFeature
 {
 public:
-    using ApplyFn = void (*)(int scale);
+    using ApplyFn = void (*)(int scale, int algo);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
@@ -352,11 +365,14 @@ public:
 
     [[nodiscard]] int Scale() const noexcept { return m_scale; }
 
+    [[nodiscard]] int Algo() const noexcept { return m_algo; }
+
     [[nodiscard]] static int NormalizeScale(int scale) noexcept;
 
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
+    int m_algo = 0;
 };
 #endif
 

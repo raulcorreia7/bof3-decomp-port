@@ -648,8 +648,7 @@ void SetAspectMode(int mode)
 void SetWidescreenExtraCols(int extra_cols)
 {
     const int clamped = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
-    SetWidescreenHostExtraCols(clamped);
-    if (ActiveGpu().widescreen_extra_cols == clamped)
+    if (WidescreenHostExtraCols() == clamped)
     {
         return;
     }
@@ -660,12 +659,12 @@ void SetWidescreenExtraCols(int extra_cols)
         SDL_WaitForGPUIdle(ActiveGpu().device.get());
         ReleaseWideTargets();
     }
-    ActiveGpu().widescreen_extra_cols = clamped;
+    SetWidescreenHostExtraCols(clamped);
 }
 
 int GetWidescreenExtraCols()
 {
-    return ActiveGpu().widescreen_extra_cols;
+    return WidescreenHostExtraCols();
 }
 
 void SetPresentLinearFilter(bool linear)

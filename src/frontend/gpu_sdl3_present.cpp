@@ -1,4 +1,5 @@
 #include "psx/backend.h"
+#include "psx/video.h"
 
 #include "core/log.h"
 #include "core/profile.h"
@@ -115,7 +116,7 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
 bool WidePresentActive() noexcept
 {
     const GpuContext& gpu = ActiveGpu();
-    return gpu.widescreen_extra_cols > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
+    return WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
            static_cast<bool>(gpu.wide_target) && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
            gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
 }

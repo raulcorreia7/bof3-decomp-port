@@ -33,6 +33,10 @@ public:
 
     [[nodiscard]] bool Init();
 
+    void Reset() noexcept;
+
+    [[nodiscard]] bool Ready() const noexcept { return m_ready; }
+
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] const BakedGlyph* GetGlyph(char32_t cp, float baked_size, bool bold);
 

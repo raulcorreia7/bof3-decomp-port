@@ -1334,12 +1334,13 @@ void CheckCrashBackupFeature()
     backup.Enable();
     CHECK(backup.IsEnabled() && backup.HeapBytes() == 0U);
     backup.Disable();
-    CheckPayForUseFeature(backup,
-                          [&]
-                          {
-                              backup.ScratchBuffer().assign(32768U, 0xA5U);
-                              CHECK(backup.CommitCapture(nullptr, 100U, 1U));
-                          });
+    CheckPayForUseFeature(backup, [&] { backup.ScratchBuffer().assign(32768U, 0xA5U); });
+    backup.Enable();
+    backup.ScratchBuffer().assign(32768U, 0xA5U);
+    CHECK(backup.HeapBytes() >= 32768U);
+    CHECK(backup.CommitCapture(nullptr, 100U, 1U));
+    CHECK(backup.HeapBytes() == 0U);
+    CHECK(fs::exists(backup.BackupPath()));
     backup.Enable();
     backup.BeginSession(true, false);
     CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));

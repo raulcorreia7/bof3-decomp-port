@@ -11,6 +11,7 @@
 #include "psx/vsync.h"
 
 #include "audio_out.h"
+#include "core/arena.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/profile.h"
@@ -800,6 +801,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
         .force_fast_cd_load = app.options.fast_cd_load,
+        .offscreen = app.options.offscreen,
     });
 }
 
@@ -987,11 +989,18 @@ void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankS
     {
         return;
     }
-    auto& buf = app.crash_backup.ScratchBuffer();
-    if (machine.Snapshot(buf) == psx::SnapshotError::Ok)
+    core::ScratchLease lease;
+    lease.Acquire();
+    core::ArenaScope scope(core::SharedScratchArena());
+    std::span<const std::uint8_t> view;
+    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
     {
-        (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
+        app.crash_backup.DiscardScratch();
+        return;
     }
+    auto& buf = app.crash_backup.ScratchBuffer();
+    buf.assign(view.begin(), view.end());
+    (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
 }
 
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)

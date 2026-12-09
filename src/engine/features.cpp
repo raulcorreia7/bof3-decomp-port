@@ -343,6 +343,15 @@ std::vector<std::uint8_t>& CCrashBackupFeature::ScratchBuffer()
     return *m_scratch;
 }
 
+void CCrashBackupFeature::DiscardScratch() noexcept
+{
+    if (m_scratch)
+    {
+        std::vector<std::uint8_t>().swap(*m_scratch);
+        m_scratch.reset();
+    }
+}
+
 bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync,
                                         std::size_t image_count)
 {
@@ -353,12 +362,13 @@ bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync
     bool ok = false;
     if (worker != nullptr)
     {
-        ok = worker->EnqueueAtomicWrite(m_backup_path, *m_scratch);
+        ok = worker->EnqueueAtomicWrite(m_backup_path, std::move(*m_scratch));
     }
     else
     {
         ok = core::WriteFileAtomic(m_backup_path, *m_scratch);
     }
+    DiscardScratch();
     if (ok)
     {
         m_has_captured = true;

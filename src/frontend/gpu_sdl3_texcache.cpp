@@ -409,9 +409,8 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
     gpu.tex_scale_src_scratch.resize(src_pixels);
     gpu.tex_scale_dst_scratch.resize(dst_pixels);
 
-    DecodePsxRegionToRgba(gpu.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut,
-                          texel_rect.x, texel_rect.y, texel_rect.w, texel_rect.h,
-                          gpu.tex_scale_src_scratch);
+    gpu.decode_psx_fn(gpu.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut, texel_rect.x,
+                      texel_rect.y, texel_rect.w, texel_rect.h, gpu.tex_scale_src_scratch);
     const TexWindowParams twin_params{
         .mask_x = static_cast<std::uint8_t>(v.twin & kByteMask),
         .mask_y = static_cast<std::uint8_t>((v.twin >> kByteShift) & kByteMask),
@@ -421,8 +420,8 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
         .origin_v = texel_rect.y,
         .active = spec.has_window,
     };
-    UpscaleTextureRgba(gpu.tex_scale_src_scratch, texel_rect.w, texel_rect.h, gpu.texture_scale,
-                       twin_params, gpu.tex_scale_dst_scratch);
+    gpu.upscale_fn(gpu.tex_scale_src_scratch, texel_rect.w, texel_rect.h, gpu.texture_scale,
+                   twin_params, gpu.tex_scale_dst_scratch);
 
     const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(entry_bytes, pinned_clock);
@@ -450,7 +449,8 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
                                        std::uint64_t pinned_clock, SDL_Rect& out_texel_rect)
 {
     auto& gpu = ActiveGpu();
-    if (!gpu.rgb24_shadow_valid || gpu.rgb24_shadow.size() != kVramPixels)
+    if (gpu.decode_psx_fn == nullptr || gpu.upscale_fn == nullptr || !gpu.rgb24_shadow_valid ||
+        gpu.rgb24_shadow.size() != kVramPixels)
     {
         return nullptr;
     }
@@ -680,6 +680,13 @@ void AppendBatchTexRun(std::size_t index_start, SDL_GPUTexture* tex, const SDL_R
 }
 
 } // namespace
+
+void SetTextureUpscaler(DecodePsxFn decode_fn, UpscaleRgbaFn upscale_fn) noexcept
+{
+    auto& gpu = ActiveGpu();
+    gpu.decode_psx_fn = decode_fn;
+    gpu.upscale_fn = upscale_fn;
+}
 
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
 {

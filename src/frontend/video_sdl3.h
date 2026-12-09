@@ -144,6 +144,8 @@ void SetColor24Bit(bool enabled);
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
 void SetTextureScale(int scale);
+void RegisterPostFilters() noexcept;
+void RegisterTextureUpscaler() noexcept;
 [[nodiscard]] int GetTextureScale();
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 [[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();

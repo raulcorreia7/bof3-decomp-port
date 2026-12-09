@@ -1,4 +1,7 @@
+#include "engine/feature_config.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -36,8 +39,25 @@ constexpr float kRadialStickThreshold = 0.35F;
 constexpr int kArcSegments = 18;
 
 constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
-    OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,  OverlayCommand::OpenRewind,
-    OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,
+    OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,
+#if BOF3_FEATURE_REWIND
+    OverlayCommand::OpenRewind,
+#else
+    OverlayCommand::ToggleQuickPause,
+#endif
+#if BOF3_FEATURE_FAST_FORWARD
+    OverlayCommand::ToggleFastForward,
+#else
+    OverlayCommand::ToggleFullscreen,
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    OverlayCommand::ToggleFastStory,
+#elif BOF3_FEATURE_SCREENSHOT
+    OverlayCommand::TakeScreenshot,
+#else
+    OverlayCommand::ToggleQuickPause,
+#endif
+    OverlayCommand::OpenMenu,
 };
 
 bool ActionHit(std::uint32_t mask, InputAction action)
@@ -45,6 +65,7 @@ bool ActionHit(std::uint32_t mask, InputAction action)
     return (mask & (1U << static_cast<std::size_t>(action))) != 0U;
 }
 
+#if BOF3_FEATURE_FAST_FORWARD
 std::string FormatFastForwardLabel(unsigned speed)
 {
     return speed == kUncappedFastForwardSpeed ? std::string("Fast-Forward Max")
@@ -63,7 +84,9 @@ void ToggleFastForward()
                   : "Normal Speed",
               ActiveTheme().accent);
 }
+#endif
 
+#if BOF3_FEATURE_FAST_STORY
 void ToggleFastStory()
 {
     OverlayState& ov = Ov();
@@ -76,6 +99,7 @@ void ToggleFastStory()
     PushToast(ov.cfg.settings->fast_story ? "Fast Story ON" : "Fast Story OFF",
               ActiveTheme().accent);
 }
+#endif
 
 void ToggleMenuCommand()
 {
@@ -127,6 +151,7 @@ void StepActiveSlot(int delta)
     PushToast(std::format("Quick Slot {}", ov.active_slot), ActiveTheme().accent);
 }
 
+#if BOF3_FEATURE_FAST_FORWARD
 void CycleFastForwardSpeed()
 {
     OverlayState& ov = Ov();
@@ -143,7 +168,9 @@ void CycleFastForwardSpeed()
     SaveCurrentSettings();
     PushToast(FormatFastForwardLabel(next_val), ActiveTheme().accent);
 }
+#endif
 
+#if BOF3_FEATURE_HUD
 void CycleMetricsHudMode()
 {
     OverlayState& ov = Ov();
@@ -160,7 +187,9 @@ void CycleMetricsHudMode()
     PushToast(kNames[static_cast<std::size_t>(ov.cfg.settings->metrics_hud_mode)],
               ActiveTheme().accent);
 }
+#endif
 
+#if BOF3_FEATURE_CHEATS
 void ToggleNoEncountersCommand()
 {
     OverlayState& ov = Ov();
@@ -214,6 +243,7 @@ void CycleCheatMultiplierCommand(int CheatSettings::* field, std::string_view la
     SaveCurrentSettings();
     PushToast(std::format("{} {}x", label, mult), ActiveTheme().accent);
 }
+#endif
 
 struct CommandSpec
 {
@@ -221,87 +251,91 @@ struct CommandSpec
     void (*run)();
 };
 
-constexpr std::array<CommandSpec, static_cast<std::size_t>(OverlayCommand::Count)> kCommandTable = {
-    {
-        {{OverlayCommand::Resume, "close", "Resume", false, false}, [] { CloseAllMenus(); }},
-        {{OverlayCommand::OpenMenu, "menu", "Menu", false, true},
-         [] { OpenMenuOnTab(OverlayTab::Game); }},
-        {{OverlayCommand::ToggleMenu, "toggle_menu", "Menu", false, false}, ToggleMenuCommand},
-        {{OverlayCommand::ToggleHelp, "help_tab", "Controls", false, false}, ToggleHelpCommand},
-        {{OverlayCommand::ToggleQuickPause, "pause", "Pause", false, true},
-         ToggleQuickPauseCommand},
-        {{OverlayCommand::SaveActiveSlot, "save", "Save State", true, true},
-         [] { DoSaveSlot(Ov().active_slot); }},
-        {{OverlayCommand::LoadActiveSlot, "load", "Load State", true, true},
-         [] { DoLoadSlot(Ov().active_slot); }},
-        {{OverlayCommand::PrevSlot, "prev_slot", "Prev Slot", true, false},
-         [] { StepActiveSlot(-1); }},
-        {{OverlayCommand::NextSlot, "next_slot", "Next Slot", true, false},
-         [] { StepActiveSlot(1); }},
-        {{OverlayCommand::OpenRewind, "rewind", "Rewind", true, true},
-         []
+constexpr auto kCommandTable = std::to_array<CommandSpec>({
+    {{OverlayCommand::Resume, "close", "Resume", false, false}, [] { CloseAllMenus(); }},
+    {{OverlayCommand::OpenMenu, "menu", "Menu", false, true},
+     [] { OpenMenuOnTab(OverlayTab::Game); }},
+    {{OverlayCommand::ToggleMenu, "toggle_menu", "Menu", false, false}, ToggleMenuCommand},
+    {{OverlayCommand::ToggleHelp, "help_tab", "Controls", false, false}, ToggleHelpCommand},
+    {{OverlayCommand::ToggleQuickPause, "pause", "Pause", false, true}, ToggleQuickPauseCommand},
+    {{OverlayCommand::SaveActiveSlot, "save", "Save State", true, true},
+     [] { DoSaveSlot(Ov().active_slot); }},
+    {{OverlayCommand::LoadActiveSlot, "load", "Load State", true, true},
+     [] { DoLoadSlot(Ov().active_slot); }},
+    {{OverlayCommand::PrevSlot, "prev_slot", "Prev Slot", true, false}, [] { StepActiveSlot(-1); }},
+    {{OverlayCommand::NextSlot, "next_slot", "Next Slot", true, false}, [] { StepActiveSlot(1); }},
+#if BOF3_FEATURE_REWIND
+    {{OverlayCommand::OpenRewind, "rewind", "Rewind", true, true},
+     []
+     {
+         CloseAllMenus();
+         OpenRewindBar();
+     }},
+    {{OverlayCommand::ToggleRewind, "toggle_rewind", "Rewind", true, false},
+     []
+     {
+         if (Ov().mode == OverlayMode::RewindBar)
+         {
+             CancelRewindBar();
+         }
+         else
+         {
+             OpenRewindBar();
+         }
+     }},
+#endif
+#if BOF3_FEATURE_FAST_FORWARD
+    {{OverlayCommand::ToggleFastForward, "fast_forward", "Fast-Forward", true, true},
+     ToggleFastForward},
+    {{OverlayCommand::CycleFastForwardSpeed, "ff_speed", "FF Speed", true, false},
+     CycleFastForwardSpeed},
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    {{OverlayCommand::ToggleFastStory, "fast_story", "Fast Story", true, true}, ToggleFastStory},
+#endif
+    {{OverlayCommand::ToggleFullscreen, "fullscreen", "Fullscreen", false, true},
+     []
+     {
+         if (OverlayState& ov = Ov(); ov.cfg.settings != nullptr)
+         {
+             ov.cfg.settings->fullscreen = !psx::IsFullscreen();
+             SaveCurrentSettings();
+         }
+     }},
+#if BOF3_FEATURE_SCREENSHOT
+    {{OverlayCommand::TakeScreenshot, "screenshot", "Screenshot", false, true},
+     []
+     {
+         OverlayState& ov = Ov();
+         if (ov.mode != OverlayMode::Hidden)
          {
              CloseAllMenus();
-             OpenRewindBar();
-         }},
-        {{OverlayCommand::ToggleRewind, "toggle_rewind", "Rewind", true, false},
-         []
-         {
-             if (Ov().mode == OverlayMode::RewindBar)
-             {
-                 CancelRewindBar();
-             }
-             else
-             {
-                 OpenRewindBar();
-             }
-         }},
-        {{OverlayCommand::ToggleFastForward, "fast_forward", "Fast-Forward", true, true},
-         ToggleFastForward},
-        {{OverlayCommand::CycleFastForwardSpeed, "ff_speed", "FF Speed", true, false},
-         CycleFastForwardSpeed},
-        {{OverlayCommand::ToggleFastStory, "fast_story", "Fast Story", true, true},
-         ToggleFastStory},
-        {{OverlayCommand::ToggleFullscreen, "fullscreen", "Fullscreen", false, true},
-         []
-         {
-             if (OverlayState& ov = Ov(); ov.cfg.settings != nullptr)
-             {
-                 ov.cfg.settings->fullscreen = !psx::IsFullscreen();
-                 SaveCurrentSettings();
-             }
-         }},
-        {{OverlayCommand::TakeScreenshot, "screenshot", "Screenshot", false, true},
-         []
-         {
-             OverlayState& ov = Ov();
-             if (ov.mode != OverlayMode::Hidden)
-             {
-                 CloseAllMenus();
-             }
-             ov.pending_screenshot = true;
-         }},
-        {{OverlayCommand::CycleMetricsHud, "hud_cycle", "Cycle HUD", false, true},
-         CycleMetricsHudMode},
-        {{OverlayCommand::ToggleNoEncounters, "no_encounters", "No Encounters", true, true},
-         ToggleNoEncountersCommand},
-        {{OverlayCommand::RestoreParty, "heal_party", "Heal Party", true, true},
-         RestorePartyCommand},
-        {{OverlayCommand::GrantMaxZenny, "max_zenny", "Max Zenny", true, true},
-         GrantMaxZennyCommand},
-        {{OverlayCommand::CycleExpMultiplier, "cycle_exp_multiplier", "EXP Mult", true, true},
-         [] { CycleCheatMultiplierCommand(&CheatSettings::exp_multiplier, "EXP Multiplier"); }},
-        {{OverlayCommand::CycleZennyMultiplier, "cycle_zenny_multiplier", "Zenny Mult", true, true},
-         [] { CycleCheatMultiplierCommand(&CheatSettings::zenny_multiplier, "Zenny Multiplier"); }},
-        {{OverlayCommand::CycleDropRateMultiplier, "cycle_drop_rate_multiplier", "Drop Mult", true,
-          true},
-         [] { CycleCheatMultiplierCommand(&CheatSettings::drop_rate_multiplier, "Drop Rate"); }},
-        {{OverlayCommand::PromptSoftReset, "prompt_reset", "Soft Reset", false, false},
-         OpenSoftResetDialog},
-        {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
-        {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
-        {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false}, [] { psx::RequestQuit(); }},
-    }};
+         }
+         ov.pending_screenshot = true;
+     }},
+#endif
+#if BOF3_FEATURE_HUD
+    {{OverlayCommand::CycleMetricsHud, "hud_cycle", "Cycle HUD", false, true}, CycleMetricsHudMode},
+#endif
+#if BOF3_FEATURE_CHEATS
+    {{OverlayCommand::ToggleNoEncounters, "no_encounters", "No Encounters", true, true},
+     ToggleNoEncountersCommand},
+    {{OverlayCommand::RestoreParty, "heal_party", "Heal Party", true, true}, RestorePartyCommand},
+    {{OverlayCommand::GrantMaxZenny, "max_zenny", "Max Zenny", true, true}, GrantMaxZennyCommand},
+    {{OverlayCommand::CycleExpMultiplier, "cycle_exp_multiplier", "EXP Mult", true, true},
+     [] { CycleCheatMultiplierCommand(&CheatSettings::exp_multiplier, "EXP Multiplier"); }},
+    {{OverlayCommand::CycleZennyMultiplier, "cycle_zenny_multiplier", "Zenny Mult", true, true},
+     [] { CycleCheatMultiplierCommand(&CheatSettings::zenny_multiplier, "Zenny Multiplier"); }},
+    {{OverlayCommand::CycleDropRateMultiplier, "cycle_drop_rate_multiplier", "Drop Mult", true,
+      true},
+     [] { CycleCheatMultiplierCommand(&CheatSettings::drop_rate_multiplier, "Drop Rate"); }},
+#endif
+    {{OverlayCommand::PromptSoftReset, "prompt_reset", "Soft Reset", false, false},
+     OpenSoftResetDialog},
+    {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
+    {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
+    {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false}, [] { psx::RequestQuit(); }},
+});
 
 constexpr auto kCommandInfos = []()
 {
@@ -312,6 +346,18 @@ constexpr auto kCommandInfos = []()
     }
     return out;
 }();
+
+const CommandSpec* FindCommandSpec(OverlayCommand cmd) noexcept
+{
+    for (const CommandSpec& spec : kCommandTable)
+    {
+        if (spec.info.id == cmd)
+        {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
 
 const OverlayCommandInfo& ResolveRadialSlot(const OverlayState& ov, int index) noexcept
 {
@@ -325,7 +371,12 @@ const OverlayCommandInfo& ResolveRadialSlot(const OverlayState& ov, int index) n
             return *found;
         }
     }
-    return kCommandInfos[static_cast<std::size_t>(kDefaultRadialCommands[idx])];
+    if (const CommandSpec* fallback = FindCommandSpec(kDefaultRadialCommands[idx]);
+        fallback != nullptr)
+    {
+        return fallback->info;
+    }
+    return kCommandInfos[0];
 }
 
 struct HotkeyCommand
@@ -431,6 +482,7 @@ std::string FastForwardBadge(const OverlayState& ov)
     return spd == kUncappedFastForwardSpeed ? "ON Max" : std::format("ON {}x", spd);
 }
 
+#if BOF3_FEATURE_CHEATS
 std::string CheatBadgeText(const Settings* settings, OverlayCommand cmd)
 {
     if (settings == nullptr)
@@ -462,6 +514,7 @@ std::string CheatBadgeText(const Settings* settings, OverlayCommand cmd)
     }
     return {};
 }
+#endif
 
 std::string RadialBadgeText(const OverlayState& ov, int index)
 {
@@ -476,13 +529,19 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
     }
     case OverlayCommand::ToggleFastForward:
         return FastForwardBadge(ov);
+#if BOF3_FEATURE_FAST_STORY
     case OverlayCommand::ToggleFastStory:
         return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
+#endif
     case OverlayCommand::OpenRewind:
         return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
                                                 : "";
     default:
+#if BOF3_FEATURE_CHEATS
         return CheatBadgeText(ov.cfg.settings, cmd);
+#else
+        return {};
+#endif
     }
 }
 
@@ -637,6 +696,7 @@ void DrawRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center,
            sub_font, ui::Color(ui_theme.text_secondary), sub);
 }
 
+#if BOF3_FEATURE_FAST_FORWARD
 void NotifyFastForwardChange(const OverlayState& ov, bool toggle_mode)
 {
     SyncEffectiveAudio();
@@ -649,6 +709,7 @@ void NotifyFastForwardChange(const OverlayState& ov, bool toggle_mode)
                   ActiveTheme().accent);
     }
 }
+#endif
 
 void DrawRadialLegend(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float outer,
                       float hint_y, float hint_h, float font_px, const theme::UiTheme& ui_theme)
@@ -736,23 +797,22 @@ const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept
 
 bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept
 {
-    const auto idx = static_cast<std::size_t>(cmd);
-    return idx < kCommandTable.size() && kCommandTable[idx].info.vanilla_disabled;
+    const CommandSpec* spec = FindCommandSpec(cmd);
+    return spec != nullptr && spec->info.vanilla_disabled;
 }
 
 void DispatchCommand(OverlayCommand cmd)
 {
-    const auto idx = static_cast<std::size_t>(cmd);
-    if (idx >= kCommandTable.size())
+    const CommandSpec* spec = FindCommandSpec(cmd);
+    if (spec == nullptr)
     {
         return;
     }
-    const CommandSpec& spec = kCommandTable[idx];
-    if (Ov().cfg.vanilla && spec.info.vanilla_disabled)
+    if (Ov().cfg.vanilla && spec->info.vanilla_disabled)
     {
         return;
     }
-    spec.run();
+    spec->run();
 }
 
 void HandleHotkeys(const RouterOutput& router)
@@ -776,6 +836,7 @@ void HandleHotkeys(const RouterOutput& router)
 
 void UpdateFastForward(const RouterOutput& router)
 {
+#if BOF3_FEATURE_FAST_FORWARD
     OverlayState& ov = Ov();
     if (ov.cfg.settings == nullptr || ov.cfg.vanilla || ov.mode != OverlayMode::Hidden)
     {
@@ -794,6 +855,9 @@ void UpdateFastForward(const RouterOutput& router)
     {
         NotifyFastForwardChange(ov, toggle_mode);
     }
+#else
+    (void)router;
+#endif
 }
 
 void UpdateRadial(const RouterOutput& router)

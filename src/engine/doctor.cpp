@@ -4,7 +4,10 @@
 #include "psx/memcard.h"
 
 #include "engine/build_info.h"
+#include "engine/feature_config.h"
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "machine/game.h"
@@ -109,6 +112,7 @@ void PrintDiscStatus(const Options& options, const Settings& settings,
                 res.found_serial ? res.found_serial->c_str() : "unknown");
 }
 
+#if BOF3_FEATURE_CRASH_RECORDER
 std::filesystem::path ResolveDoctorCrashDir(const Options& options,
                                             const std::filesystem::path& settings_dir)
 {
@@ -122,6 +126,7 @@ std::filesystem::path ResolveDoctorCrashDir(const Options& options,
     }
     return {"crashes"};
 }
+#endif
 
 } // namespace
 
@@ -154,6 +159,7 @@ int RunDoctor(const Options& options, const Game& game)
     std::printf("Save dir:      %s\n",
                 save_dir.empty() ? "(in-memory)" : save_dir.string().c_str());
     PrintDiscStatus(options, settings, exe_dir, game);
+#if BOF3_FEATURE_CRASH_RECORDER
     const std::filesystem::path crash_dir = ResolveDoctorCrashDir(options, settings_dir);
     if (!bin_info.build_id.empty())
     {
@@ -165,6 +171,7 @@ int RunDoctor(const Options& options, const Game& game)
                         crash_dir.string().c_str());
         }
     }
+#endif
     return 0;
 }
 

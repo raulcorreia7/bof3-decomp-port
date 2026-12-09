@@ -5,7 +5,10 @@
 #include "psx/disc.h"
 #include "psx/vsync.h"
 
+#include "engine/feature_config.h"
+#if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
+#endif
 #include "core/sys_stats.h"
 #include "engine/audio_out.h"
 #include "engine/input.h"
@@ -64,12 +67,16 @@ OverlayState* s_active_ov = nullptr;
 
 void SyncEffectiveFastCdLoad()
 {
+#if BOF3_FEATURE_FAST_CD_LOAD
     const OverlayState& ov = overlay_detail::Ov();
     if (ov.cfg.settings == nullptr)
     {
         return;
     }
     psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);
+#else
+    psx::SetFastCdLoad(false);
+#endif
 }
 
 void ApplyOverlayRuntimeSettings()
@@ -204,6 +211,7 @@ void RefreshLiveMetrics(std::uint64_t now_ns)
         ov.cfg.input != nullptr ? ov.cfg.input->ConnectedGamepadCount() : 0;
     ov.metrics.gamepad_poll_us = ov.cfg.input != nullptr ? ov.cfg.input->LastGamepadPollUs() : 0.0F;
     RefreshMetricsTracker();
+#if BOF3_FEATURE_REWIND
     ov.metrics.rewind_used_mb = static_cast<float>(ov.rewind.MemoryBytes()) / kBytesPerMb;
     ov.metrics.rewind_frames = ov.rewind.Size();
     ov.metrics.rewind_seconds = 0.0F;
@@ -214,6 +222,7 @@ void RefreshLiveMetrics(std::uint64_t now_ns)
         ov.metrics.rewind_seconds = static_cast<float>(newest >= oldest ? newest - oldest : 0U) /
                                     overlay_detail::kNtscVBlanksPerSec;
     }
+#endif
     UpdateWarnings(now_ns);
 }
 
@@ -920,12 +929,14 @@ void SaveCurrentSettings()
     }
     ApplyOverlayRuntimeSettings();
     SyncEffectiveVsync();
+#if BOF3_FEATURE_REWIND
     if (!ov.cfg.settings->rewind_enabled)
     {
         ov.rewind.Clear();
         ov.rewind_has_cancel = false;
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
+#endif
     ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
 }
@@ -1014,13 +1025,15 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.menu_alpha = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
     ov.intro_fade_active =
-        !config.offscreen && (config.settings == nullptr || config.settings->intro_fade);
+        !config.offscreen && config.settings != nullptr && config.settings->intro_fade;
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
+#if BOF3_FEATURE_REWIND
     ov.rewind = core::RewindBuffer();
     ov.metrics.rewind_budget_mb =
         static_cast<float>(core::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
+#endif
     ov.metrics.tracker = config.metrics;
 
     RegisterOverlayDynamicChoices();
@@ -1052,9 +1065,11 @@ void OverlayController::Close()
         ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
+#if BOF3_FEATURE_REWIND
     ov.rewind.Clear();
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+#endif
     ov.installed = false;
     s_active_ov = nullptr;
 }
@@ -1162,10 +1177,40 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
     const std::size_t lat_idx =
         static_cast<std::size_t>(std::clamp(settings.audio_latency_mode, 0, 2));
+#if BOF3_FEATURE_VIDEO_FILTERS
     psx::SetInternalResolution(settings.internal_res);
-    psx::SetFullscreen(settings.fullscreen);
+    psx::SetPresentLinearFilter(settings.linear_filter);
+    psx::SetOutputFilter(settings.present_shader);
+    psx::SetPostFilter(settings.post_filter);
+    psx::SetTextureFilter(settings.tex_3d_filter);
     psx::SetDitherMode(settings.dither_mode);
     psx::SetColor24Bit(settings.color_24bit);
+#else
+    psx::SetInternalResolution(1U);
+    psx::SetPresentLinearFilter(false);
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
+    psx::SetDitherMode(0);
+    psx::SetColor24Bit(false);
+#endif
+#if BOF3_FEATURE_WIDESCREEN
+    psx::SetAspectMode(settings.aspect_mode);
+#else
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::ConsolePar));
+    psx::SetWidescreenExtraCols(0);
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    psx::SetTextureScale(settings.texture_scale);
+#else
+    psx::SetTextureScale(0);
+#endif
+#if BOF3_FEATURE_FAST_CD_LOAD
+    psx::SetFastCdLoad(settings.fast_cd_load);
+#else
+    psx::SetFastCdLoad(false);
+#endif
+    psx::SetFullscreen(settings.fullscreen);
     psx::SetFlashReduction(settings.flash_reduction);
     psx::SetVsyncMode(settings.vsync_mode);
     psx::SetDebugShowVram(settings.debug_vram);
@@ -1176,8 +1221,11 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
         audio->SetVolume(settings.volume);
         audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
         audio->SetMuted(settings.muted);
+#if !BOF3_FEATURE_AUDIO_FILTERS
+        audio->SetLowPassEnabled(false);
+        audio->SetDeviceName(settings.audio_device);
+#endif
     }
-    psx::SetFastCdLoad(settings.fast_cd_load);
 }
 
 }

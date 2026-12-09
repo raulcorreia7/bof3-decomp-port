@@ -29,13 +29,17 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test core/core_test.cpp LIBS bof3_core)
+set(_engine_host_test_sources
+    engine/engine_host_test.cpp
+    engine/disk_worker_test.cpp
+    engine/save_cli_test.cpp
+)
+if(BOF3_FEATURE_CRASH_RECORDER)
+    list(APPEND _engine_host_test_sources engine/flight_recorder_test.cpp)
+endif()
 bof3_add_test(
     engine_host_test
-    SOURCES
-        engine/engine_host_test.cpp
-        engine/disk_worker_test.cpp
-        engine/save_cli_test.cpp
-        engine/flight_recorder_test.cpp
+    SOURCES ${_engine_host_test_sources}
     LIBS bof3_engine bof3_game_save
 )
 
@@ -108,9 +112,16 @@ if(BOF3_HAS_SDL)
         target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
     endif()
-    bof3_add_test(overlay_ui_test engine/overlay_ui_test.cpp LIBS bof3_engine ${_engine_psx_link})
+    if(BOF3_FEATURES STREQUAL "all")
+        bof3_add_test(overlay_ui_test engine/overlay_ui_test.cpp LIBS bof3_engine ${_engine_psx_link})
+    endif()
     bof3_add_test(ot_abi_test psx/ot_abi_test.cpp LIBS ${_engine_psx_link})
-    bof3_add_test(gpu_conformance_test psx/gpu_conformance_test.cpp LIBS ${_engine_psx_link} LABEL medium)
+    bof3_add_test(
+        gpu_conformance_test
+        psx/gpu_conformance_test.cpp
+        LIBS bof3_post_filters bof3_tex_upscale ${_engine_psx_link}
+        LABEL medium
+    )
     set_tests_properties(gpu_conformance_test PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 endif()
 
@@ -143,6 +154,19 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
                 --max-lines 440
         )
         set_tests_properties(chocolate_symbol_check PROPERTIES LABELS medium)
+
+        if(BOF3_FEATURES STREQUAL "none")
+            add_test(
+                NAME none_features_symbol_check
+                COMMAND
+                    "${Python3_EXECUTABLE}"
+                    "${PROJECT_SOURCE_DIR}/tools/check_chocolate_symbols.py"
+                    --mode none
+                    --binary "$<TARGET_FILE:bof3>"
+                    --nm "${_bof3_nm}"
+            )
+            set_tests_properties(none_features_symbol_check PROPERTIES LABELS medium)
+        endif()
     endif()
 endif()
 
@@ -161,15 +185,20 @@ if(BOF3_BUILD_GAME)
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
 
-    bof3_add_test(
+    add_executable(chocolate_parity_test chocolate/chocolate_parity_test.cpp)
+    target_link_libraries(
         chocolate_parity_test
-        chocolate/chocolate_parity_test.cpp
-        LIBS bof3_chocolate_config bof3_game bof3_code bof3_machine ${_engine_psx_link}
-        LABEL medium
+        PRIVATE bof3_chocolate_config bof3_game bof3_code bof3_machine ${_engine_psx_link}
+                SDL3::SDL3-static bof3_warnings
+    )
+    add_test(
+        NAME chocolate_parity_test
+        COMMAND chocolate_parity_test --bof3 "$<TARGET_FILE:bof3>"
     )
     set_tests_properties(
         chocolate_parity_test
         PROPERTIES
+            LABELS medium
             SKIP_RETURN_CODE 77
             TIMEOUT 300
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"

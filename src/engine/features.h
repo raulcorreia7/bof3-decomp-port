@@ -1,8 +1,16 @@
 #pragma once
 
+#include "engine/feature_config.h"
+
+#if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
+#if BOF3_FEATURE_HUD
 #include "engine/metrics.h"
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +53,8 @@ public:
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
 
     [[nodiscard]] virtual bool VanillaDisabled() const noexcept { return true; }
+
+    [[nodiscard]] virtual bool NeedsRefactoredGame() const noexcept { return false; }
 
     [[nodiscard]] virtual bool IsEnabled() const noexcept { return false; }
 
@@ -104,6 +114,23 @@ private:
     std::vector<IFeature*> m_features;
 };
 
+class CFlagFeature : public IFeature
+{
+public:
+    [[nodiscard]] bool IsEnabled() const noexcept final { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override { m_enabled = false; }
+
+protected:
+    void SetFlag(bool enabled) noexcept { m_enabled = enabled; }
+
+private:
+    bool m_enabled = false;
+};
+
+#if BOF3_FEATURE_REWIND
 class CRewindFeature final : public IFeature
 {
 public:
@@ -131,7 +158,9 @@ private:
     core::RewindConfig m_config{};
     std::unique_ptr<core::RewindBuffer> m_buffer;
 };
+#endif
 
+#if BOF3_FEATURE_CRASH_RECORDER
 class CCrashRecorderFeature final : public IFeature
 {
 public:
@@ -157,7 +186,9 @@ private:
     CrashReporterConfig m_config{};
     std::unique_ptr<CCrashReporter> m_reporter;
 };
+#endif
 
+#if BOF3_FEATURE_HUD
 class CHudFeature final : public IFeature
 {
 public:
@@ -182,23 +213,9 @@ public:
 private:
     std::unique_ptr<MetricsTracker> m_metrics;
 };
+#endif
 
-class CFlagFeature : public IFeature
-{
-public:
-    [[nodiscard]] bool IsEnabled() const noexcept final { return m_enabled; }
-
-    void Enable() override { m_enabled = true; }
-
-    void Disable() override { m_enabled = false; }
-
-protected:
-    void SetFlag(bool enabled) noexcept { m_enabled = enabled; }
-
-private:
-    bool m_enabled = false;
-};
-
+#if BOF3_FEATURE_FAST_FORWARD
 class CFastForwardFeature final : public CFlagFeature
 {
 public:
@@ -216,7 +233,9 @@ private:
     unsigned m_speed = 0U;
     bool m_toggle = false;
 };
+#endif
 
+#if BOF3_FEATURE_INPUT_DISPLAY
 class CInputDisplayFeature final : public CFlagFeature
 {
 public:
@@ -224,7 +243,9 @@ public:
 
     void OnSettings(const Settings& settings) override;
 };
+#endif
 
+#if BOF3_FEATURE_SCREENSHOT
 class CScreenshotFeature final : public CFlagFeature
 {
 public:
@@ -232,10 +253,13 @@ public:
 
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
 };
+#endif
 
+#if BOF3_FEATURE_WIDESCREEN
 class CWidescreenFeature final : public IFeature
 {
 public:
+    static constexpr int kDefaultAspectMode = 4;
     static constexpr int kExtraColsOff = 0;
     static constexpr int kExtraCols16x10 = 32;
     static constexpr int kExtraCols16x9 = 54;
@@ -251,7 +275,7 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_aspect_mode != 0 || m_widescreen_mode != 0;
+        return m_aspect_mode != kDefaultAspectMode || m_widescreen_mode != 0;
     }
 
     void Disable() override;
@@ -266,13 +290,17 @@ public:
 
 private:
     ApplyFn m_apply = nullptr;
-    int m_aspect_mode = 0;
+    int m_aspect_mode = kDefaultAspectMode;
     int m_widescreen_mode = 0;
 };
+#endif
 
+#if BOF3_FEATURE_VIDEO_FILTERS
 class CVideoFiltersFeature final : public IFeature
 {
 public:
+    static constexpr int kDefaultOutputFilter = 1;
+
     using ApplyFn = void (*)(int texture_filter, int output_filter, int post_filter, bool linear);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
@@ -281,7 +309,8 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
+        return m_texture_filter != 0 || m_output_filter != kDefaultOutputFilter ||
+               m_post_filter != 0 || m_linear_filter;
     }
 
     void Disable() override;
@@ -297,11 +326,13 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_texture_filter = 0;
-    int m_output_filter = 0;
+    int m_output_filter = kDefaultOutputFilter;
     int m_post_filter = 0;
     bool m_linear_filter = false;
 };
+#endif
 
+#if BOF3_FEATURE_TEXTURE_SCALE
 class CTextureScaleFeature final : public IFeature
 {
 public:
@@ -325,7 +356,9 @@ private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
 };
+#endif
 
+#if BOF3_FEATURE_AUDIO_FILTERS
 class CAudioFiltersFeature final : public IFeature
 {
 public:
@@ -353,7 +386,9 @@ private:
     bool m_low_pass = false;
     std::string m_device;
 };
+#endif
 
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 class SnapshotFileWriter
 {
 public:
@@ -367,7 +402,9 @@ public:
 private:
     std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
 };
+#endif
 
+#if BOF3_FEATURE_CRASH_BACKUP
 class CCrashBackupFeature final : public CFlagFeature
 {
 public:
@@ -377,8 +414,6 @@ public:
     void Configure(std::filesystem::path dir);
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "crash_backup"; }
-
-    void Enable() override { SetFlag(m_interval_minutes > 0); }
 
     void Disable() override;
 
@@ -414,7 +449,7 @@ private:
     std::filesystem::path m_backup_path;
     std::filesystem::path m_marker_path;
     SnapshotFileWriter m_writer;
-    int m_interval_minutes = 5;
+    int m_interval_minutes = 0;
     std::uint64_t m_last_capture_vsync = 0U;
     std::uint64_t m_pending_image_vsync = 0U;
     std::size_t m_last_image_count = 0U;
@@ -423,7 +458,9 @@ private:
     bool m_pending_image_capture = false;
     bool m_pending_prompt = false;
 };
+#endif
 
+#if BOF3_FEATURE_FAST_STORY
 class CFastStoryFeature final : public CFlagFeature
 {
 public:
@@ -442,7 +479,9 @@ public:
 private:
     const GameCheats* m_hooks = nullptr;
 };
+#endif
 
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
 class CBattleFastForwardFeature final : public CFlagFeature
 {
 public:
@@ -468,7 +507,9 @@ private:
     unsigned m_speed = 4U;
     bool m_in_battle = false;
 };
+#endif
 
+#if BOF3_FEATURE_SKIP_LOGO
 class CLogoSkipFeature final : public CFlagFeature
 {
 public:
@@ -485,7 +526,9 @@ public:
 private:
     Machine* m_machine = nullptr;
 };
+#endif
 
+#if BOF3_FEATURE_AUTO_SAVE_AREA
 class CAutoSaveAreaFeature final : public CFlagFeature
 {
 public:
@@ -519,5 +562,18 @@ private:
     std::uint64_t m_settle_target_vsync = 0U;
     bool m_pending_capture = false;
 };
+#endif
+
+struct FeatureModuleEntry
+{
+    std::string_view name;
+    std::string_view cmake_option;
+    bool vanilla_off = true;
+    bool needs_refactored_game = false;
+};
+
+[[nodiscard]] std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept;
+
+[[nodiscard]] std::string FormatFeaturesMarkdown();
 
 }

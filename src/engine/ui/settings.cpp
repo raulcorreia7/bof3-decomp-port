@@ -3,7 +3,10 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "engine/audio_out.h"
+#include "engine/feature_config.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -46,6 +49,7 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
+#if BOF3_FEATURE_VIDEO_FILTERS
 constexpr int kPresetFaithful = 0;
 constexpr int kPresetSharp = 1;
 constexpr int kPresetSmooth = 2;
@@ -55,10 +59,13 @@ constexpr unsigned kScale1x = 1U;
 constexpr unsigned kScale2x = 2U;
 constexpr unsigned kScale4x = 4U;
 constexpr int kPresentSharp = 0;
+constexpr int kPresentNearest = 1;
 constexpr int kPresentBilinear = 2;
 constexpr int kPostNone = 0;
 constexpr int kPostFxaa = 1;
 constexpr int kPostCrt = 2;
+constexpr int kAspectConsolePar = 4;
+#endif
 
 void OpenConfigFolder()
 {
@@ -88,10 +95,12 @@ void ResetAllSettings()
         const std::filesystem::path saved_disc = ov.cfg.settings->disc;
         *ov.cfg.settings = Settings{};
         ov.cfg.settings->disc = saved_disc;
+#if BOF3_FEATURE_CHEATS
         if (ov.cfg.cheats != nullptr)
         {
             ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
         }
+#endif
         SaveCurrentSettings();
     }
     ResetBindings();
@@ -111,6 +120,7 @@ std::string SlotDetail(int slot)
     return FormatSlotTimestamp(s.timestamp_sec);
 }
 
+#if BOF3_FEATURE_VIDEO_FILTERS
 unsigned PresetInternalRes(int preset)
 {
     if (preset == kPresetCrt)
@@ -126,6 +136,10 @@ unsigned PresetInternalRes(int preset)
 
 int PresetPresentShader(int preset)
 {
+    if (preset == kPresetFaithful)
+    {
+        return kPresentNearest;
+    }
     return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
 }
 
@@ -144,7 +158,7 @@ int PresetPostFilter(int preset)
 
 void ApplyPreset(Settings& s, int preset)
 {
-    s.aspect_mode = 0;
+    s.aspect_mode = preset == kPresetFaithful ? kAspectConsolePar : 0;
     s.internal_res = PresetInternalRes(preset);
     s.linear_filter = preset == kPresetSmooth || preset == kPresetCrt;
     s.present_shader = PresetPresentShader(preset);
@@ -170,6 +184,7 @@ int PresetOf(const Settings& s)
     }
     return kPresetCount;
 }
+#endif
 
 std::string BadgeForApplyMode(ApplyMode mode)
 {
@@ -379,6 +394,7 @@ std::string BindingText(const Keybindings& b, std::size_t i, bool pad)
     return out.empty() ? "Unbound" : out;
 }
 
+#if BOF3_FEATURE_CHEATS
 std::string BoostersDetail(const CheatSettings& c)
 {
     if (c.no_random_encounters || c.exp_multiplier > 1 || c.zenny_multiplier > 1 ||
@@ -388,6 +404,7 @@ std::string BoostersDetail(const CheatSettings& c)
     }
     return "Off";
 }
+#endif
 
 void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
 {
@@ -401,18 +418,22 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanill
 {
     if (!vanilla)
     {
+#if BOF3_FEATURE_REWIND
         t.rows.push_back(ui::Action(
             "Rewind Timeline", [] { DispatchCommand(OverlayCommand::OpenRewind); }, {}, {},
             "Scrub backward through recent gameplay frames."));
+#endif
         t.rows.push_back(ui::SubViewRow(
             "Memory Cards", [&ov] { OpenSubView(ov, ui::SubViewKind::MemoryCards); }, [&st]
             { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
             "Manage PS1 memory card images, slot assignment, copies, and deletion."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, vanilla, true);
+#if BOF3_FEATURE_SCREENSHOT
     t.rows.push_back(ui::Action(
         "Screenshot", [] { DispatchCommand(OverlayCommand::TakeScreenshot); }, {}, {},
         "Capture a clean screenshot of the game viewport."));
+#endif
     t.rows.push_back(ui::Action(
         "Soft Reset", [] { DispatchCommand(OverlayCommand::SoftReset); }, {},
         "Restart the game from the beginning? Unsaved progress is lost.",
@@ -440,6 +461,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             "Open the 2x5 save-state grid to load, save, or delete slots."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Basic, vanilla, true);
+#if BOF3_FEATURE_CHEATS
     if (!vanilla)
     {
         t.rows.push_back(ui::SubViewRow(
@@ -447,6 +469,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             [&st] { return BoostersDetail(st.cheats); },
             "Optional gameplay multipliers, encounter toggle, and party recovery."));
     }
+#endif
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
         "Advanced", open,
@@ -468,6 +491,7 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.name = "Display";
     t.help = "Resolution, aspect ratio, presentation look, and HUD.";
     t.rows.clear();
+#if BOF3_FEATURE_VIDEO_FILTERS
     if (!vanilla)
     {
         t.rows.push_back(ui::Choice(
@@ -482,6 +506,7 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
             },
             "Choose a curated visual preset or customize under Advanced."));
     }
+#endif
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, vanilla);
     const bool open = ov.menu.advanced_open[tab_idx];
     t.rows.push_back(ui::Expander(
@@ -632,6 +657,7 @@ void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
     };
 }
 
+#if BOF3_FEATURE_CHEATS
 void BuildBoostersSubView(Settings& st, ui::Model& m)
 {
     m.sub_title = "Boosters & Cheats";
@@ -649,6 +675,7 @@ void BuildBoostersSubView(Settings& st, ui::Model& m)
         "Grant Max Zenny", [] { DispatchCommand(OverlayCommand::GrantMaxZenny); }, {}, {},
         "Set party Zenny to the maximum value."));
 }
+#endif
 
 struct MemCardEntry
 {
@@ -919,10 +946,12 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
     {
         BuildSaveStatesSubView(ov, m);
     }
+#if BOF3_FEATURE_CHEATS
     else if (ov.menu.sub_view == ui::SubViewKind::Boosters)
     {
         BuildBoostersSubView(st, m);
     }
+#endif
     else if (ov.menu.sub_view == ui::SubViewKind::GamepadBindings ||
              ov.menu.sub_view == ui::SubViewKind::KeyboardBindings)
     {
@@ -995,10 +1024,12 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
 
 void ApplyMenuChanges(OverlayState& ov)
 {
+#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr && ov.cfg.settings != nullptr)
     {
         ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
     }
+#endif
     SaveCurrentSettings();
     if (std::exchange(ov.bindings_dirty, false))
     {
@@ -1045,9 +1076,11 @@ void ExecuteSoftReset()
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
+#if BOF3_FEATURE_REWIND
         ov.rewind.Clear();
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
+#endif
         CloseAllMenus();
         PushToast("Game Soft Reset", ActiveTheme().accent);
     }

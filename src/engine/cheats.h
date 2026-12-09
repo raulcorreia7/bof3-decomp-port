@@ -60,6 +60,11 @@ public:
 
     void Disable() override
     {
+        if (m_settings.no_random_encounters && m_hooks != nullptr &&
+            m_hooks->set_no_encounters != nullptr)
+        {
+            m_hooks->set_no_encounters(false);
+        }
         m_enabled = false;
         m_restore_party_pending = false;
         m_max_zenny_pending = false;
@@ -71,9 +76,17 @@ public:
 
     [[nodiscard]] const CheatSettings& Settings() const noexcept { return m_settings; }
 
-    void RequestRestoreParty() noexcept { m_restore_party_pending = true; }
+    void RequestRestoreParty() noexcept
+    {
+        m_restore_party_pending = true;
+        m_enabled = true;
+    }
 
-    void RequestMaxZenny() noexcept { m_max_zenny_pending = true; }
+    void RequestMaxZenny() noexcept
+    {
+        m_max_zenny_pending = true;
+        m_enabled = true;
+    }
 
     void BeforeFrame();
 

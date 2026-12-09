@@ -7,6 +7,9 @@ if(BOF3_SIM)
     target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
     target_link_libraries(bof3 PRIVATE bof3_sim bof3_sim_glue)
 endif()
+if(BOF3_FEATURE_CHEATS OR BOF3_FEATURE_FAST_STORY)
+    target_link_libraries(bof3 PRIVATE bof3_game_cheats)
+endif()
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
     OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
@@ -20,7 +23,6 @@ target_link_libraries(
     PRIVATE
         bof3_game
         bof3_game_save
-        bof3_game_cheats
         bof3_code
         bof3_engine
         bof3_machine

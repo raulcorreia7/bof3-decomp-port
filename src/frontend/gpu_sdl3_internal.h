@@ -315,6 +315,28 @@ struct ReadbackEntry
 
 }
 
+struct TexWindowParams;
+
+namespace gpu_detail
+{
+struct PassSource
+{
+    SDL_GPUTexture* tex = nullptr;
+    SDL_Rect rect{0, 0, 0, 0};
+    unsigned tex_w = 0;
+    unsigned tex_h = 0;
+};
+
+using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                             int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
+                             int reg_h, std::span<std::uint32_t> dst);
+using UpscaleRgbaFn = void (*)(std::span<const std::uint32_t> src, int w, int h, int scale,
+                               const TexWindowParams& twin, std::span<std::uint32_t> dst);
+using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
+                              SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
+                              const SDL_Rect& dst_rect, PostFilter post, int output_filter);
+}
+
 struct GpuContext
 {
     SDL_Window* window = nullptr;
@@ -326,7 +348,7 @@ struct GpuContext
     bool init_ok = false;
     bool debug_show_vram = false;
     bool present_linear = false;
-    int present_shader = 0;
+    int present_shader = static_cast<int>(OutputFilter::Nearest);
     PostFilter post_filter = PostFilter::None;
     AspectMode present_aspect_mode = AspectMode::FourThree;
     bool dither_force_on = false;
@@ -475,6 +497,9 @@ struct GpuContext
     std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
 
     psx::IOverlayHooks* overlay_hooks = nullptr;
+    gpu_detail::DecodePsxFn decode_psx_fn = nullptr;
+    gpu_detail::UpscaleRgbaFn upscale_fn = nullptr;
+    gpu_detail::PostFilterFn post_filter_fn = nullptr;
 };
 
 namespace gpu_detail
@@ -612,6 +637,12 @@ bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std:
 
 void PresentFrame(bool flush_pending = true);
 unsigned char* AllocRgb24Region(int x, int y, int w, int h);
+void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                        SDL_GPUTexture* target_tex, bool clear_target,
+                        const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
+                        const PresentUbo& ubo);
+PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
+                          const SDL_Rect& dst_rect, float param0) noexcept;
 
 }
 }

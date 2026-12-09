@@ -1,5 +1,6 @@
 #include "psx/disc.h"
 
+#include "engine/feature_config.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"

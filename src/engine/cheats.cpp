@@ -48,10 +48,17 @@ CCheats::CCheats(const GameCheats* hooks) noexcept : m_hooks(hooks) {}
 
 void CCheats::SetSettings(const CheatSettings& settings) noexcept
 {
+    const bool was_no_enc = m_settings.no_random_encounters;
     m_settings.no_random_encounters = settings.no_random_encounters;
     m_settings.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
     m_settings.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
     m_settings.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
+    if (was_no_enc && !m_settings.no_random_encounters && m_hooks != nullptr &&
+        m_hooks->set_no_encounters != nullptr)
+    {
+        m_hooks->set_no_encounters(false);
+    }
+    m_enabled = !m_settings.IsVanilla() || m_restore_party_pending || m_max_zenny_pending;
 }
 
 void CCheats::BeforeFrame()
@@ -88,6 +95,10 @@ void CCheats::BeforeFrame()
     {
         m_hooks->apply_multipliers(m_settings.exp_multiplier, m_settings.zenny_multiplier,
                                    m_settings.drop_rate_multiplier);
+    }
+    if (m_settings.IsVanilla())
+    {
+        m_enabled = false;
     }
 }
 

@@ -2358,6 +2358,8 @@ void TestTextureScalingCacheAndInvariance()
 int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    psx::RegisterPostFilters();
+    psx::RegisterTextureUpscaler();
     psx::SetHeadlessMode(true);
     if (!InitPlatform())
     {

@@ -72,19 +72,15 @@ WORK_DIR="$STAGE_DIR/clean-run"
 mkdir -p "$WORK_DIR"
 (
     cd "$WORK_DIR"
-    if [ "$IS_CHOCOLATE" -eq 0 ]; then
+    if [ "$IS_CHOCOLATE" -eq 1 ]; then
+        "$ROOT_DIR/$BIN_NAME" --version
+    else
         "$ROOT_DIR/$BIN_NAME" --version
     fi
     "$ROOT_DIR/$BIN_NAME" --help >/dev/null
-    if [ -n "$DISC_PATH" ]; then
-        if [ "$IS_CHOCOLATE" -eq 1 ]; then
-            SDL_VIDEO_DRIVER=offscreen \
-            SDL_AUDIO_DRIVER=dummy \
-            "$ROOT_DIR/$BIN_NAME" "$DISC_PATH" --headless --mute-audio --frames 30
-        else
-            SDL_VIDEO_DRIVER=offscreen \
-            SDL_AUDIO_DRIVER=dummy \
-            "$ROOT_DIR/$BIN_NAME" "$DISC_PATH" --headless --mute-audio --until image:emi/etc/game/01 --out "$WORK_DIR/out"
-        fi
+    if [ -n "$DISC_PATH" ] && [ "$IS_CHOCOLATE" -eq 0 ]; then
+        SDL_VIDEO_DRIVER=offscreen \
+        SDL_AUDIO_DRIVER=dummy \
+        "$ROOT_DIR/$BIN_NAME" "$DISC_PATH" --headless --mute-audio --until image:emi/etc/game/01 --out "$WORK_DIR/out"
     fi
 )

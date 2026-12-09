@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify bof3-chocolate links faithful core only and stays within its source line budget."""
+"""Verify link boundaries for bof3-chocolate and feature-stripped (BOF3_FEATURES=none) bof3."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("spu", re.compile(r"psx::Spu::")),
 )
 
-FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+CHOCOLATE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("settings_table", re.compile(r"engine::(SettingsTable|ApplyVanillaSettings|ReadSettings)\b")),
     (
         "feature_registry",
@@ -33,13 +33,44 @@ FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),
     ("rewind_codec", re.compile(r"core::(RewindBuffer|DeltaCodec)\b|\bLZ4_")),
+    ("post_filters", re.compile(r"psx::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b")),
+    ("tex_upscale", re.compile(r"psx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
+)
+
+NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("game_cheats", re.compile(r"\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ReadPartyPos\b")),
+    (
+        "engine_cheats",
+        re.compile(r"engine::(CCheats|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"),
+    ),
+    (
+        "rewind_codec",
+        re.compile(r"engine::CRewindFeature\b|core::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
+    ),
+    ("post_filters", re.compile(r"psx::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b")),
+    ("tex_upscale", re.compile(r"psx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    (
+        "crash_recorder",
+        re.compile(r"engine::(CCrashRecorderFeature|CCrashReporter|SymbolizeCrashBundle)\b"),
+    ),
+    (
+        "feature_modules",
+        re.compile(
+            r"engine::(CHudFeature|CFastForwardFeature|CInputDisplayFeature|CScreenshotFeature|"
+            r"CWidescreenFeature|CVideoFiltersFeature|CTextureScaleFeature|CAudioFiltersFeature|"
+            r"CCrashBackupFeature|CFastStoryFeature|CBattleFastForwardFeature|CLogoSkipFeature|"
+            r"CAutoSaveAreaFeature)\b"
+        ),
+    ),
 )
 
 SOURCE_SUFFIXES = {".cpp", ".h", ".c", ".cmake"}
 
 
-def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[str, str]]]:
+def inspect_binary(
+    binary: Path, nm_path: str, mode: str
+) -> tuple[list[str], list[tuple[str, str]]]:
     proc = subprocess.run(
         [nm_path, "-C", "--defined-only", str(binary)],
         capture_output=True,
@@ -50,8 +81,11 @@ def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[st
     missing = [
         label for label, pat in REQUIRED_PATTERNS if not any(pat.search(line) for line in lines)
     ]
+    forbidden = (
+        CHOCOLATE_FORBIDDEN_PATTERNS if mode == "chocolate" else NONE_FEATURES_FORBIDDEN_PATTERNS
+    )
     forbidden_hits: list[tuple[str, str]] = []
-    for label, pattern in FORBIDDEN_PATTERNS:
+    for label, pattern in forbidden:
         for line in lines:
             if pattern.search(line):
                 forbidden_hits.append((label, line.strip()))
@@ -74,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--nm", default="nm")
+    parser.add_argument("--mode", choices=("chocolate", "none"), default="chocolate")
     parser.add_argument("--source-dir", type=Path)
     parser.add_argument("--max-lines", type=int)
     args = parser.parse_args(argv)
@@ -83,9 +118,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     failed = False
-    missing, hits = inspect_binary(args.binary, args.nm)
+    missing, hits = inspect_binary(args.binary, args.nm, args.mode)
     if missing:
-        print(f"FAIL: missing required faithful-core symbol group(s): {', '.join(missing)}")
+        print(f"FAIL: missing required core symbol group(s): {', '.join(missing)}")
         failed = True
     for label, sample in hits:
         print(f"FAIL: forbidden symbol group '{label}' linked into {args.binary.name}: {sample}")
@@ -104,9 +139,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if failed:
         return 1
-    print(
-        f"PASS: {args.binary.name} links faithful core only (0 forbidden symbol groups){budget_msg}"
-    )
+    print(f"PASS: {args.binary.name} ({args.mode}) has 0 forbidden symbol groups{budget_msg}")
     return 0
 
 

@@ -17,6 +17,7 @@ namespace engine
 {
 struct GameCheats;
 class ISaveSlotCodec;
+class IUiSkinProvider;
 class OverlayRegistry;
 
 class ISimSetup
@@ -58,6 +59,7 @@ struct Game
     ISimSetup* sim_setup = nullptr;
     const GameCheats* cheats = nullptr;
     const ISaveSlotCodec* save_codec = nullptr;
+    const IUiSkinProvider* ui_skin = nullptr;
 };
 
 } // namespace engine

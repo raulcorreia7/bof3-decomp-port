@@ -135,6 +135,9 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--unthrottled", "", "--unthrottled", "Developer",
      "Run windowed simulation uncapped without 60 Hz frame pacing", 0,
      SetFlag<&Options::unthrottled>},
+    {"--ui-open", "", "--ui-open NAME", "Developer",
+     "Draw an overlay surface over gameplay (menu, saves, radial, console, toast)", 1,
+     [](Options& o, std::span<const char* const> a) { o.ui_open = a[0]; }},
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)
@@ -318,9 +321,9 @@ void SyncSettingOptionFields(Options& o, const SettingSpec& spec, const char* va
     {
         o.hud_mode = static_cast<int>(std::strtol(value, nullptr, kDecimalBase));
     }
-    else if (spec.id == "video.ui_backend")
+    else if (spec.id == "video.ui_theme")
     {
-        o.ui_backend = core::LowerAscii(sv) == "native" ? 1 : 0;
+        o.ui_theme = core::LowerAscii(sv) == "neutral" ? 1 : 0;
     }
     else if (spec.id == "audio.mute_output")
     {
@@ -329,6 +332,14 @@ void SyncSettingOptionFields(Options& o, const SettingSpec& spec, const char* va
     else if (spec.id == "gameplay.fast_cd_load")
     {
         o.fast_cd_load = ParseBoolText(sv).value_or(true);
+    }
+    else if (spec.id == "gameplay.fast_story")
+    {
+        o.fast_story = ParseBoolText(sv).value_or(true);
+    }
+    else if (spec.id == "gameplay.developer_mode")
+    {
+        o.dev_mode = ParseBoolText(sv).value_or(true);
     }
     o.set_overrides.push_back(std::format("{}={}", spec.id, sv));
 }

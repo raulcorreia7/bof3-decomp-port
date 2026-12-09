@@ -5,6 +5,7 @@ set(_machine_headers
     images.h
     overlay_registry.h
     save_codec.h
+    ui_skin.h
 )
 
 if(BOF3_HAS_SDL)

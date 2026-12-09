@@ -5,6 +5,7 @@
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
+#include "machine/ui_skin.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
@@ -336,6 +337,29 @@ Chip KeyChip(std::string_view name)
     return Chip{KeyLabel(name), kNeutral, true};
 }
 
+int PsFaceSkinIndex(Device device, PadToken token)
+{
+    if (device != Device::PlayStation)
+    {
+        return -1;
+    }
+    constexpr int kPsCircle = 0;
+    constexpr int kPsCross = 1;
+    constexpr int kPsTriangle = 2;
+    constexpr int kPsSquare = 3;
+    switch (token)
+    {
+    case PadToken::East:
+        return kPsCircle;
+    case PadToken::South:
+        return kPsCross;
+    case PadToken::North:
+        return kPsTriangle;
+    default:
+        return kPsSquare;
+    }
+}
+
 Chip PadChip(Device device, PadToken token)
 {
     const FamilyGlyphs& fam = Family(device);
@@ -349,7 +373,7 @@ Chip PadChip(Device device, PadToken token)
         const auto label =
             SDL_GetGamepadButtonLabelForType(RepresentativeType(device), FaceButton(token));
         const Face f = FaceFor(label, device == Device::Xbox);
-        return Chip{Utf8(f.glyph), f.color, false};
+        return Chip{Utf8(f.glyph), f.color, false, PsFaceSkinIndex(device, token)};
     }
     case PadToken::LeftShoulder:
         return Chip{Utf8(fam.left_shoulder), kNeutral, false};
@@ -432,7 +456,8 @@ float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size)
     return std::max(0.0F, w - spacing);
 }
 
-float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips)
+float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
+                const theme::UiTheme* ui_theme)
 {
     float x = pos.x;
     const float chip_h = size * kChipHeightFrac;
@@ -452,6 +477,20 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
                    size, chip.color, chip.text, true);
             x += w;
         }
+        else if (ui_theme != nullptr && ui_theme->HasSkin() && chip.ps_skin_index >= 0 &&
+                 static_cast<std::size_t>(chip.ps_skin_index) < ui_theme->ps_buttons.size())
+        {
+            const SkinUvRect& uv =
+                ui_theme->ps_buttons[static_cast<std::size_t>(chip.ps_skin_index)];
+            const float gh = size;
+            const float gw = gh * static_cast<float>(uv.width) / static_cast<float>(uv.height);
+            const float w = std::max(gw, t.x);
+            const float gx = x + ((w - gw) * kCenterFrac);
+            const float gy = pos.y + ((chip_h - gh) * kCenterFrac);
+            c.Image(ui_theme->skin_tex, Rect{gx, gy, gx + gw, gy + gh}, {uv.u0, uv.v0},
+                    {uv.u1, uv.v1});
+            x += w;
+        }
         else
         {
             c.Text(Vec2(x, pos.y + ((chip_h - t.y) * kCenterFrac)), size, chip.color, chip.text,
@@ -464,13 +503,15 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
 }
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
-               const Keybindings& bindings, Device device, bool draw)
+               const Keybindings& bindings, Device device, bool draw,
+               const theme::UiTheme* ui_theme)
 {
     const float gap = size * kHintGapFrac;
     const float label_gap = size * kHintLabelGapFrac;
     float x = area.x0;
     const float row_h = size * kChipHeightFrac;
     const float y = area.y0 + ((area.H() - row_h) * kCenterFrac);
+    const Color4 label_col = ui_theme != nullptr ? ui_theme->text_secondary : theme::kTextSecondary;
     for (const HintSpec& h : hints)
     {
         const auto chips = HintChips(h, bindings, device);
@@ -487,10 +528,10 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         }
         if (draw)
         {
-            DrawChips(c, Vec2(x, y), size, chips);
+            DrawChips(c, Vec2(x, y), size, chips, ui_theme);
             c.Note(ProbeKind::Value, "hint-key", Rect{x, y, x + cw, y + row_h});
-            c.Text(Vec2(label_x, y + ((row_h - size) * kCenterFrac)), size,
-                   Color(theme::kTextSecondary), h.label);
+            c.Text(Vec2(label_x, y + ((row_h - size) * kCenterFrac)), size, Color(label_col),
+                   h.label);
             c.Note(ProbeKind::Label, "hint-label", Rect{label_x, y, label_x + lw, y + row_h});
         }
         x = label_x + lw + gap;

@@ -111,6 +111,7 @@ const engine::Game& GameDescriptor()
         .on_boot = &OnBoot,
         .main = &RunMain,
         .save_codec = &Bof3SaveSlotCodec(),
+        .ui_skin = &Bof3UiSkinProvider(),
     };
     return kGame;
 }

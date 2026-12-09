@@ -1,0 +1,21 @@
+# Dauna Mine exterior through Boss 007 (crane), cliff cage (area031/13) and train station (area001/13).
+# Stops before area025/13 (steam train), which is blocked under ASan+UBSan by decomp g_SceneSteamDriftY[4].
+require fast-cd-load
+include dauna-exit
+
+step "Dauna exterior to Boss 007"
+wait image emi/world00/area002/09
+press cross every 20 for 900
+hold down left for 100
+walk down right until image emi/boss/boss007/16 timeout 1500
+
+step "Boss 007 to cliff cage and train station"
+wait image emi/boss/boss007/16
+press cross every 20 until image emi/world00/area001/13 timeout 4000
+wait image emi/world00/area001/13
+wait vblanks 200
+shot dauna_train_station
+expect image emi/boss/boss007/16 loaded
+expect image emi/world00/area031/13 loaded
+expect image emi/world00/area001/13 loaded
+expect no crash

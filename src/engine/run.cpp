@@ -445,7 +445,10 @@ Pads SoakInput(Session& app)
 
 Pads ScriptInput(const Session& app)
 {
-    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank)};
+    const PartyPosFn pos_fn = (app.game != nullptr && app.game->cheats != nullptr)
+                                  ? app.game->cheats->read_party_pos
+                                  : nullptr;
+    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank, pos_fn)};
 }
 
 bool Windowed(const Options& options)
@@ -787,9 +790,13 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
-    if (app.options.ui_backend >= 0)
+    if (app.options.ui_theme >= 0)
     {
-        app.settings.ui_backend = std::clamp(app.options.ui_backend, 0, 1);
+        app.settings.ui_theme = std::clamp(app.options.ui_theme, 0, 1);
+    }
+    if (app.options.dev_mode)
+    {
+        app.settings.developer_mode = true;
     }
 }
 
@@ -847,11 +854,15 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        .on_settings_changed = [&app]()
+        { app.features.OnSettingsAll(app.settings, app.options.vanilla); },
         .settings_file = app.settings_file,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
         .force_fast_cd_load = app.options.fast_cd_load,
         .offscreen = app.options.offscreen,
+        .vanilla = app.options.vanilla,
+        .initial_surface = app.options.ui_open,
     });
 }
 
@@ -940,6 +951,10 @@ void RegisterAndEnableFeatures(Session& app)
     if (!app.options.shots.empty() || app.options.vram_dump)
     {
         app.screenshot.Enable();
+    }
+    if (app.options.fast_story && !app.options.vanilla)
+    {
+        app.settings.fast_story = true;
     }
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
     if (app.crash_backup.IsEnabled() || app.auto_save_area.IsEnabled())

@@ -283,6 +283,7 @@ enum class RouteOp : std::uint8_t
     WaitVBlanks,
     WaitAt,
     WaitEvent,
+    Walk,
 };
 
 struct RouteStatement
@@ -297,17 +298,29 @@ struct RouteStatement
     std::size_t step = 0;
 };
 
+struct WalkNavState
+{
+    std::size_t active_line = 0;
+    std::int64_t last_check_vblank = -1;
+    std::int64_t nudge_until_vblank = -1;
+    std::int32_t last_x = 0;
+    std::int32_t last_y = 0;
+    int probe_index = 0;
+};
+
 struct InputScript
 {
     std::vector<RouteStatement> statements;
     std::vector<std::string> events;
     std::vector<std::string> steps{std::string()};
+    mutable WalkNavState walk{};
     mutable bool failed = false;
 };
 
 inline constexpr std::int64_t kTapVBlanks = 8;
 
 using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event);
+using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
 
@@ -338,6 +351,7 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
 [[nodiscard]] bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out);
 
 [[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
-                                              EventVBlankFn event_vblank);
+                                              EventVBlankFn event_vblank,
+                                              PartyPosFn party_pos = nullptr);
 
 }

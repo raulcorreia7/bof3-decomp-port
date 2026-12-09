@@ -14,7 +14,7 @@ from pathlib import Path
 
 TAP_VBLANKS = 8
 RUNNER_WORDS = ("include", "require", "shot", "expect", "compare", "digest")
-REQUIRES = {"fast-cd-load": "--fast-cd-load"}
+REQUIRES = {"fast-cd-load": "--fast-cd-load", "fast-story": "--fast-story"}
 SHAPES = {
     "shot": r"[a-z0-9_]+",
     "expect": r"image \S+ loaded|no crash",
@@ -89,6 +89,35 @@ def position(anchor: str, offset: int | None) -> str | None:
     return f"{anchor}+{offset}" if anchor else str(offset)
 
 
+def _advance_position(
+    verb: str, args: tuple[str, ...], anchor: str, offset: int | None
+) -> tuple[str, int | None]:
+    if verb == "wait":
+        args = args[1:] if args[:1] == ("until",) else args
+        if args[:1] == ("vblanks",):
+            return anchor, None if offset is None else offset + int(args[1])
+        if args[:1] in (("image",), ("display",)):
+            return f"{args[0]}:{args[1]}", 0
+    elif verb in ("hold", "tap"):
+        length = int(args[args.index("for") + 1]) if verb == "hold" else TAP_VBLANKS
+        return anchor, None if offset is None else offset + length
+    elif verb == "press" and "every" in args:
+        tail = args[args.index("every") + 2 :]
+        return anchor, int(tail[1]) + offset if tail[:1] == (
+            "for",
+        ) and offset is not None else None
+    elif verb == "walk":
+        if "for" in args:
+            length = int(args[args.index("for") + 1])
+            return anchor, None if offset is None else offset + length
+        if "until" in args:
+            tail = args[args.index("until") + 1 :]
+            if tail[:1] in (("image",), ("display",)):
+                return f"{tail[0]}:{tail[1]}", 0
+            return anchor, None
+    return anchor, offset
+
+
 def load(path: Path) -> Route:
     lines = expand(path, [""])
     anchor, offset = "", 0
@@ -111,18 +140,8 @@ def load(path: Path) -> Route:
                 requires.extend(args)
             else:
                 checks.append(Check(line, verb, args, position(anchor, offset) or ""))
-        elif verb == "wait":
-            args = args[1:] if args[:1] == ("until",) else args
-            if args[:1] == ("vblanks",):
-                offset = None if offset is None else offset + int(args[1])
-            elif args[:1] in (("image",), ("display",)):
-                anchor, offset = f"{args[0]}:{args[1]}", 0
-        elif verb == "hold" or verb == "tap":
-            length = int(args[args.index("for") + 1]) if verb == "hold" else TAP_VBLANKS
-            offset = None if offset is None else offset + length
-        elif verb == "press" and "every" in args:
-            tail = args[args.index("every") + 2 :]
-            offset = int(tail[1]) + offset if tail[:1] == ("for",) and offset is not None else None
+        else:
+            anchor, offset = _advance_position(verb, args, anchor, offset)
     return Route(lines, "\n".join(flat) + "\n", requires, checks)
 
 

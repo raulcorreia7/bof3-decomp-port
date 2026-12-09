@@ -13,10 +13,10 @@ namespace
 {
 using psx::GpuDecodePtr;
 using psx::GpuEncodePtr;
+using psx::GpuLoadTag;
 using psx::GpuPayloadWords;
 using psx::GpuSetAddr;
 using psx::GpuSetLen;
-using psx::GpuTagSlot;
 using psx::kGpuLenShift;
 using psx::kGpuTermAddr;
 constexpr int kVramWidth = static_cast<int>(psx::kCanonicalVramWidth);
@@ -179,21 +179,26 @@ OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
     {
         return ot;
     }
+    auto* base = reinterpret_cast<std::uint8_t*>(ot);
     if (reverse)
     {
         for (int i = n - 1; i > 0; --i)
         {
-            ot[i] = GpuEncodePtr(&ot[i - 1]);
+            const auto idx = static_cast<std::size_t>(i);
+            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
+                             GpuEncodePtr(base + ((idx - 1U) * sizeof(OT_TYPE))));
         }
-        ot[0] = kGpuTermAddr;
+        psx::GpuStoreTag(base, kGpuTermAddr);
     }
     else
     {
         for (int i = 0; i + 1 < n; ++i)
         {
-            ot[i] = GpuEncodePtr(&ot[i + 1]);
+            const auto idx = static_cast<std::size_t>(i);
+            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
+                             GpuEncodePtr(base + ((idx + 1U) * sizeof(OT_TYPE))));
         }
-        ot[n - 1] = kGpuTermAddr;
+        psx::GpuStoreTag(base + (static_cast<std::size_t>(n - 1) * sizeof(OT_TYPE)), kGpuTermAddr);
     }
     return ot;
 }
@@ -602,7 +607,7 @@ extern "C"
         {
             return;
         }
-        const auto len = static_cast<std::uint32_t>(*GpuTagSlot(p) >> kGpuLenShift);
+        const auto len = static_cast<std::uint32_t>(GpuLoadTag(p) >> kGpuLenShift);
         DispatchGp0Words(GpuPayloadWords(p), len);
     }
 
@@ -612,20 +617,21 @@ extern "C"
         {
             return;
         }
-        for (std::uint32_t n = 0; p != nullptr && n < kMaxPackets; ++n)
+        void* cur = p;
+        for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
         {
-            const std::uint64_t tag = *p;
+            const std::uint64_t tag = GpuLoadTag(cur);
             const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
             if (len > 0U)
             {
-                DispatchGp0Words(GpuPayloadWords(p), len);
+                DispatchGp0Words(GpuPayloadWords(cur), len);
             }
             const std::uint64_t next = tag & kGpuTermAddr;
             if (next == kGpuTermAddr)
             {
                 break;
             }
-            p = static_cast<OT_TYPE*>(GpuDecodePtr(next));
+            cur = GpuDecodePtr(next);
         }
     }
 
@@ -636,13 +642,13 @@ extern "C"
 
     void AddPrim(void* ot, void* p)
     {
-        GpuSetAddr(p, *GpuTagSlot(ot));
+        GpuSetAddr(p, GpuLoadTag(ot));
         GpuSetAddr(ot, GpuEncodePtr(p));
     }
 
     void AddPrims(void* ot, void* p0, void* p1)
     {
-        GpuSetAddr(p1, *GpuTagSlot(ot));
+        GpuSetAddr(p1, GpuLoadTag(ot));
         GpuSetAddr(ot, GpuEncodePtr(p0));
     }
 
@@ -817,30 +823,34 @@ extern "C"
     void SetDrawMode(DR_MODE* p, int dfe, int dtd, int tpage, RECT* tw)
     {
         GpuSetLen(p, 2);
-        p->code[0] = DrawModeWord(dfe, dtd, tpage);
-        p->code[1] = TexWindowWord(tw);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = DrawModeWord(dfe, dtd, tpage);
+        code[1] = TexWindowWord(tw);
     }
 
     void SetTexWindow(DR_TWIN* p, RECT* tw)
     {
         GpuSetLen(p, 2);
-        p->code[0] = TexWindowWord(tw);
-        p->code[1] = 0;
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = TexWindowWord(tw);
+        code[1] = 0;
     }
 
     void SetDrawArea(DR_AREA* p, RECT* r)
     {
         GpuSetLen(p, 2);
-        p->code[0] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
-        p->code[1] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
-                                   kAreaCoordMask, kAreaYShift);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
+        code[1] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
+                                kAreaCoordMask, kAreaYShift);
     }
 
     void SetDrawOffset(DR_OFFSET* p, std::uint16_t* ofs)
     {
         GpuSetLen(p, 2);
-        p->code[0] = CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
-        p->code[1] = 0;
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
+        code[1] = 0;
     }
 
     void SetDrawMove(DR_MOVE* p, RECT* rect, int x, int y)
@@ -851,11 +861,12 @@ extern "C"
             return;
         }
         GpuSetLen(p, kDrawMoveWords);
-        p->code[0] = kGp0ClearCache;
-        p->code[1] = kGp0VramCopy;
-        p->code[kDrawMoveSrcWord - 1U] = PackXY(rect->x, rect->y);
-        p->code[kDrawMoveDstWord - 1U] = PackXY(x, y);
-        p->code[kDrawMoveSizeWord - 1U] = PackXY(rect->w, rect->h);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = kGp0ClearCache;
+        code[1] = kGp0VramCopy;
+        code[kDrawMoveSrcWord - 1U] = PackXY(rect->x, rect->y);
+        code[kDrawMoveDstWord - 1U] = PackXY(x, y);
+        code[kDrawMoveSizeWord - 1U] = PackXY(rect->w, rect->h);
     }
 
     void SetDrawLoad(DR_LOAD* p, RECT* rect)
@@ -864,20 +875,22 @@ extern "C"
         const int len =
             (words >= 0 && words <= kMaxDrawLoadWords) ? (words + kDrawLoadHeaderWords) : 0;
         GpuSetLen(p, static_cast<std::uint32_t>(len));
-        p->code[0] = kGp0LoadImage;
-        p->code[1] = PackXY(rect->x, rect->y);
-        p->code[2] = PackXY(rect->w, rect->h);
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = kGp0LoadImage;
+        code[1] = PackXY(rect->x, rect->y);
+        code[2] = PackXY(rect->w, rect->h);
         if (len > 0)
         {
-            GpuPayloadWords(p)[len - 1] = kGp0ClearCache;
+            code[len - 1] = kGp0ClearCache;
         }
     }
 
     void SetDrawStp(DR_STP* p, int pbw)
     {
         GpuSetLen(p, 2);
-        p->code[0] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
-        p->code[1] = 0;
+        std::uint32_t* code = GpuPayloadWords(p);
+        code[0] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
+        code[1] = 0;
     }
 }
 // NOLINTEND(readability-identifier-naming)

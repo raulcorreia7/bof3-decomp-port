@@ -4,6 +4,7 @@
 #include "psx/video.h"
 
 #include "audio_out.h"
+#include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
 #include "engine/crash.h"
@@ -27,11 +28,10 @@
 #include <deque>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <map>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -177,11 +177,26 @@ void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 
 std::vector<std::string> SessionObserver::LogTail() const
 {
-    std::deque<std::string> tail;
-    std::ifstream in(m_log);
-    for (std::string line; std::getline(in, line);)
+    const auto bytes = core::ReadFileBytes(m_log);
+    if (!bytes)
     {
-        tail.push_back(std::move(line));
+        return {};
+    }
+    const std::string text(bytes->begin(), bytes->end());
+    std::deque<std::string> tail;
+    std::size_t pos = 0;
+    while (pos < text.size())
+    {
+        const std::size_t end = text.find('\n', pos);
+        std::string_view line = end == std::string::npos
+                                    ? std::string_view(text).substr(pos)
+                                    : std::string_view(text).substr(pos, end - pos);
+        pos = end == std::string::npos ? text.size() : end + 1;
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1);
+        }
+        tail.emplace_back(line);
         if (tail.size() > kLogTailLines)
         {
             tail.pop_front();
@@ -218,7 +233,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
     std::error_code ec;
     std::filesystem::create_directories(options.out_dir, ec);
     m_log = options.out_dir / "log.txt";
-    const std::ofstream truncate(m_log, std::ios::trunc);
+    (void)core::OpenFile(m_log, "wb");
     if (std::freopen(m_log.string().c_str(), "a", stdout) == nullptr ||
         std::freopen(m_log.string().c_str(), "a", stderr) == nullptr)
     {
@@ -374,8 +389,13 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                                                    {"path", s.path}};
                                                            })}}},
     };
-    std::ofstream out(options.report);
-    out << toml::json_formatter{report} << "\n";
+    std::ostringstream oss;
+    oss << toml::json_formatter{report} << "\n";
+    const std::string json = oss.str();
+    if (const core::UniqueFile out = core::OpenFile(options.report, "wb"))
+    {
+        (void)std::fwrite(json.data(), 1U, json.size(), out.get());
+    }
 }
 
 void SessionObserver::WriteReport(int status, const char* reason)

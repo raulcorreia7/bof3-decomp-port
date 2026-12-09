@@ -4,6 +4,7 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/raii.h"
 #include "engine/build_info.h"
 #include "engine/keybindings.h"
 #include "platform/platform.h"
@@ -15,12 +16,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <optional>
 #include <span>
 #include <string>
@@ -678,19 +678,17 @@ std::string CCrashReporter::FormatInputScript() const
 
 bool CCrashReporter::WriteInputScript(const std::filesystem::path& path) const
 {
-    std::error_code ec;
-    if (path.has_parent_path())
+    if (!core::EnsureParentDir(path))
     {
-        std::filesystem::create_directories(path.parent_path(), ec);
+        return false;
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open())
+    const core::UniqueFile out = core::OpenFile(path, "wb");
+    if (!out)
     {
         return false;
     }
     const std::string text = FormatInputScript();
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return out.good();
+    return text.empty() || std::fwrite(text.data(), 1U, text.size(), out.get()) == text.size();
 }
 
 void CCrashReporter::WatchdogLoop()

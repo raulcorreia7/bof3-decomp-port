@@ -1,10 +1,12 @@
 #pragma once
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace core
 {
@@ -189,6 +191,13 @@ constexpr void WriteBe64(std::uint8_t* out, std::uint64_t value) noexcept
                                           std::uint64_t value) noexcept
 {
     return TryWriteInt<std::uint64_t, true>(out, offset, value);
+}
+
+template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
+{
+    std::array<std::uint8_t, sizeof(T)> bytes{};
+    WriteInt<T, false>(bytes.data(), value);
+    out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
 }

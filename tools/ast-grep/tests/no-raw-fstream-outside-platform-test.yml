@@ -1,0 +1,8 @@
+id: no-raw-fstream-outside-platform
+valid:
+  - 'auto bytes = core::ReadFileBytes(path);'
+  - 'auto out = core::OpenFile(path, "wb");'
+invalid:
+  - 'std::ifstream in(path);'
+  - 'std::ofstream out(path, std::ios::binary);'
+  - 'std::fstream rw(path);'

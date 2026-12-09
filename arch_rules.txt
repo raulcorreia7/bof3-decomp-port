@@ -123,6 +123,8 @@ deny game -> app
 deny engine -> app
 deny chocolate -> app
 deny app -> chocolate
+deny path ^src/app/ -> ^src/engine/(?!run\.h)
+deny path ^src/app/ -> ^src/sim/(?!game_setup\.h)
 
 deny platform -> chocolate
 deny core -> chocolate

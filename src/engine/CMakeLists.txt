@@ -12,21 +12,7 @@ set(_engine_sources
     settings_table.cpp
 )
 
-set(_engine_headers
-    build_info.h
-    worker.h
-    cheats.h
-    crash.h
-    features.h
-    input.h
-    keybindings.h
-    metrics.h
-    options.h
-    run.h
-    save_cli.h
-    saves.h
-    settings_table.h
-)
+set(_engine_headers run.h)
 
 if(BOF3_HAS_SDL)
     list(
@@ -54,12 +40,6 @@ if(BOF3_HAS_SDL)
         ui/skin_atlas.cpp
         ui/views.cpp
         ui/widgets.cpp
-    )
-    list(
-        APPEND _engine_headers
-        doctor.h
-        overlay.h
-        ui/fonts.h
     )
 endif()
 

@@ -1,5 +1,5 @@
 set(_sim_sources setup.cpp)
-set(_sim_headers setup.h)
+set(_sim_headers "")
 
 if(BOF3_BUILD_GAME)
     list(APPEND _sim_sources game_setup.cpp)
@@ -7,13 +7,15 @@ if(BOF3_BUILD_GAME)
 endif()
 
 add_library(bof3_sim STATIC ${_sim_sources})
-target_sources(
-    bof3_sim
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_sim_headers}
-)
+if(_sim_headers)
+    target_sources(
+        bof3_sim
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES ${_sim_headers}
+    )
+endif()
 target_include_directories(
     bof3_sim
     SYSTEM

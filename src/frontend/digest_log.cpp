@@ -43,7 +43,7 @@ bool DigestLogger::Open(const std::filesystem::path& file)
     return true;
 }
 
-void DigestLogger::RecordVBlank(std::uint64_t frame, std::span<const std::int16_t> audio_pcm)
+void DigestLogger::RecordVBlank(std::uint64_t vblank, std::span<const std::int16_t> audio_pcm)
 {
     if (!m_log)
     {
@@ -61,12 +61,12 @@ void DigestLogger::RecordVBlank(std::uint64_t frame, std::span<const std::int16_
     const std::span<const std::uint8_t> spu_ram(GlobalSpu().Ram(), kSpuRamSize);
 
     const VBlankDigests digests =
-        ComputeVBlankDigests(frame, ram, scratchpad, vram, spu_ram, audio_pcm);
+        ComputeVBlankDigests(vblank, ram, scratchpad, vram, spu_ram, audio_pcm);
 
     std::fprintf(m_log.get(),
                  "%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
                  "\t%016" PRIx64 "\t%d\n",
-                 digests.frame, digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
+                 digests.vblank, digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
                  digests.audio_pcm, GetVideoStats().display_on ? 1 : 0);
 }
 

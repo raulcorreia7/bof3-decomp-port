@@ -29,7 +29,7 @@ void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
     if (self != nullptr && self->m_log && reg_offset != kSpuFifoReg)
     {
         std::fprintf(self->m_log.get(), "%llu %03x %04x\n",
-                     static_cast<unsigned long long>(self->m_frame), reg_offset,
+                     static_cast<unsigned long long>(self->m_vblank), reg_offset,
                      static_cast<unsigned>(value));
     }
 }
@@ -43,7 +43,7 @@ bool SpuLogger::Open(const std::filesystem::path& file)
         core::Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());
         return false;
     }
-    m_frame = 0;
+    m_vblank = 0;
     s_active_logger = this;
     psx::SetSpuWriteObserver(&SpuLogger::OnSpuWrite);
     return true;

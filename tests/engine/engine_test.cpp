@@ -1726,7 +1726,7 @@ void CheckDigestLogAndFnv()
     CHECK(psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
 
     const std::string line = psx::FormatDigestLine(psx::VBlankDigests{
-        .frame = 7U,
+        .vblank = 7U,
         .ram = 0x0123456789abcdefULL,
         .scratchpad = 0x0000000000000001ULL,
         .vram = 0xfedcba9876543210ULL,

@@ -1,0 +1,11 @@
+id: app-public-surface-only
+valid:
+  - '#include "engine/run.h"'
+  - '#include "sim/game_setup.h"'
+  - '#include "game/game.h"'
+  - '#include "machine/game.h"'
+invalid:
+  - '#include "engine/cheats.h"'
+  - '#include "engine/save_cli.h"'
+  - '#include "engine/options.h"'
+  - '#include "sim/setup.h"'

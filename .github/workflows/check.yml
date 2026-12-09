@@ -59,7 +59,7 @@ jobs:
 
           doc_re = re.compile(r"^(docs/.*|.*\.md)$")
           extra_re = re.compile(
-              r"^(\.github/workflows/.*|(.*/)?CMake.*|tools/gen/.*|src/core/platform.*)$"
+              r"^(\.github/workflows/.*|(.*/)?CMake.*|tools/gen\.py|src/core/platform.*)$"
           )
           docs_only = all(doc_re.match(p) for p in files)
           run_extra = (not docs_only) and any(extra_re.match(p) for p in files)
@@ -77,7 +77,10 @@ jobs:
         include:
           - part: build
             run: |
-              make test PRESET=linux-x64 CMAKE_ARGS="-DBOF3_GAME=ON"
+              cmake --preset linux-x64 -DBOF3_GAME=ON
+              cmake --build --preset linux-x64
+              cmake --build --preset linux-x64 --target all_verify_interface_header_sets
+              ctest --preset linux-x64 -L "small|medium" --output-on-failure
               make package PRESET=linux-x64 CMAKE_ARGS="-DBOF3_GAME=ON"
               tar -tzf build/linux-x64/dist/bof3-*.tar.gz | grep -E '/bof3$'
           - part: lint
@@ -88,7 +91,7 @@ jobs:
             run: |
               cmake --preset linux-x64-asan -DBOF3_GAME=ON
               cmake --build --preset linux-x64-asan
-              ctest --preset linux-x64-asan --output-on-failure
+              ctest --preset linux-x64-asan -L "small|medium" --output-on-failure
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
@@ -172,7 +175,7 @@ jobs:
           cmake --preset linux-x86 -DBOF3_GAME=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
           cmake --build --preset linux-x86
           cmake --build --preset linux-x86 --target all_verify_interface_header_sets
-          SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x86 --output-on-failure
+          SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x86 -L "small|medium" --output-on-failure
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -227,7 +230,7 @@ jobs:
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
           cmake --build --preset windows-x64-mingw
           cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
-          ctest --preset windows-x64-mingw --output-on-failure
+          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

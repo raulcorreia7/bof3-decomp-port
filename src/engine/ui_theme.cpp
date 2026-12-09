@@ -61,16 +61,13 @@ constexpr float kButtonMinHeight = 36.0F;
 constexpr int kStyledButtonColors = 4;
 constexpr ImVec4 kModalDimColor{0.02F, 0.02F, 0.03F, 0.72F};
 
-ImFont* AddMergedFont(ImGuiIO& io, const CompressedFontData& base_font, float size_px)
+ImFont* AddMergedFont(ImGuiIO& io, const char* base_font_b85, float size_px)
 {
     ImFontConfig base_cfg;
-    base_cfg.FontDataOwnedByAtlas = false;
-    ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(
-        base_font.words.data(), static_cast<int>(base_font.compressed_size), size_px, &base_cfg);
+    ImFont* font =
+        io.Fonts->AddFontFromMemoryCompressedBase85TTF(base_font_b85, size_px, &base_cfg);
 
-    const CompressedFontData icons = FontPromptIcons();
     ImFontConfig icon_cfg;
-    icon_cfg.FontDataOwnedByAtlas = false;
     icon_cfg.MergeMode = true;
     icon_cfg.GlyphOffset = ImVec2(0.0F, kPromptGlyphOffsetY);
     static constexpr std::array<ImWchar, 3> kPromptRanges = {
@@ -78,9 +75,8 @@ ImFont* AddMergedFont(ImGuiIO& io, const CompressedFontData& base_font, float si
         glyphs::kPromptRangeEnd,
         0U,
     };
-    io.Fonts->AddFontFromMemoryCompressedTTF(icons.words.data(),
-                                             static_cast<int>(icons.compressed_size), size_px,
-                                             &icon_cfg, kPromptRanges.data());
+    io.Fonts->AddFontFromMemoryCompressedBase85TTF(FontPromptIconsBase85(), size_px, &icon_cfg,
+                                                   kPromptRanges.data());
     return font;
 }
 
@@ -296,10 +292,10 @@ UiFonts LoadUiFonts(ImGuiIO& io)
 {
     io.Fonts->Clear();
     UiFonts fonts{};
-    fonts.regular = AddMergedFont(io, FontInterRegular(), kRegularFontPx);
-    fonts.semibold = AddMergedFont(io, FontInterSemiBold(), kRegularFontPx);
-    fonts.title = AddMergedFont(io, FontInterSemiBold(), kTitleFontPx);
-    fonts.small = AddMergedFont(io, FontInterRegular(), kSmallFontPx);
+    fonts.regular = AddMergedFont(io, FontInterRegularBase85(), kRegularFontPx);
+    fonts.semibold = AddMergedFont(io, FontInterSemiBoldBase85(), kRegularFontPx);
+    fonts.title = AddMergedFont(io, FontInterSemiBoldBase85(), kTitleFontPx);
+    fonts.small = AddMergedFont(io, FontInterRegularBase85(), kSmallFontPx);
     io.FontDefault = fonts.regular;
     return fonts;
 }
@@ -488,15 +484,7 @@ bool DrawToggleRow(const char* label, const char* hint, bool* value)
         ImGui::InvisibleButton("##toggle_row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsItemFocused();
-    if (focused)
-    {
-        ImGui::SetItemKeyOwner(ImGuiKey_LeftArrow);
-        ImGui::SetItemKeyOwner(ImGuiKey_RightArrow);
-        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadLeft);
-        ImGui::SetItemKeyOwner(ImGuiKey_GamepadDpadRight);
-    }
-    const bool toggled =
-        clicked || (focused && (ConfirmKeyPressed() || StepKeyLeft() || StepKeyRight()));
+    const bool toggled = clicked || (focused && ConfirmKeyPressed());
     if (toggled)
     {
         *value = !*value;
@@ -571,6 +559,52 @@ bool DrawChoiceRow(const char* label, int* value, std::span<const char* const> o
                 ImGui::ColorConvertFloat4ToU32(val_col), val_text.c_str());
     ImGui::PopID();
     return delta != 0;
+}
+
+void DrawPromptBar(const UiFonts& fonts, std::span<const PromptHint> hints)
+{
+    constexpr float kKeyPadX = 8.0F;
+    constexpr float kKeyPadY = 2.0F;
+    constexpr float kKeyLabelGap = 6.0F;
+    constexpr float kHintGap = 18.0F;
+    constexpr float kKeyRounding = 5.0F;
+
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const ImVec2 p0(0.0F, display.y - kFooterBarHeight);
+    const ImVec2 p1(display.x, display.y);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(theme::kRail));
+    dl->AddLine(p0, ImVec2(display.x, p0.y), ImGui::ColorConvertFloat4ToU32(theme::kBorder),
+                kDividerHeight);
+    PushUiFont(fonts.small);
+    float x = kWinPadX;
+    const float mid_y = p0.y + (kFooterBarHeight * kHalf);
+    for (const PromptHint& hint : hints)
+    {
+        const ImVec2 key_sz =
+            ImGui::CalcTextSize(hint.key.data(), hint.key.data() + hint.key.size());
+        const ImVec2 lbl_sz =
+            ImGui::CalcTextSize(hint.label.data(), hint.label.data() + hint.label.size());
+        const float pill_w = key_sz.x + (kKeyPadX * 2.0F);
+        const float pill_h = key_sz.y + (kKeyPadY * 2.0F);
+        if (x + pill_w + kKeyLabelGap + lbl_sz.x + kWinPadX > display.x)
+        {
+            break;
+        }
+        const ImVec2 kp0(x, mid_y - (pill_h * kHalf));
+        const ImVec2 kp1(x + pill_w, kp0.y + pill_h);
+        dl->AddRectFilled(kp0, kp1, ImGui::ColorConvertFloat4ToU32(theme::kCard), kKeyRounding);
+        dl->AddRect(kp0, kp1, ImGui::ColorConvertFloat4ToU32(theme::kBorder), kKeyRounding);
+        dl->AddText(ImVec2(kp0.x + kKeyPadX, kp0.y + kKeyPadY),
+                    ImGui::ColorConvertFloat4ToU32(theme::kTextPrimary), hint.key.data(),
+                    hint.key.data() + hint.key.size());
+        x = kp1.x + kKeyLabelGap;
+        dl->AddText(ImVec2(x, mid_y - (lbl_sz.y * kHalf)),
+                    ImGui::ColorConvertFloat4ToU32(theme::kTextSecondary), hint.label.data(),
+                    hint.label.data() + hint.label.size());
+        x += lbl_sz.x + kHintGap;
+    }
+    PopUiFont(fonts.small);
 }
 
 void DrawFooterBar(const UiFonts& fonts, std::string_view text)

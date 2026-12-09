@@ -20,7 +20,7 @@ inline constexpr int kDefaultHangTimeoutSeconds = 20;
 inline constexpr std::int64_t kDefaultSnapshotIntervalFrames = 300;
 inline constexpr std::int64_t kReplayTrailingFrames = 60;
 
-struct FlightRecorderConfig
+struct CrashReporterConfig
 {
     std::filesystem::path crash_root{};
     std::filesystem::path executable{};
@@ -31,7 +31,7 @@ struct FlightRecorderConfig
     void (*on_hang_exit)(int status, const char* reason) = nullptr;
 };
 
-class FlightRecorder
+class CCrashReporter
 {
 public:
     static constexpr std::size_t kPathBufSize = 512U;
@@ -40,13 +40,13 @@ public:
     static constexpr std::size_t kReplayBufSize = 1536U;
     static constexpr std::size_t kInitialSpanCapacity = 16384U;
 
-    FlightRecorder() = default;
-    ~FlightRecorder();
+    CCrashReporter() = default;
+    ~CCrashReporter();
 
-    FlightRecorder(const FlightRecorder&) = delete;
-    FlightRecorder& operator=(const FlightRecorder&) = delete;
+    CCrashReporter(const CCrashReporter&) = delete;
+    CCrashReporter& operator=(const CCrashReporter&) = delete;
 
-    void Start(const FlightRecorderConfig& config);
+    void Start(const CrashReporterConfig& config);
     void Stop();
 
     void RecordVBlank(std::uint64_t vsync, std::uint16_t port1);
@@ -65,7 +65,7 @@ public:
     [[nodiscard]] std::string_view LastBundleDir() const noexcept;
     [[nodiscard]] std::size_t RecordedSpanCount() const noexcept;
 
-    static FlightRecorder* Active() noexcept;
+    static CCrashReporter* Active() noexcept;
 
 private:
     static void HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack);

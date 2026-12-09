@@ -2,8 +2,8 @@
 
 #include "psx/arena.h"
 #include "psx/audio.h"
-#include "psx/backend.h"
 #include "psx/spu.h"
+#include "psx/video.h"
 
 #include "core/fs.h"
 #include "core/hash.h"
@@ -65,14 +65,14 @@ bool DigestLogger::Open(const std::filesystem::path& file,
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
     }
-    m_log = core::OpenFile(file, "w");
-    if (m_log == nullptr)
+    m_log.reset(core::OpenFile(file, "w"));
+    if (!m_log)
     {
         core::Log::Error("digest", "cannot write the digest log \"{}\"", file.string());
         return false;
     }
     m_resident_state = resident_state;
-    std::fputs("frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n", m_log);
+    std::fputs("frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n", m_log.get());
     m_vram_buf.resize(psx::kCanonicalVramBytes);
     m_audio_hash = core::kFnv1a64OffsetBasis;
     psx::InitSpu();
@@ -82,7 +82,7 @@ bool DigestLogger::Open(const std::filesystem::path& file,
 
 void DigestLogger::RecordVBlank(std::uint64_t frame)
 {
-    if (m_log == nullptr)
+    if (!m_log)
     {
         return;
     }
@@ -104,7 +104,7 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
     const std::uint64_t audio_hash = m_audio_hash;
     m_audio_hash = core::kFnv1a64OffsetBasis;
 
-    std::fprintf(m_log,
+    std::fprintf(m_log.get(),
                  "%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
                  "\t%016" PRIx64 "\n",
                  frame, ram_hash, sp_hash, vram_hash, spu_hash, audio_hash);
@@ -116,12 +116,11 @@ void DigestLogger::Close()
     m_resident_state = {};
     m_audio_hash = core::kFnv1a64OffsetBasis;
     m_vram_buf.clear();
-    if (m_log != nullptr)
+    if (m_log)
     {
-        std::fflush(m_log);
-        std::fclose(m_log);
-        m_log = nullptr;
+        std::fflush(m_log.get());
+        m_log.reset();
     }
 }
 
-} // namespace engine
+}

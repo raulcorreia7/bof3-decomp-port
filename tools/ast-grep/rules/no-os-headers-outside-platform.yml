@@ -1,0 +1,14 @@
+id: no-os-headers-outside-platform
+language: cpp
+severity: error
+message: OS-specific headers (<unistd.h>, <fcntl.h>, <sys/*>, <dlfcn.h>, <windows.h>, <io.h>, <direct.h>, <execinfo.h>, <pthread.h>, <linux/*>, <mach/*>, <psapi.h>) must live only in src/core/platform.{h,cpp}.
+ignores:
+  - "src/core/platform.*"
+  - "src/psx/psyq/**"
+  - "src/game/bof3_port.h"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    kind: system_lib_string
+    regex: '^<(unistd|fcntl|dlfcn|windows|io|direct|execinfo|pthread|psapi|winsock2?|shlobj|knownfolders|dbghelp|libproc|pwd)\.h>$|^<(sys|linux|mach)/[^>]+>$'

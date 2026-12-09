@@ -1,4 +1,4 @@
-#include "game/bof3_game.h"
+#include "game/game.h"
 #include "psx/address_space.h"
 
 #include "engine/game.h"

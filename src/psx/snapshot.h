@@ -54,7 +54,6 @@ inline constexpr ChunkId kChunkImages = MakeChunkId('I', 'M', 'G', 'S');
 inline constexpr ChunkId kChunkMeta = MakeChunkId('M', 'E', 'T', 'A');
 inline constexpr ChunkId kChunkResident = MakeChunkId('R', 'B', 'S', 'S');
 inline constexpr ChunkId kChunkMemCard = MakeChunkId('M', 'C', 'R', 'D');
-inline constexpr ChunkId kChunkGfxArena = MakeChunkId('G', 'F', 'X', 'A');
 
 enum class SnapshotError : std::uint8_t
 {
@@ -216,6 +215,29 @@ private:
 [[nodiscard]] bool XorRleApplyInPlace(std::span<std::uint8_t> state,
                                       std::span<const std::uint8_t> delta);
 
+class CLZ4DeltaCodec
+{
+public:
+    CLZ4DeltaCodec();
+
+    void Reserve(std::size_t raw_bytes);
+
+    [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
+                              std::span<const std::uint8_t> target,
+                              std::vector<std::uint8_t>& out_delta);
+
+    [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
+                                    std::span<const std::uint8_t> delta) const;
+
+    [[nodiscard]] bool Decode(std::span<const std::uint8_t> base,
+                              std::span<const std::uint8_t> delta,
+                              std::vector<std::uint8_t>& out_target) const;
+
+private:
+    std::vector<std::uint64_t> m_lz4_state;
+    mutable std::vector<std::uint8_t> m_xor_scratch;
+};
+
 struct RewindConfig
 {
     std::size_t max_memory_bytes = kDefaultRewindBytes;
@@ -263,15 +285,12 @@ private:
         std::size_t total_bytes = 0;
     };
 
-    void EnsureLatest();
-    [[nodiscard]] std::span<const std::uint8_t> CurrentTopBytes();
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes);
 
     RewindConfig m_config{};
+    CLZ4DeltaCodec m_codec;
     std::deque<Gop> m_gops;
-    std::vector<std::uint8_t> m_latest;
-    bool m_latest_valid = false;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
 };

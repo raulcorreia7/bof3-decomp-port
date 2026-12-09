@@ -6,6 +6,15 @@
 
 #include <stdint.h>
 
+#ifndef OT_TYPE
+typedef uint64_t OT_TYPE;
+#define OT_TYPE OT_TYPE
+#endif
+#ifndef O_TAG
+typedef uint64_t O_TAG;
+#define O_TAG O_TAG
+#endif
+
 typedef struct
 {
     int16_t x;
@@ -24,7 +33,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[15];
 } DR_ENV;
 
@@ -59,8 +68,8 @@ typedef struct __attribute__((__may_alias__))
 typedef struct
 #endif
 {
-    uint32_t addr : 24;
-    uint32_t len : 8;
+    uint64_t addr : 56;
+    uint64_t len : 8;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -77,7 +86,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -92,7 +101,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -109,7 +118,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -133,7 +142,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -162,7 +171,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -185,7 +194,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -214,7 +223,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -246,7 +255,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -287,7 +296,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -300,7 +309,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -317,7 +326,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -333,7 +342,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -357,7 +366,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -375,7 +384,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -405,7 +414,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -421,7 +430,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -435,7 +444,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -449,7 +458,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -462,7 +471,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -473,7 +482,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -484,7 +493,7 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint8_t r0;
     uint8_t g0;
     uint8_t b0;
@@ -495,56 +504,56 @@ typedef struct
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_MODE;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_TWIN;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_AREA;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_OFFSET;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[5];
 } DR_MOVE;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[3];
     uint32_t p[13];
 } DR_LOAD;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[1];
 } DR_TPAGE;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_STP;
 
 typedef struct
 {
-    uint32_t tag;
+    O_TAG tag;
     uint32_t code[2];
 } DR_MASK;
 
@@ -557,60 +566,63 @@ typedef struct
     uint32_t* paddr;
 } TIM_IMAGE;
 
+typedef struct
+{
+    char c;
+    O_TAG t;
+} psyq_ot_align_probe_t;
+
+#define PSYQ_OT_ALIGN (sizeof(psyq_ot_align_probe_t) - sizeof(O_TAG))
+#define PSYQ_OT_SIZE(n) (((n) + PSYQ_OT_ALIGN - 1u) & ~(PSYQ_OT_ALIGN - 1u))
+
 PSYQ_ASSERT_SIZE(RECT, RECT, 8);
 PSYQ_ASSERT_SIZE(RECT32, RECT32, 16);
-PSYQ_ASSERT_SIZE(DR_ENV, DR_ENV, 64);
-PSYQ_ASSERT_SIZE(DRAWENV, DRAWENV, 92);
+PSYQ_ASSERT_SIZE(DR_ENV, DR_ENV, PSYQ_OT_SIZE(68));
+PSYQ_ASSERT_SIZE(DRAWENV, DRAWENV, PSYQ_OT_SIZE(PSYQ_OT_SIZE(28) + PSYQ_OT_SIZE(68)));
 PSYQ_ASSERT_SIZE(DISPENV, DISPENV, 20);
-PSYQ_ASSERT_SIZE(P_TAG, P_TAG, 8);
+PSYQ_ASSERT_SIZE(P_TAG, P_TAG, PSYQ_OT_SIZE(12));
 PSYQ_ASSERT_SIZE(P_CODE, P_CODE, 4);
-PSYQ_ASSERT_SIZE(POLY_F3, POLY_F3, 20);
-PSYQ_ASSERT_SIZE(POLY_F4, POLY_F4, 24);
-PSYQ_ASSERT_SIZE(POLY_FT3, POLY_FT3, 32);
-PSYQ_ASSERT_SIZE(POLY_FT4, POLY_FT4, 40);
-PSYQ_ASSERT_SIZE(POLY_G3, POLY_G3, 28);
-PSYQ_ASSERT_SIZE(POLY_G4, POLY_G4, 36);
-PSYQ_ASSERT_SIZE(POLY_GT3, POLY_GT3, 40);
-PSYQ_ASSERT_SIZE(POLY_GT4, POLY_GT4, 52);
-PSYQ_ASSERT_SIZE(LINE_F2, LINE_F2, 16);
-PSYQ_ASSERT_SIZE(LINE_G2, LINE_G2, 20);
-PSYQ_ASSERT_SIZE(LINE_F3, LINE_F3, 24);
-PSYQ_ASSERT_SIZE(LINE_G3, LINE_G3, 32);
-PSYQ_ASSERT_SIZE(LINE_F4, LINE_F4, 28);
-PSYQ_ASSERT_SIZE(LINE_G4, LINE_G4, 40);
-PSYQ_ASSERT_SIZE(SPRT, SPRT, 20);
-PSYQ_ASSERT_SIZE(SPRT_16, SPRT_16, 16);
-PSYQ_ASSERT_SIZE(SPRT_8, SPRT_8, 16);
-PSYQ_ASSERT_SIZE(TILE, TILE, 16);
-PSYQ_ASSERT_SIZE(TILE_16, TILE_16, 12);
-PSYQ_ASSERT_SIZE(TILE_8, TILE_8, 12);
-PSYQ_ASSERT_SIZE(TILE_1, TILE_1, 12);
-PSYQ_ASSERT_SIZE(DR_MODE, DR_MODE, 12);
-PSYQ_ASSERT_SIZE(DR_TWIN, DR_TWIN, 12);
-PSYQ_ASSERT_SIZE(DR_AREA, DR_AREA, 12);
-PSYQ_ASSERT_SIZE(DR_OFFSET, DR_OFFSET, 12);
-PSYQ_ASSERT_SIZE(DR_MOVE, DR_MOVE, 24);
-PSYQ_ASSERT_SIZE(DR_LOAD, DR_LOAD, 68);
-PSYQ_ASSERT_SIZE(DR_TPAGE, DR_TPAGE, 8);
-PSYQ_ASSERT_SIZE(DR_STP, DR_STP, 12);
-PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, 12);
+PSYQ_ASSERT_SIZE(POLY_F3, POLY_F3, PSYQ_OT_SIZE(24));
+PSYQ_ASSERT_SIZE(POLY_F4, POLY_F4, PSYQ_OT_SIZE(28));
+PSYQ_ASSERT_SIZE(POLY_FT3, POLY_FT3, PSYQ_OT_SIZE(36));
+PSYQ_ASSERT_SIZE(POLY_FT4, POLY_FT4, PSYQ_OT_SIZE(44));
+PSYQ_ASSERT_SIZE(POLY_G3, POLY_G3, PSYQ_OT_SIZE(32));
+PSYQ_ASSERT_SIZE(POLY_G4, POLY_G4, PSYQ_OT_SIZE(40));
+PSYQ_ASSERT_SIZE(POLY_GT3, POLY_GT3, PSYQ_OT_SIZE(44));
+PSYQ_ASSERT_SIZE(POLY_GT4, POLY_GT4, PSYQ_OT_SIZE(56));
+PSYQ_ASSERT_SIZE(LINE_F2, LINE_F2, PSYQ_OT_SIZE(20));
+PSYQ_ASSERT_SIZE(LINE_G2, LINE_G2, PSYQ_OT_SIZE(24));
+PSYQ_ASSERT_SIZE(LINE_F3, LINE_F3, PSYQ_OT_SIZE(28));
+PSYQ_ASSERT_SIZE(LINE_G3, LINE_G3, PSYQ_OT_SIZE(36));
+PSYQ_ASSERT_SIZE(LINE_F4, LINE_F4, PSYQ_OT_SIZE(32));
+PSYQ_ASSERT_SIZE(LINE_G4, LINE_G4, PSYQ_OT_SIZE(44));
+PSYQ_ASSERT_SIZE(SPRT, SPRT, PSYQ_OT_SIZE(24));
+PSYQ_ASSERT_SIZE(SPRT_16, SPRT_16, PSYQ_OT_SIZE(20));
+PSYQ_ASSERT_SIZE(SPRT_8, SPRT_8, PSYQ_OT_SIZE(20));
+PSYQ_ASSERT_SIZE(TILE, TILE, PSYQ_OT_SIZE(20));
+PSYQ_ASSERT_SIZE(TILE_16, TILE_16, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(TILE_8, TILE_8, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(TILE_1, TILE_1, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_MODE, DR_MODE, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_TWIN, DR_TWIN, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_AREA, DR_AREA, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_OFFSET, DR_OFFSET, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_MOVE, DR_MOVE, PSYQ_OT_SIZE(28));
+PSYQ_ASSERT_SIZE(DR_LOAD, DR_LOAD, PSYQ_OT_SIZE(72));
+PSYQ_ASSERT_SIZE(DR_TPAGE, DR_TPAGE, PSYQ_OT_SIZE(12));
+PSYQ_ASSERT_SIZE(DR_STP, DR_STP, PSYQ_OT_SIZE(16));
+PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, PSYQ_OT_SIZE(16));
 
-#define setlen(p, _len) (((P_TAG*)(p))->len = (uint32_t)(_len) & 0xffu)
+#define PSYQ_OT_TERM_ADDR 0x00ffffffffffffffULL
+#define setlen(p, _len) (((P_TAG*)(p))->len = (uint64_t)(_len) & 0xffULL)
 #define getlen(p) ((uint8_t)(((const P_TAG*)(p))->len))
-#define getaddr(p) ((uint32_t)(((const P_TAG*)(p))->addr))
+#define getaddr(p) ((uint64_t)(((const P_TAG*)(p))->addr))
 #define setcode(p, _code) (((P_TAG*)(p))->code = (uint8_t)(_code))
 #define getcode(p) ((uint8_t)(((const P_TAG*)(p))->code))
-
-#if defined(PSYQ_PORTABLE_PTAG) && PSYQ_PORTABLE_PTAG
-#define setaddr(p, _addr)                                                                          \
-    (((P_TAG*)(p))->addr = Psyq_EncodePrimAddr((uintptr_t)(_addr)) & 0x00ffffffu)
-#define nextPrim(p) (Psyq_DecodePrimAddr(getaddr(p)))
-#else
-#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint32_t)((uintptr_t)(_addr) & 0x00ffffffu))
-#define nextPrim(p) ((void*)((uintptr_t)getaddr(p) | 0x80000000u))
-#endif
-#define isendprim(p) (getaddr(p) == 0x00ffffffu)
-#define termPrim(p) setaddr((p), 0x00ffffffu)
+#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint64_t)(uintptr_t)(_addr) & PSYQ_OT_TERM_ADDR)
+#define nextPrim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR ? (void*)0 : (void*)(uintptr_t)getaddr(p))
+#define isendprim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR)
+#define termPrim(p) (((P_TAG*)(p))->addr = PSYQ_OT_TERM_ADDR)
 
 #define addPrim(ot, p) (((P_TAG*)(p))->addr = getaddr(ot), setaddr((ot), (p)))
 #define addPrims(ot, p0, p1) (((P_TAG*)(p1))->addr = getaddr(ot), setaddr((ot), (p0)))
@@ -707,11 +719,6 @@ PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, 12);
 
 PSYQ_EXTERN_C_BEGIN
 
-#if defined(PSYQ_PORTABLE_PTAG) && PSYQ_PORTABLE_PTAG
-uint32_t Psyq_EncodePrimAddr(uintptr_t ptr_or_addr);
-void* Psyq_DecodePrimAddr(uint32_t addr24);
-#endif
-
 int ResetGraph(int mode);
 int SetGraphDebug(int level);
 void SetDispMask(int mask);
@@ -724,12 +731,12 @@ int LoadImage(RECT* rect, uint32_t* p);
 int StoreImage(RECT* rect, uint32_t* p);
 int MoveImage(RECT* rect, int x, int y);
 
-uint32_t* ClearOTag(uint32_t* ot, int n);
-uint32_t* ClearOTagR(uint32_t* ot, int n);
+OT_TYPE* ClearOTag(OT_TYPE* ot, int n);
+OT_TYPE* ClearOTagR(OT_TYPE* ot, int n);
 void DrawPrim(void* p);
-void DrawOTag(uint32_t* p);
-void DrawOTag2(uint32_t* p);
-void DrawOTagEnv(uint32_t* p, DRAWENV* env);
+void DrawOTag(OT_TYPE* p);
+void DrawOTag2(OT_TYPE* p);
+void DrawOTagEnv(OT_TYPE* p, DRAWENV* env);
 
 DRAWENV* PutDrawEnv(DRAWENV* env);
 DISPENV* PutDispEnv(DISPENV* env);

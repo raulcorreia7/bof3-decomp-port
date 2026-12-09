@@ -1,6 +1,7 @@
 #include "psx/kernel.h"
 
 #include "core/log.h"
+#include "core/raii.h"
 
 #include <array>
 #include <cstddef>
@@ -53,6 +54,21 @@ struct Fiber
 };
 #endif
 
+#if !PSX_KERNEL_USE_UCONTEXT
+struct McoCoroDeleter
+{
+    void operator()(mco_coro* coro) const noexcept
+    {
+        if (coro != nullptr)
+        {
+            mco_destroy(coro);
+        }
+    }
+};
+
+using UniqueCoro = core::UniqueHandle<mco_coro, McoCoroDeleter>;
+#endif
+
 struct KernelState
 {
     void (*main_fn)() = nullptr;
@@ -61,7 +77,7 @@ struct KernelState
     std::array<std::unique_ptr<Fiber>, kMaxThreads> coro{};
     Fiber* active_fiber = nullptr;
 #else
-    std::array<mco_coro*, kMaxThreads> coro{};
+    std::array<UniqueCoro, kMaxThreads> coro{};
 #endif
     std::array<bool, kMaxThreads> open{};
     int current = 0;
@@ -160,28 +176,26 @@ void MinicoroEntry(mco_coro* co)
 bool CreateFiber(int index, std::size_t stack_size)
 {
     const auto slot = static_cast<std::size_t>(index);
-    if (s_kernel.coro[slot] != nullptr)
-    {
-        mco_destroy(s_kernel.coro[slot]);
-        s_kernel.coro[slot] = nullptr;
-    }
+    s_kernel.coro[slot].reset();
     mco_desc desc = mco_desc_init(MinicoroEntry, stack_size);
     desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
-    return mco_create(&s_kernel.coro[slot], &desc) == MCO_SUCCESS;
+    mco_coro* raw = nullptr;
+    if (mco_create(&raw, &desc) != MCO_SUCCESS)
+    {
+        return false;
+    }
+    s_kernel.coro[slot].reset(raw);
+    return true;
 }
 
 void DestroyFiber(std::size_t slot)
 {
-    if (s_kernel.coro[slot] != nullptr)
-    {
-        mco_destroy(s_kernel.coro[slot]);
-        s_kernel.coro[slot] = nullptr;
-    }
+    s_kernel.coro[slot].reset();
 }
 
 void ResumeActiveFiber(std::size_t slot)
 {
-    mco_resume(s_kernel.coro[slot]);
+    mco_resume(s_kernel.coro[slot].get());
 }
 
 void YieldCurrentFiber()
@@ -191,7 +205,7 @@ void YieldCurrentFiber()
 
 bool IsMainFiberDead()
 {
-    return mco_status(s_kernel.coro[0]) == MCO_DEAD;
+    return mco_status(s_kernel.coro[0].get()) == MCO_DEAD;
 }
 #endif
 

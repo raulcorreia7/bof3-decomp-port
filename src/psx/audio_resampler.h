@@ -36,6 +36,7 @@ public:
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
     void Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused, float target_gain);
+    void PullFloat(float* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
     [[nodiscard]] std::uint32_t FillFrames() const;
 
@@ -60,13 +61,16 @@ private:
 
     [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx) const;
     [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active);
-    void EmitGainScaled(std::int16_t* dst, float left, float right, float target_gain);
-    void EmitUnderrunFrame(std::int16_t* dst, float target_gain);
-    void EmitOverflowCrossfade(std::int16_t* dst, std::uint32_t& r, std::uint32_t skip,
-                               float target_gain);
+    [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
+    [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
+    [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
+                                           float target_gain, double step);
     void EnterUnderrun(bool paused);
-    void EmitResampledFrame(std::int16_t* dst, std::uint32_t w, std::uint32_t& r, bool paused,
-                            float target_gain, double step);
+    template <typename SampleT>
+    void EmitOverflowCrossfade(SampleT* dst, std::uint32_t& r, std::uint32_t skip,
+                               float target_gain);
+    template <typename SampleT>
+    void PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
     std::uint32_t m_dev_freq = kSourceRate;
     std::uint32_t m_dev_frames = 512U;
@@ -76,7 +80,7 @@ private:
     double m_base_step = 1.0;
     float m_hardware_period_ms = 0.0F;
 
-    std::atomic<bool> m_ramp_requested{false};
+    std::atomic<std::uint32_t> m_ramp_epoch{0U};
     std::atomic<float> m_last_drc_ratio{1.0F};
     std::atomic<std::uint32_t> m_underrun_count{0U};
     std::atomic<std::uint32_t> m_overflow_count{0U};
@@ -86,7 +90,6 @@ private:
 
     std::array<std::int16_t, static_cast<std::size_t>(kRingFrames) * kChannels> m_ring{};
 
-    // Consumer-side state (audio thread).
     std::array<Frame, 4> m_hist{};
     bool m_hist_primed = false;
     double m_frac = 0.0;
@@ -97,6 +100,7 @@ private:
     Frame m_fade_anchor{};
     std::uint32_t m_fade_out_rem = 0U;
     std::uint32_t m_fade_in_rem = 0U;
+    std::uint32_t m_seen_ramp_epoch = 0U;
     bool m_in_underrun = true;
 };
 

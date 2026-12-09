@@ -43,9 +43,9 @@ flowchart TD
   `third_party/bof3-decomp` compile directly with `-DTARGET_PSX=0` into native 64-bit code for Linux
   (`x86_64`), Windows (`x64`), and macOS (`arm64` / `x86_64`). No runtime code patching,
   fixed-address 32-bit `mmap`, or x86 thunking is needed.
-- **Portable memory arenas.** `src/psx/arena.cpp` and `src/psx/gfx_arena.cpp` provide portable PS1
-  RAM, scratchpad, and a 4-byte GPU ordering-table tag arena so retail data layouts and GPU packet
-  chains work identically on 64-bit pointers.
+- **Portable memory arenas and native 64-bit ordering tables.** `src/psx/arena.cpp` provides
+  portable PS1 RAM and scratchpad arenas, while `OT_TYPE` / `O_TAG` store native host pointers
+  directly in GPU ordering tables with zero 24-bit pointer compression.
 - **Own SDL3 GPU renderer and C++20 SPU.** `src/psx/gpu_sdl3_*.cpp` implements VRAM, primitive
   drawing, internal resolution scaling, 3D texture filtering, and post-processing display shaders
   (`Off`, `Scanlines`, `CRT`, `LCD`) on SDL3 GPU. `src/psx/spu.cpp` and `src/psx/cd_xa.cpp` run a
@@ -68,16 +68,17 @@ flowchart TD
 
 Generated files live under `build/<preset>/gen` and are never committed:
 
-| Input                                                         | Kind              | Output                                                                 |
-| ------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `third_party/bof3-decomp` C units + `tools/gen/native_gen.py` | Build-time script | Native 64-bit symbol registration, overlay tables, and CMake unit list |
-| `third_party/bof3-decomp/config/disc.toml`                    | Build-time input  | `disc_layout.cpp` (LBA map and `SLUS-00422` verification table)        |
-| `src/psx/psyz_renames.h`                                      | Declarative       | Symbol renames at the PsyZ boundary                                    |
+| Input                                              | Kind              | Output                                                                 |
+| -------------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
+| `third_party/bof3-decomp` C units + `tools/gen.py` | Build-time script | Native 64-bit symbol registration, overlay tables, and CMake unit list |
+| `third_party/bof3-decomp/config/disc.toml`         | Build-time input  | `disc_layout.cpp` (LBA map and `SLUS-00422` verification table)        |
+| `src/psx/psyz_renames.h`                           | Declarative       | Symbol renames at the PsyZ boundary                                    |
 
 ## Settings, saves, and logs
 
-- **`bof3.toml`:** One TOML file holds `[disc]`, `[video]`, `[audio]`, `[gameplay]`, `[window]`,
-  `[log]`, `[input]`, `[input.keys]`, and `[input.pad]`. Controls hot-reload while the game runs.
+- **`bof3.toml`:** One TOML file holds `[disc]`, `[video]`, `[audio]`, `[gameplay]`, `[cheats]`,
+  `[window]`, `[log]`, `[input]`, `[input.keys]`, and `[input.pad]`. Controls hot-reload while the
+  game runs.
 - **Memory cards and Save CLI:** `card1.mcr` and `card2.mcr` are raw PlayStation memory card images.
   `bof3 save export` and `bof3 save import` convert individual Breath of Fire III save slots to and
   from TOML or JSON and update the slot checksum on import.
@@ -100,5 +101,4 @@ Generated files live under `build/<preset>/gen` and are never committed:
 ## SDK headers
 
 Game translation units compile against `src/psx/psyq/` (`bof3_psyq_compat`, MIT-licensed clean-room
-fixed-width headers on `-isystem`) and `bof3-decomp`'s `include/types.h`. See
-[docs/compat-headers.md](compat-headers.md).
+fixed-width headers on `-isystem`) and `bof3-decomp`'s `include/types.h`.

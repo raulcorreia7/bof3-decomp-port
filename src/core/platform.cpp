@@ -3,17 +3,26 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <span>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 #if CORE_PLATFORM_LINUX
 #include <chrono>
-#include <csignal> // IWYU pragma: keep
+#include <csignal>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <linux/prctl.h>
 #include <pthread.h>
+#include <stdio.h> // NOLINT(modernize-deprecated-headers)
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -21,20 +30,32 @@
 #include <ucontext.h> // IWYU pragma: keep
 #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
-#include <csignal> // IWYU pragma: keep
+#include <csignal>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <mach/mach.h>
+#include <stdio.h> // NOLINT(modernize-deprecated-headers)
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #elif CORE_PLATFORM_WINDOWS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// clang-format off
+#include <windows.h>
+#include <psapi.h>
+// clang-format on
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
-#include <windows.h>
 #else
 #include <fcntl.h>
+#include <stdio.h> // NOLINT(modernize-deprecated-headers)
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -62,7 +83,7 @@ namespace
 constexpr std::size_t kMaxStack = 32;
 constexpr int kHexDigitsPerByte = 2;
 constexpr std::size_t kHexAddrChars = sizeof(std::uintptr_t) * kHexDigitsPerByte;
-constexpr std::size_t kHexFramingChars = 3U; // "0x" + '\n'
+constexpr std::size_t kHexFramingChars = 3U;
 constexpr std::size_t kHexLineSize = kHexAddrChars + kHexFramingChars;
 constexpr unsigned kHexShiftBits = 4U;
 constexpr std::uintptr_t kHexNibbleMask = 0xFU;
@@ -267,7 +288,7 @@ LONG WINAPI WindowsCrashFilter([[maybe_unused]] EXCEPTION_POINTERS* info)
 }
 #endif
 
-} // namespace
+}
 
 bool IsStderrTty()
 {
@@ -345,7 +366,6 @@ void InstallCrashHandlers(CrashHandlerFn handler)
 {
     s_crash_handler.store(handler, std::memory_order_release);
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-    // Warm up libgcc unwinder before a signal arrives.
     std::array<std::uintptr_t, 2> warmup{};
     (void)CaptureCurrentStack(warmup);
 
@@ -490,4 +510,231 @@ void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept
 #endif
 }
 
-} // namespace core
+void SetHighResolutionTimerSlack() noexcept
+{
+#if CORE_PLATFORM_LINUX
+    (void)prctl(PR_SET_TIMERSLACK, 1);
+#endif
+}
+
+std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
+{
+    if (mode == nullptr)
+    {
+        return nullptr;
+    }
+#if CORE_PLATFORM_WINDOWS
+    std::wstring wmode;
+    for (const char* p = mode; *p != '\0'; ++p)
+    {
+        wmode.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+    }
+    return _wfopen(file_path.c_str(), wmode.c_str());
+#else
+    return std::fopen(file_path.c_str(), mode);
+#endif
+}
+
+bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept
+{
+    if (file == nullptr || offset < 0)
+    {
+        return false;
+    }
+#if CORE_PLATFORM_WINDOWS
+    return _fseeki64(file, offset, SEEK_SET) == 0;
+#else
+    return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0;
+#endif
+}
+
+bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::filesystem::path& to,
+                               std::string* error_out)
+{
+#if CORE_PLATFORM_WINDOWS
+    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
+        0)
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = "cannot rename \"" + from.string() + "\" to \"" + to.string() + "\"";
+        }
+        return false;
+    }
+    return true;
+#else
+    std::error_code ec;
+    std::filesystem::rename(from, to, ec);
+    if (ec)
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = "cannot rename \"" + from.string() + "\" to \"" + to.string() +
+                         "\": " + ec.message();
+        }
+        return false;
+    }
+    return true;
+#endif
+}
+
+namespace
+{
+
+#if CORE_PLATFORM_LINUX
+std::uint64_t ReadLinuxRssBytes() noexcept
+{
+    std::ifstream statm("/proc/self/statm");
+    std::uint64_t total_pages = 0U;
+    std::uint64_t rss_pages = 0U;
+    if (!(statm >> total_pages >> rss_pages))
+    {
+        return 0U;
+    }
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0)
+    {
+        return 0U;
+    }
+    return rss_pages * static_cast<std::uint64_t>(page_size);
+}
+
+std::string_view NextSpaceToken(std::string_view& rest) noexcept
+{
+    while (!rest.empty() && rest.front() == ' ')
+    {
+        rest.remove_prefix(1U);
+    }
+    const std::size_t sp = rest.find(' ');
+    if (sp == std::string_view::npos)
+    {
+        const std::string_view field = rest;
+        rest = {};
+        return field;
+    }
+    const std::string_view field = rest.substr(0U, sp);
+    rest.remove_prefix(sp + 1U);
+    return field;
+}
+
+bool ParseU64Token(std::string_view field, std::uint64_t& out) noexcept
+{
+    if (field.empty())
+    {
+        return false;
+    }
+    const auto [end, ec] = std::from_chars(field.data(), field.data() + field.size(), out);
+    return ec == std::errc{} && end == field.data() + field.size();
+}
+
+double ReadLinuxCpuSeconds() noexcept
+{
+    std::ifstream stat_file("/proc/self/stat");
+    std::string line;
+    if (!std::getline(stat_file, line))
+    {
+        return 0.0;
+    }
+    const std::size_t rparen = line.rfind(')');
+    if (rparen == std::string::npos || rparen + 2U >= line.size())
+    {
+        return 0.0;
+    }
+    std::string_view rest(line.data() + rparen + 2U, line.size() - (rparen + 2U));
+    constexpr int kUtimeToken = 11;
+    for (int token = 0; token < kUtimeToken; ++token)
+    {
+        if (NextSpaceToken(rest).empty())
+        {
+            return 0.0;
+        }
+    }
+    std::uint64_t utime = 0U;
+    std::uint64_t stime = 0U;
+    if (!ParseU64Token(NextSpaceToken(rest), utime) || !ParseU64Token(NextSpaceToken(rest), stime))
+    {
+        return 0.0;
+    }
+    const long ticks_per_sec = sysconf(_SC_CLK_TCK);
+    if (ticks_per_sec <= 0)
+    {
+        return 0.0;
+    }
+    return static_cast<double>(utime + stime) / static_cast<double>(ticks_per_sec);
+}
+#endif
+
+#if CORE_PLATFORM_WINDOWS
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    RawProcessCounters out{};
+    const HANDLE process = GetCurrentProcess();
+    PROCESS_MEMORY_COUNTERS mem{};
+    if (GetProcessMemoryInfo(process, &mem, sizeof(mem)) != 0)
+    {
+        out.rss_bytes = static_cast<std::uint64_t>(mem.WorkingSetSize);
+    }
+    FILETIME creation{};
+    FILETIME exit_t{};
+    FILETIME kernel{};
+    FILETIME user{};
+    if (GetProcessTimes(process, &creation, &exit_t, &kernel, &user) != 0)
+    {
+        constexpr double kTicksPerSec = 10000000.0;
+        constexpr unsigned kHighShift = 32U;
+        const auto to_u64 = [](FILETIME ft) -> std::uint64_t
+        {
+            return (static_cast<std::uint64_t>(ft.dwHighDateTime) << kHighShift) | ft.dwLowDateTime;
+        };
+        out.cpu_time_sec = static_cast<double>(to_u64(kernel) + to_u64(user)) / kTicksPerSec;
+    }
+    return out;
+}
+#elif CORE_PLATFORM_MACOS
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    RawProcessCounters out{};
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info),
+                  &count) == KERN_SUCCESS)
+    {
+        out.rss_bytes = static_cast<std::uint64_t>(info.resident_size);
+    }
+    task_thread_times_info times{};
+    mach_msg_type_number_t times_count = TASK_THREAD_TIMES_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_THREAD_TIMES_INFO, reinterpret_cast<task_info_t>(&times),
+                  &times_count) == KERN_SUCCESS)
+    {
+        constexpr double kMicrosPerSec = 1000000.0;
+        const double user_s = static_cast<double>(times.user_time.seconds) +
+                              (static_cast<double>(times.user_time.microseconds) / kMicrosPerSec);
+        const double sys_s = static_cast<double>(times.system_time.seconds) +
+                             (static_cast<double>(times.system_time.microseconds) / kMicrosPerSec);
+        out.cpu_time_sec = user_s + sys_s;
+    }
+    return out;
+}
+#elif CORE_PLATFORM_LINUX
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    return RawProcessCounters{
+        .rss_bytes = ReadLinuxRssBytes(),
+        .cpu_time_sec = ReadLinuxCpuSeconds(),
+    };
+}
+#else
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    return RawProcessCounters{};
+}
+#endif
+
+}
+
+RawProcessCounters ReadProcessCountersPlatform() noexcept
+{
+    return ReadPlatformCountersImpl();
+}
+
+}

@@ -123,9 +123,9 @@ MATRIX* RotMatrix_gte(SVECTOR* r, MATRIX* m);
 MATRIX* RotMatrixYXZ_gte(SVECTOR* r, MATRIX* m);
 MATRIX* RotMatrixZYX_gte(SVECTOR* r, MATRIX* m);
 MATRIX* RotMatrixC(SVECTOR* r, MATRIX* m);
-MATRIX* RotMatrixX(int32_t r, MATRIX* m);
-MATRIX* RotMatrixY(int32_t r, MATRIX* m);
-MATRIX* RotMatrixZ(int32_t r, MATRIX* m);
+MATRIX* RotMatrixX(psx_long_t r, MATRIX* m);
+MATRIX* RotMatrixY(psx_long_t r, MATRIX* m);
+MATRIX* RotMatrixZ(psx_long_t r, MATRIX* m);
 MATRIX* TransMatrix(MATRIX* m, VECTOR* v);
 MATRIX* ScaleMatrix(MATRIX* m, VECTOR* v);
 MATRIX* ScaleMatrixL(MATRIX* m, VECTOR* v);
@@ -148,50 +148,50 @@ void ReadRotMatrix(MATRIX* m);
 void ReadLightMatrix(MATRIX* m);
 void ReadColorMatrix(MATRIX* m);
 void SetRGBcd(CVECTOR* v);
-void SetBackColor(int32_t rbk, int32_t gbk, int32_t bbk);
-void SetFarColor(int32_t rfc, int32_t gfc, int32_t bfc);
-void SetGeomOffset(int32_t ofx, int32_t ofy);
-void SetGeomScreen(int32_t h);
+void SetBackColor(psx_long_t rbk, psx_long_t gbk, psx_long_t bbk);
+void SetFarColor(psx_long_t rfc, psx_long_t gfc, psx_long_t bfc);
+void SetGeomOffset(psx_long_t ofx, psx_long_t ofy);
+void SetGeomScreen(psx_long_t h);
 void ReadSZfifo3(int32_t* sz0, int32_t* sz1, int32_t* sz2);
 void ReadSZfifo4(int32_t* szx, int32_t* sz0, int32_t* sz1, int32_t* sz2);
 void ReadSXSYfifo(int32_t* sxy0, int32_t* sxy1, int32_t* sxy2);
 void ReadRGBfifo(CVECTOR* v0, CVECTOR* v1, CVECTOR* v2);
 void ReadGeomOffset(int32_t* ofx, int32_t* ofy);
-int32_t ReadGeomScreen(void);
-void SetFogNear(int32_t a, int32_t h);
-void SetFogNearFar(int32_t a, int32_t b, int32_t h);
+psx_long_t ReadGeomScreen(void);
+void SetFogNear(psx_long_t a, psx_long_t h);
+void SetFogNearFar(psx_long_t a, psx_long_t b, psx_long_t h);
 void SetDQA(int32_t iDQA);
 void SetDQB(int32_t iDQB);
 
 void RotTrans(SVECTOR* v0, VECTOR* v1, int32_t* flag);
 void RotTransSV(SVECTOR* v0, SVECTOR* v1, int32_t* flag);
-int32_t RotTransPers(SVECTOR* v0, int32_t* sxy, int32_t* p, int32_t* flag);
-int32_t RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
-                      int32_t* sxy2, int32_t* p, int32_t* flag);
-int32_t RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0,
-                      int32_t* sxy1, int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* flag);
-int32_t RotAverage3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
-                    int32_t* sxy2, int32_t* p, int32_t* flag);
-int32_t RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0,
-                    int32_t* sxy1, int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* flag);
+psx_long_t RotTransPers(SVECTOR* v0, int32_t* sxy, int32_t* p, int32_t* flag);
+psx_long_t RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
+                         int32_t* sxy2, int32_t* p, int32_t* flag);
+psx_long_t RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0,
+                         int32_t* sxy1, int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* flag);
+psx_long_t RotAverage3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
+                       int32_t* sxy2, int32_t* p, int32_t* flag);
+psx_long_t RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0,
+                       int32_t* sxy1, int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* flag);
 int32_t RotNclip3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
                   int32_t* sxy2, int32_t* p, int32_t* otz, int32_t* flag);
 int32_t RotNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0, int32_t* sxy1,
                   int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* otz, int32_t* flag);
-int32_t NormalClip(int32_t sxy0, int32_t sxy1, int32_t sxy2);
-int32_t AverageZ3(int32_t sz0, int32_t sz1, int32_t sz2);
-int32_t AverageZ4(int32_t sz0, int32_t sz1, int32_t sz2, int32_t sz3);
+psx_long_t NormalClip(psx_long_t sxy0, psx_long_t sxy1, psx_long_t sxy2);
+psx_long_t AverageZ3(psx_long_t sz0, psx_long_t sz1, psx_long_t sz2);
+psx_long_t AverageZ4(psx_long_t sz0, psx_long_t sz1, psx_long_t sz2, psx_long_t sz3);
 
 void LocalLight(SVECTOR* v0, VECTOR* v1);
 void LightColor(VECTOR* v0, VECTOR* v1);
 void DpqColorLight(VECTOR* v0, CVECTOR* v1, int32_t p, CVECTOR* v2);
-void DpqColor(CVECTOR* v0, int32_t p, CVECTOR* v1);
+void DpqColor(CVECTOR* v0, psx_long_t p, CVECTOR* v1);
 void DpqColor3(CVECTOR* v0, CVECTOR* v1, CVECTOR* v2, int32_t p, CVECTOR* v3, CVECTOR* v4,
                CVECTOR* v5);
 void Intpl(VECTOR* v0, int32_t p, CVECTOR* v1);
 void NormalColor(SVECTOR* v0, CVECTOR* v1);
 void NormalColor3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, CVECTOR* v3, CVECTOR* v4, CVECTOR* v5);
-void NormalColorDpq(SVECTOR* v0, CVECTOR* v1, int32_t p, CVECTOR* v2);
+void NormalColorDpq(SVECTOR* v0, CVECTOR* v1, psx_long_t p, CVECTOR* v2);
 void NormalColorDpq3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, CVECTOR* v3, int32_t p, CVECTOR* v4,
                      CVECTOR* v5, CVECTOR* v6);
 void NormalColorCol(SVECTOR* v0, CVECTOR* v1, CVECTOR* v2);
@@ -202,13 +202,13 @@ void ColorCol(VECTOR* v0, CVECTOR* v1, CVECTOR* v2);
 
 void OuterProduct0(VECTOR* v0, VECTOR* v1, VECTOR* v2);
 void OuterProduct12(VECTOR* v0, VECTOR* v1, VECTOR* v2);
-int32_t SquareRoot0(int32_t a);
-int32_t SquareRoot12(int32_t a);
+psx_long_t SquareRoot0(psx_long_t a);
+psx_long_t SquareRoot12(psx_long_t a);
 void Square0(VECTOR* v0, VECTOR* v1);
 void Square12(VECTOR* v0, VECTOR* v1);
 int32_t VectorNormal(VECTOR* v0, VECTOR* v1);
-int32_t VectorNormalS(VECTOR* v0, SVECTOR* v1);
-int32_t VectorNormalSS(SVECTOR* v0, SVECTOR* v1);
+psx_long_t VectorNormalS(VECTOR* v0, SVECTOR* v1);
+psx_long_t VectorNormalSS(SVECTOR* v0, SVECTOR* v1);
 
 int32_t rsin(int32_t a);
 int32_t rcos(int32_t a);
@@ -220,7 +220,7 @@ int32_t csqrt(int32_t a);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
-int32_t ratan2(int32_t y, int32_t x);
+psx_long_t ratan2(psx_long_t y, psx_long_t x);
 
 void LoadAverage12(VECTOR* v0, VECTOR* v1, int32_t p0, int32_t p1, VECTOR* v2);
 void LoadAverageShort12(SVECTOR* v0, SVECTOR* v1, int32_t p0, int32_t p1, SVECTOR* v2);

@@ -1,7 +1,6 @@
 #include "psx/console.h"
 
 #include "psx/arena.h"
-#include "psx/gfx_arena.h"
 #include "psx/vsync.h"
 
 #include <algorithm>
@@ -910,7 +909,6 @@ void Console::Init()
     events.Reset();
     memcards.Reset();
     arenas.Reset();
-    gfx_arena.Reset();
 }
 
 void Console::SoftReset()
@@ -921,7 +919,6 @@ void Console::SoftReset()
     events.ResetVSyncState();
     memcards.Reset();
     arenas.Reset();
-    gfx_arena.Reset();
 }
 
 void Console::Shutdown()
@@ -929,7 +926,6 @@ void Console::Shutdown()
     xa.Reset();
     cd.Reset();
     events.Reset();
-    gfx_arena.ResetFallback();
 }
 
 bool Console::CaptureSpuSnapshot(std::vector<std::uint8_t>& out) const
@@ -989,23 +985,12 @@ bool Console::RestoreArenasSnapshot(std::span<const std::uint8_t> in)
     return arenas.RestoreSnapshot(in);
 }
 
-bool Console::CaptureGfxArenaSnapshot(std::vector<std::uint8_t>& out) const
-{
-    return gfx_arena.CaptureSnapshot(out);
-}
-
-bool Console::RestoreGfxArenaSnapshot(std::span<const std::uint8_t> in)
-{
-    return gfx_arena.RestoreSnapshot(in);
-}
-
 Console* ActiveConsole()
 {
     if (s_active_console == nullptr)
     {
         s_active_console = &DefaultConsole();
         SetActiveArenas(&s_active_console->arenas);
-        SetActiveGfxArena(&s_active_console->gfx_arena);
     }
     return s_active_console;
 }
@@ -1015,8 +1000,7 @@ Console* SetActiveConsole(Console* console) noexcept
     Console* prev = s_active_console;
     s_active_console = console;
     SetActiveArenas(console != nullptr ? &console->arenas : nullptr);
-    SetActiveGfxArena(console != nullptr ? &console->gfx_arena : nullptr);
     return prev;
 }
 
-} // namespace psx
+}

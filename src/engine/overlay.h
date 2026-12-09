@@ -5,8 +5,13 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace psx
 {
@@ -15,10 +20,17 @@ class IDiscSource;
 
 namespace engine
 {
+class CCheats;
 class IInput;
 class Machine;
-class WindowController;
 struct OverlayState;
+
+enum class BootPhase : std::uint8_t
+{
+    Running = 0,
+    Picker = 1,
+    Fatal = 2,
+};
 
 struct OverlayConfig
 {
@@ -26,9 +38,9 @@ struct OverlayConfig
     Machine* machine = nullptr;
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
+    CCheats* cheats = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
-    WindowController* window = nullptr;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
@@ -52,6 +64,7 @@ public:
     [[nodiscard]] bool IsUncappedFastForward() const;
 
     void StepPaused();
+    void PollFastForward(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
 private:
@@ -60,4 +73,20 @@ private:
 
 void ApplyRuntimeSettings(const Settings& settings);
 
-} // namespace engine
+using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
+
+std::optional<std::string> SerialInSystemCnf(std::string_view text);
+std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
+                              std::string_view reason);
+std::filesystem::path ExecutableDir();
+[[nodiscard]] bool IsPortableMode();
+std::filesystem::path SettingsDir(std::string_view config_name);
+bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,
+                const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
+void ShowFatal(const Game& game, std::string_view sentence);
+
+bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check);
+void RunBootFatal(const Game& game, std::string_view sentence,
+                  const std::filesystem::path& log_path);
+
+}

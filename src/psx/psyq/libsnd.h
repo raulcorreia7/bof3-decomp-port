@@ -147,7 +147,7 @@ void SsStart(void);
 void SsStart2(void);
 void SsQuit(void);
 void SsSetTableSize(char* table, int16_t s_max, int16_t t_max);
-void SsSetTickMode(int32_t tick_mode);
+void SsSetTickMode(psx_long_t tick_mode);
 void SsSeqCalledTbyT(void);
 
 int16_t SsVabOpenHead(uint8_t* addr, int16_t vabid);
@@ -164,8 +164,8 @@ void SsSeqReplay(int16_t seq_access_num);
 void SsSeqStop(int16_t seq_access_num);
 void SsSeqClose(int16_t seq_access_num);
 void SsSeqSetVol(int16_t seq_access_num, int16_t voll, int16_t volr);
-void SsSeqSetCrescendo(int16_t seq_access_num, int16_t vol, int32_t v_time);
-void SsSeqSetDecrescendo(int16_t seq_access_num, int16_t vol, int32_t v_time);
+void SsSeqSetCrescendo(int16_t seq_access_num, int16_t vol, psx_long_t v_time);
+void SsSeqSetDecrescendo(int16_t seq_access_num, int16_t vol, psx_long_t v_time);
 
 int16_t SsSepOpen(uint32_t* addr, int16_t vab_id, int16_t seq_cnt);
 int16_t SsSepOpenJ(uint32_t* addr, int16_t vab_id, int16_t seq_cnt);
@@ -175,8 +175,8 @@ void SsSepReplay(int16_t sep_access_num, int16_t seq_num);
 void SsSepStop(int16_t sep_access_num, int16_t seq_num);
 void SsSepClose(int16_t sep_access_num);
 void SsSepSetVol(int16_t sep_access_num, int16_t seq_num, int16_t voll, int16_t volr);
-void SsSepSetCrescendo(int16_t sep_access_num, int16_t seq_num, int16_t vol, int32_t v_time);
-void SsSepSetDecrescendo(int16_t sep_access_num, int16_t seq_num, int16_t vol, int32_t v_time);
+void SsSepSetCrescendo(int16_t sep_access_num, int16_t seq_num, int16_t vol, psx_long_t v_time);
+void SsSepSetDecrescendo(int16_t sep_access_num, int16_t seq_num, int16_t vol, psx_long_t v_time);
 
 int16_t SsIsEos(int16_t seq_access_num, int16_t seq_num);
 void SsSetMVol(int16_t voll, int16_t volr);

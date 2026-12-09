@@ -1,10 +1,6 @@
-#include "psx/host.h"
-#include "psx/video.h"
-
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
-#include "engine/machine.h"
 #include "engine/options.h"
 #include "engine/saves.h"
 #include "engine/ui/canvas.h"
@@ -13,6 +9,9 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
+#include "machine/machine.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>

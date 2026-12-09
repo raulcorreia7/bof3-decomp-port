@@ -1,15 +1,14 @@
-#include "psx/host.h"
-#include "psx/video.h"
-
 #include "core/log.h"
 #include "core/raii.h"
-#include "engine/game.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
+#include "machine/game.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_events.h>

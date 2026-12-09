@@ -1,13 +1,12 @@
 #include "engine/input.h"
 
-#include "psx/host.h"
-
 #include "core/log.h"
 #include "core/raii.h"
 #include "core/strings.h"
 #include "engine/input_sdl.h"
 #include "engine/keybindings.h"
 #include "engine/worker.h"
+#include "frontend/host.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>

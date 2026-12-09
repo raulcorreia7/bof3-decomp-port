@@ -1,4 +1,4 @@
-#include "machine.h"
+#include "machine/machine.h"
 
 #include "psx/address_space.h"
 #include "psx/arena.h"
@@ -6,7 +6,6 @@
 #include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc.h"
-#include "psx/host.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/movie.h"
@@ -18,10 +17,9 @@
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
-#include "engine/game.h"
-#include "engine/images.h"
-#include "engine/overlay_registry.h"
-#include "observe.h"
+#include "machine/game.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 
 #include <array>
 #include <cstddef>
@@ -590,7 +588,7 @@ std::uint8_t* HostAddress(std::uint32_t address, std::size_t size)
 
 Machine::Machine(const Game& game, psx::IVideo& video)
     : m_prev_console(psx::SetActiveConsole(&m_console)), m_game(game), m_video(video),
-      m_overlays{game.overlays}
+      m_prev_video(psx::SetActiveVideo(&m_video)), m_overlays{game.overlays}
 {
     s_active_machine = this;
 }
@@ -604,7 +602,14 @@ Machine::~Machine()
     {
         s_active_machine = nullptr;
     }
+    psx::SetActiveVideo(m_prev_video);
     psx::SetActiveConsole(m_prev_console);
+}
+
+void Machine::SetOnImagesChanged(OverlayRegistry::OnChangeFn fn)
+{
+    m_on_images_changed = fn;
+    m_overlays.SetOnChange(fn);
 }
 
 void Machine::RunGameTrampoline()
@@ -633,7 +638,6 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     machine->m_console.arenas.Reset();
     psx::InitSpu();
     psx::ResetAudioClock();
-    machine->m_overlays.SetOnChange(&ObserveImagesChanged);
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
         return nullptr;
@@ -699,7 +703,7 @@ bool Machine::SoftReset(psx::IDiscSource& disc)
     m_overlays.SetActiveExecImage(std::nullopt);
     m_overlays.SetPendingTransferImage(std::nullopt);
     m_console.SoftReset();
-    m_video.Reset();
+    m_video.HardReset();
     psx::FlushSpuCdRing();
     psx::ResetAudioClock();
     m_audio.clear();
@@ -714,7 +718,10 @@ bool Machine::SoftReset(psx::IDiscSource& disc)
     m_vsync = 0;
     m_frame = 0;
     m_running = true;
-    ObserveImagesChanged(m_overlays);
+    if (m_on_images_changed != nullptr)
+    {
+        m_on_images_changed(m_overlays);
+    }
     return true;
 }
 
@@ -854,7 +861,10 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     RestoreHardwareChunks(archive, m_console, m_video);
     m_vsync = archive.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);
-    ObserveImagesChanged(m_overlays);
+    if (m_on_images_changed != nullptr)
+    {
+        m_on_images_changed(m_overlays);
+    }
     return psx::SnapshotError::Ok;
 }
 
@@ -862,11 +872,12 @@ bool Machine::PreviewSnapshotVisuals(const psx::SnapshotArchive& archive)
 {
     const psx::SnapshotChunk* vram = archive.FindChunk(psx::kChunkVram);
     const psx::SnapshotChunk* gpu = archive.FindChunk(psx::kChunkGpu);
-    if (vram == nullptr || gpu == nullptr)
+    psx::IVideo* video = psx::ActiveVideo();
+    if (vram == nullptr || gpu == nullptr || video == nullptr)
     {
         return false;
     }
-    return psx::RestoreVramAndGpuSnapshot(vram->data, gpu->data);
+    return video->RestoreSnapshot(vram->data, gpu->data);
 }
 
 bool Machine::Read(std::uint32_t address, std::span<std::uint8_t> out)

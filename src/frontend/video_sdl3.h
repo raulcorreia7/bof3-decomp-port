@@ -1,0 +1,129 @@
+#pragma once
+
+#include "psx/video.h"
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+struct SDL_GPUCommandBuffer;
+struct SDL_GPUDevice;
+struct SDL_GPURenderPass;
+struct SDL_Window;
+
+namespace psx
+{
+
+inline constexpr int kVsyncAuto = 0;
+inline constexpr int kVsyncOff = 1;
+inline constexpr int kVsyncOn = 2;
+inline constexpr int kVsyncLimitless = 3;
+
+struct DisplayViewport
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int disp_w = 320;
+    int disp_h = 240;
+};
+
+struct VideoStats
+{
+    double frame_time_ms = 0.0;
+    double draw_time_ms = 0.0;
+    double fps = 0.0;
+    std::uint32_t internal_res = 1;
+    std::uint32_t gpu_batches = 0;
+    std::uint32_t gpu_triangles = 0;
+    std::uint32_t gpu_hazard_flushes = 0;
+    std::uint64_t vram_used_bytes = 0;
+    bool driver_vsync = false;
+    bool display_on = false;
+};
+
+void PresentDisplay(bool flush_pending = true);
+void PresentPausedFrame();
+void SetInternalResolution(std::uint32_t scale);
+[[nodiscard]] std::uint32_t GetInternalResolution();
+void SetAspectMode(int mode);
+void SetPresentLinearFilter(bool linear);
+void SetPresentShader(int preset);
+void SetDitherMode(int mode);
+void SetColor24Bit(bool enabled);
+void SetTexture3DFilter(int mode);
+void SetFlashReduction(bool enabled);
+[[nodiscard]] float GetFlashDampAlpha();
+[[nodiscard]] DisplayViewport GetDisplayViewport();
+[[nodiscard]] FrameInfo GetFrameInfo();
+[[nodiscard]] const char* GetGpuDriverName();
+void SetVsyncMode(int mode);
+void SetDebugShowVram(bool show);
+[[nodiscard]] VideoStats GetVideoStats();
+void ResetGpuForSoftReset();
+[[nodiscard]] bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out);
+[[nodiscard]] bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
+                                             std::vector<std::uint8_t>& gpu_out);
+[[nodiscard]] bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
+                                             std::span<const std::uint8_t> gpu_in);
+unsigned char* AllocVramDump(int& width, int& height);
+unsigned char* AllocCapturedFrame(int& width, int& height);
+unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
+
+class IOverlayHooks
+{
+public:
+    virtual ~IOverlayHooks() = default;
+
+    virtual void OnInit(SDL_Window* window, SDL_GPUDevice* device) = 0;
+    virtual void OnPrepare(SDL_GPUCommandBuffer* cmd) = 0;
+    virtual void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) = 0;
+    virtual void OnFrame() = 0;
+    virtual void OnDestroy() = 0;
+};
+
+void SetOverlayHooks(IOverlayHooks* hooks);
+
+class CSDL3Video final : public IVideo
+{
+public:
+    void Present(bool flush_pending = true);
+
+    [[nodiscard]] std::uint64_t PresentCount() const noexcept { return m_presents; }
+
+    void Reset() override;
+    void HardReset() override;
+    void DisplayEnable(bool on) override;
+    void DisplayArea(unsigned int x, unsigned int y) override;
+    void DisplayHorizontalRange(unsigned int start, unsigned int end) override;
+    void DisplayVerticalRange(unsigned int start, unsigned int end) override;
+    void SetDisplayMode(const VideoDisplayMode& mode) override;
+    void SetTexpageMode(const VideoTexpageMode& mode) override;
+    void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
+                          unsigned int off_y) override;
+    void SetAreaStart(int x, int y) override;
+    void SetAreaEnd(int x, int y) override;
+    void SetOffset(int x, int y) override;
+    void SetMask(int set_mask, int check_mask) override;
+    void ClearImage(const VideoRect& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b) override;
+    void LoadImage(const VideoRect& rect, const std::uint32_t* pixels) override;
+    void StoreImage(const VideoRect& rect, std::uint32_t* pixels) override;
+    void MoveImage(const VideoRect& rect, unsigned int dst_x, unsigned int dst_y) override;
+    int PushPrim(const std::uint32_t* packets, int max_len) override;
+    void FlushBuffer() override;
+    int ExequeSync() override;
+
+    [[nodiscard]] FrameInfo GetFrameInfo() const override;
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
+                                       std::vector<std::uint8_t>& gpu_out) override;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
+                                       std::span<const std::uint8_t> gpu_in) override;
+
+private:
+    std::uint64_t m_presents = 0;
+};
+
+[[nodiscard]] CSDL3Video& DefaultVideo() noexcept;
+
+} // namespace psx

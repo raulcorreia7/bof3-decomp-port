@@ -1,6 +1,5 @@
 #pragma once
 
-#include "psx/host.h"
 #include "psx/snapshot.h"
 
 #include "core/raii.h"
@@ -11,6 +10,7 @@
 #include "engine/ui/menu.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/host.h"
 #include <SDL3/SDL_gpu.h>
 #include <imgui.h>
 

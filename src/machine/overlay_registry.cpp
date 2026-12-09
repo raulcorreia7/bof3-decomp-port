@@ -1,8 +1,8 @@
-#include "engine/overlay_registry.h"
+#include "machine/overlay_registry.h"
 
 #include "core/endian.h"
 #include "core/log.h"
-#include "engine/images.h"
+#include "machine/images.h"
 
 #include <algorithm>
 #include <cstddef>

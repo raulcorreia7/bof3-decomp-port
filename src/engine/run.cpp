@@ -1,13 +1,14 @@
+#include "engine/run.h"
+
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/disc.h"
-#include "psx/host.h"
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
-#include "psx/video.h"
+#include "psx/vsync.h"
 
 #include "audio_out.h"
 #include "core/fs.h"
@@ -19,19 +20,21 @@
 #include "engine/crash.h"
 #include "engine/digest_log.h"
 #include "engine/doctor.h"
-#include "engine/game.h"
-#include "engine/images.h"
 #include "engine/input_sdl.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
-#include "engine/overlay_registry.h"
 #include "engine/plugin.h"
 #include "engine/save_cli.h"
 #include "engine/saves.h"
 #include "engine/worker.h"
-#include "machine.h"
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
+#include "machine/game.h"
+#include "machine/images.h"
+#include "machine/machine.h"
+#include "machine/overlay_registry.h"
 #include "observe.h"
 #include "spu_log.h"
 #include <SDL3/SDL_hints.h>
@@ -978,7 +981,7 @@ bool ShouldSleepBeforePacedStep(unsigned vblanks, bool uncapped_ff, const StepPl
            plan.time_to_next_tick_ns > 0;
 }
 
-FrameSample PresentPacedFrame(const Session& app, psx::IVideo& video, FrameClock& clock,
+FrameSample PresentPacedFrame(const Session& app, psx::CSDL3Video& video, FrameClock& clock,
                               const StepPlan& plan, bool uncapped_ff, unsigned vblanks,
                               bool flush_pending, std::chrono::steady_clock::time_point sim_start,
                               std::chrono::steady_clock::time_point& prev_frame_tp)
@@ -1068,7 +1071,7 @@ public:
 class CWindowHost final : public IHost
 {
 public:
-    CWindowHost(psx::IVideo& video, std::chrono::steady_clock::time_point started)
+    CWindowHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
         : m_video(video), m_started(started),
           m_state{.clock =
                       FrameClock(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc)}
@@ -1197,7 +1200,7 @@ private:
         }
     }
 
-    psx::IVideo& m_video;
+    psx::CSDL3Video& m_video;
     std::chrono::steady_clock::time_point m_started;
     PacedLoopState m_state;
     RouterOutput m_router{};
@@ -1211,7 +1214,7 @@ private:
 class CHeadlessHost final : public IHost
 {
 public:
-    CHeadlessHost(psx::IVideo& video, std::chrono::steady_clock::time_point started)
+    CHeadlessHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
         : m_video(video), m_started(started)
     {
     }
@@ -1290,7 +1293,7 @@ public:
     }
 
 private:
-    psx::IVideo& m_video;
+    psx::CSDL3Video& m_video;
     std::chrono::steady_clock::time_point m_started;
     std::chrono::steady_clock::time_point m_prev_frame_tp = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point m_sim_start = m_prev_frame_tp;
@@ -1363,7 +1366,7 @@ private:
     TurboConfirm m_turbo_confirm{};
 };
 
-void RunGame(Session& app, Machine& machine, psx::IVideo& video,
+void RunGame(Session& app, Machine& machine, psx::CSDL3Video& video,
              std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))
@@ -1446,7 +1449,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     StartFlightRecorder(app, *disc);
-    psx::IVideo& video = psx::DefaultVideo();
+    psx::CSDL3Video& video = psx::DefaultVideo();
     const auto machine = Machine::Create(*disc, *app.game, video);
     if (!machine)
     {
@@ -1456,6 +1459,8 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
+    machine->SetOnImagesChanged(&ObserveImagesChanged);
+    ObserveImagesChanged(machine->Images());
     psx::ConfigureMemCards(app.save_dir);
     ReportMissingBodies(machine->Images(), app.options.list_missing);
     if (app.options.load_only || app.options.list_missing)

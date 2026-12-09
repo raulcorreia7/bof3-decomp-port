@@ -1,7 +1,6 @@
 #pragma once
 
 #include "psx/audio.h"
-#include "psx/video.h"
 
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
@@ -11,6 +10,7 @@
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
+#include "frontend/video_sdl3.h"
 #include <imgui.h>
 
 #include <cstddef>

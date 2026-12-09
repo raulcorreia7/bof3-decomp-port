@@ -1,6 +1,5 @@
 #include "psx/audio.h"
 #include "psx/pad_bits.h"
-#include "psx/video.h"
 
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -8,6 +7,7 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/video_sdl3.h"
 #include <imgui.h>
 
 #include <algorithm>

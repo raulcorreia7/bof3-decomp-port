@@ -14,7 +14,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_game_save
-    PUBLIC bof3_engine
+    PUBLIC bof3_machine
     PRIVATE bof3_toml bof3_warnings
 )
 
@@ -36,7 +36,7 @@ if(BOF3_HAS_SDL)
     )
     target_link_libraries(
         bof3_game
-        PUBLIC bof3_engine bof3_game_save
+        PUBLIC bof3_machine bof3_game_save
         PRIVATE bof3_warnings
     )
 endif()
@@ -263,33 +263,3 @@ target_sources(
         ${_decomp_objs}
 )
 add_dependencies(bof3_code bof3_game_gen)
-
-add_executable(bof3 main.cpp)
-if(BOF3_SIM)
-    target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
-    target_link_libraries(bof3 PRIVATE bof3_sim)
-endif()
-if(
-    CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-    OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-)
-    set(_bof3_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
-else()
-    set(_bof3_psx_link bof3_psx bof3_psx_backend)
-endif()
-target_link_libraries(
-    bof3
-    PRIVATE
-        bof3_game
-        bof3_code
-        bof3_engine
-        ${_bof3_psx_link}
-        SDL3::SDL3-static
-        bof3_warnings
-)
-
-set(_bof3_link_args "")
-if(NOT MSVC AND NOT APPLE)
-    list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc)
-endif()
-target_link_options(bof3 PRIVATE ${_bof3_link_args})

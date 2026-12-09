@@ -5,6 +5,7 @@
 #include "core/endian.h"
 #include "core/fs.h"
 #include "engine/save_cli.h"
+#include "machine/save_codec.h"
 
 #include <cstddef>
 #include <cstdint>

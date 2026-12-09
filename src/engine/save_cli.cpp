@@ -5,6 +5,7 @@
 #include "core/fs.h"
 #include "core/strings.h"
 #include "engine/options.h"
+#include "machine/save_codec.h"
 
 #include <algorithm>
 #include <cstddef>

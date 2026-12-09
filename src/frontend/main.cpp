@@ -2,7 +2,9 @@
 #include "psx/audio.h"
 
 #include "engine/cheats.h"
-#include "engine/game.h"
+#include "engine/run.h"
+#include "engine/save_cli.h"
+#include "machine/game.h"
 #ifdef BOF3_WITH_SIM
 #include "sim/game_setup.h"
 #endif
@@ -35,13 +37,14 @@ constexpr engine::GameCheats kBof3Cheats{
     .grant_max_zenny = &Bof3CheatGrantMaxZenny,
     .apply_multipliers = &Bof3CheatApplyMultipliers,
 };
-}
+} // namespace
 
 int main(int argc, char** argv)
 {
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndRestoreSnapshot);
     engine::Game game = bof3::GameDescriptor();
+    engine::SetSaveSlotCodec(game.save_codec);
 #ifdef BOF3_WITH_SIM
     game.sim_setup = sim::Bof3SimSetup();
 #endif

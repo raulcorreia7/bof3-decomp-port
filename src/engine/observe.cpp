@@ -1,7 +1,6 @@
 #include "observe.h"
 
 #include "psx/psyq_ext.h"
-#include "psx/video.h"
 
 #include "audio_out.h"
 #include "core/fs.h"
@@ -9,11 +8,12 @@
 #include "core/raii.h"
 #include "engine/crash.h"
 #include "engine/digest_log.h"
-#include "engine/images.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
-#include "engine/overlay_registry.h"
+#include "frontend/video_sdl3.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>

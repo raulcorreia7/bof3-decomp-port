@@ -1,9 +1,11 @@
 #include "psx/backend.h"
-#include "psx/host.h"
+#include "psx/psyq/libgpu.h"
 #include "psx/shaders/psx_spv.h"
 #include "psx/video.h"
 
 #include "core/log.h"
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <vector>
 
 namespace psx
@@ -777,7 +780,141 @@ void ResetGpuForSoftReset()
     }
 }
 
+void CSDL3Video::Present(bool flush_pending)
+{
+    ++m_presents;
+    PresentDisplay(flush_pending);
 }
+
+void CSDL3Video::Reset()
+{
+    Draw_Reset();
+}
+
+void CSDL3Video::HardReset()
+{
+    ResetGpuForSoftReset();
+}
+
+void CSDL3Video::DisplayEnable(bool on)
+{
+    Draw_DisplayEnable(on ? 1U : 0U);
+}
+
+void CSDL3Video::DisplayArea(unsigned int x, unsigned int y)
+{
+    Draw_DisplayArea(x, y);
+}
+
+void CSDL3Video::DisplayHorizontalRange(unsigned int start, unsigned int end)
+{
+    Draw_DisplayHorizontalRange(start, end);
+}
+
+void CSDL3Video::DisplayVerticalRange(unsigned int start, unsigned int end)
+{
+    Draw_DisplayVerticalRange(start, end);
+}
+
+void CSDL3Video::SetDisplayMode(const VideoDisplayMode& mode)
+{
+    Draw_SetDisplayMode(&mode);
+}
+
+void CSDL3Video::SetTexpageMode(const VideoTexpageMode& mode)
+{
+    Draw_SetTexpageMode(&mode);
+}
+
+void CSDL3Video::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
+                                  unsigned int off_y)
+{
+    Draw_SetTextureWindow(mask_x, mask_y, off_x, off_y);
+}
+
+void CSDL3Video::SetAreaStart(int x, int y)
+{
+    Draw_SetAreaStart(x, y);
+}
+
+void CSDL3Video::SetAreaEnd(int x, int y)
+{
+    Draw_SetAreaEnd(x, y);
+}
+
+void CSDL3Video::SetOffset(int x, int y)
+{
+    Draw_SetOffset(x, y);
+}
+
+void CSDL3Video::SetMask(int set_mask, int check_mask)
+{
+    Draw_SetMask(set_mask, check_mask);
+}
+
+void CSDL3Video::ClearImage(const VideoRect& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
+{
+    RECT raw{rect.x, rect.y, rect.w, rect.h};
+    Draw_ClearImage(&raw, r, g, b);
+}
+
+void CSDL3Video::LoadImage(const VideoRect& rect, const std::uint32_t* pixels)
+{
+    RECT raw{rect.x, rect.y, rect.w, rect.h};
+    Draw_LoadImage(&raw, pixels);
+}
+
+void CSDL3Video::StoreImage(const VideoRect& rect, std::uint32_t* pixels)
+{
+    RECT raw{rect.x, rect.y, rect.w, rect.h};
+    Draw_StoreImage(&raw, pixels);
+}
+
+void CSDL3Video::MoveImage(const VideoRect& rect, unsigned int dst_x, unsigned int dst_y)
+{
+    RECT raw{rect.x, rect.y, rect.w, rect.h};
+    Draw_MoveImage(&raw, dst_x, dst_y);
+}
+
+int CSDL3Video::PushPrim(const std::uint32_t* packets, int max_len)
+{
+    return Draw_PushPrim(packets, max_len);
+}
+
+void CSDL3Video::FlushBuffer()
+{
+    Draw_FlushBuffer();
+}
+
+int CSDL3Video::ExequeSync()
+{
+    return Draw_ExequeSync();
+}
+
+FrameInfo CSDL3Video::GetFrameInfo() const
+{
+    return psx::GetFrameInfo();
+}
+
+bool CSDL3Video::CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
+                                 std::vector<std::uint8_t>& gpu_out)
+{
+    return CaptureVramAndGpuSnapshot(vram_out, gpu_out);
+}
+
+bool CSDL3Video::RestoreSnapshot(std::span<const std::uint8_t> vram_in,
+                                 std::span<const std::uint8_t> gpu_in)
+{
+    return RestoreVramAndGpuSnapshot(vram_in, gpu_in);
+}
+
+CSDL3Video& DefaultVideo() noexcept
+{
+    static CSDL3Video s_video;
+    return s_video;
+}
+
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

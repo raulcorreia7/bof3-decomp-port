@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/images.h"
+#include "machine/images.h"
 
 #include <cstddef>
 #include <cstdint>

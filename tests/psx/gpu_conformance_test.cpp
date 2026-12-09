@@ -1,7 +1,7 @@
-#include "psx/host.h"
 #include "psx/psyq/libgpu.h"
-#include "psx/video.h"
 
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
 #include <SDL3/SDL_hints.h>
 
 #include <algorithm>

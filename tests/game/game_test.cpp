@@ -1,8 +1,8 @@
 #include "game/game.h"
 #include "psx/address_space.h"
 
-#include "engine/game.h"
-#include "engine/images.h"
+#include "machine/game.h"
+#include "machine/images.h"
 
 #include <cstddef>
 #include <cstdint>

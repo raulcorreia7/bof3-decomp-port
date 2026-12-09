@@ -192,6 +192,13 @@ void RefreshPadBuffers();
 
 void RunKernelVBlank();
 
+inline constexpr std::size_t kPadBufferSize = 34;
+
+[[nodiscard]] bool IsPalVideoMode();
+void SetPadBuffer(int port, std::span<const char> buffer);
+void SetVSyncHook(void (*callback)());
+void SetVSyncChannelCallback(int channel, void (*callback)());
+
 [[nodiscard]] bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
 
 [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out);

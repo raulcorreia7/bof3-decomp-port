@@ -6,6 +6,7 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "frontend/video_sdl3.h"
 
 #include <array>
 #include <cinttypes>

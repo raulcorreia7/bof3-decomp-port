@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/images.h"
+#include "machine/images.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +16,7 @@ class IDiscSource;
 namespace engine
 {
 struct GameCheats;
+class ISaveSlotCodec;
 class OverlayRegistry;
 
 class ISimSetup
@@ -53,8 +54,7 @@ struct Game
     void (*main)() = nullptr;
     ISimSetup* sim_setup = nullptr;
     const GameCheats* cheats = nullptr;
+    const ISaveSlotCodec* save_codec = nullptr;
 };
-
-int Run(int argc, char** argv, const Game& game);
 
 } // namespace engine

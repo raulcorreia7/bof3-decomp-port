@@ -21,7 +21,7 @@ target_include_directories(
 )
 target_link_libraries(
     bof3_sim
-    PUBLIC bof3_engine
+    PUBLIC bof3_machine
     PRIVATE bof3_warnings
 )
 if(BOF3_BUILD_GAME)

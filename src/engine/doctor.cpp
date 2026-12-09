@@ -5,9 +5,9 @@
 
 #include "engine/build_info.h"
 #include "engine/crash.h"
-#include "engine/game.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "machine/game.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_gpu.h>

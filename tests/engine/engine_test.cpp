@@ -7,15 +7,15 @@
 #include "core/rewind.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
-#include "engine/game.h"
-#include "engine/images.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
-#include "engine/overlay_registry.h"
 #include "engine/plugin.h"
 #include "engine/saves.h"
+#include "machine/game.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 #ifdef BOF3_WITH_SIM
 #include "sim/setup.h"
 #endif

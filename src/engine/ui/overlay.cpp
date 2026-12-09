@@ -3,15 +3,13 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/disc.h"
-#include "psx/host.h"
-#include "psx/video.h"
+#include "psx/vsync.h"
 
 #include "core/rewind.h"
 #include "core/sys_stats.h"
 #include "engine/audio_out.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
-#include "engine/machine.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/ui/canvas.h"
@@ -19,6 +17,9 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/host.h"
+#include "frontend/video_sdl3.h"
+#include "machine/machine.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keyboard.h>

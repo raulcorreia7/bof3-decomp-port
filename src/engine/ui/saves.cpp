@@ -1,18 +1,18 @@
 #include "engine/saves.h"
 
 #include "psx/snapshot.h"
-#include "psx/video.h"
 
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
 #include "engine/audio_out.h"
-#include "engine/machine.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "engine/worker.h"
+#include "frontend/video_sdl3.h"
+#include "machine/machine.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_pixels.h>

@@ -4,9 +4,9 @@
 #include "psx/snapshot.h"
 #include "psx/video.h"
 
-#include "engine/game.h"
-#include "engine/images.h"
-#include "engine/overlay_registry.h"
+#include "machine/game.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 
 #include <cstdint>
 #include <memory>
@@ -80,6 +80,8 @@ public:
 
     [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
 
+    void SetOnImagesChanged(OverlayRegistry::OnChangeFn fn);
+
     [[nodiscard]] std::int64_t FrameCount() const { return m_frame; }
 
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
@@ -93,7 +95,9 @@ private:
     psx::Console* m_prev_console = nullptr;
     const Game& m_game;
     psx::IVideo& m_video;
+    psx::IVideo* m_prev_video = nullptr;
     OverlayRegistry m_overlays;
+    OverlayRegistry::OnChangeFn m_on_images_changed = nullptr;
     std::vector<std::int16_t> m_audio;
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;

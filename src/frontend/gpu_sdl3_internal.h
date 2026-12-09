@@ -5,6 +5,7 @@
 #include "psx/video.h"
 
 #include "core/raii.h"
+#include "frontend/video_sdl3.h"
 #include <SDL3/SDL.h>
 
 #include <array>
@@ -17,38 +18,13 @@ extern "C"
 {
     using GpuPacketWord = std::uint32_t;
 
-    struct ParamDrawTexpageMode
-    {
-        std::uint32_t tex_x : 4 = 0;
-        std::uint32_t tex_y : 1 = 0;
-        std::uint32_t semi_transparency : 2 = 0;
-        std::uint32_t bpp : 2 = 0;
-        std::uint32_t dither : 1 = 0;
-        std::uint32_t dfe : 1 = 0;
-        std::uint32_t tex_y_extra_vram : 1 = 0;
-        std::uint32_t tex_flip_x : 1 = 0;
-        std::uint32_t tex_flip_y : 1 = 0;
-    };
-
-    struct DisplayMode
-    {
-        unsigned int horizontal_resolution : 2 = 0;
-        unsigned int vertical_resolution : 1 = 0;
-        unsigned int pal : 1 = 0;
-        unsigned int rgb24 : 1 = 0;
-        unsigned int interlaced : 1 = 0;
-        unsigned int horizontal_resolution_384 : 1 = 0;
-        unsigned int reversed : 1 = 0;
-        unsigned int : 24;
-    };
-
     void Draw_Reset(void);
     void Draw_DisplayEnable(unsigned int on);
     void Draw_DisplayArea(unsigned int x, unsigned int y);
     void Draw_DisplayHorizontalRange(unsigned int start, unsigned int end);
     void Draw_DisplayVerticalRange(unsigned int start, unsigned int end);
-    void Draw_SetDisplayMode(DisplayMode* mode);
-    void Draw_SetTexpageMode(ParamDrawTexpageMode* p);
+    void Draw_SetDisplayMode(const psx::VideoDisplayMode* mode);
+    void Draw_SetTexpageMode(const psx::VideoTexpageMode* p);
     void Draw_SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                unsigned int off_y);
     void Draw_SetAreaStart(int x, int y);

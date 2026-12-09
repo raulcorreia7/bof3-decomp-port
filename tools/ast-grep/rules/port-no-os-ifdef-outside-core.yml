@@ -9,7 +9,7 @@ files:
 ignores:
   - "src/psx/psyq/**"
   # Existing platform-boundary shims (host timer slack, ASan ucontext, PsyZ C ABI, SDL gamepad hints, localtime):
-  - "src/psx/host.cpp"
+  - "src/frontend/host.cpp"
   - "src/psx/kernel.cpp"
   - "src/psx/memcard.cpp"
   - "src/engine/input.cpp"

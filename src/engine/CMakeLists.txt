@@ -7,7 +7,6 @@ set(_engine_sources
     keybindings.cpp
     metrics.cpp
     options.cpp
-    overlay_registry.cpp
     save_cli.cpp
     saves.cpp
 )
@@ -19,13 +18,11 @@ set(_engine_headers
     crash.h
     plugin.h
     clock.h
-    game.h
-    images.h
     input.h
     keybindings.h
     metrics.h
     options.h
-    overlay_registry.h
+    run.h
     save_cli.h
     saves.h
 )
@@ -37,7 +34,6 @@ if(BOF3_HAS_SDL)
         digest_log.cpp
         doctor.cpp
         input.cpp
-        machine.cpp
         observe.cpp
         run.cpp
         spu_log.cpp
@@ -74,7 +70,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_engine
-    PUBLIC bof3_psx bof3_core
+    PUBLIC bof3_machine bof3_psx bof3_core
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -85,7 +81,7 @@ set_source_files_properties(
             "BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
 )
 if(BOF3_HAS_SDL)
-    target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
+    target_link_libraries(bof3_engine PUBLIC bof3_frontend PRIVATE SDL3::SDL3-static bof3_imgui)
 endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(

@@ -1,5 +1,3 @@
-#include "psx/host.h"
-
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -9,6 +7,7 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/host.h"
 #include <imgui.h>
 
 #include <algorithm>

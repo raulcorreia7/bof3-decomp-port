@@ -1,19 +1,17 @@
-#include "psx/host.h"
+#include "frontend/host.h"
 
 #include "psx/backend.h"
+#include "psx/video.h"
 
 #include "core/log.h"
 #include "core/raii.h"
+#include "frontend/video_sdl3.h"
 #include "platform/platform.h"
 #include <SDL3/SDL.h>
 
 #include <array>
-#include <cstdarg>
 #include <cstddef>
-#include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <span>
 
 namespace psx::gpu_detail
 {
@@ -24,15 +22,6 @@ void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
 }
-
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C"
-{
-    std::intptr_t VSyncCallbacks(int ch, void (*f)());
-    long GetVideoMode(void);
-}
-
-// NOLINTEND(readability-identifier-naming)
 
 namespace psx
 {
@@ -340,34 +329,17 @@ void SetWindowTitle(const char* title)
     }
 }
 
-bool IsPalVideoMode()
-{
-    return GetVideoMode() != 0;
-}
-
-void SetPadBuffer(int port, std::span<const char> buffer)
-{
-    static_assert(kPadBufferSize == static_cast<std::size_t>(PSYZ_PAD_BUF_LEN));
-    PsxBackend_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
-}
-
-void SetVSyncHook(void (*callback)())
-{
-    PsxBackend_SetVSyncCb(callback);
-}
-
-void SetVSyncChannelCallback(int channel, void (*callback)())
-{
-    VSyncCallbacks(channel, callback);
-}
-
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     bool InitPlatform(void)
     {
+        if (psx::ActiveVideo() == nullptr)
+        {
+            psx::SetActiveVideo(&psx::DefaultVideo());
+        }
         if (psx::s_host.initialized)
         {
             return psx::s_host.init_ok;
@@ -406,51 +378,6 @@ extern "C"
     void PsxBackend_SetTitle(const char* str)
     {
         psx::SetWindowTitle(str);
-    }
-
-    int PsxBackend_QuitRequested(void)
-    {
-        return 0;
-    }
-
-#if defined(__GNUC__) || defined(__clang__)
-    __attribute__((format(printf, 5, 6)))
-#endif
-    // NOLINTNEXTLINE(cert-dcl50-cpp)
-    void
-    PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
-                   const char* fmt, ...)
-    {
-        core::LogLevel mapped = core::LogLevel::Error;
-        if (level == 0U)
-        {
-            mapped = core::LogLevel::Debug;
-        }
-        else if (level == 1U)
-        {
-            mapped = core::LogLevel::Info;
-        }
-        else if (level == 2U)
-        {
-            mapped = core::LogLevel::Warn;
-        }
-        if (mapped > core::Log::GetLevel())
-        {
-            return;
-        }
-        constexpr std::size_t kLogBufSize = 1024U;
-        std::array<char, kLogBufSize> buf{};
-        va_list args;
-        va_start(args, fmt);
-        const int n = std::vsnprintf(buf.data(), buf.size(), fmt, args);
-        va_end(args);
-        if (n < 0)
-        {
-            buf[0] = '\0';
-        }
-        const char* safe_file = file != nullptr ? file : "";
-        const char* safe_func = func != nullptr ? func : "";
-        core::Log::Print(mapped, "psyz", "[{}:{}][{}] {}", safe_file, line, safe_func, buf.data());
     }
 }
 // NOLINTEND(readability-identifier-naming)

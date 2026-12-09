@@ -75,7 +75,7 @@ if(BOF3_BUILD_GAME AND NOT BOF3_HAS_SDL)
 endif()
 
 # ==============================================================================
-# Targets (platform -> core -> psx -> engine -> [sim] -> game)
+# Targets (platform -> core -> psx -> machine -> [frontend] -> engine -> [sim] -> game -> bof3)
 # ==============================================================================
 add_subdirectory(src/platform)
 add_subdirectory(src/core)
@@ -85,11 +85,14 @@ if(BOF3_TRACY)
     target_link_libraries(bof3_core PUBLIC Tracy::TracyClient)
 endif()
 add_subdirectory(src/psx)
+add_subdirectory(src/machine)
+add_subdirectory(src/frontend)
 add_subdirectory(src/engine)
 if(BOF3_SIM)
     add_subdirectory(src/sim)
 endif()
 add_subdirectory(src/game)
+include(src/frontend/app.cmake)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

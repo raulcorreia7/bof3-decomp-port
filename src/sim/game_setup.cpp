@@ -1,6 +1,6 @@
 #include "sim/game_setup.h"
 
-#include "engine/game.h"
+#include "machine/game.h"
 #include "sim/setup.h"
 
 #include <algorithm>

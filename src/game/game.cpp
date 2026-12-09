@@ -5,9 +5,8 @@
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
-#include "engine/game.h"
-#include "engine/images.h"
-#include "engine/save_cli.h"
+#include "machine/game.h"
+#include "machine/images.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -92,7 +91,6 @@ void RunMain()
 
 const engine::Game& GameDescriptor()
 {
-    engine::SetSaveSlotCodec(&Bof3SaveSlotCodec());
     // NOLINTNEXTLINE(readability-identifier-naming)
     static const engine::Game kGame{
         .title = "Breath of Fire III",
@@ -109,6 +107,7 @@ const engine::Game& GameDescriptor()
         .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
+        .save_codec = &Bof3SaveSlotCodec(),
     };
     return kGame;
 }

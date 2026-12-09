@@ -1,3 +1,5 @@
+#include "psx/video.h"
+
 #include "core/profile.h"
 #include "gpu_sdl3_internal.h"
 
@@ -786,7 +788,7 @@ extern "C"
         (void)end;
     }
 
-    void Draw_SetDisplayMode(DisplayMode* mode)
+    void Draw_SetDisplayMode(const psx::VideoDisplayMode* mode)
     {
         const bool prev_rgb24 = ActiveGpu().display_rgb24;
         const int prev_w = ActiveGpu().disp_w;
@@ -818,10 +820,21 @@ extern "C"
         }
     }
 
-    void Draw_SetTexpageMode(ParamDrawTexpageMode* p)
+    void Draw_SetTexpageMode(const psx::VideoTexpageMode* p)
     {
-        std::uint16_t mode = 0;
-        std::memcpy(&mode, p, sizeof(mode));
+        constexpr unsigned kTexYShift = 4U;
+        constexpr unsigned kSemiShift = 5U;
+        constexpr unsigned kBppShift = 7U;
+        constexpr unsigned kDitherShift = 9U;
+        constexpr unsigned kDfeShift = 10U;
+        constexpr unsigned kExtraVramShift = 11U;
+        constexpr std::uint32_t kMask4 = 0xFU;
+        constexpr std::uint32_t kMask2 = 0x3U;
+        const auto mode = static_cast<std::uint16_t>(
+            (p->tex_x & kMask4) | ((p->tex_y & 1U) << kTexYShift) |
+            ((p->semi_transparency & kMask2) << kSemiShift) | ((p->bpp & kMask2) << kBppShift) |
+            ((p->dither & 1U) << kDitherShift) | ((p->dfe & 1U) << kDfeShift) |
+            ((p->tex_y_extra_vram & 1U) << kExtraVramShift));
         const bool next_dither = (mode & kTpageDitherFlag) != 0;
         if (next_dither != ActiveGpu().dither_flag)
         {

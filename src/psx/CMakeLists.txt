@@ -43,11 +43,6 @@ if(BOF3_HAS_SDL)
         events.cpp
         gpu.cpp
         gpu_primitives.cpp
-        gpu_sdl3_device.cpp
-        gpu_sdl3_draw.cpp
-        gpu_sdl3_present.cpp
-        gpu_sdl3_vram.cpp
-        host.cpp
         kernel.cpp
         movie.cpp
         psyq_ext.cpp
@@ -56,7 +51,6 @@ if(BOF3_HAS_SDL)
     list(
         APPEND _psx_headers
         audio.h
-        host.h
         kernel.h
         movie.h
         psyq_ext.h
@@ -82,7 +76,6 @@ if(BOF3_HAS_SDL)
         bof3_psx
         PRIVATE
             bof3_psx_backend_headers
-            SDL3::SDL3-static
             bof3_minicoro
     )
 endif()

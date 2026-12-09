@@ -4,8 +4,8 @@
 #include "psx/disc.h"
 
 #include "core/log.h"
-#include "engine/images.h"
-#include "engine/overlay_registry.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 
 #include <algorithm>
 #include <cstdint>

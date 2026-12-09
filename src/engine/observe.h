@@ -1,9 +1,9 @@
 #pragma once
 
-#include "engine/images.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
-#include "engine/overlay_registry.h"
+#include "machine/images.h"
+#include "machine/overlay_registry.h"
 #include "platform/platform.h"
 
 #include <atomic>

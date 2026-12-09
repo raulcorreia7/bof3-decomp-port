@@ -4,8 +4,8 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "engine/cheats.h"
-#include "engine/game.h"
 #include "engine/keybindings.h"
+#include "machine/game.h"
 
 #include <algorithm>
 #include <array>

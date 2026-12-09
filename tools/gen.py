@@ -9,33 +9,265 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
+from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+# =============================================================================
+# Constants & Typed Models
+# =============================================================================
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_V1 = "bof3.port-manifest/v1"
 RESIDENT_DEFAULT = frozenset({"exe/slus_004_22", "emi/etc/game/00"})
 SDK_PREFIX = "src/engine/sdk/"
 WINDOW_SLOT_BYTES = 0x400
-CLANG_TIDY = ["uvx", "--quiet", "clang-tidy@20.1.0"]
+CLANG_TIDY: tuple[str, ...] = ("uvx", "--quiet", "clang-tidy@20.1.0")
 
-BSS_SLABS = (
+BSS_SLABS: tuple[tuple[int, int, str, int], ...] = (
     (0x80140000, 0x80149C00, "bof3_slus_bss_1", 0x9C00),
     (0x80183B78, 0x80195800, "bof3_slus_bss_2", 0x11C88),
     (0x80195800, 0x801CE400, "bof3_game_bss", 0x38C00),
     (0x801CE400, 0x801FF000, "bof3_overlay_bss", 0x30C00),
 )
-EXTRA_GROWN_BSS = (
+EXTRA_GROWN_BSS: tuple[tuple[int, int, str, str], ...] = (
     (0x80145990, 64, "g_GfxLayerLinks", "OT_TYPE g_GfxLayerLinks[2][GFX_LAYER_COUNT];"),
 )
-KNOWN_WINDOW_BINDINGS: dict[str, list[tuple[str, str]]] = {
-    "emi/world00/area024/14": [("D_801F5ABC", "g_AreaLoad")],
-    "emi/world00/area028/13": [("D_801F3DBC", "g_AreaLoad")],
-    "emi/scenario/scena16/00": [
+KNOWN_WINDOW_BINDINGS: dict[str, tuple[tuple[str, str], ...]] = {
+    "emi/world00/area024/14": (("D_801F5ABC", "g_AreaLoad"),),
+    "emi/world00/area028/13": (("D_801F3DBC", "g_AreaLoad"),),
+    "emi/scenario/scena16/00": (
         ("D_801F8570", "g_Scenario16RunHandlers"),
         ("D_801F8574", "g_Scenario16DispatchHandlers"),
-    ],
+    ),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class Unit:
+    key: str
+    file: str
+    includes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FuncEntry:
+    addr: int
+    size: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class DataEntry:
+    addr: int
+    name: str
+    size: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ImportEntry:
+    addr: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Subsegment:
+    start: int
+    end: int
+    section: str
+    name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PtrAlias:
+    addr: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Image:
+    id: str
+    disc_id: str
+    load: int
+    module_id: int
+    code: tuple[int, int]
+    funcs: tuple[FuncEntry, ...] = ()
+    data: tuple[DataEntry, ...] = ()
+    imports: tuple[ImportEntry, ...] = ()
+    units: tuple[Unit, ...] = ()
+    subsegments: tuple[Subsegment, ...] = ()
+    ptr_aliases: tuple[PtrAlias, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GrownLayout:
+    addr: int
+    size: int
+    type: str
+    kind: str = ""
+    dims: tuple[int, ...] = ()
+    elem_size: int = 0
+    fields: tuple[tuple[int, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestAlias:
+    addr: int
+    symbol: str
+    parent: str = ""
+    field: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Manifest:
+    schema: str
+    sdk_names: frozenset[str]
+    images: tuple[Image, ...]
+    grown_struct_layouts: dict[str, GrownLayout]
+    aliases: tuple[ManifestAlias, ...]
+    addr_data_symbols: tuple[tuple[int, str], ...]
+    code_trampolines: tuple[tuple[int, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UnitSymbols:
+    ext_fns: frozenset[str]
+    ext_vars: frozenset[str]
+    static_fns: frozenset[str]
+    static_vars: frozenset[str]
+    undefs: frozenset[str]
+    idents: frozenset[str]
+
+    @property
+    def all_vars(self) -> frozenset[str]:
+        return self.ext_vars | self.static_vars
+
+    @property
+    def ext_defined(self) -> frozenset[str]:
+        return self.ext_fns | self.ext_vars
+
+
+@dataclass(frozen=True, slots=True)
+class DataSpan:
+    start: int
+    end: int
+    parent: str
+
+
+@dataclass(frozen=True, slots=True)
+class AliasSpec:
+    sym: str
+    parent: str
+    offset: int | str
+    is_global: bool = True
+    parent_c_name: str | None = None
+
+
+def write_if_changed(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file() or path.read_text() != text:
+        path.write_text(text)
+
+
+def overlay_prefix(img_id: str) -> str:
+    slug = img_id.removeprefix("emi/").replace("/", "_")
+    return f"ov_{slug}__"
+
+
+def _parse_image(raw: dict[str, Any]) -> Image:
+    load = int(raw.get("load", 0))
+    raw_code = raw.get("code")
+    code = (int(raw_code[0]), int(raw_code[1])) if raw_code else (load, load)
+    return Image(
+        id=str(raw["id"]),
+        disc_id=str(raw.get("disc_id", "")),
+        load=load,
+        module_id=int(raw.get("module_id") or 0),
+        code=code,
+        funcs=tuple(FuncEntry(int(r[0]), int(r[1]), str(r[2])) for r in raw.get("funcs", [])),
+        data=tuple(
+            DataEntry(int(r[0]), str(r[1]), int(r[2]) if len(r) > 2 else 0)
+            for r in raw.get("data", [])
+        ),
+        imports=tuple(ImportEntry(int(r[0]), str(r[1])) for r in raw.get("imports", [])),
+        units=tuple(
+            Unit(str(u["key"]), str(u["file"]), tuple(str(i) for i in u.get("includes", [])))
+            for u in raw.get("units", [])
+        ),
+        subsegments=tuple(
+            Subsegment(int(s[0]), int(s[1]), str(s[2]), str(s[3]) if len(s) > 3 else "")
+            for s in raw.get("subsegments", [])
+        ),
+        ptr_aliases=tuple(
+            PtrAlias(int(r[0]), str(r[1])) for r in raw.get("ptr_aliases", []) if len(r) >= 2
+        ),
+    )
+
+
+def _parse_grown_layout(raw: dict[str, Any]) -> GrownLayout:
+    return GrownLayout(
+        addr=int(raw["addr"]),
+        size=int(raw["size"]),
+        type=str(raw["type"]),
+        kind=str(raw.get("kind", "")),
+        dims=tuple(int(d) for d in raw.get("dims", [])),
+        elem_size=int(raw.get("elem_size", 0)),
+        fields=tuple((int(fo), str(fn)) for fo, fn in raw.get("fields", [])),
+    )
+
+
+def load_manifest(decomp: Path) -> Manifest:
+    path = decomp.resolve() / "exports" / "port_manifest.json"
+    if not path.is_file():
+        sys.exit(f"missing {path}; run decomp manifest export first")
+    data: dict[str, Any] = json.loads(path.read_text())
+    if data.get("schema") != SCHEMA_V1:
+        sys.exit(f"{path}: expected schema {SCHEMA_V1!r}, got {data.get('schema')!r}")
+    layouts = {
+        str(k): _parse_grown_layout(v) for k, v in data.get("grown_struct_layouts", {}).items()
+    }
+    aliases = tuple(
+        ManifestAlias(
+            addr=int(info["addr"]),
+            symbol=str(info["symbol"]),
+            parent=str(info.get("parent", "")),
+            field=str(info.get("field", "")),
+        )
+        for info in sorted(
+            data.get("aliases", {}).values(),
+            key=lambda r: (int(r["addr"]), str(r["symbol"])),
+        )
+    )
+    return Manifest(
+        schema=str(data["schema"]),
+        sdk_names=frozenset(str(s) for s in data.get("sdk_names", [])),
+        images=tuple(_parse_image(img) for img in data.get("images", [])),
+        grown_struct_layouts=layouts,
+        aliases=aliases,
+        addr_data_symbols=tuple(
+            (int(addr_raw), str(sym)) for addr_raw, sym in data.get("addr_data_symbols", [])
+        ),
+        code_trampolines=tuple(
+            (int(addr_raw), str(fn)) for addr_raw, fn in data.get("code_trampolines", [])
+        ),
+    )
+
+
+def sdk_names(decomp: Path, manifest: Manifest) -> set[str]:
+    names = set(manifest.sdk_names)
+    for psyq_dir in (ROOT / "src" / "psx" / "psyq", decomp / "include" / "psyq"):
+        if psyq_dir.is_dir():
+            for h in psyq_dir.rglob("*.h"):
+                names.update(PROTO_RE.findall(h.read_text(errors="replace")))
+    return names
+
+
+# =============================================================================
+# C Source Scanner (Always Comment-Stripped)
+# =============================================================================
 
 IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 PROTO_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
@@ -67,6 +299,8 @@ C_PROTO_RE = re.compile(
     r"(?m)^(?:extern\s+)?([A-Za-z_][A-Za-z0-9_\s\*]*?)\s*\b([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*;"
 )
 SPELLED_EXTRA_RE = re.compile(r"\b((?:SCENA16_)?D_([0-9A-Fa-f]{8})(?:_[A-Za-z0-9]+)?)\b")
+DEFINE_RE = re.compile(r"(?m)^#define\s+([A-Za-z_]\w*)\b")
+
 C_KW = frozenset(
     {
         "void",
@@ -148,38 +382,100 @@ KNOWN_TYPES = frozenset(
 )
 
 
-def write_if_changed(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.is_file() or path.read_text() != text:
-        path.write_text(text)
-
-
 def strip_comments(text: str) -> str:
     return COMMENT_RE.sub("", text)
 
 
-def overlay_prefix(img_id: str) -> str:
-    slug = img_id.removeprefix("emi/").replace("/", "_")
-    return f"ov_{slug}__"
+def scan_identifiers(text: str) -> set[str]:
+    return set(IDENT_RE.findall(strip_comments(text)))
 
 
-def load_manifest(decomp: Path) -> dict:
-    path = decomp.resolve() / "exports" / "port_manifest.json"
-    if not path.is_file():
-        sys.exit(f"missing {path}; run decomp manifest export first")
-    data = json.loads(path.read_text())
-    if data.get("schema") != SCHEMA_V1:
-        sys.exit(f"{path}: expected schema {SCHEMA_V1!r}, got {data.get('schema')!r}")
-    return data
+def scan_spelled_data_syms(text: str) -> list[tuple[str, int]]:
+    return [(sym, int(hex_a, 16)) for sym, hex_a in SPELLED_EXTRA_RE.findall(strip_comments(text))]
 
 
-def sdk_names(decomp: Path, manifest: dict) -> set[str]:
-    names = set(manifest.get("sdk_names", []))
-    for psyq_dir in (ROOT / "src" / "psx" / "psyq", decomp / "include" / "psyq"):
-        if psyq_dir.is_dir():
-            for h in psyq_dir.rglob("*.h"):
-                names.update(PROTO_RE.findall(h.read_text(errors="replace")))
-    return names
+def scan_header_macros(path: Path) -> set[str]:
+    return set(DEFINE_RE.findall(strip_comments(path.read_text(errors="replace"))))
+
+
+def read_with_inc_c(path: Path, decomp_src: Path, seen: set[Path] | None = None) -> str:
+    seen = seen if seen is not None else set()
+    rp = path.resolve()
+    if rp in seen or not rp.is_file():
+        return ""
+    seen.add(rp)
+    txt = rp.read_text(errors="replace")
+    extras: list[str] = []
+    for inc in re.findall(r'(?m)^#include\s+"([^"]+\.inc\.c)"', txt):
+        for cand in (rp.parent / inc, decomp_src / inc):
+            if cand.is_file():
+                extras.append(read_with_inc_c(cand, decomp_src, seen))
+                break
+    return txt + ("\n" + "\n".join(extras) if extras else "")
+
+
+def scan_unit_symbols(path: Path, decomp_src: Path | None = None) -> UnitSymbols:
+    raw = (
+        read_with_inc_c(path, decomp_src)
+        if decomp_src is not None
+        else path.read_text(errors="replace")
+    )
+    txt = strip_comments(raw)
+    static_fns = frozenset(STATIC_FN_RE.findall(txt))
+    undefs = frozenset(UNDEF_RE.findall(txt))
+    ext_fns = frozenset(n for n in EXT_FN_RE.findall(txt) if n not in static_fns and n not in C_KW)
+    ext_vars = frozenset(
+        n
+        for n in (set(EXT_VAR_RE.findall(txt)) | set(FN_PTR_VAR_RE.findall(txt)))
+        if n not in static_fns and n not in ext_fns and n not in C_KW
+    )
+    static_vars = frozenset(
+        n
+        for n in STATIC_VAR_RE.findall(txt)
+        if n not in static_fns and n not in ext_fns and n not in C_KW
+    )
+    return UnitSymbols(
+        ext_fns=ext_fns,
+        ext_vars=ext_vars,
+        static_fns=static_fns,
+        static_vars=static_vars,
+        undefs=undefs,
+        idents=frozenset(IDENT_RE.findall(txt)),
+    )
+
+
+def collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:
+    protos: dict[str, tuple[str, str]] = {}
+    for base in (decomp / "include", decomp / "src"):
+        if not base.is_dir():
+            continue
+        for h in sorted(base.rglob("*.h")):
+            txt = strip_comments(h.read_text(errors="replace"))
+            for ret, name, params in C_PROTO_RE.findall(txt):
+                ret_c = " ".join(ret.split())
+                if any(k in ret_c.split() for k in ("typedef", "return", "else", "static")):
+                    continue
+                protos.setdefault(name, (ret_c, " ".join(params.split()) or "void"))
+    return protos
+
+
+def scan_area_id_constants(decomp: Path) -> dict[str, int]:
+    out: dict[str, int] = {}
+    inc_dir = decomp / "include"
+    if not inc_dir.is_dir():
+        return out
+    for h in inc_dir.rglob("*.h"):
+        txt = strip_comments(h.read_text(errors="replace"))
+        for name, val in re.findall(r"\b(AREA_ID_\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)", txt):
+            out[name] = int(val, 0)
+        for name, val in re.findall(r"#define\s+(AREA_ID_\w+)\s+(0x[0-9A-Fa-f]+|\d+)", txt):
+            out[name] = int(val, 0)
+    return out
+
+
+# =============================================================================
+# Cross-Platform Symbol Alias Emitter (ELF / COFF / Mach-O)
+# =============================================================================
 
 
 def format_alias_asm(
@@ -198,22 +494,159 @@ def format_alias_asm(
     ]
 
 
-def _scan_area_id_constants(decomp: Path) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for h in (decomp / "include").rglob("*.h"):
-        txt = h.read_text(errors="replace")
-        for name, val in re.findall(r"\b(AREA_ID_\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)", txt):
-            out[name] = int(val, 0)
-        for name, val in re.findall(r"#define\s+(AREA_ID_\w+)\s+(0x[0-9A-Fa-f]+|\d+)", txt):
-            out[name] = int(val, 0)
-    return out
+def _filter_alias_specs(
+    specs: Iterable[AliasSpec], defined_in_tu: AbstractSet[str]
+) -> list[AliasSpec]:
+    filtered: list[AliasSpec] = []
+    seen_syms: set[str] = set()
+    for spec in specs:
+        if spec.sym == spec.parent or spec.sym in defined_in_tu or spec.sym in seen_syms:
+            continue
+        seen_syms.add(spec.sym)
+        filtered.append(spec)
+    return filtered
 
 
-def _find_area_var(decomp: Path, img: dict, addr: int, candidates: tuple[str, ...]) -> str | None:
-    hit = next((r[1] for r in img.get("data", []) if int(r[0]) == addr), None)
+def _emit_anchor_lines(specs: list[AliasSpec]) -> list[str]:
+    anchors: list[str] = []
+    seen_parents: set[str] = set()
+    for spec in specs:
+        c_name = spec.parent_c_name if spec.parent_c_name is not None else spec.parent
+        if c_name in seen_parents:
+            continue
+        seen_parents.add(c_name)
+        anchors.append(
+            f"static const void* const bof3_sub_anchor_{c_name} "
+            f"__attribute__((used)) = (const void*)&{c_name};"
+        )
+    if not anchors:
+        return []
+    return [
+        "#if defined(__GNUC__) || defined(__clang__)",
+        *anchors,
+        "#endif",
+    ]
+
+
+def emit_aliases(
+    specs: Iterable[AliasSpec],
+    *,
+    sym_prefix: str = "",
+    defined_in_tu: AbstractSet[str] = frozenset(),
+    emit_anchors: bool = True,
+) -> list[str]:
+    valid = _filter_alias_specs(specs, defined_in_tu)
+    if not valid:
+        return []
+
+    lines: list[str] = _emit_anchor_lines(valid) if emit_anchors else []
+    p = sym_prefix
+    expr_aliases: list[tuple[str, str, str, bool]] = []
+    for spec in valid:
+        if isinstance(spec.offset, int):
+            rhs = (
+                f"{p}{spec.parent}" if spec.offset == 0 else f"{p}{spec.parent} + 0x{spec.offset:X}"
+            )
+            lines.extend(format_alias_asm(spec.sym, rhs, spec.offset, p, is_global=spec.is_global))
+        elif spec.offset == "0":
+            lines.extend(
+                format_alias_asm(spec.sym, f"{p}{spec.parent}", 0, p, is_global=spec.is_global)
+            )
+        else:
+            expr_aliases.append((spec.sym, spec.parent, spec.offset, spec.is_global))
+
+    if expr_aliases:
+        lines += ["", "static __attribute__((used)) void bof3_emit_grown_aliases(void) {"]
+        for sym, parent, expr, is_global in expr_aliases:
+            globl = f".globl {p}{sym}\\n" if is_global else ""
+            apple_asm = f"{globl}.alt_entry {p}{sym}\\n.set {p}{sym}, {p}{parent} + %c0\\n"
+            other_asm = f"{globl}.set {p}{sym}, {p}{parent} + %c0\\n"
+            lines += [
+                "#ifdef __APPLE__",
+                f'    __asm__("{apple_asm}" :: "i"({expr}));',
+                "#else",
+                f'    __asm__("{other_asm}" :: "i"({expr}));',
+                "#endif",
+            ]
+        lines.append("}")
+    return lines
+
+
+def _subseg_end(sub_ends: list[tuple[int, int]], addr: int, fallback: int) -> int:
+    for s0, s1 in sub_ends:
+        if s0 <= addr < s1:
+            return s1
+    return fallback
+
+
+def build_defined_spans(
+    img: Image,
+    all_defined: AbstractSet[str],
+    is_res: bool,
+    global_data_by_sym: dict[str, tuple[int, int]],
+) -> tuple[list[tuple[int, str, int]], list[DataSpan]]:
+    sub_ends = [
+        (s.start, s.end)
+        for s in img.subsegments
+        if s.section in (".data", ".rodata", "data", "rodata")
+    ]
+    row_map: dict[str, tuple[int, int]] = {}
+    for entry in img.data:
+        prev = row_map.get(entry.name)
+        if prev is None or entry.size > prev[1]:
+            row_map[entry.name] = (entry.addr, entry.size)
+    if is_res:
+        for sym in all_defined:
+            if sym in global_data_by_sym:
+                ga, gsz = global_data_by_sym[sym]
+                prev = row_map.get(sym)
+                if prev is None or gsz > prev[1]:
+                    row_map[sym] = (ga, gsz)
+    for sym in all_defined:
+        if sym not in row_map:
+            m = DATA_ADDR_RE.match(sym)
+            if m:
+                row_map[sym] = (int(m.group(1), 16), 0)
+    data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
+    defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
+    spans: list[DataSpan] = []
+    for idx, (addr, sym, sz) in enumerate(defined_rows):
+        nxt = (
+            defined_rows[idx + 1][0]
+            if idx + 1 < len(defined_rows)
+            else _subseg_end(sub_ends, addr, addr + 0x400)
+        )
+        end = min(nxt, _subseg_end(sub_ends, addr, nxt)) if sz == 0 else addr + sz
+        if end > addr:
+            spans.append(DataSpan(start=addr, end=end, parent=sym))
+    return data_rows, spans
+
+
+def partition_split_aliases(
+    specs: Iterable[AliasSpec], split_var_map: dict[str, str]
+) -> tuple[list[AliasSpec], dict[str, list[AliasSpec]]]:
+    main_specs: list[AliasSpec] = []
+    split_specs: dict[str, list[AliasSpec]] = {}
+    for spec in specs:
+        key = spec.parent_c_name if spec.parent_c_name is not None else spec.parent
+        owner = split_var_map.get(key)
+        if owner is not None:
+            split_specs.setdefault(owner, []).append(spec)
+        else:
+            main_specs.append(spec)
+    return main_specs, split_specs
+
+
+# =============================================================================
+# Units, Overlays & Window Bindings (`image units`)
+# =============================================================================
+
+
+def _find_area_var(decomp: Path, img: Image, addr: int, candidates: tuple[str, ...]) -> str | None:
+    hit = next((r.name for r in img.data if r.addr == addr), None)
     if hit is not None:
         return hit
-    txts = [(decomp / u["file"]).read_text(errors="replace") for u in img.get("units", [])]
+    txts = [strip_comments((decomp / u.file).read_text(errors="replace")) for u in img.units]
     for cand in candidates:
         pat = r"\bAreaLoad\s+g_AreaLoad\b" if cand == "g_AreaLoad" else rf"\b{cand}\b"
         if any(re.search(pat, t) for t in txts):
@@ -230,12 +663,12 @@ def _add_window_binding(
 
 
 def _collect_area_load_windows(
-    decomp: Path, area_imgs: dict[int, list[dict]], bindings: dict[str, list[tuple[str, str]]]
+    decomp: Path, area_imgs: dict[int, list[Image]], bindings: dict[str, list[tuple[str, str]]]
 ) -> None:
     a2 = decomp / "src/engine/slus/actor_owner_run_data_2.c"
     if not a2.is_file():
         return
-    m_al = re.search(r"g_AreaLoads\[AREA_COUNT\]\s*=\s*\{([^}]+)\}", a2.read_text())
+    m_al = re.search(r"g_AreaLoads\[AREA_COUNT\]\s*=\s*\{([^}]+)\}", strip_comments(a2.read_text()))
     if not m_al:
         return
     for aid, sym in enumerate(re.findall(r"&(D_801[0-9A-Fa-f]+)", m_al.group(1))):
@@ -243,19 +676,21 @@ def _collect_area_load_windows(
         for img in area_imgs.get(aid, []):
             hit = _find_area_var(decomp, img, addr, ("g_AreaLoad", sym))
             if hit is not None:
-                _add_window_binding(bindings, img["id"], sym, hit)
+                _add_window_binding(bindings, img.id, sym, hit)
                 break
 
 
 def _collect_worldmap_windows(
-    decomp: Path, area_imgs: dict[int, list[dict]], bindings: dict[str, list[tuple[str, str]]]
+    decomp: Path, area_imgs: dict[int, list[Image]], bindings: dict[str, list[tuple[str, str]]]
 ) -> None:
     d0 = decomp / "src/engine/game/00/data.c"
     if not d0.is_file():
         return
-    area_ids = _scan_area_id_constants(decomp)
+    area_ids = scan_area_id_constants(decomp)
     m_wm = re.search(
-        r"g_WorldMapRegions\[WORLD_MAP_REGION_COUNT\]\s*=\s*\{(.*?)\n\};", d0.read_text(), re.S
+        r"g_WorldMapRegions\[WORLD_MAP_REGION_COUNT\]\s*=\s*\{(.*?)\n\};",
+        strip_comments(d0.read_text()),
+        re.S,
     )
     if not m_wm:
         return
@@ -270,14 +705,14 @@ def _collect_worldmap_windows(
         for img in area_imgs.get(aid, []):
             hit = _find_area_var(decomp, img, addr, cands)
             if hit is not None:
-                _add_window_binding(bindings, img["id"], sym, hit)
+                _add_window_binding(bindings, img.id, sym, hit)
                 break
 
 
-def _collect_window_bindings(decomp: Path, manifest: dict) -> dict[str, list[tuple[str, str]]]:
-    area_imgs: dict[int, list[dict]] = {}
-    for img in manifest["images"]:
-        m = re.search(r"/area(\d{3})/", img["id"])
+def _collect_window_bindings(decomp: Path, manifest: Manifest) -> dict[str, list[tuple[str, str]]]:
+    area_imgs: dict[int, list[Image]] = {}
+    for img in manifest.images:
+        m = re.search(r"/area(\d{3})/", img.id)
         if m:
             area_imgs.setdefault(int(m.group(1)), []).append(img)
     bindings = {k: list(v) for k, v in KNOWN_WINDOW_BINDINGS.items()}
@@ -286,95 +721,8 @@ def _collect_window_bindings(decomp: Path, manifest: dict) -> dict[str, list[tup
     return bindings
 
 
-def _read_with_inc_c(path: Path, decomp_src: Path, seen: set[Path] | None = None) -> str:
-    seen = seen if seen is not None else set()
-    rp = path.resolve()
-    if rp in seen or not rp.is_file():
-        return ""
-    seen.add(rp)
-    txt = rp.read_text(errors="replace")
-    extras = []
-    for inc in re.findall(r'(?m)^#include\s+"([^"]+\.inc\.c)"', txt):
-        for cand in (rp.parent / inc, decomp_src / inc):
-            if cand.is_file():
-                extras.append(_read_with_inc_c(cand, decomp_src, seen))
-                break
-    return txt + ("\n" + "\n".join(extras) if extras else "")
-
-
-def _scan_unit_defs(
-    path: Path, decomp_src: Path | None = None
-) -> tuple[set[str], set[str], set[str], set[str]]:
-    raw = (
-        _read_with_inc_c(path, decomp_src)
-        if decomp_src is not None
-        else path.read_text(errors="replace")
-    )
-    txt = strip_comments(raw)
-    static_fns = set(STATIC_FN_RE.findall(txt))
-    undef_syms = set(UNDEF_RE.findall(txt))
-    ext_fns = {n for n in EXT_FN_RE.findall(txt) if n not in static_fns and n not in C_KW}
-    ext_vars = {
-        n
-        for n in (set(EXT_VAR_RE.findall(txt)) | set(FN_PTR_VAR_RE.findall(txt)))
-        if n not in static_fns and n not in ext_fns and n not in C_KW
-    }
-    return ext_fns, ext_vars, static_fns, undef_syms
-
-
-def _subseg_end(sub_ends: list[tuple[int, int]], addr: int, fallback: int) -> int:
-    for s0, s1 in sub_ends:
-        if s0 <= addr < s1:
-            return s1
-    return fallback
-
-
-def _build_defined_spans(
-    img: dict,
-    all_defined: set[str],
-    is_res: bool,
-    global_data_by_sym: dict[str, tuple[int, int]],
-) -> tuple[list[tuple[int, str, int]], list[tuple[int, int, str]]]:
-    sub_ends = [
-        (int(s[0]), int(s[1]))
-        for s in img.get("subsegments", [])
-        if s[2] in (".data", ".rodata", "data", "rodata")
-    ]
-    row_map: dict[str, tuple[int, int]] = {}
-    for r in img.get("data", []):
-        a, s, sz = int(r[0]), r[1], int(r[2]) if len(r) > 2 else 0
-        prev = row_map.get(s)
-        if prev is None or sz > prev[1]:
-            row_map[s] = (a, sz)
-    if is_res:
-        for sym in all_defined:
-            if sym in global_data_by_sym:
-                ga, gsz = global_data_by_sym[sym]
-                prev = row_map.get(sym)
-                if prev is None or gsz > prev[1]:
-                    row_map[sym] = (ga, gsz)
-    for sym in all_defined:
-        if sym not in row_map:
-            m = DATA_ADDR_RE.match(sym)
-            if m:
-                row_map[sym] = (int(m.group(1), 16), 0)
-    data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
-    defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
-    spans: list[tuple[int, int, str]] = []
-    for idx, (addr, sym, sz) in enumerate(defined_rows):
-        nxt = (
-            defined_rows[idx + 1][0]
-            if idx + 1 < len(defined_rows)
-            else _subseg_end(sub_ends, addr, addr + 0x400)
-        )
-        end = min(nxt, _subseg_end(sub_ends, addr, nxt)) if sz == 0 else addr + sz
-        if end > addr:
-            spans.append((addr, end, sym))
-    return data_rows, spans
-
-
 def _candidate_sub_aliases(
-    img: dict,
+    img: Image,
     data_rows: list[tuple[int, str, int]],
     all_defined: set[str],
     skip: set[str],
@@ -395,81 +743,95 @@ def _candidate_sub_aliases(
         for sym, (addr, _) in global_data_by_sym.items():
             if sym not in all_defined and sym not in skip and sym in global_refs:
                 cands.setdefault(sym, addr)
-    for row in img.get("ptr_aliases", []):
-        if len(row) >= 2 and row[1] not in all_defined and row[1] not in skip:
-            cands.setdefault(row[1], int(row[0]))
+    for pa in img.ptr_aliases:
+        if pa.name not in all_defined and pa.name not in skip:
+            cands.setdefault(pa.name, pa.addr)
     return cands
+
+
+def _build_global_data_map(manifest: Manifest) -> dict[str, tuple[int, int]]:
+    global_data_by_sym: dict[str, tuple[int, int]] = {}
+    for img in manifest.images:
+        for entry in img.data:
+            prev = global_data_by_sym.get(entry.name)
+            if prev is None or entry.size > prev[1]:
+                global_data_by_sym[entry.name] = (entry.addr, entry.size)
+    return global_data_by_sym
+
+
+def _collect_image_sub_aliases(
+    decomp: Path,
+    img: Image,
+    is_res: bool,
+    skip: set[str],
+    global_refs: set[str],
+    global_data_by_sym: dict[str, tuple[int, int]],
+    unit_cache: dict[Path, UnitSymbols],
+) -> tuple[list[tuple[str, str, int]], dict[str, list[tuple[str, str, int]]]]:
+    units = [u for u in img.units if not u.key.startswith(SDK_PREFIX)]
+    if not units:
+        return [], {}
+    unit_vars: dict[str, frozenset[str]] = {}
+    all_defined: set[str] = set()
+    img_refs: set[str] = set()
+    for u in units:
+        p = decomp / u.file
+        syms = unit_cache[p]
+        img_refs.update(syms.idents)
+        unit_vars[p.as_posix()] = syms.all_vars
+        all_defined.update(syms.all_vars)
+
+    data_rows, spans = build_defined_spans(img, all_defined, is_res, global_data_by_sym)
+    if not spans:
+        return [], {}
+    cands = _candidate_sub_aliases(
+        img, data_rows, all_defined, skip, img_refs, global_refs, is_res, global_data_by_sym
+    )
+    ov_list: list[tuple[str, str, int]] = []
+    res_by_file: dict[str, list[tuple[str, str, int]]] = {}
+    for sym, addr in sorted(cands.items()):
+        for span in spans:
+            if span.start <= addr < span.end and sym != span.parent:
+                off = addr - span.start
+                if is_res:
+                    owner_f = next((fp for fp, ev in unit_vars.items() if span.parent in ev), None)
+                    if owner_f is not None:
+                        res_by_file.setdefault(owner_f, []).append((sym, span.parent, off))
+                else:
+                    ov_list.append((sym, span.parent, off))
+                break
+    return ov_list, res_by_file
 
 
 def _collect_sub_aliases(
     decomp: Path,
-    manifest: dict,
+    manifest: Manifest,
     res_set: set[str],
     window_syms: set[str],
     global_refs: set[str],
     sdk: set[str],
+    unit_cache: dict[Path, UnitSymbols],
 ) -> tuple[dict[str, list[tuple[str, str, int]]], dict[str, dict[str, list[tuple[str, str, int]]]]]:
     ov_sub: dict[str, list[tuple[str, str, int]]] = {}
     res_sub: dict[str, dict[str, list[tuple[str, str, int]]]] = {}
-    decomp_src = decomp / "src"
     skip = window_syms | sdk
+    global_data_by_sym = _build_global_data_map(manifest)
 
-    global_data_by_sym: dict[str, tuple[int, int]] = {}
-    for img in manifest["images"]:
-        for r in img.get("data", []):
-            a, s, sz = int(r[0]), r[1], int(r[2]) if len(r) > 2 else 0
-            prev = global_data_by_sym.get(s)
-            if prev is None or sz > prev[1]:
-                global_data_by_sym[s] = (a, sz)
-
-    for img in manifest["images"]:
-        img_id = img["id"]
-        if img_id == "exe/logo":
+    for img in manifest.images:
+        if img.id == "exe/logo":
             continue
-        units = [u for u in img.get("units", []) if not u["key"].startswith(SDK_PREFIX)]
-        if not units:
-            continue
-        is_res = img_id in res_set
-        unit_vars: dict[str, set[str]] = {}
-        all_defined: set[str] = set()
-        img_refs: set[str] = set()
-        for u in units:
-            p = decomp / u["file"]
-            txt = strip_comments(_read_with_inc_c(p, decomp_src))
-            img_refs.update(IDENT_RE.findall(txt))
-            ef, ev, sf, _ = _scan_unit_defs(p, decomp_src)
-            sv = {
-                n
-                for n in STATIC_VAR_RE.findall(txt)
-                if n not in sf and n not in ef and n not in C_KW
-            }
-            unit_vars[p.as_posix()] = ev | sv
-            all_defined.update(ev | sv)
-
-        data_rows, spans = _build_defined_spans(img, all_defined, is_res, global_data_by_sym)
-        if not spans:
-            continue
-        cands = _candidate_sub_aliases(
-            img, data_rows, all_defined, skip, img_refs, global_refs, is_res, global_data_by_sym
+        ov_list, res_by_file = _collect_image_sub_aliases(
+            decomp, img, img.id in res_set, skip, global_refs, global_data_by_sym, unit_cache
         )
-        for sym, addr in sorted(cands.items()):
-            for start, end, parent in spans:
-                if start <= addr < end and sym != parent:
-                    off = addr - start
-                    if is_res:
-                        owner_f = next((fp for fp, ev in unit_vars.items() if parent in ev), None)
-                        if owner_f is not None:
-                            res_sub.setdefault(img_id, {}).setdefault(owner_f, []).append(
-                                (sym, parent, off)
-                            )
-                    else:
-                        ov_sub.setdefault(img_id, []).append((sym, parent, off))
-                    break
+        if ov_list:
+            ov_sub[img.id] = ov_list
+        if res_by_file:
+            res_sub[img.id] = res_by_file
     return ov_sub, res_sub
 
 
 def _needed_trampoline_map(
-    manifest: dict,
+    manifest: Manifest,
     res_set: set[str],
     sdk: set[str],
     ext_called_ov_funcs: set[str] | None = None,
@@ -477,25 +839,24 @@ def _needed_trampoline_map(
     res_funcs: set[str] = set()
     ov_funcs: dict[str, int] = {}
     ov_addrs: set[int] = set()
-    for img in manifest["images"]:
-        if img["id"] == "exe/logo":
+    for img in manifest.images:
+        if img.id == "exe/logo":
             continue
-        if img["id"] in res_set:
-            res_funcs.update(fn for _, _, fn in img.get("funcs", []))
+        if img.id in res_set:
+            res_funcs.update(fn.name for fn in img.funcs)
         else:
-            for a, _, fn in img.get("funcs", []):
-                ov_funcs.setdefault(fn, int(a))
-                ov_addrs.add(int(a))
+            for fn in img.funcs:
+                ov_funcs.setdefault(fn.name, fn.addr)
+                ov_addrs.add(fn.addr)
 
     blocked = res_funcs | sdk
-    needed = {fn: int(a) for a, fn in manifest.get("code_trampolines", []) if fn not in blocked}
-    for img in manifest["images"]:
-        if img["id"] == "exe/logo":
+    needed = {fn: addr for addr, fn in manifest.code_trampolines if fn not in blocked}
+    for img in manifest.images:
+        if img.id == "exe/logo":
             continue
-        for row in img.get("imports", []):
-            a, name = int(row[0]), row[1]
-            if name not in blocked and (name in ov_funcs or a in ov_addrs):
-                needed.setdefault(name, a)
+        for imp in img.imports:
+            if imp.name not in blocked and (imp.name in ov_funcs or imp.addr in ov_addrs):
+                needed.setdefault(imp.name, imp.addr)
     for fn in ext_called_ov_funcs or ():
         if fn in blocked:
             continue
@@ -522,7 +883,8 @@ def _partition_overlay_symbols(
     all_window_syms: set[str],
     sdk: set[str],
 ) -> tuple[list[str], list[str], list[str], list[str]]:
-    unpref_funcs, pref_funcs = [], []
+    unpref_funcs: list[str] = []
+    pref_funcs: list[str] = []
     for fn in sorted(ef_all):
         if fn in sdk:
             continue
@@ -535,7 +897,8 @@ def _partition_overlay_symbols(
         )
         (unpref_funcs if is_unpref else pref_funcs).append(fn)
 
-    unpref_vars, pref_vars = [], []
+    unpref_vars: list[str] = []
+    pref_vars: list[str] = []
     for vr in sorted(ev_all):
         if vr in sdk or vr in res_defined:
             continue
@@ -545,30 +908,37 @@ def _partition_overlay_symbols(
     return unpref_funcs, pref_funcs, unpref_vars, pref_vars
 
 
-def _append_overlay_sub_aliases(
-    sub_list: list[tuple[str, str, int]],
-    pref: str,
-    pref_set: set[str],
-    sym_prefix: str,
-    split_var_map: dict[str, str],
-    split_win_lines: dict[str, list[str]],
-    tu_lines: list[str],
-) -> None:
-    for sub_sym, parent, off in sorted(sub_list):
-        p_sym = f"{pref}{parent}" if parent in pref_set else parent
-        rhs = f"{sym_prefix}{p_sym}" if off == 0 else f"{sym_prefix}{p_sym} + 0x{off:X}"
-        asm_lines = format_alias_asm(f"{pref}{sub_sym}", rhs, off, sym_prefix, is_global=True)
-        target = (
-            split_win_lines.setdefault(split_var_map[parent], [])
-            if parent in split_var_map
-            else tu_lines
+def _select_split_units(img_id: str, active: list[Unit]) -> tuple[list[Unit], list[Unit]]:
+    split_units = [
+        u
+        for u in active
+        if len(active) > 1
+        and (
+            Path(u.file).name == "overlay_header.c"
+            or (img_id == "emi/world03/area125/13" and Path(u.file).name == "overlay_data.c")
+            or (img_id == "emi/world03/area151/13" and Path(u.file).name == "overlay_data_2.c")
         )
-        target.extend(asm_lines)
+    ]
+    unity_units = sorted(
+        (u for u in active if u not in split_units),
+        key=lambda u: (1 if Path(u.file).name.startswith("overlay_data") else 0, u.file),
+    )
+    return split_units, unity_units
+
+
+def _collect_include_dirs(decomp: Path, active: list[Unit]) -> list[str]:
+    inc_dirs: list[str] = []
+    for u in active:
+        for inc in (*u.includes, (decomp / u.file).parent.as_posix()):
+            p_inc = (decomp / inc).as_posix() if not Path(inc).is_absolute() else inc
+            if p_inc not in inc_dirs:
+                inc_dirs.append(p_inc)
+    return inc_dirs
 
 
 def _emit_overlay_unity_tu(
     decomp: Path,
-    img: dict,
+    img: Image,
     ov_dir: Path,
     unit_info: tuple[set[str], set[str], set[str], set[str]],
     func_owners: dict[str, list[str]],
@@ -582,18 +952,16 @@ def _emit_overlay_unity_tu(
     raw_sub_list: list[tuple[str, str, int]],
     sdk: set[str],
     sym_prefix: str,
-) -> tuple[dict, str]:
-    img_id = img["id"]
+    unit_cache: dict[Path, UnitSymbols],
+) -> tuple[dict[str, Any], str]:
+    img_id = img.id
     pref = overlay_prefix(img_id)
-    decomp_src = decomp / "src"
     ef_all, ev_all, sf_all, ud_all = unit_info
 
     local_macros: set[str] = set()
-    for u in img["units"]:
-        for h in (decomp / u["file"]).parent.glob("*.h"):
-            local_macros.update(
-                re.findall(r"(?m)^#define\s+([A-Za-z_]\w*)\b", h.read_text(errors="replace"))
-            )
+    for u in img.units:
+        for h in (decomp / u.file).parent.glob("*.h"):
+            local_macros.update(scan_header_macros(h))
     sub_list = [row for row in raw_sub_list if row[0] not in local_macros]
     sub_names = {s for s, _, _ in sub_list}
 
@@ -614,9 +982,9 @@ def _emit_overlay_unity_tu(
 
     needed_addrs = set(needed_tramps.values())
     static_slots = {
-        fn: f"{pref}slot_{fn}"
-        for a, _, fn in img.get("funcs", [])
-        if fn in sf_all and int(a) in needed_addrs
+        fn.name: f"{pref}slot_{fn.name}"
+        for fn in img.funcs
+        if fn.name in sf_all and fn.addr in needed_addrs
     }
 
     prefix_hdr = [f"/* Generated by tools/gen.py for {img_id}; never edit. */"]
@@ -625,32 +993,13 @@ def _emit_overlay_unity_tu(
         prefix_hdr += [f"#ifndef {s}", f"#define {s} {pref}{s}", "#endif"]
     prefix_hdr.append("")
 
-    active = [u for u in img["units"] if not u["key"].startswith(SDK_PREFIX)]
-    split_units = [
-        u
-        for u in active
-        if len(active) > 1
-        and (
-            Path(u["file"]).name == "overlay_header.c"
-            or (img_id == "emi/world03/area125/13" and Path(u["file"]).name == "overlay_data.c")
-            or (img_id == "emi/world03/area151/13" and Path(u["file"]).name == "overlay_data_2.c")
-        )
-    ]
-    unity_units = sorted(
-        (u for u in active if u not in split_units),
-        key=lambda u: (1 if Path(u["file"]).name.startswith("overlay_data") else 0, u["file"]),
-    )
-
-    inc_dirs: list[str] = []
-    for u in active:
-        for inc in [*u.get("includes", []), (decomp / u["file"]).parent.as_posix()]:
-            p_inc = (decomp / inc).as_posix() if not Path(inc).is_absolute() else inc
-            if p_inc not in inc_dirs:
-                inc_dirs.append(p_inc)
+    active = [u for u in img.units if not u.key.startswith(SDK_PREFIX)]
+    split_units, unity_units = _select_split_units(img_id, active)
+    inc_dirs = _collect_include_dirs(decomp, active)
 
     tu_lines = [
         *prefix_hdr,
-        *(f'#include "{(decomp / u["file"]).as_posix()}"' for u in unity_units),
+        *(f'#include "{(decomp / u.file).as_posix()}"' for u in unity_units),
     ]
     if static_slots or win_list or sub_list:
         tu_lines.append("")
@@ -658,10 +1007,16 @@ def _emit_overlay_unity_tu(
         tu_lines.append(f"const void* const {slot_name} = (const void*)&{fn};")
 
     split_var_map: dict[str, str] = {}
+    split_defined: dict[str, set[str]] = {}
+    pref_var_set = set(pref_vars)
     for su in split_units:
-        _, su_ev, _, _ = _scan_unit_defs(decomp / su["file"], decomp_src)
-        for v in su_ev:
-            split_var_map[v] = Path(su["file"]).stem
+        stem = Path(su.file).stem
+        su_syms = unit_cache[decomp / su.file]
+        su_defs: set[str] = set()
+        for v in su_syms.all_vars:
+            split_var_map[v] = stem
+            su_defs.add(f"{pref}{v}" if v in pref_var_set else v)
+        split_defined[stem] = su_defs
 
     win_meta: list[list[str]] = []
     split_win_lines: dict[str, list[str]] = {}
@@ -677,26 +1032,45 @@ def _emit_overlay_unity_tu(
             tu_lines.extend(pair)
         win_meta.append([win_sym, dptr, dsz])
 
-    _append_overlay_sub_aliases(
-        sub_list, pref, set(pref_vars), sym_prefix, split_var_map, split_win_lines, tu_lines
+    all_alias_specs = [
+        AliasSpec(
+            sym=f"{pref}{sub_sym}",
+            parent=f"{pref}{parent}" if parent in pref_var_set else parent,
+            offset=off,
+            is_global=True,
+            parent_c_name=parent,
+        )
+        for sub_sym, parent, off in sorted(sub_list)
+    ]
+    main_specs, split_specs = partition_split_aliases(all_alias_specs, split_var_map)
+
+    main_defined = (
+        {f"{pref}{s}" for s in (*pref_funcs, *pref_vars)} | set(unpref_funcs) | set(unpref_vars)
     )
+    tu_lines.extend(emit_aliases(main_specs, sym_prefix=sym_prefix, defined_in_tu=main_defined))
 
     slug = img_id.removeprefix("emi/").replace("/", "_")
     tu_path = ov_dir / f"ov_{slug}.c"
     write_if_changed(tu_path, "\n".join(tu_lines) + "\n")
     tu_files = [tu_path.as_posix()]
     for su in split_units:
-        stem = Path(su["file"]).stem
+        stem = Path(su.file).stem
         su_path = ov_dir / f"ov_{slug}__{stem}.c"
+        su_alias_lines = emit_aliases(
+            split_specs.get(stem, ()),
+            sym_prefix=sym_prefix,
+            defined_in_tu=split_defined.get(stem, frozenset()),
+        )
         su_lines = [
             *prefix_hdr,
-            f'#include "{(decomp / su["file"]).as_posix()}"',
+            f'#include "{(decomp / su.file).as_posix()}"',
             *split_win_lines.get(stem, []),
+            *su_alias_lines,
         ]
         write_if_changed(su_path, "\n".join(su_lines) + "\n")
         tu_files.append(su_path.as_posix())
 
-    meta = {
+    meta: dict[str, Any] = {
         "prefix": pref,
         "funcs": pref_funcs,
         "vars": pref_vars,
@@ -710,47 +1084,46 @@ def _emit_overlay_unity_tu(
 
 
 def _scan_overlay_images(
-    decomp: Path, ov_images: list[dict]
+    decomp: Path, ov_images: list[Image], unit_cache: dict[Path, UnitSymbols]
 ) -> tuple[
     dict[str, tuple[set[str], set[str], set[str], set[str]]],
     dict[str, list[str]],
     dict[str, list[str]],
     dict[str, set[str]],
 ]:
-    decomp_src = decomp / "src"
     ov_unit_info: dict[str, tuple[set[str], set[str], set[str], set[str]]] = {}
     func_owners: dict[str, list[str]] = {}
     var_owners: dict[str, list[str]] = {}
     all_ov_refs: dict[str, set[str]] = {}
 
     for img in ov_images:
-        img_id = img["id"]
+        img_id = img.id
         ef_all: set[str] = set()
         ev_all: set[str] = set()
         sf_all: set[str] = set()
         ud_all: set[str] = set()
         refs: set[str] = set()
         seen_dirs: set[Path] = set()
-        for u in img["units"]:
-            if u["key"].startswith(SDK_PREFIX):
+        for u in img.units:
+            if u.key.startswith(SDK_PREFIX):
                 continue
-            p = decomp / u["file"]
-            ef, ev, sf, ud = _scan_unit_defs(p, decomp_src)
-            ef_all.update(ef)
-            ev_all.update(ev)
-            sf_all.update(sf)
-            ud_all.update(ud)
-            refs.update(IDENT_RE.findall(_read_with_inc_c(p, decomp_src)))
+            p = decomp / u.file
+            syms = unit_cache[p]
+            ef_all.update(syms.ext_fns)
+            ev_all.update(syms.ext_vars)
+            sf_all.update(syms.static_fns)
+            ud_all.update(syms.undefs)
+            refs.update(syms.idents)
             if p.parent not in seen_dirs:
                 seen_dirs.add(p.parent)
                 for h in p.parent.glob("*.h"):
-                    refs.update(IDENT_RE.findall(h.read_text(errors="replace")))
-        for _, _, fn in img.get("funcs", []):
-            if fn not in sf_all:
-                ef_all.add(fn)
+                    refs.update(scan_identifiers(h.read_text(errors="replace")))
+        for fn in img.funcs:
+            if fn.name not in sf_all:
+                ef_all.add(fn.name)
         ov_unit_info[img_id] = (ef_all, ev_all, sf_all, ud_all)
-        for fn in ef_all:
-            func_owners.setdefault(fn, []).append(img_id)
+        for fn_name in ef_all:
+            func_owners.setdefault(fn_name, []).append(img_id)
         for vr in ev_all:
             var_owners.setdefault(vr, []).append(img_id)
         for r in refs:
@@ -761,33 +1134,42 @@ def _scan_overlay_images(
 def _emit_resident_groups(
     decomp: Path,
     gen_dir: Path,
-    res_units: list[tuple[str, dict]],
+    res_units: list[tuple[str, Unit]],
     res_sub_aliases: dict[str, dict[str, list[tuple[str, str, int]]]],
     sym_prefix: str,
+    unit_cache: dict[Path, UnitSymbols],
 ) -> list[str]:
     res_groups: dict[tuple[str, tuple[str, ...]], list[str]] = {}
     sub_dir = gen_dir / "sub_aliases"
     for img_id, u in res_units:
-        src_path = (decomp / u["file"]).as_posix()
+        src_file = decomp / u.file
+        src_path = src_file.as_posix()
         aliases = res_sub_aliases.get(img_id, {}).get(src_path, [])
         if aliases:
-            w_lines = [
-                f"/* Generated by tools/gen.py; sub-field aliases for {Path(src_path).name}. */",
-                f'#include "{src_path}"',
+            syms = unit_cache[src_file]
+            specs = [
+                AliasSpec(sym=sub_sym, parent=parent, offset=off, parent_c_name=parent)
+                for sub_sym, parent, off in sorted(aliases)
             ]
-            for sub_sym, parent, off in sorted(aliases):
-                rhs = f"{sym_prefix}{parent}" if off == 0 else f"{sym_prefix}{parent} + 0x{off:X}"
-                w_lines.extend(format_alias_asm(sub_sym, rhs, off, sym_prefix, is_global=True))
-            w_path = sub_dir / f"res_{Path(src_path).name}"
+            w_lines = [
+                f"/* Generated by tools/gen.py; sub-field aliases for {src_file.name}. */",
+                f'#include "{src_path}"',
+                *emit_aliases(
+                    specs,
+                    sym_prefix=sym_prefix,
+                    defined_in_tu=syms.ext_defined | syms.static_vars,
+                ),
+            ]
+            w_path = sub_dir / f"res_{src_file.name}"
             write_if_changed(w_path, "\n".join(w_lines) + "\n")
             compile_file = w_path.as_posix()
         else:
             compile_file = src_path
 
-        incs = [(decomp / i).as_posix() for i in u.get("includes", [])] or [
+        incs = [(decomp / i).as_posix() for i in u.includes] or [
             (decomp / "src").as_posix(),
             (decomp / "include").as_posix(),
-            Path(src_path).parent.as_posix(),
+            src_file.parent.as_posix(),
         ]
         res_groups.setdefault((img_id, tuple(f"-I{i}" for i in incs)), []).append(compile_file)
 
@@ -797,63 +1179,84 @@ def _emit_resident_groups(
     ]
 
 
-def cmd_units(args: argparse.Namespace) -> None:
-    decomp = args.decomp.resolve()
+def _scan_all_units(
+    decomp: Path, manifest: Manifest, res_set: set[str], include_overlays: bool
+) -> tuple[
+    dict[Path, UnitSymbols],
+    set[str],
+    set[str],
+    list[tuple[str, Unit]],
+    list[Image],
+]:
     decomp_src = decomp / "src"
-    manifest = load_manifest(decomp)
-    sdk = sdk_names(decomp, manifest)
-    res_set = set(args.image)
-    sym_prefix = args.sym_prefix
-
-    window_bindings = _collect_window_bindings(decomp, manifest)
-    all_window_syms = {w for lst in window_bindings.values() for w, _ in lst}
-
+    unit_cache: dict[Path, UnitSymbols] = {}
     res_defined: set[str] = set()
     res_refs: set[str] = set()
-    res_units: list[tuple[str, dict]] = []
-    ov_images: list[dict] = []
-    for img in manifest["images"]:
-        img_id = img["id"]
-        if img_id == "exe/logo":
+    res_units: list[tuple[str, Unit]] = []
+    ov_images: list[Image] = []
+
+    for img in manifest.images:
+        if img.id == "exe/logo":
             continue
-        units = [u for u in img.get("units", []) if not u["key"].startswith(SDK_PREFIX)]
-        if img_id in res_set:
+        units = [u for u in img.units if not u.key.startswith(SDK_PREFIX)]
+        for u in units:
+            p = decomp / u.file
+            if p not in unit_cache:
+                unit_cache[p] = scan_unit_symbols(p, decomp_src)
+        if img.id in res_set:
             for u in units:
-                p = decomp / u["file"]
-                res_units.append((img_id, u))
-                ef, ev, _, _ = _scan_unit_defs(p, decomp_src)
-                res_defined.update(ef | ev)
-                res_refs.update(IDENT_RE.findall(_read_with_inc_c(p, decomp_src)))
-        elif args.overlays and units:
+                p = decomp / u.file
+                syms = unit_cache[p]
+                res_units.append((img.id, u))
+                res_defined.update(syms.ext_defined)
+                res_refs.update(syms.idents)
+        elif include_overlays and units:
             ov_images.append(img)
 
     for h_root in (decomp / "include", decomp / "src" / "overlays"):
         if h_root.is_dir():
             for h in h_root.rglob("*.h"):
-                res_refs.update(IDENT_RE.findall(h.read_text(errors="replace")))
+                res_refs.update(scan_identifiers(h.read_text(errors="replace")))
 
-    ov_unit_info, func_owners, var_owners, all_ov_refs = _scan_overlay_images(decomp, ov_images)
+    return unit_cache, res_defined, res_refs, res_units, ov_images
+
+
+def cmd_units(args: argparse.Namespace) -> None:
+    decomp = args.decomp.resolve()
+    manifest = load_manifest(decomp)
+    sdk = sdk_names(decomp, manifest)
+    res_set = set(args.image)
+    sym_prefix: str = args.sym_prefix
+
+    window_bindings = _collect_window_bindings(decomp, manifest)
+    all_window_syms = {w for lst in window_bindings.values() for w, _ in lst}
+
+    unit_cache, res_defined, res_refs, res_units, ov_images = _scan_all_units(
+        decomp, manifest, res_set, bool(args.overlays)
+    )
+    ov_unit_info, func_owners, var_owners, all_ov_refs = _scan_overlay_images(
+        decomp, ov_images, unit_cache
+    )
+
     ext_called_ov = {fn for fn in (res_refs | set(all_ov_refs)) if FUNC_ADDR_RE.match(fn)}
     for img in ov_images:
-        img_id = img["id"]
-        for _, _, fn in img.get("funcs", []):
-            if fn in res_refs or any(o != img_id for o in all_ov_refs.get(fn, ())):
-                ext_called_ov.add(fn)
+        for fn in img.funcs:
+            if fn.name in res_refs or any(o != img.id for o in all_ov_refs.get(fn.name, ())):
+                ext_called_ov.add(fn.name)
     needed_tramps = _needed_trampoline_map(manifest, res_set, sdk, ext_called_ov)
 
     ov_sub_aliases, res_sub_aliases = _collect_sub_aliases(
-        decomp, manifest, res_set, all_window_syms, res_refs | set(all_ov_refs), sdk
+        decomp, manifest, res_set, all_window_syms, res_refs | set(all_ov_refs), sdk, unit_cache
     )
 
-    ov_meta: dict[str, dict] = {}
+    ov_meta: dict[str, dict[str, Any]] = {}
     lines: list[str] = []
     for img in ov_images:
-        img_id = img["id"]
         meta, line = _emit_overlay_unity_tu(
             decomp,
             img,
             args.gen / "overlays",
-            ov_unit_info[img_id],
+            ov_unit_info[img.id],
             func_owners,
             var_owners,
             res_defined,
@@ -861,15 +1264,18 @@ def cmd_units(args: argparse.Namespace) -> None:
             all_ov_refs,
             needed_tramps,
             all_window_syms,
-            window_bindings.get(img_id, []),
-            ov_sub_aliases.get(img_id, []),
+            window_bindings.get(img.id, []),
+            ov_sub_aliases.get(img.id, []),
             sdk,
             sym_prefix,
+            unit_cache,
         )
-        ov_meta[img_id] = meta
+        ov_meta[img.id] = meta
         lines.append(line)
 
-    lines.extend(_emit_resident_groups(decomp, args.gen, res_units, res_sub_aliases, sym_prefix))
+    lines.extend(
+        _emit_resident_groups(decomp, args.gen, res_units, res_sub_aliases, sym_prefix, unit_cache)
+    )
 
     lines.append(f"DEP|{decomp / 'exports' / 'port_manifest.json'}")
     res_sub_syms = sorted(
@@ -888,40 +1294,41 @@ def cmd_units(args: argparse.Namespace) -> None:
     sys.stdout.write("\n".join(lines) + "\n")
 
 
-def _decl_from_layout(name: str, info: dict) -> str:
+# =============================================================================
+# Native BSS, Trampolines & Dispatch Tables (`image native`)
+# =============================================================================
+
+
+def _decl_from_layout(name: str, info: GrownLayout) -> str:
     if name in ("D_80148A50", "D_8018E268"):
         return f"u8 {name}[SND_SEQ_STATE_SIZE];"
-    t = info["type"]
+    t = info.type
     if "[" in t:
         base, dims = t.split("[", 1)
         return f"{base.strip()} {name}[{dims};"
     return f"{t} {name};"
 
 
-def _resolve_grown_subfield(addr: int, layouts: dict[str, dict]) -> tuple[str, int | str] | None:
+def _resolve_grown_subfield(
+    addr: int, layouts: dict[str, GrownLayout]
+) -> tuple[str, int | str] | None:
     for cname, info in layouts.items():
-        base_addr, ps1_size = int(info["addr"]), int(info["size"])
-        if not (base_addr <= addr < base_addr + ps1_size):
+        if not (info.addr <= addr < info.addr + info.size):
             continue
-        off = addr - base_addr
-        if off == 0 or info.get("kind", "") == "bytes":
+        off = addr - info.addr
+        if off == 0 or info.kind == "bytes":
             return cname, off
-        dims = info.get("dims", [])
-        elem_size = int(info.get("elem_size", 0))
-        fields = info.get("fields", [])
-        base_type = info["type"].split("[", 1)[0].strip()
+        base_type = info.type.split("[", 1)[0].strip()
 
         parts: list[str] = []
         rem = off
-        if elem_size > 0 and dims:
-            idx, rem = divmod(rem, elem_size)
+        if info.elem_size > 0 and info.dims:
+            idx, rem = divmod(rem, info.elem_size)
             if idx:
-                sz_expr = (
-                    "sizeof(void*)" if info.get("kind") == "ptr_array" else f"sizeof({base_type})"
-                )
+                sz_expr = "sizeof(void*)" if info.kind == "ptr_array" else f"sizeof({base_type})"
                 parts.append(f"{idx} * {sz_expr}")
-        if rem > 0 and fields:
-            best_f = max(((int(fo), fn) for fo, fn in fields if int(fo) <= rem), default=None)
+        if rem > 0 and info.fields:
+            best_f = max(((fo, fn) for fo, fn in info.fields if fo <= rem), default=None)
             if best_f is not None:
                 parts.append(f"offsetof({base_type}, {best_f[1]})")
                 rem -= best_f[0]
@@ -933,9 +1340,9 @@ def _resolve_grown_subfield(addr: int, layouts: dict[str, dict]) -> tuple[str, i
 
 def _resolve_bss_target(
     addr: int,
-    layouts: dict[str, dict],
+    layouts: dict[str, GrownLayout],
     extra_grown: dict[str, tuple[int, int]],
-    scratchpad_layout: dict | None = None,
+    scratchpad_layout: GrownLayout | None = None,
 ) -> tuple[str, int | str] | None:
     if 0x1F800000 <= addr < 0x1F800400:
         if scratchpad_layout is not None and addr >= 0x1F800010:
@@ -959,13 +1366,13 @@ def _resolve_bss_target(
 
 def _collect_bss_aliases(
     decomp: Path,
-    manifest: dict,
-    bss_layouts: dict[str, dict],
+    manifest: Manifest,
+    bss_layouts: dict[str, GrownLayout],
     extra_map: dict[str, tuple[int, int]],
-    sp_layout: dict | None,
+    sp_layout: GrownLayout | None,
     seen_syms: set[str],
-) -> list[tuple[str, str, int | str]]:
-    entries: list[tuple[str, str, int | str]] = [("g_ScratchPad", "bof3_psx_scratchpad", 0)]
+) -> list[AliasSpec]:
+    entries: list[AliasSpec] = [AliasSpec("g_ScratchPad", "bof3_psx_scratchpad", 0)]
     seen_syms.add("g_ScratchPad")
 
     def try_add(sym: str, addr: int) -> None:
@@ -973,39 +1380,39 @@ def _collect_bss_aliases(
             return
         target = _resolve_bss_target(addr, bss_layouts, extra_map, sp_layout)
         if target is not None:
-            entries.append((sym, target[0], target[1]))
+            entries.append(AliasSpec(sym, target[0], target[1]))
             seen_syms.add(sym)
 
-    for info in sorted(
-        manifest.get("aliases", {}).values(), key=lambda r: (int(r["addr"]), r["symbol"])
-    ):
-        try_add(info["symbol"], int(info["addr"]))
-    for addr_raw, sym in sorted(manifest.get("addr_data_symbols", [])):
-        try_add(sym, int(addr_raw))
-    for img in manifest["images"]:
-        if img["id"] == "exe/logo":
+    for alias in manifest.aliases:
+        try_add(alias.symbol, alias.addr)
+    for addr_raw, sym in sorted(manifest.addr_data_symbols):
+        try_add(sym, addr_raw)
+    for img in manifest.images:
+        if img.id == "exe/logo":
             continue
-        for row in img.get("data", []):
-            try_add(row[1], int(row[0]))
+        for entry in img.data:
+            try_add(entry.name, entry.addr)
     for base in (decomp / "include", decomp / "src"):
+        if not base.is_dir():
+            continue
         for f in base.rglob("*.[ch]"):
-            for sym, hex_a in SPELLED_EXTRA_RE.findall(f.read_text(errors="replace")):
-                try_add(sym, int(hex_a, 16))
+            for sym, addr in scan_spelled_data_syms(f.read_text(errors="replace")):
+                try_add(sym, addr)
     return entries
 
 
 def _emit_resident_bss_c(
     out_path: Path,
     decomp: Path,
-    manifest: dict,
-    ov_meta: dict[str, dict],
+    manifest: Manifest,
+    ov_meta: dict[str, dict[str, Any]],
     res_defined: set[str],
     window_syms: list[str],
     tramp_names: set[str],
     extra_skip: set[str],
     sym_prefix: str,
 ) -> None:
-    layouts: dict[str, dict] = manifest.get("grown_struct_layouts", {})
+    layouts = manifest.grown_struct_layouts
     ov_defined = {
         s
         for info in ov_meta.values()
@@ -1017,7 +1424,7 @@ def _emit_resident_bss_c(
         if k not in res_defined
         and k not in ov_defined
         and k != "g_ScratchPad"
-        and int(v["addr"]) != 0x1F800000
+        and v.addr != 0x1F800000
     }
     extra_map = {cname: (addr, sz) for addr, sz, cname, _ in EXTRA_GROWN_BSS}
     seen_syms = (
@@ -1030,7 +1437,7 @@ def _emit_resident_bss_c(
         | extra_skip
         | {"g_AreaCellPrims", "D_80150000", "D_8016432C"}
     )
-    alias_entries = _collect_bss_aliases(
+    alias_specs = _collect_bss_aliases(
         decomp, manifest, bss_layouts, extra_map, layouts.get("g_ScratchPad"), seen_syms
     )
 
@@ -1082,8 +1489,8 @@ def _emit_resident_bss_c(
     for _, _, cname, decl in EXTRA_GROWN_BSS:
         lines.append(f"{decl.rstrip(';')} BOF3_BSS_SLAB_ATTR = {{0}};")
         grown_region_names.append(cname)
-    for cname, info in sorted(bss_layouts.items(), key=lambda kv: int(kv[1]["addr"])):
-        init = "0" if info.get("kind") == "ptr" else "{0}"
+    for cname, info in sorted(bss_layouts.items(), key=lambda kv: kv[1].addr):
+        init = "0" if info.kind == "ptr" else "{0}"
         lines.append(f"{_decl_from_layout(cname, info).rstrip(';')} BOF3_BSS_SLAB_ATTR = {init};")
         grown_region_names.append(cname)
 
@@ -1120,43 +1527,9 @@ def _emit_resident_bss_c(
         "",
     ]
 
-    p = sym_prefix
-    expr_aliases: list[tuple[str, str, str]] = []
-    for sym, base, offset in alias_entries:
-        if isinstance(offset, int):
-            rhs = f"{p}{base}" if offset == 0 else f"{p}{base} + 0x{offset:X}"
-            lines.extend(format_alias_asm(sym, rhs, offset, sym_prefix, is_global=True))
-        elif offset == "0":
-            lines.extend(format_alias_asm(sym, f"{p}{base}", 0, sym_prefix, is_global=True))
-        else:
-            expr_aliases.append((sym, base, offset))
-
-    if expr_aliases:
-        lines += ["", "static __attribute__((used)) void bof3_emit_grown_aliases(void) {"]
-        for sym, base, expr in expr_aliases:
-            lines += [
-                "#ifdef __APPLE__",
-                f'    __asm__(".globl {p}{sym}\\n.alt_entry {p}{sym}\\n.set {p}{sym}, {p}{base} + %c0\\n" :: "i"({expr}));',
-                "#else",
-                f'    __asm__(".globl {p}{sym}\\n.set {p}{sym}, {p}{base} + %c0\\n" :: "i"({expr}));',
-                "#endif",
-            ]
-        lines.append("}")
+    lines.extend(emit_aliases(alias_specs, sym_prefix=sym_prefix, emit_anchors=True))
     lines.append("")
     write_if_changed(out_path, "\n".join(lines))
-
-
-def _collect_prototypes(decomp: Path) -> dict[str, tuple[str, str]]:
-    protos: dict[str, tuple[str, str]] = {}
-    for base in (decomp / "include", decomp / "src"):
-        for h in sorted(base.rglob("*.h")):
-            txt = strip_comments(h.read_text(errors="replace"))
-            for ret, name, params in C_PROTO_RE.findall(txt):
-                ret_c = " ".join(ret.split())
-                if any(k in ret_c.split() for k in ("typedef", "return", "else", "static")):
-                    continue
-                protos.setdefault(name, (ret_c, " ".join(params.split()) or "void"))
-    return protos
 
 
 def _norm_type(t: str) -> str:
@@ -1209,12 +1582,39 @@ def _emit_trampoline(
     ]
 
 
+def _resolve_func_dispatch(
+    fn_name: str,
+    is_res: bool,
+    res_defined: set[str],
+    pref: str,
+    pref_f: set[str],
+    unpref_f: set[str],
+    static_slots: dict[str, str],
+    ext_funcs: set[str],
+    ext_slots: set[str],
+) -> tuple[str, str]:
+    if is_res and fn_name in res_defined:
+        ext_funcs.add(fn_name)
+        return f"reinterpret_cast<const void*>(&{fn_name})", "nullptr"
+    if not is_res and fn_name in static_slots:
+        ext_slots.add(static_slots[fn_name])
+        return "nullptr", f"&{static_slots[fn_name]}"
+    if not is_res and fn_name in unpref_f:
+        ext_funcs.add(fn_name)
+        return f"reinterpret_cast<const void*>(&{fn_name})", "nullptr"
+    if not is_res and fn_name in pref_f:
+        cname = f"{pref}{fn_name}"
+        ext_funcs.add(cname)
+        return f"reinterpret_cast<const void*>(&{cname})", "nullptr"
+    return "nullptr", "nullptr"
+
+
 def _emit_overlays_inl_and_cpp(
     gen_dir: Path,
-    manifest: dict,
+    manifest: Manifest,
     res_set: set[str],
     res_defined: set[str],
-    ov_meta: dict[str, dict],
+    ov_meta: dict[str, dict[str, Any]],
     addr_to_slot: dict[int, int],
     window_syms: list[str],
 ) -> None:
@@ -1224,41 +1624,37 @@ def _emit_overlays_inl_and_cpp(
     inl_arrays: list[str] = []
     inl_images: list[str] = []
 
-    for img_idx, img in enumerate(manifest["images"]):
-        img_id = img["id"]
-        if img_id == "exe/logo":
+    for img_idx, img in enumerate(manifest.images):
+        if img.id == "exe/logo":
             continue
-        is_res = img_id in res_set
-        info = ov_meta.get(img_id, {})
-        pref = info.get("prefix", "")
+        is_res = img.id in res_set
+        info = ov_meta.get(img.id, {})
+        pref = str(info.get("prefix", ""))
         pref_f = set(info.get("funcs", []))
         unpref_f = set(info.get("unprefixed_funcs", []))
         static_slots: dict[str, str] = info.get("static_fn_slots", {})
 
         fn_rows: list[str] = []
-        for a, sz, fn in img.get("funcs", []):
-            addr = int(a)
+        for fn in img.funcs:
             slot_expr = (
-                f"&g_OverlaySlots[{addr_to_slot[addr]}]"
-                if (not is_res and addr in addr_to_slot)
+                f"&g_OverlaySlots[{addr_to_slot[fn.addr]}]"
+                if (not is_res and fn.addr in addr_to_slot)
                 else "nullptr"
             )
-            native_expr, nslot_expr = "nullptr", "nullptr"
-            if is_res and fn in res_defined:
-                ext_funcs.add(fn)
-                native_expr = f"reinterpret_cast<const void*>(&{fn})"
-            elif not is_res and fn in static_slots:
-                ext_slots.add(static_slots[fn])
-                nslot_expr = f"&{static_slots[fn]}"
-            elif not is_res and fn in unpref_f:
-                ext_funcs.add(fn)
-                native_expr = f"reinterpret_cast<const void*>(&{fn})"
-            elif not is_res and fn in pref_f:
-                cname = f"{pref}{fn}"
-                ext_funcs.add(cname)
-                native_expr = f"reinterpret_cast<const void*>(&{cname})"
+            native_expr, nslot_expr = _resolve_func_dispatch(
+                fn.name,
+                is_res,
+                res_defined,
+                pref,
+                pref_f,
+                unpref_f,
+                static_slots,
+                ext_funcs,
+                ext_slots,
+            )
             fn_rows.append(
-                f'    {{0x{addr:08X}U, 0x{int(sz):X}U, "{fn}", {native_expr}, {nslot_expr}, {slot_expr}}},'
+                f'    {{0x{fn.addr:08X}U, 0x{fn.size:X}U, "{fn.name}", '
+                f"{native_expr}, {nslot_expr}, {slot_expr}}},"
             )
 
         bind_rows: list[str] = []
@@ -1276,13 +1672,12 @@ def _emit_overlays_inl_and_cpp(
                 "};",
             ]
 
-        code = img.get("code") or [int(img.get("load", 0)), int(img.get("load", 0))]
         f_span = f"kFuncs_{img_idx}" if fn_rows else "{}"
         b_span = f"kBinds_{img_idx}" if bind_rows else "{}"
         inl_images.append(
-            f'    {{"{img_id}", "{img.get("disc_id", "")}", {f_span}, {b_span}, {{}}, '
-            f"0x{int(img.get('load', 0)):08X}U, 0x{int(img.get('module_id') or 0):08X}U, "
-            f"0x{int(code[0]):08X}U, 0x{int(code[1]):08X}U}},"
+            f'    {{"{img.id}", "{img.disc_id}", {f_span}, {b_span}, {{}}, '
+            f"0x{img.load:08X}U, 0x{img.module_id:08X}U, "
+            f"0x{img.code[0]:08X}U, 0x{img.code[1]:08X}U}},"
         )
 
     slot_count = max(len(addr_to_slot), 1)
@@ -1327,17 +1722,17 @@ def cmd_native(args: argparse.Namespace) -> None:
     manifest = load_manifest(decomp)
     sdk = sdk_names(decomp, manifest)
     res_set = set(args.image)
-    meta_blob = json.loads((args.gen / "ov_meta.json").read_text())
-    ov_meta: dict[str, dict] = meta_blob["overlays"]
+    meta_blob: dict[str, Any] = json.loads((args.gen / "ov_meta.json").read_text())
+    ov_meta: dict[str, dict[str, Any]] = meta_blob["overlays"]
     needed_tramps = {k: int(v) for k, v in meta_blob["trampolines"].items()}
 
     res_defined: set[str] = set()
-    for img in manifest["images"]:
-        if img["id"] in res_set:
-            for u in img.get("units", []):
-                if not u["key"].startswith(SDK_PREFIX):
-                    ef, ev, _, _ = _scan_unit_defs(decomp / u["file"], decomp_src)
-                    res_defined.update(ef | ev)
+    for img in manifest.images:
+        if img.id in res_set:
+            for u in img.units:
+                if not u.key.startswith(SDK_PREFIX):
+                    syms = scan_unit_symbols(decomp / u.file, decomp_src)
+                    res_defined.update(syms.ext_defined)
 
     window_syms = sorted(
         {row[0] for info in ov_meta.values() for row in info.get("window_bindings", [])}
@@ -1378,7 +1773,7 @@ def cmd_native(args: argparse.Namespace) -> None:
 
     slot_addrs = sorted(set(tramp_syms.values()))
     addr_to_slot = {addr: idx for idx, addr in enumerate(slot_addrs)}
-    protos = _collect_prototypes(decomp)
+    protos = collect_prototypes(decomp)
     tramp_lines = [
         "/* Generated by tools/gen.py; never edit. Flat overlay dispatch table & trampolines. */",
         '#include "common.h"',
@@ -1395,47 +1790,59 @@ def cmd_native(args: argparse.Namespace) -> None:
     )
 
 
-def cmd_check_symbols(args: argparse.Namespace) -> int:
-    decomp = args.decomp.resolve()
-    manifest = load_manifest(decomp)
-    ov_meta: dict[str, dict] = json.loads((args.gen / "ov_meta.json").read_text())["overlays"]
-    sdk = sdk_names(decomp, manifest)
+# =============================================================================
+# Auxiliary CLI Subcommands & Entrypoint
+# =============================================================================
 
-    nm = args.nm or shutil.which("nm")
+
+def _read_defined_symbols(binary: Path, sym_prefix: str, nm_bin: str | None) -> set[str]:
+    nm = nm_bin or shutil.which("nm")
     if not nm:
         sys.exit("nm executable not found")
-    proc = subprocess.run([nm, "-g", str(args.binary)], capture_output=True, text=True, check=False)
+    proc = subprocess.run([nm, "-g", str(binary)], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
-        sys.exit(f"{nm} -g {args.binary} failed: {proc.stderr.strip()}")
+        sys.exit(f"{nm} -g {binary} failed: {proc.stderr.strip()}")
     defined: set[str] = set()
     for line in proc.stdout.splitlines():
         parts = line.split()
         if len(parts) < 2 or parts[-2] == "U":
             continue
         name = parts[-1]
-        if args.sym_prefix and name.startswith(args.sym_prefix):
-            name = name[len(args.sym_prefix) :]
+        if sym_prefix and name.startswith(sym_prefix):
+            name = name[len(sym_prefix) :]
         defined.add(name)
+    return defined
+
+
+def cmd_check_symbols(args: argparse.Namespace) -> int:
+    decomp = args.decomp.resolve()
+    manifest = load_manifest(decomp)
+    ov_meta: dict[str, dict[str, Any]] = json.loads((args.gen / "ov_meta.json").read_text())[
+        "overlays"
+    ]
+    sdk = sdk_names(decomp, manifest)
+    defined = _read_defined_symbols(args.binary, args.sym_prefix, args.nm)
 
     errors: list[str] = []
     checked = 0
-    for img in manifest["images"]:
-        img_id = img["id"]
-        if img_id in RESIDENT_DEFAULT or img_id not in ov_meta:
+    for img in manifest.images:
+        if img.id in RESIDENT_DEFAULT or img.id not in ov_meta:
             continue
-        info = ov_meta[img_id]
-        pref = info["prefix"]
+        info = ov_meta[img.id]
+        pref = str(info["prefix"])
         pref_f = set(info.get("funcs", []))
         unpref_f = set(info.get("unprefixed_funcs", []))
-        slots = info.get("static_fn_slots", {})
-        for _, _, fn in img.get("funcs", []):
-            if fn in sdk:
+        slots: dict[str, str] = info.get("static_fn_slots", {})
+        for fn in img.funcs:
+            if fn.name in sdk:
                 continue
-            exp = slots.get(fn) or (fn if fn in unpref_f else (pref + fn if fn in pref_f else None))
+            exp = slots.get(fn.name) or (
+                fn.name if fn.name in unpref_f else (pref + fn.name if fn.name in pref_f else None)
+            )
             if exp is not None:
                 checked += 1
                 if exp not in defined:
-                    errors.append(f"missing linked symbol {exp} for {img_id}:{fn}")
+                    errors.append(f"missing linked symbol {exp} for {img.id}:{fn.name}")
     if errors:
         for e in errors[:25]:
             sys.stderr.write(f"symbol_check: {e}\n")
@@ -1446,7 +1853,7 @@ def cmd_check_symbols(args: argparse.Namespace) -> int:
 
 def cmd_lint(args: argparse.Namespace) -> int:
     build = args.build.resolve()
-    commands = json.loads((build / "compile_commands.json").read_text())
+    commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
     roots = tuple(str(ROOT / folder) + "/" for folder in ("src", "tests"))
     sources = sorted(
         {

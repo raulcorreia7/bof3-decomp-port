@@ -71,8 +71,8 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
-- A save written with `--save-import` loads in the game; it was listed on the card but the game
-  said "Can't open file!".
+- A save written with `--save-import` loads in the game; it was listed on the card but the game said
+  "Can't open file!".
 - Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches
   the speakers (the SPU's CD volume and enable were never set).
 - A new game reaches the first field map under random input (the Dauna Mine); the area setup, the

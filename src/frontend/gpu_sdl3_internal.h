@@ -482,6 +482,8 @@ struct GpuContext
     std::uint64_t perf_freq = 0;
     std::uint64_t last_frame_time = 0;
     std::uint64_t finish_time = 0;
+    // Swapchain acquire blocks on vsync; kept out of the frame's draw time.
+    std::uint64_t acquire_wait_ticks = 0;
     PsyzVideoStats stats{};
     std::uint32_t frame_batches = 0;
     std::uint32_t frame_triangles = 0;

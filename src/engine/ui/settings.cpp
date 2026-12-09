@@ -1012,9 +1012,13 @@ void ExecuteSoftReset()
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
-        ov.rewind.Clear();
+        if (core::RewindBuffer* rewind = ActiveRewind(); rewind != nullptr)
+        {
+            rewind->Clear();
+        }
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
         CloseAllMenus();
         PushToast("Game Soft Reset", ActiveTheme().accent);
     }

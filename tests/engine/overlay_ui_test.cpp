@@ -1,5 +1,6 @@
 #include "psx/disc.h"
 
+#include "core/rewind.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1258,11 +1260,53 @@ void TestStructuralThemes()
     controller.Close();
 }
 
+void TestFrameTargetFollowsRegion()
+{
+    RuntimeMetrics metrics;
+    CHECK(std::fabs(metrics.TargetFrameMs() - (1000.0F / 59.94F)) < 0.01F);
+    metrics.is_pal = true;
+    CHECK(std::fabs(metrics.TargetFrameMs() - 20.0F) < 0.01F);
+    CHECK(metrics.VBlankHz() == 50.0F);
+}
+
+// Rewind seconds come straight from the buffer, so the rewind bar and radial badge are right even
+// when the metrics HUD (which used to be the only thing refreshing them) is hidden.
+void TestRewindSecondsReadLiveBuffer()
+{
+    Settings settings;
+    settings.metrics_hud_mode = 0;
+    std::unique_ptr<core::RewindBuffer> buffer;
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    controller.Install(config);
+    // Rewind off: the feature holds no buffer and every reader copes with that.
+    CHECK(overlay_detail::ActiveRewind() == nullptr);
+    CHECK(overlay_detail::RewindFrameCount() == 0U);
+    CHECK(overlay_detail::RewindBufferedSeconds() == 0.0F);
+    buffer = std::make_unique<core::RewindBuffer>();
+    CHECK(overlay_detail::ActiveRewind() == buffer.get());
+    const std::vector<std::uint8_t> snap(4096U, 0x5AU);
+    for (std::uint64_t vsync : {600U, 780U, 960U})
+    {
+        CHECK(buffer->Push(vsync, snap));
+    }
+    CHECK(overlay_detail::RewindFrameCount() == 3U);
+    CHECK(std::fabs(overlay_detail::RewindBufferedSeconds() - (360.0F / 59.94F)) < 0.01F);
+    CHECK(overlay_detail::VBlankSpanSeconds(960U, 600U) == 0.0F);
+    CHECK(std::fabs(overlay_detail::VBlankSpanSeconds(0U, 5994U) - 100.0F) < 0.01F);
+    controller.Close();
+    buffer.reset();
+}
+
 }
 }
 
 int main()
 {
+    engine::test::TestFrameTargetFollowsRegion();
+    engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();

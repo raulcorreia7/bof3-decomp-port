@@ -26,8 +26,6 @@ using ui::Rect;
 
 constexpr float kHalf = 0.5F;
 constexpr float kDouble = 2.0F;
-constexpr float kTargetMs = 16.667F;
-constexpr float kSpikeFactor = 1.5F;
 constexpr float kToastFadeSec = 0.35F;
 constexpr int kHudSimple = 1;
 constexpr int kGraphSamples = 240;
@@ -304,7 +302,9 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
     }
     const std::size_t n = std::min<std::size_t>(m.tracker->Count(), kGraphSamples);
     const std::size_t first = m.tracker->Count() - n;
-    float top = kTargetMs * kDouble;
+    const float target_ms = m.TargetFrameMs();
+    const float spike_ms = target_ms * kFrameSpikeFactor;
+    float top = target_ms * kDouble;
     for (std::size_t i = 0; i < n; ++i)
     {
         top = std::max(top, m.tracker->SampleAt(first + i).total_ms * kGraphHeadroom);
@@ -312,11 +312,11 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
     top = std::min(kGraphMaxMs, std::ceil(top / kGraphStepMs) * kGraphStepMs);
     const auto y_of = [&](float ms)
     { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - kDouble)) - 1.0F; };
-    const float ty = y_of(kTargetMs);
+    const float ty = y_of(target_ms);
     c.Line(ui::Vec2(r.x0, ty), ui::Vec2(r.x1, ty), ui::Color(kGraphOutline),
            1.0F + kGraphOutlinePadPx);
     c.Line(ui::Vec2(r.x0, ty), ui::Vec2(r.x1, ty), ui::Color(kHudLabel, kTargetLineAlpha), 1.0F);
-    const std::string tl = "16.7 ms";
+    const std::string tl = std::format("{:.1f} ms", target_ms);
     const ui::Vec2 tsz = c.Measure(tl, h.fh * kTargetLabelEm);
     c.Text(ui::Vec2(r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F), h.fh * kTargetLabelEm,
            ui::Color(kHudLabel), tl, false, true);
@@ -329,7 +329,7 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
         const float a = m.tracker->SampleAt(first + i - 1).total_ms;
         const float b = m.tracker->SampleAt(first + i).total_ms;
         const float x1 = r.x1 - (static_cast<float>(n - 1 - i) * dx);
-        const bool bad = std::max(a, b) > kTargetMs * kSpikeFactor;
+        const bool bad = std::max(a, b) > spike_ms;
         const ui::Vec2 p0(x1 - dx, y_of(a));
         const ui::Vec2 p1(x1, y_of(b));
         c.Line(p0, p1, ui::Color(kGraphOutline), thick + kGraphOutlinePadPx);
@@ -352,7 +352,8 @@ void DrawDetailed(const ui::Canvas& c, const Hud& h, const Detailed& d, const Re
         {
             {"Min", std::format("{:.1f} ms", s.min_ms)},
             {"Avg", std::format("{:.1f} ms", s.avg_ms)},
-            {"Max", std::format("{:.1f} ms", s.max_ms), s.max_ms > kTargetMs * kSpikeFactor},
+            {"Max", std::format("{:.1f} ms", s.max_ms),
+             s.max_ms > m.TargetFrameMs() * kFrameSpikeFactor},
         },
     };
     const float third = d.inner_w / kStatCols;

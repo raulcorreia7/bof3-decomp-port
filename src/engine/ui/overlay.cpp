@@ -143,7 +143,6 @@ bool IsMetricsOverlayVisible()
 void UpdateWarnings(std::uint64_t now_ns)
 {
     constexpr std::uint64_t kXrunHoldNs = 5000000000ULL;
-    constexpr float kSpikeMs = 25.0F;
     constexpr int kSpikesToWarn = 3;
     constexpr std::size_t kWindow = 120U;
     OverlayState& ov = overlay_detail::Ov();
@@ -155,13 +154,14 @@ void UpdateWarnings(std::uint64_t now_ns)
     }
     ov.last_xruns = xruns;
     m.warn_audio = now_ns < ov.xrun_until_ns;
+    const float spike_ms = m.TargetFrameMs() * kFrameSpikeFactor;
     int spikes = 0;
     if (m.tracker != nullptr)
     {
         const std::size_t n = m.tracker->Count();
         for (std::size_t i = n > kWindow ? n - kWindow : 0U; i < n; ++i)
         {
-            spikes += m.tracker->SampleAt(i).total_ms > kSpikeMs ? 1 : 0;
+            spikes += m.tracker->SampleAt(i).total_ms > spike_ms ? 1 : 0;
         }
     }
     m.warn_frames = spikes >= kSpikesToWarn;
@@ -206,16 +206,11 @@ void RefreshLiveMetrics(std::uint64_t now_ns)
         ov.cfg.input != nullptr ? ov.cfg.input->ConnectedGamepadCount() : 0;
     ov.metrics.gamepad_poll_us = ov.cfg.input != nullptr ? ov.cfg.input->LastGamepadPollUs() : 0.0F;
     RefreshMetricsTracker();
-    ov.metrics.rewind_used_mb = static_cast<float>(ov.rewind.MemoryBytes()) / kBytesPerMb;
-    ov.metrics.rewind_frames = ov.rewind.Size();
-    ov.metrics.rewind_seconds = 0.0F;
-    if (ov.rewind.Size() > 1U)
-    {
-        const auto oldest = ov.rewind.VSyncAt(0U).value_or(0U);
-        const auto newest = ov.rewind.VSyncAt(ov.rewind.Size() - 1U).value_or(oldest);
-        ov.metrics.rewind_seconds = static_cast<float>(newest >= oldest ? newest - oldest : 0U) /
-                                    overlay_detail::kNtscVBlanksPerSec;
-    }
+    const core::RewindBuffer* rewind = overlay_detail::ActiveRewind();
+    ov.metrics.rewind_used_mb =
+        rewind != nullptr ? static_cast<float>(rewind->MemoryBytes()) / kBytesPerMb : 0.0F;
+    ov.metrics.rewind_frames = overlay_detail::RewindFrameCount();
+    ov.metrics.rewind_seconds = overlay_detail::RewindBufferedSeconds();
     UpdateWarnings(now_ns);
 }
 
@@ -932,7 +927,6 @@ void SaveCurrentSettings()
     SyncEffectiveVsync();
     if (!ov.cfg.settings->rewind_enabled)
     {
-        ov.rewind.Clear();
         ov.rewind_has_cancel = false;
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
@@ -1040,7 +1034,6 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
-    ov.rewind = core::RewindBuffer();
     ov.metrics.rewind_budget_mb =
         static_cast<float>(core::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
     ov.metrics.tracker = config.metrics;
@@ -1074,7 +1067,6 @@ void OverlayController::Close()
         ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
-    ov.rewind.Clear();
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     ov.installed = false;
@@ -1169,12 +1161,14 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
         ov.pending_screenshot = false;
         overlay_detail::DoScreenshot();
     }
+    // Every host tick ends in a present, so every tick is a display frame; gating on the game's
+    // own present dropped headless ticks and with them their wall time.
+    if (ov.cfg.metrics != nullptr)
+    {
+        ov.cfg.metrics->PushSample(sample);
+    }
     if (presented)
     {
-        if (ov.cfg.metrics != nullptr)
-        {
-            ov.cfg.metrics->PushSample(sample);
-        }
         overlay_detail::MaybeCaptureRewindSnapshot();
     }
 }

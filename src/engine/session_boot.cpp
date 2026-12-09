@@ -343,6 +343,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
         .on_settings_changed =
             [&app]()
         {

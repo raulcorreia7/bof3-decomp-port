@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/arena.h"
 #include "engine/keybindings.h"
 
 #include <array>
@@ -45,6 +46,7 @@ struct CrashReporterConfig
     std::filesystem::path backup_state_path{};
     int hang_timeout_seconds = kDefaultHangTimeoutSeconds;
     bool install_handlers = true;
+    bool capture_snapshots = true;
     void (*on_hang_exit)(int status, const char* reason) = nullptr;
     CrashRuntimeSettings settings{};
 };
@@ -81,6 +83,8 @@ public:
     void SetPaused(bool paused) noexcept;
     void SetLoadedImages(std::string_view summary) noexcept;
     void SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept;
+
+    [[nodiscard]] bool CapturesSnapshots() const noexcept { return m_capture_snapshots; }
 
     [[nodiscard]] std::vector<std::uint8_t>& NextSnapshotBuffer() noexcept;
     void PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept;
@@ -151,6 +155,7 @@ private:
     std::array<std::uint64_t, 2> m_snap_vsyncs{};
     std::array<std::int64_t, 2> m_snap_frames{};
     std::atomic<int> m_snap_active{-1};
+    core::ScratchLease m_scratch_lease;
 
     std::array<std::array<char, kImagesBufSize>, 2> m_images_bufs{};
     std::atomic<int> m_images_active{0};
@@ -163,6 +168,7 @@ private:
 
     int m_hang_timeout_seconds = 0;
     bool m_handlers_installed = false;
+    bool m_capture_snapshots = false;
     void (*m_on_hang_exit)(int status, const char* reason) = nullptr;
     std::thread m_watchdog;
 };

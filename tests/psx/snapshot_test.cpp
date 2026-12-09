@@ -1,5 +1,6 @@
 #include "psx/snapshot.h"
 
+#include "core/arena.h"
 #include "core/codec.h"
 #include "core/rewind.h"
 
@@ -155,6 +156,8 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
         CHECK(buf.Pop(vs, frame) && vs == 1000ULL + idx && frame == hist[idx]);
     }
     CHECK(!buf.CanRewind() && buf.MemoryBytes() == 0U);
+    buf.Clear();
+    CHECK(core::SharedScratchUserCount() == 0U);
 }
 
 void TestLz4DeltaCodec()

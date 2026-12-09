@@ -577,14 +577,16 @@ int CdDrive::ReadSectors(int sectors, std::uint32_t* buffer, int mode) const
     }
     const std::uint32_t lba = PosToLba(m_pos);
     auto* out = reinterpret_cast<std::uint8_t*>(buffer);
-    std::array<std::uint8_t, kRawSectorSize> raw{};
+    std::array<std::uint8_t, kRawSectorSize> scratch{};
     for (int i = 0; i < sectors; ++i)
     {
-        if (!m_source->ReadSector(lba + static_cast<std::uint32_t>(i), raw.data()))
+        const std::span<const std::uint8_t> view =
+            m_source->SectorView(lba + static_cast<std::uint32_t>(i), scratch);
+        if (view.empty())
         {
             break;
         }
-        std::memcpy(out + (static_cast<std::size_t>(i) * size), raw.data() + offset, size);
+        std::memcpy(out + (static_cast<std::size_t>(i) * size), view.data() + offset, size);
     }
     return 1;
 }

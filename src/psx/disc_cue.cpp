@@ -6,7 +6,6 @@
 #include "core/raii.h"
 #include "core/strings.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -52,47 +52,13 @@ std::string_view RecordNameInto(const std::uint8_t* record, core::Arena& arena) 
     return NormalizeDiscPathInto({name, record[kRecordNameLength]}, arena);
 }
 
-class MappedSectorWindow
-{
-public:
-    void RecordAccess(std::uint32_t lba, std::uint32_t total_sectors) noexcept
-    {
-        const std::size_t slot = lba & kSlotMask;
-        if (m_valid[slot] && m_lbas[slot] == lba)
-        {
-            ++m_stats.hits;
-            return;
-        }
-        ++m_stats.misses;
-        const std::uint32_t end = std::min<std::uint32_t>(
-            total_sectors, lba + static_cast<std::uint32_t>(kSectorReadAheadCount));
-        for (std::uint32_t s = lba; s < end; ++s)
-        {
-            const std::size_t idx = s & kSlotMask;
-            m_lbas[idx] = s;
-            m_valid[idx] = 1U;
-        }
-    }
-
-    [[nodiscard]] DiscCacheStats Stats() const noexcept { return m_stats; }
-
-private:
-    static constexpr std::uint32_t kSlotMask =
-        static_cast<std::uint32_t>(kSectorCacheCapacity - 1U);
-
-    std::array<std::uint32_t, kSectorCacheCapacity> m_lbas{};
-    std::array<std::uint8_t, kSectorCacheCapacity> m_valid{};
-    DiscCacheStats m_stats{};
-};
-
 class CCueImage final : public IDiscSource
 {
 public:
     CCueImage(std::filesystem::path cue, core::MappedFile mapped, File track,
               std::uint32_t total_sectors)
         : m_cue(std::move(cue)), m_mapped(std::move(mapped)), m_track(std::move(track)),
-          m_total_sectors(total_sectors),
-          m_cache(m_mapped.IsOpen() ? nullptr : std::make_unique<SectorCache>())
+          m_total_sectors(total_sectors)
     {
     }
 
@@ -109,8 +75,9 @@ public:
 
         if (!m_root_dir)
         {
-            RawSector raw{};
-            if (!ReadSector(kVolumeDescriptorLba, raw.data()))
+            RawSector scratch{};
+            const std::span<const std::uint8_t> raw = SectorView(kVolumeDescriptorLba, scratch);
+            if (raw.empty())
             {
                 return std::nullopt;
             }
@@ -132,7 +99,8 @@ public:
         return at;
     }
 
-    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    std::span<const std::uint8_t>
+    SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch) override
     {
         if (m_mapped.IsOpen())
         {
@@ -140,35 +108,39 @@ public:
                 static_cast<std::size_t>(lba) * static_cast<std::size_t>(kRawSectorSize);
             if (lba >= m_total_sectors || offset + kRawSectorSize > m_mapped.Size())
             {
-                return false;
+                return {};
             }
-            m_mapped_window.RecordAccess(lba, m_total_sectors);
-            std::memcpy(raw, m_mapped.Data() + offset, kRawSectorSize);
-            return true;
-        }
-        if (m_cache->Lookup(lba, raw))
-        {
-            return true;
+            return {m_mapped.Data() + offset, kRawSectorSize};
         }
         const std::int64_t offset =
             static_cast<std::int64_t>(lba) * static_cast<std::int64_t>(kRawSectorSize);
         if (!core::SeekFile(m_track.get(), offset))
         {
-            return false;
+            return {};
         }
-        std::array<std::uint8_t, kSectorReadAheadCount * kRawSectorSize> burst{};
-        const std::size_t got =
-            std::fread(burst.data(), kRawSectorSize, kSectorReadAheadCount, m_track.get());
-        if (got == 0U)
+        if (std::fread(scratch.data(), kRawSectorSize, 1U, m_track.get()) != 1U)
+        {
+            return {};
+        }
+        return scratch;
+    }
+
+    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    {
+        if (raw == nullptr)
         {
             return false;
         }
-        for (std::size_t i = 0; i < got; ++i)
+        const std::span<std::uint8_t, kRawSectorSize> out(raw, kRawSectorSize);
+        const std::span<const std::uint8_t> view = SectorView(lba, out);
+        if (view.empty())
         {
-            m_cache->Store(lba + static_cast<std::uint32_t>(i),
-                           burst.data() + (i * kRawSectorSize));
+            return false;
         }
-        std::memcpy(raw, burst.data(), kRawSectorSize);
+        if (view.data() != raw)
+        {
+            std::memcpy(raw, view.data(), kRawSectorSize);
+        }
         return true;
     }
 
@@ -176,21 +148,18 @@ public:
 
     [[nodiscard]] std::uint32_t TotalSectors() const override { return m_total_sectors; }
 
-    [[nodiscard]] DiscCacheStats CacheStats() const override
-    {
-        return m_mapped.IsOpen() ? m_mapped_window.Stats() : m_cache->Stats();
-    }
-
     [[nodiscard]] std::string Describe() const override { return "disc image " + m_cue.string(); }
 
 private:
     std::optional<DiscFile> FindInDirectory(const DiscFile& directory, std::string_view name)
     {
-        RawSector raw{};
+        RawSector scratch{};
         core::StackArena<kPathScratchBytes> entry_arena;
         for (std::uint32_t offset = 0; offset < directory.size; offset += kSectorSize)
         {
-            if (!ReadSector(directory.lba + (offset / kSectorSize), raw.data()))
+            const std::span<const std::uint8_t> raw =
+                SectorView(directory.lba + (offset / kSectorSize), scratch);
+            if (raw.empty())
             {
                 return std::nullopt;
             }
@@ -214,8 +183,6 @@ private:
     std::uint32_t m_total_sectors = 0;
     std::optional<DiscFile> m_root_dir;
     std::unordered_map<std::string, std::optional<DiscFile>> m_find_cache;
-    MappedSectorWindow m_mapped_window;
-    std::unique_ptr<SectorCache> m_cache;
 };
 
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)

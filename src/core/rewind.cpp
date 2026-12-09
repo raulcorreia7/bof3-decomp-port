@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <utility>
@@ -22,8 +23,10 @@ RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
 
 void RewindBuffer::Clear()
 {
-    m_gops.clear();
-    m_active_keyframe.clear();
+    std::deque<Gop>().swap(m_gops);
+    std::vector<std::uint8_t>().swap(m_active_keyframe);
+    m_codec.ReleaseState();
+    m_scratch_lease.Release();
     m_frame_count = 0;
     m_stored_bytes = 0;
 }
@@ -43,11 +46,9 @@ void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_
     Gop gop;
     gop.keyframe_vsync = vsync;
     gop.keyframe_raw_size = raw_bytes.size();
-    m_scratch.clear();
-    if (m_codec.Compress(raw_bytes, m_scratch) && m_scratch.size() < raw_bytes.size())
+    if (m_codec.Compress(raw_bytes, gop.keyframe) && gop.keyframe.size() < raw_bytes.size())
     {
         gop.keyframe_compressed = true;
-        gop.keyframe.assign(m_scratch.begin(), m_scratch.end());
     }
     else
     {
@@ -84,20 +85,18 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     {
         return false;
     }
-    m_codec.Reserve(raw_bytes.size());
+    m_scratch_lease.Acquire();
     const bool can_delta = !m_gops.empty() &&
                            (1U + m_gops.back().deltas.size() < m_config.keyframe_interval) &&
                            (raw_bytes.size() == m_gops.back().keyframe_raw_size) &&
                            (m_active_keyframe.size() == raw_bytes.size());
     if (can_delta)
     {
-        m_scratch.clear();
-        if (m_codec.Encode(m_active_keyframe, raw_bytes, m_scratch) &&
-            m_scratch.size() <= raw_bytes.size())
+        std::vector<std::uint8_t> delta;
+        if (m_codec.Encode(m_active_keyframe, raw_bytes, delta) && delta.size() <= raw_bytes.size())
         {
-            const std::size_t delta_bytes = m_scratch.size();
-            std::vector<std::uint8_t> stored(m_scratch.begin(), m_scratch.end());
-            m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(stored)});
+            const std::size_t delta_bytes = delta.size();
+            m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
             m_gops.back().total_bytes += delta_bytes;
             m_stored_bytes += delta_bytes;
             ++m_frame_count;
@@ -141,7 +140,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     top.total_bytes -= popped.delta.size();
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
-    return m_codec.Decode(m_active_keyframe, popped.delta, out_bytes);
+    return CLZ4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -178,14 +177,14 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     out_vsync = frame.vsync;
     if (target_gop == &m_gops.back() && m_active_keyframe.size() == target_gop->keyframe_raw_size)
     {
-        return m_codec.Decode(m_active_keyframe, frame.delta, out_bytes);
+        return CLZ4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
     }
     std::vector<std::uint8_t> base;
     if (!DecodeKeyframe(*target_gop, base))
     {
         return false;
     }
-    return m_codec.Decode(base, frame.delta, out_bytes);
+    return CLZ4DeltaCodec::Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

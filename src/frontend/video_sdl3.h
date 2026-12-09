@@ -69,6 +69,8 @@ struct VideoStats
     std::uint32_t gpu_triangles = 0;
     std::uint32_t gpu_hazard_flushes = 0;
     std::uint64_t vram_used_bytes = 0;
+    std::uint64_t vram_upload_total = 0;
+    std::uint64_t vram_upload_skips = 0;
     bool driver_vsync = false;
     bool display_on = false;
 };

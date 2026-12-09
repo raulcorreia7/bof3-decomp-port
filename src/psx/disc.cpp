@@ -73,15 +73,17 @@ std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view 
     }
 
     std::vector<std::uint8_t> data(file->size);
-    std::array<std::uint8_t, kRawSectorSize> raw{};
+    std::array<std::uint8_t, kRawSectorSize> scratch{};
     for (std::uint32_t offset = 0; offset < file->size; offset += kSectorSize)
     {
-        if (!ReadSector(file->lba + (offset / kSectorSize), raw.data()))
+        const std::span<const std::uint8_t> view =
+            SectorView(file->lba + (offset / kSectorSize), scratch);
+        if (view.empty())
         {
             return std::nullopt;
         }
         const std::uint32_t count = std::min(kSectorSize, file->size - offset);
-        std::copy_n(raw.data() + kDataOffset, count, data.data() + offset);
+        std::copy_n(view.data() + kDataOffset, count, data.data() + offset);
     }
     return data;
 }

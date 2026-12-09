@@ -266,6 +266,28 @@ void TestArenaAndMappedFile()
     std::error_code ec;
     fs::remove(map_file, ec);
 }
+
+void TestSharedScratchLease()
+{
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
+    {
+        u::ScratchLease lease_a;
+        lease_a.Acquire();
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+        {
+            u::ScratchLease lease_b;
+            lease_b.Acquire();
+            CHECK(u::SharedScratchUserCount() == 2U);
+            CHECK(!u::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
+        }
+        CHECK(u::SharedScratchUserCount() == 1U);
+        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+    }
+    CHECK(u::SharedScratchUserCount() == 0U);
+    CHECK(u::SharedScratchCapacity() == 0U);
+}
 }
 }
 
@@ -276,5 +298,6 @@ int main()
     core::test::TestConcurrency();
     core::test::TestAsyncLog();
     core::test::TestArenaAndMappedFile();
+    core::test::TestSharedScratchLease();
     return core::test::g_failures == 0 ? 0 : 1;
 }

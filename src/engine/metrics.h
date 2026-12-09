@@ -103,4 +103,24 @@ private:
     float m_input_poll_us = 0.0F;
 };
 
+/// Bounded ring of per-frame timing samples for soak/observe reports (O(1) memory).
+class FrametimeRing
+{
+public:
+    static constexpr std::size_t kCapacity = 2048U;
+
+    void Reset() noexcept;
+    void Push(double sample) noexcept;
+
+    [[nodiscard]] std::size_t Count() const noexcept { return m_count; }
+
+    [[nodiscard]] double SampleAt(std::size_t chronological_index) const noexcept;
+    [[nodiscard]] double Percentile(double fraction) const noexcept;
+
+private:
+    std::array<double, kCapacity> m_ring{};
+    std::size_t m_head = 0U;
+    std::size_t m_count = 0U;
+};
+
 } // namespace engine

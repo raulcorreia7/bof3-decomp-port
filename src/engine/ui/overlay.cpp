@@ -711,6 +711,8 @@ void SaveCurrentSettings()
     if (!ov.cfg.settings->rewind_enabled)
     {
         ov.rewind.Clear();
+        ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
     ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
@@ -829,6 +831,9 @@ void OverlayController::Close()
         ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
+    ov.rewind.Clear();
+    ov.rewind_has_cancel = false;
+    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     ov.installed = false;
     s_active_ov = nullptr;
 }

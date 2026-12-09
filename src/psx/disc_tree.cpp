@@ -195,7 +195,6 @@ public:
         std::ranges::sort(bound, {}, &TreeFile::lba);
         m_files = std::move(bound);
         RebuildPathIndex();
-        m_cache.Invalidate();
     }
 
     std::optional<DiscFile> Find(std::string_view path) override
@@ -211,16 +210,13 @@ public:
         return DiscFile{.lba = file.lba, .size = size};
     }
 
-    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    std::span<const std::uint8_t>
+    SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch) override
     {
-        if (m_cache.Lookup(lba, raw))
-        {
-            return true;
-        }
         const auto next = std::ranges::upper_bound(m_files, lba, {}, &TreeFile::lba);
         if (next == m_files.begin())
         {
-            return false;
+            return {};
         }
 
         const TreeFile& file = *std::prev(next);
@@ -228,40 +224,29 @@ public:
         const std::uint64_t offset = static_cast<std::uint64_t>(lba - file.lba) * unit;
         if (offset >= file.size)
         {
-            return false;
+            return {};
         }
 
-        const std::uint64_t remaining_bytes = file.size - offset;
-        const auto remaining_sectors =
-            static_cast<std::size_t>((remaining_bytes + unit - 1U) / unit);
-        const std::size_t burst_count = std::min(kSectorReadAheadCount, remaining_sectors);
-        std::array<std::uint8_t, kSectorReadAheadCount * kXaSectorSize> burst{};
+        std::array<std::uint8_t, kXaSectorSize> payload{};
         const std::size_t want_bytes =
-            static_cast<std::size_t>(std::min<std::uint64_t>(remaining_bytes, burst_count * unit));
+            static_cast<std::size_t>(std::min<std::uint64_t>(file.size - offset, unit));
         const std::size_t got_bytes =
-            ReadPayloadBytes(file, offset, std::span(burst).first(want_bytes));
+            ReadPayloadBytes(file, offset, std::span(payload).first(want_bytes));
         if (got_bytes == 0U)
         {
-            return false;
+            return {};
         }
 
-        for (std::size_t i = 0; i < burst_count; ++i)
-        {
-            const std::size_t slice_off = i * unit;
-            if (slice_off >= got_bytes)
-            {
-                break;
-            }
-            const std::size_t slice_len = std::min<std::size_t>(unit, got_bytes - slice_off);
-            std::uint8_t* slot = m_cache.SlotDataFor(lba + static_cast<std::uint32_t>(i));
-            ComposeSector(lba + static_cast<std::uint32_t>(i),
-                          std::span<const std::uint8_t>(burst.data() + slice_off, slice_len), slot);
-            if (i == 0U)
-            {
-                std::memcpy(raw, slot, kRawSectorSize);
-            }
-        }
-        return true;
+        ComposeSector(lba, std::span<const std::uint8_t>(payload.data(), got_bytes),
+                      scratch.data());
+        return scratch;
+    }
+
+    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    {
+        return raw != nullptr &&
+               !SectorView(lba, std::span<std::uint8_t, kRawSectorSize>(raw, kRawSectorSize))
+                    .empty();
     }
 
     [[nodiscard]] std::uint32_t TotalSectors() const override
@@ -276,8 +261,6 @@ public:
         }
         return end_lba;
     }
-
-    [[nodiscard]] DiscCacheStats CacheStats() const override { return m_cache.Stats(); }
 
     [[nodiscard]] std::string Describe() const override
     {
@@ -339,7 +322,6 @@ private:
     std::unordered_map<std::string, std::size_t> m_path_to_file;
     std::string m_cached_path;
     FileHandle m_cached_file;
-    SectorCache m_cache;
 };
 
 }

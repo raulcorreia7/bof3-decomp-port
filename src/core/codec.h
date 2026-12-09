@@ -22,9 +22,10 @@ namespace core
 class CLZ4DeltaCodec
 {
 public:
-    CLZ4DeltaCodec();
+    CLZ4DeltaCodec() = default;
 
     void Reserve(std::size_t raw_bytes);
+    void ReleaseState();
 
     [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
                               std::span<const std::uint8_t> target,
@@ -36,17 +37,16 @@ public:
     [[nodiscard]] static bool Decompress(std::span<const std::uint8_t> compressed,
                                          std::vector<std::uint8_t>& out_raw);
 
-    [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
-                                    std::span<const std::uint8_t> delta) const;
+    [[nodiscard]] static bool ApplyInPlace(std::span<std::uint8_t> state,
+                                           std::span<const std::uint8_t> delta);
 
-    [[nodiscard]] bool Decode(std::span<const std::uint8_t> base,
-                              std::span<const std::uint8_t> delta,
-                              std::vector<std::uint8_t>& out_target) const;
+    [[nodiscard]] static bool Decode(std::span<const std::uint8_t> base,
+                                     std::span<const std::uint8_t> delta,
+                                     std::vector<std::uint8_t>& out_target);
 
 private:
+    void EnsureState();
     std::vector<std::uint64_t> m_lz4_state;
-    mutable std::vector<std::uint8_t> m_xor_scratch;
-    std::vector<std::uint8_t> m_compress_scratch;
 };
 
 } // namespace core

@@ -22,8 +22,6 @@ namespace psx
 inline constexpr std::uint32_t kRawSectorSize = 2352;
 inline constexpr std::uint32_t kSectorSize = 2048;
 inline constexpr std::uint32_t kXaSectorSize = 2336;
-inline constexpr std::size_t kSectorCacheCapacity = 256U;
-inline constexpr std::size_t kSectorReadAheadCount = 16U;
 
 struct DiscCacheStats
 {
@@ -39,63 +37,6 @@ struct DiscCacheStats
         }
         return (static_cast<double>(hits) * 100.0) / static_cast<double>(total);
     }
-};
-
-class SectorCache
-{
-public:
-    static_assert((kSectorCacheCapacity & (kSectorCacheCapacity - 1U)) == 0U,
-                  "kSectorCacheCapacity must be a power of two");
-
-    bool Lookup(std::uint32_t lba, std::uint8_t* raw) noexcept
-    {
-        const Slot& slot = m_slots[lba & kSlotMask];
-        if (slot.valid && slot.lba == lba)
-        {
-            std::memcpy(raw, slot.data.data(), kRawSectorSize);
-            ++m_stats.hits;
-            return true;
-        }
-        ++m_stats.misses;
-        return false;
-    }
-
-    std::uint8_t* SlotDataFor(std::uint32_t lba) noexcept
-    {
-        Slot& slot = m_slots[lba & kSlotMask];
-        slot.lba = lba;
-        slot.valid = true;
-        return slot.data.data();
-    }
-
-    void Store(std::uint32_t lba, const std::uint8_t* raw) noexcept
-    {
-        std::memcpy(SlotDataFor(lba), raw, kRawSectorSize);
-    }
-
-    void Invalidate() noexcept
-    {
-        for (Slot& slot : m_slots)
-        {
-            slot.valid = false;
-        }
-    }
-
-    [[nodiscard]] DiscCacheStats Stats() const noexcept { return m_stats; }
-
-private:
-    static constexpr std::uint32_t kSlotMask =
-        static_cast<std::uint32_t>(kSectorCacheCapacity - 1U);
-
-    struct Slot
-    {
-        std::uint32_t lba = 0;
-        bool valid = false;
-        std::array<std::uint8_t, kRawSectorSize> data{};
-    };
-
-    std::array<Slot, kSectorCacheCapacity> m_slots{};
-    DiscCacheStats m_stats{};
 };
 
 struct DiscFile
@@ -115,6 +56,15 @@ public:
     virtual std::optional<DiscFile> Find(std::string_view path) = 0;
 
     virtual bool ReadSector(std::uint32_t lba, std::uint8_t* raw) = 0;
+
+    /// Returns a read-only view of @p lba (zero-copy when memory-mapped; uses @p scratch
+    /// otherwise).
+    virtual std::span<const std::uint8_t>
+    SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch)
+    {
+        return ReadSector(lba, scratch.data()) ? std::span<const std::uint8_t>(scratch)
+                                               : std::span<const std::uint8_t>{};
+    }
 
     virtual void BindSlotLbas(std::span<const std::uint32_t> /*slot_lbas*/) {}
 

@@ -180,6 +180,7 @@ void VerifyExternalScratchpadCase(bool check_shifts, bool check_unbind_empty)
     BindDefaultArenas(src.slab->bytes.data(), src.scratchpad->bytes.data());
     MemoryArenas* prev_active = SetActiveArenas(nullptr);
     MemoryArenas& def = *ActiveArenas();
+    CHECK(!def.HasOwnSlab());
     if (check_shifts)
     {
         CheckExternalScratchpadShifts(def, src.scratchpad->bytes.data(), kScratchpadDelta1,

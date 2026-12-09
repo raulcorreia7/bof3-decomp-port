@@ -997,8 +997,8 @@ void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankS
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
 {
     CCrashReporter* reporter = app.flight.Reporter();
-    if (reporter == nullptr || !step.presented || step.frame < app.next_flight_snapshot_frame ||
-        !machine.CanSnapshot())
+    if (reporter == nullptr || !reporter->CapturesSnapshots() || !step.presented ||
+        step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
     {
         return;
     }
@@ -1656,6 +1656,7 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
         .backup_state_path = app.crash_backup.BackupPath(),
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
+        .capture_snapshots = !app.options.vanilla,
         .on_hang_exit = &ObserveFinish,
     });
     app.flight.Enable();

@@ -137,12 +137,19 @@ SnapshotWriter::SnapshotWriter(std::uint64_t vsync_count, std::uint32_t flags)
 {
 }
 
+void SnapshotWriter::AttachBuffer(std::span<std::uint8_t> storage) noexcept
+{
+    m_ext_storage = storage;
+    m_ext_used = storage.size() >= kSnapshotHeaderSize ? kSnapshotHeaderSize : 0U;
+}
+
 void SnapshotWriter::Reset(std::uint64_t vsync_count, std::uint32_t flags)
 {
     m_vsync_count = vsync_count;
     m_flags = flags;
     m_chunk_ids.clear();
     m_payload.clear();
+    m_ext_used = m_ext_storage.size() >= kSnapshotHeaderSize ? kSnapshotHeaderSize : 0U;
 }
 
 SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
@@ -161,6 +168,25 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
         return SnapshotError::OversizedChunk;
     }
     const std::size_t record_bytes = kSnapshotChunkHeaderSize + data.size();
+    if (!m_ext_storage.empty())
+    {
+        if (m_ext_used < kSnapshotHeaderSize || record_bytes > m_ext_storage.size() - m_ext_used)
+        {
+            return SnapshotError::OversizedChunk;
+        }
+        m_chunk_ids.push_back(id);
+        std::uint8_t* dst = m_ext_storage.data() + m_ext_used;
+        std::memcpy(dst, id.bytes.data(), id.bytes.size());
+        core::WriteInt<std::uint32_t, false>(dst + kChunkSizeOffset,
+                                             static_cast<std::uint32_t>(data.size()));
+        core::WriteInt<std::uint32_t, false>(dst + kChunkVersionOffset, chunk_version);
+        if (!data.empty())
+        {
+            std::memcpy(dst + kSnapshotChunkHeaderSize, data.data(), data.size());
+        }
+        m_ext_used += record_bytes;
+        return SnapshotError::Ok;
+    }
     if (record_bytes > kMaxSnapshotPayloadBytes - m_payload.size())
     {
         return SnapshotError::OversizedChunk;
@@ -178,8 +204,39 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
     return SnapshotError::Ok;
 }
 
+std::span<const std::uint8_t> SnapshotWriter::FinishInPlace()
+{
+    if (m_ext_storage.size() < kSnapshotHeaderSize || m_ext_used < kSnapshotHeaderSize)
+    {
+        return {};
+    }
+    std::uint8_t* hdr = m_ext_storage.data();
+    std::memcpy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, m_flags);
+    core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, m_vsync_count);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset,
+                                         static_cast<std::uint32_t>(m_chunk_ids.size()));
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, 0U);
+    return {m_ext_storage.data(), m_ext_used};
+}
+
 void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
 {
+    if (!m_ext_storage.empty() && m_ext_used >= kSnapshotHeaderSize)
+    {
+        out.resize(m_ext_used);
+        std::memcpy(out.data(), m_ext_storage.data(), m_ext_used);
+        std::memcpy(out.data(), kSnapshotMagic.data(), kSnapshotMagic.size());
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderVersionOffset,
+                                             kSnapshotFormatVersion);
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderFlagsOffset, m_flags);
+        core::WriteInt<std::uint64_t, false>(out.data() + kHeaderVsyncOffset, m_vsync_count);
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderChunkCountOffset,
+                                             static_cast<std::uint32_t>(m_chunk_ids.size()));
+        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderCrcOffset, 0U);
+        return;
+    }
     out.clear();
     out.reserve(kSnapshotHeaderSize + m_payload.size());
     for (const char ch : kSnapshotMagic)

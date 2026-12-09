@@ -1,6 +1,7 @@
 #include "psx/backend.h"
 #include "psx/event_sink.h"
 #include "psx/memcard.h"
+#include "psx/psyq/_abi.h"
 
 #include "core/endian.h"
 
@@ -30,8 +31,8 @@ extern "C"
     std::int32_t _card_sector_write(std::int32_t chan, std::int32_t block, unsigned char* buf);
     struct DIRENTRY* my_firstfile(const char* dir_path, struct DIRENTRY* first_entry);
     struct DIRENTRY* my_nextfile(struct DIRENTRY* out_entry);
-    std::int32_t my_erase(const char* path);
-    std::int32_t my_format(const char* fs);
+    psx_long_t my_erase(char* path);
+    psx_long_t my_format(char* fs);
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 

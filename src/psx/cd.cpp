@@ -35,7 +35,7 @@ extern "C"
     CdlCB CD_cbready;
     int CD_cbread;
     int CD_debug;
-    int CD_status;
+    std::uint8_t CD_status;
     int CD_status1;
     int CD_nopen;
     CdlLOC CD_pos = {2, 0, 0, 0};
@@ -177,7 +177,7 @@ void SyncToPsyqGlobals(const CdDrive& drive) noexcept
     CD_cbsync = drive.SyncCallback();
     CD_cbready = drive.ReadyCallback();
     CD_cbread = drive.CbRead();
-    CD_status = drive.Status();
+    CD_status = static_cast<std::uint8_t>(drive.Status());
     CD_status1 = drive.Status1();
     const CdLocation pos = drive.Pos();
     CD_pos = CdlLOC{pos.minute, pos.second, pos.sector, pos.track};

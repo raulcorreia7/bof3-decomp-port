@@ -424,7 +424,7 @@ void CheckBasicOptions()
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
     CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
-    CHECK(Parse({"bof3", "--soak", "7"}).soak_seed == 7);
+    CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
     const Game test_game{
         .title = "Test Game",
@@ -442,9 +442,10 @@ void CheckBasicOptions()
     const std::string temp_dir = fs::temp_directory_path().string();
     CHECK(Parse({"bof3", temp_dir}).disc == temp_dir);
 
-    const Options quiet =
-        Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-file", "/l.log"});
-    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" && quiet.log_file == "/l.log");
+    const Options quiet = Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-channel",
+                                 "cd=debug,spu=off", "--log-file", "/l.log"});
+    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" &&
+          quiet.log_channels == "cd=debug,spu=off" && quiet.log_file == "/l.log");
     CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
 
     const Options none = Parse({"bof3", "notes.txt"});
@@ -467,7 +468,7 @@ void CheckObserveOptions()
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
-    CHECK(Parse({"bof3", "--no-audio-output"}).mute_audio);
+    CHECK(Parse({"bof3", "--mute-audio=false"}).mute_audio == false);
     const Options sim = Parse({"bof3", "--load-snapshot", "a.bin", "--save-snapshot", "b.bin",
                                "--sim-setup", "case.toml"});
     CHECK(sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
@@ -475,10 +476,29 @@ void CheckObserveOptions()
     CHECK(!Parse({"bof3"}).fast_cd_load);
 }
 
+void CheckSwitchErrorsAndSaveFlags()
+{
+    CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
+    CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
+    CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
+    CHECK(Parse({"bof3", "--windowed"}).fullscreen_override == false);
+
+    const Options save_opt =
+        Parse({"bof3", "--save-export", "c.mcr", "out.toml", "--slot", "2", "--format", "json"});
+    CHECK(save_opt.save_cmd == "export" && save_opt.save_mcr == "c.mcr" &&
+          save_opt.save_io == "out.toml" && save_opt.save_slot == 2 &&
+          save_opt.save_format == "json");
+
+    const Options typo = Parse({"bof3", "--headles"});
+    CHECK(typo.parse_error.find("--headless") != std::string::npos);
+    CHECK(!Parse({"bof3", "--definitely-not-a-switch"}).parse_error.empty());
+}
+
 void CheckCommandLine()
 {
     CheckBasicOptions();
     CheckObserveOptions();
+    CheckSwitchErrorsAndSaveFlags();
 }
 
 void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base, Keybindings& kept)
@@ -766,6 +786,23 @@ void CheckSettingsFile()
     CheckSettingsTableRoundTrip(folder);
     CheckSettingsTableDocsAndCli();
     fs::remove_all(folder);
+}
+
+void CheckCliOverridesAndConfigPath()
+{
+    const fs::path folder = fs::temp_directory_path() / "bof3-cli-overrides";
+    const Options resolved_cfg = Parse({"bof3"});
+    CHECK(ResolveConfigPath(resolved_cfg, folder, "bof3") == (folder / "bof3.toml"));
+    Settings cli_applied;
+    const Options override_opt = Parse(
+        {"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set", "audio.volume=0.5"});
+    std::string override_err;
+    CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
+    constexpr int kCropAspectMode = 3;
+    constexpr float kHalfVolume = 0.5F;
+    CHECK(cli_applied.fullscreen && cli_applied.aspect_mode == kCropAspectMode &&
+          std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
+    CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
 }
 
 void CheckRewindScrub()
@@ -1528,6 +1565,73 @@ void CheckFastStoryFeature()
     CHECK(s_true_calls == 1 && s_false_calls == 1);
 }
 
+void CheckBattleFastForwardAndLogoSkip()
+{
+    const std::array<ProgramImage, 2> imgs = {{
+        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
+        MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
+    }};
+    OverlayRegistry reg(imgs);
+    CBattleFastForwardFeature battle_ff;
+    CLogoSkipFeature logo_skip;
+    battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
+
+    Settings s{};
+    s.battle_fast_forward = true;
+    s.skip_logo = true;
+    s.fast_forward_speed = kMaxFastForwardSpeed;
+
+    CFeatureRegistry features;
+    features.Register(battle_ff);
+    features.Register(logo_skip);
+    features.OnSettingsAll(s, true);
+    CHECK(!battle_ff.IsEnabled() && !logo_skip.IsEnabled() && battle_ff.ActiveSteps() == 0U);
+
+    features.OnSettingsAll(s, false);
+    CHECK(battle_ff.IsEnabled() && logo_skip.IsEnabled());
+    reg.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(reg);
+    CHECK(!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U);
+    reg.Activate(imgs[1]);
+    battle_ff.OnImagesChanged(reg);
+    CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
+}
+
+void CheckAreaAutoSave()
+{
+    const std::array<ProgramImage, 1> imgs = {{
+        MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
+    }};
+    OverlayRegistry reg(imgs);
+    reg.Activate(imgs[0]);
+
+    const fs::path data_dir = fs::temp_directory_path() / "bof3-area-autosave-test";
+    fs::remove_all(data_dir);
+    CAutoSaveAreaFeature area_save;
+    area_save.Configure(data_dir, "emi/world");
+    Settings s{};
+    area_save.OnSettings(s);
+    CHECK(!area_save.IsEnabled() && area_save.HeapBytes() == 0U);
+
+    constexpr std::uint64_t kAreaEnterVsync = 10U;
+    constexpr std::uint64_t kPostCaptureVsync = 500U;
+    s.auto_save_area = true;
+    area_save.OnSettings(s);
+    area_save.OnImagesChanged(reg);
+    CHECK(area_save.ShouldCapture(kAreaEnterVsync) == false);
+    CHECK(area_save.ShouldCapture(kAreaEnterVsync + CAutoSaveAreaFeature::kAreaSettleVBlanks));
+    const std::array<std::uint8_t, 4> payload = {1U, 2U, 3U, 4U};
+    CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, payload));
+    area_save.MarkCaptured();
+    CHECK(fs::exists(AutoSaveStatePath(data_dir)) && !area_save.ShouldCapture(kPostCaptureVsync));
+    area_save.Disable();
+    CHECK(area_save.HeapBytes() == 0U);
+    fs::remove_all(data_dir);
+
+    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 4 &&
+          NextCheatMultiplier(4) == 8 && NextCheatMultiplier(8) == 1);
+}
+
 void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
 {
     constexpr std::int64_t kSec = 1'000'000'000;
@@ -1776,6 +1880,7 @@ void TestOptions()
 {
     CheckCommandLine();
     CheckSettingsFile();
+    CheckCliOverridesAndConfigPath();
     CheckSearchOrder();
     CheckKeybindings();
     CheckStickAndTriggerRouting();
@@ -1800,6 +1905,8 @@ void TestOptions()
     CheckPresentationAndAudioFilterFeatures();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
+    CheckBattleFastForwardAndLogoSkip();
+    CheckAreaAutoSave();
     CheckDynamicChoicesAndPersistence();
 }
 

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,8 @@ namespace engine
 struct GameCheats;
 struct Settings;
 class IFileWorker;
+class Machine;
+class OverlayRegistry;
 
 struct FeatureInputContext
 {
@@ -327,6 +330,20 @@ private:
     std::string m_device;
 };
 
+class SnapshotFileWriter
+{
+public:
+    [[nodiscard]] std::size_t HeapBytes() const noexcept;
+    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
+    void DiscardScratch() noexcept;
+    bool Commit(const std::filesystem::path& path, IFileWorker* worker,
+                std::span<const std::uint8_t> bytes);
+    bool CommitScratch(const std::filesystem::path& path, IFileWorker* worker);
+
+private:
+    std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
+};
+
 class CCrashBackupFeature final : public CFlagFeature
 {
 public:
@@ -359,17 +376,20 @@ public:
 
     [[nodiscard]] bool ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
 
-    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
+    [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer() { return m_writer.ScratchBuffer(); }
 
-    void DiscardScratch() noexcept;
+    void DiscardScratch() noexcept { m_writer.DiscardScratch(); }
+
+    [[nodiscard]] SnapshotFileWriter& Writer() noexcept { return m_writer; }
 
     bool CommitCapture(IFileWorker* worker, std::uint64_t vsync, std::size_t image_count);
+    void RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept;
 
 private:
     std::filesystem::path m_dir;
     std::filesystem::path m_backup_path;
     std::filesystem::path m_marker_path;
-    std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
+    SnapshotFileWriter m_writer;
     int m_interval_minutes = 5;
     std::uint64_t m_last_capture_vsync = 0U;
     std::uint64_t m_pending_image_vsync = 0U;
@@ -397,6 +417,83 @@ public:
 
 private:
     const GameCheats* m_hooks = nullptr;
+};
+
+class CBattleFastForwardFeature final : public CFlagFeature
+{
+public:
+    void ConfigurePrefixes(std::string_view battle_prefix, std::string_view boss_prefix) noexcept;
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "battle_fast_forward"; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    void OnImagesChanged(const OverlayRegistry& registry);
+
+    [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
+
+    [[nodiscard]] unsigned ActiveSteps() const noexcept;
+
+    [[nodiscard]] bool IsUncapped() const noexcept;
+
+private:
+    std::string_view m_battle_prefix;
+    std::string_view m_boss_prefix;
+    unsigned m_speed = 4U;
+    bool m_in_battle = false;
+};
+
+class CLogoSkipFeature final : public CFlagFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
+
+    void BindMachine(Machine* machine) noexcept;
+
+    void Enable() override;
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+private:
+    Machine* m_machine = nullptr;
+};
+
+class CAutoSaveAreaFeature final : public CFlagFeature
+{
+public:
+    static constexpr std::uint64_t kAreaSettleVBlanks = 210U;
+
+    void Configure(const std::filesystem::path& data_dir, std::string_view area_prefix);
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "auto_save_area"; }
+
+    void Disable() override;
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
+
+    void OnImagesChanged(const OverlayRegistry& registry);
+
+    [[nodiscard]] const std::filesystem::path& SavePath() const noexcept { return m_save_path; }
+
+    [[nodiscard]] bool ShouldCapture(std::uint64_t vsync) noexcept;
+
+    [[nodiscard]] SnapshotFileWriter& Writer() noexcept { return m_writer; }
+
+    void MarkCaptured() noexcept { m_pending_capture = false; }
+
+private:
+    std::filesystem::path m_save_path;
+    std::string_view m_area_prefix;
+    std::string m_active_area;
+    SnapshotFileWriter m_writer;
+    std::uint64_t m_settle_target_vsync = 0U;
+    bool m_pending_capture = false;
 };
 
 }

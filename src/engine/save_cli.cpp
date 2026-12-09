@@ -172,8 +172,8 @@ int RunSaveCli(const Options& options)
     const std::string cmd = core::LowerAscii(options.save_cmd);
     if ((cmd != "export" && cmd != "import") || options.save_mcr.empty() || options.save_io.empty())
     {
-        std::fprintf(stderr, "Usage: save export|import <mcr_path> <file_path> [--slot N] "
-                             "[--format toml|json]\n");
+        std::fprintf(stderr, "Usage: bof3 --save-export|--save-import <mcr_path> <file_path> "
+                             "[--slot N] [--format toml|json]\n");
         return 2;
     }
     const SaveFormat format = ResolveFormat(options);

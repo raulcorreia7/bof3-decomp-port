@@ -970,11 +970,30 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     settings.radial_slots[0] = slot0_before;
 }
 
+void CheckCheatMultiplierCommands(OverlayState& ov, Settings& settings)
+{
+    for (const std::string_view name :
+         {"cycle_exp_multiplier", "cycle_zenny_multiplier", "cycle_drop_rate_multiplier"})
+    {
+        const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(name);
+        CHECK(info != nullptr && info->radial_assignable && info->vanilla_disabled);
+    }
+    ui::ExecuteConsoleCommand(ov.console, "cycle_exp_multiplier", ov);
+    ui::ExecuteConsoleCommand(ov.console, "cycle_zenny_multiplier", ov);
+    ui::ExecuteConsoleCommand(ov.console, "cycle_drop_rate_multiplier", ov);
+    CHECK(settings.cheats.exp_multiplier == 2 && settings.cheats.zenny_multiplier == 2 &&
+          settings.cheats.drop_rate_multiplier == 2);
+    settings.cheats.exp_multiplier = 1;
+    settings.cheats.zenny_multiplier = 1;
+    settings.cheats.drop_rate_multiplier = 1;
+}
+
 void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     CheckDisplayAndAudioDevicePad(canvas, ov, settings);
     CheckMemoryCardsPad(canvas, ov, settings);
     CheckRadialSlotsPad(canvas, ov, settings);
+    CheckCheatMultiplierCommands(ov, settings);
 }
 
 void TestPadOnlySimulation()

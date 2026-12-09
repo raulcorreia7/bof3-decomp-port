@@ -7,6 +7,23 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Unified CLI switches generated from the settings and option tables (`--help`, `--help-all`,
+  `-V`/`--version`, `--set KEY=VALUE`, `--fullscreen`, `--windowed`, `--save-export`,
+  `--save-import`, inline `--flag=value` syntax, and nearest-match typo suggestions).
+
+- Per-channel and per-severity logging (`error`, `warn`, `info`, `debug`, `trace`, `off`),
+  structured ring buffer, `--log-channel` filtering, size-capped `.previous.log` rotation beside the
+  binary, and zero-evaluation-cost disabled log macros.
+
+- Quality-of-life feature modules: battle-only fast-forward (`gameplay.battle_fast_forward`), logo
+  skip (`gameplay.skip_logo`), area-change auto-save (`gameplay.auto_save_area`), and radial cheat
+  action IDs (`cheats.*`).
+
+- Link-time optimization (`BOF3_LTO=ON`) enabled for `linux-x64-release`.
+
+- Self-contained release packaging with generated third-party notices (`tools/notices.py`, including
+  `stb`), concise player quick-start `README.md`, and `tools/verify-release.sh`.
+
 - Input router with SDL gamepad hot-plug, rebindable keyboard (`[input.keys]`) and gamepad
   (`[input.pad]`) mappings from one registry, left-stick 8-way directions with `left_deadzone` and
   `left_diagonal` settings, right-stick L1/R1 camera turn, analog triggers as L2/R2, and chord

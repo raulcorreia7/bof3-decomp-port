@@ -432,9 +432,42 @@ std::string FastForwardBadge(const OverlayState& ov)
     return spd == kUncappedFastForwardSpeed ? "ON Max" : std::format("ON {}x", spd);
 }
 
+std::string CheatBadgeText(const Settings* settings, OverlayCommand cmd)
+{
+    if (settings == nullptr)
+    {
+        return {};
+    }
+    if (cmd == OverlayCommand::ToggleNoEncounters)
+    {
+        return settings->cheats.no_random_encounters ? "ON" : "";
+    }
+
+    struct MultBadgeSpec
+    {
+        OverlayCommand cmd;
+        int CheatSettings::* field;
+    };
+
+    constexpr std::array<MultBadgeSpec, 3> kMultSpecs = {{
+        {OverlayCommand::CycleExpMultiplier, &CheatSettings::exp_multiplier},
+        {OverlayCommand::CycleZennyMultiplier, &CheatSettings::zenny_multiplier},
+        {OverlayCommand::CycleDropRateMultiplier, &CheatSettings::drop_rate_multiplier},
+    }};
+    for (const MultBadgeSpec& spec : kMultSpecs)
+    {
+        if (spec.cmd == cmd)
+        {
+            return std::format("{}x", settings->cheats.*(spec.field));
+        }
+    }
+    return {};
+}
+
 std::string RadialBadgeText(const OverlayState& ov, int index)
 {
-    switch (ResolveRadialSlot(ov, index).id)
+    const OverlayCommand cmd = ResolveRadialSlot(ov, index).id;
+    switch (cmd)
     {
     case OverlayCommand::SaveActiveSlot:
     case OverlayCommand::LoadActiveSlot:
@@ -446,26 +479,11 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
         return FastForwardBadge(ov);
     case OverlayCommand::ToggleFastStory:
         return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
-    case OverlayCommand::ToggleNoEncounters:
-        return (ov.cfg.settings != nullptr && ov.cfg.settings->cheats.no_random_encounters) ? "ON"
-                                                                                            : "";
-    case OverlayCommand::CycleExpMultiplier:
-        return ov.cfg.settings != nullptr
-                   ? std::format("{}x", ov.cfg.settings->cheats.exp_multiplier)
-                   : "";
-    case OverlayCommand::CycleZennyMultiplier:
-        return ov.cfg.settings != nullptr
-                   ? std::format("{}x", ov.cfg.settings->cheats.zenny_multiplier)
-                   : "";
-    case OverlayCommand::CycleDropRateMultiplier:
-        return ov.cfg.settings != nullptr
-                   ? std::format("{}x", ov.cfg.settings->cheats.drop_rate_multiplier)
-                   : "";
     case OverlayCommand::OpenRewind:
         return ov.metrics.rewind_seconds > 0.0F ? std::format("{:.0f}s", ov.metrics.rewind_seconds)
                                                 : "";
     default:
-        return {};
+        return CheatBadgeText(ov.cfg.settings, cmd);
     }
 }
 

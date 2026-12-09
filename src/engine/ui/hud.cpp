@@ -48,9 +48,10 @@ constexpr float kGraphRadiusEm = 0.3F;
 constexpr float kGraphHeadroom = 1.1F;
 constexpr float kGraphMaxMs = 100.0F;
 constexpr float kGraphStepMs = 10.0F;
-constexpr float kTargetLineAlpha = 0.7F;
+constexpr float kTargetLineAlpha = 0.85F;
 constexpr float kTargetLabelEm = 0.8F;
-constexpr float kGraphLineThickEm = 0.1F;
+constexpr float kGraphLineThickEm = 0.12F;
+constexpr float kGraphOutlinePadPx = 2.0F;
 constexpr float kSimpleGapEm = 1.2F;
 constexpr float kLineBoxEm = 1.3F;
 constexpr float kToastBgAlpha = 0.92F;
@@ -83,7 +84,9 @@ constexpr float kDetailedMaxWidthFrac = 0.6F;
 constexpr float kInputFontEm = 0.9F;
 constexpr float kInputBgAlpha = 0.9F;
 constexpr ImVec4 kWarn{0.96F, 0.66F, 0.26F, 1.0F};
-constexpr ImVec4 kLine{0.86F, 0.88F, 0.92F, 0.95F};
+constexpr ImVec4 kLine{0.92F, 0.95F, 1.0F, 1.0F};
+constexpr ImVec4 kHudLabel{0.84F, 0.87F, 0.92F, 1.0F};
+constexpr ImVec4 kGraphOutline{0.0F, 0.0F, 0.0F, 0.85F};
 constexpr ImVec4 kGraphBg{0.0F, 0.0F, 0.0F, 0.45F};
 constexpr ImVec4 kHudBg{0.04F, 0.045F, 0.055F, 1.0F};
 
@@ -357,7 +360,7 @@ void DrawCell(const ui::Canvas& c, const Hud& h, float x, float w_label, float w
               const Cell& cell)
 {
     const ImU32 val = ui::Color(cell.bad ? kWarn : theme::kTextPrimary);
-    c.Text(ImVec2(x, y), h.fh, ui::Color(theme::kTextSecondary), cell.label, false, true);
+    c.Text(ImVec2(x, y), h.fh, ui::Color(kHudLabel), cell.label, false, true);
     const float vw = c.Measure(cell.value, h.fh).x;
     c.Text(ImVec2(x + w_total - vw, y), h.fh, val, cell.value, false, true);
     c.Note(ui::ProbeKind::Label, cell.label,
@@ -368,7 +371,8 @@ void DrawCell(const ui::Canvas& c, const Hud& h, float x, float w_label, float w
 
 void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMetrics& m)
 {
-    c.Fill(r, ui::Color(kGraphBg, h.alpha + kGraphAlphaBoost), h.fh * kGraphRadiusEm);
+    c.Fill(r, ui::Color(kGraphBg, std::min(1.0F, h.alpha * (1.0F + kGraphAlphaBoost))),
+           h.fh * kGraphRadiusEm);
     if (m.tracker == nullptr || m.tracker->Count() < 2U)
     {
         return;
@@ -384,23 +388,28 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
     const auto y_of = [&](float ms)
     { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - kDouble)) - 1.0F; };
     const float ty = y_of(kTargetMs);
-    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty),
-                    ui::Color(theme::kTextSecondary, kTargetLineAlpha), 1.0F);
+    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(kGraphOutline),
+                    1.0F + kGraphOutlinePadPx);
+    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(kHudLabel, kTargetLineAlpha),
+                    1.0F);
     const std::string tl = "16.7 ms";
     const ImVec2 tsz = c.Measure(tl, h.fh * kTargetLabelEm);
     c.Text(ImVec2(r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F), h.fh * kTargetLabelEm,
-           ui::Color(theme::kTextSecondary), tl, false, true);
+           ui::Color(kHudLabel), tl, false, true);
     c.Note(ui::ProbeKind::Label, "target",
            Rect{r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F, r.x1 - kDouble, ty - 1.0F});
     const float dx = r.W() / static_cast<float>(kGraphSamples - 1);
+    const float thick = std::max(1.0F, h.fh * kGraphLineThickEm);
     for (std::size_t i = 1; i < n; ++i)
     {
         const float a = m.tracker->SampleAt(first + i - 1).total_ms;
         const float b = m.tracker->SampleAt(first + i).total_ms;
         const float x1 = r.x1 - (static_cast<float>(n - 1 - i) * dx);
         const bool bad = std::max(a, b) > kTargetMs * kSpikeFactor;
-        c.Dl()->AddLine(ImVec2(x1 - dx, y_of(a)), ImVec2(x1, y_of(b)),
-                        ui::Color(bad ? kWarn : kLine), std::max(1.0F, h.fh * kGraphLineThickEm));
+        const ImVec2 p0(x1 - dx, y_of(a));
+        const ImVec2 p1(x1, y_of(b));
+        c.Dl()->AddLine(p0, p1, ui::Color(kGraphOutline), thick + kGraphOutlinePadPx);
+        c.Dl()->AddLine(p0, p1, ui::Color(bad ? kWarn : kLine), thick);
     }
 }
 

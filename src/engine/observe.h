@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 class DigestLogger;
 }
@@ -39,9 +39,9 @@ public:
     SessionObserver& operator=(const SessionObserver&) = delete;
 
     void Start(const Options& options, std::span<const machine::ProgramImage> images,
-               AudioRecorder* audio_out = nullptr, psx::DigestLogger* digest_log = nullptr);
+               AudioRecorder* audio_out = nullptr, frontend::DigestLogger* digest_log = nullptr);
 
-    void SetDigestLogger(psx::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+    void SetDigestLogger(frontend::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
 
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
@@ -73,7 +73,7 @@ private:
     std::span<const machine::ProgramImage> m_images;
     const machine::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
-    psx::DigestLogger* m_digest_log = nullptr;
+    frontend::DigestLogger* m_digest_log = nullptr;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};

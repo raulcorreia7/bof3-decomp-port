@@ -17,7 +17,7 @@ namespace engine
 {
 class DiskWorker;
 
-class CSDLInput final : public IInput, public psx::IEventListener
+class CSDLInput final : public IInput, public frontend::IEventListener
 {
 public:
     explicit CSDLInput(DiskWorker* worker = nullptr) noexcept : m_worker(worker) {}
@@ -83,7 +83,7 @@ private:
     bool m_watching_file = false;
     Keybindings m_current_bindings = DefaultKeybindings();
     std::array<std::vector<Chord<int>>, kInputActionCount> m_key_chords{};
-    psx::GamepadPool m_pads;
+    frontend::GamepadPool m_pads;
     int m_connected_pad_count = 0;
     std::array<PendingHotplug, kPendingHotplugCap> m_pending_hotplug{};
     std::size_t m_pending_hotplug_count = 0U;

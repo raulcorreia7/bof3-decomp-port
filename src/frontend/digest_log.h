@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 
 struct VBlankDigests
@@ -68,4 +68,4 @@ private:
     std::vector<std::uint8_t> m_vram_buf;
 };
 
-} // namespace psx
+} // namespace frontend

@@ -87,7 +87,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     StartFlightRecorder(app, *disc);
-    psx::CSDL3Video& video = psx::DefaultVideo();
+    frontend::CSDL3Video& video = frontend::DefaultVideo();
     if (!CreateOrResetMachine(app, *disc, video))
     {
         FatalSessionError(
@@ -199,7 +199,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.audio_out.Close();
     app.spu_log.Close();
     app.digest_log.Disable();
-    psx::ShutdownPlatform();
+    frontend::ShutdownPlatform();
     core::Log::Close();
     std::fflush(nullptr);
 }

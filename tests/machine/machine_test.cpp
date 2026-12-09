@@ -189,7 +189,7 @@ int RunMachineBoundaryTest()
 
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndRestoreSnapshot);
-    psx::SetHeadlessMode(true);
+    frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 
     const machine::Game& game = bof3::GameDescriptor();
@@ -201,7 +201,7 @@ int RunMachineBoundaryTest()
         return 1;
     }
 
-    psx::CSDL3Video& video = psx::DefaultVideo();
+    frontend::CSDL3Video& video = frontend::DefaultVideo();
     RunResult run1;
     if (RunFreshMachine(*disc, game, video, /*capture_mid=*/true, run1))
     {
@@ -209,7 +209,7 @@ int RunMachineBoundaryTest()
         VerifyRestoreDeterminism(*disc, game, video, run1);
     }
 
-    psx::ShutdownPlatform();
+    frontend::ShutdownPlatform();
     if (g_failures != 0)
     {
         std::fprintf(stderr, "machine_test: %d failure(s)\n", g_failures);

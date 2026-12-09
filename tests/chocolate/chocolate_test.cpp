@@ -86,22 +86,22 @@ void TestPlainConfigAndStrictCli()
 void TestFaithfulHardwareDefaults()
 {
     ApplyFaithfulDefaults(false, "Breath of Fire III (Chocolate)");
-    const psx::VideoConfigSnapshot v = psx::GetVideoConfigSnapshot();
+    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
     CHECK(v.internal_res == 1U);
-    CHECK(v.aspect_mode == psx::AspectMode::ConsolePar);
-    CHECK(v.output_filter == static_cast<int>(psx::OutputFilter::Nearest));
-    CHECK(v.post_filter == static_cast<int>(psx::PostFilter::None));
-    CHECK(v.tex_3d_filter == static_cast<int>(psx::TextureFilter::Nearest));
-    CHECK(psx::GetTextureScale() == 0);
+    CHECK(v.aspect_mode == frontend::AspectMode::ConsolePar);
+    CHECK(v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest));
+    CHECK(v.post_filter == static_cast<int>(frontend::PostFilter::None));
+    CHECK(v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
+    CHECK(frontend::GetTextureScale() == 0);
     CHECK(v.dither_mode == 0);
     CHECK(!v.color_24bit);
     CHECK(!v.present_linear);
     CHECK(!v.flash_reduction);
-    CHECK(v.vsync_mode == psx::kVsyncOff);
+    CHECK(v.vsync_mode == frontend::kVsyncOff);
     CHECK(!psx::IsFastCdLoadEnabled());
 
     // PS1 NTSC 320x240 visible area aspect: (2560/2800) * (4/3) = 128/105 (PAR 32/35).
-    const float ntsc_aspect = psx::ConsoleDisplayAspect(256, 240, false);
+    const float ntsc_aspect = frontend::ConsoleDisplayAspect(256, 240, false);
     CHECK(std::fabs(ntsc_aspect - (128.0F / 105.0F)) < 1e-4F);
 
     // PS1 progressive NTSC cadence: 59.826 Hz (29913/500).
@@ -110,7 +110,7 @@ void TestFaithfulHardwareDefaults()
 
     // Audio defaults: 44.1 kHz SPU, no host low-pass filter, unmuted.
     CHECK(psx::kSpuSampleRate == 44100U);
-    psx::AudioOut audio;
+    frontend::AudioOut audio;
     CHECK(!audio.IsLowPassEnabled());
     CHECK(!audio.IsOutputMuted());
 
@@ -120,12 +120,12 @@ void TestFaithfulHardwareDefaults()
     CHECK(psx::kMemCardLoadFrames == 16 && psx::kMemCardFormatFrames == 37);
 
     // Digital pad only: touch pad maps fixed regions cleanly.
-    CHECK(psx::TouchPointToPadBit(0.05F, 0.72F) == psx::PadBit::kLeft);
-    CHECK(psx::TouchPointToPadBit(0.95F, 0.72F) == psx::PadBit::kCircle);
-    CHECK(psx::TouchPointToPadBit(0.85F, 0.85F) == psx::PadBit::kCross);
-    CHECK(psx::TouchPointToPadBit(0.05F, 0.10F) == psx::PadBit::kL2);
-    CHECK(psx::TouchPointToPadBit(0.55F, 0.90F) == psx::PadBit::kStart);
-    CHECK(psx::TouchPointToPadBit(0.50F, 0.50F) == 0U);
+    CHECK(frontend::TouchPointToPadBit(0.05F, 0.72F) == psx::PadBit::kLeft);
+    CHECK(frontend::TouchPointToPadBit(0.95F, 0.72F) == psx::PadBit::kCircle);
+    CHECK(frontend::TouchPointToPadBit(0.85F, 0.85F) == psx::PadBit::kCross);
+    CHECK(frontend::TouchPointToPadBit(0.05F, 0.10F) == psx::PadBit::kL2);
+    CHECK(frontend::TouchPointToPadBit(0.55F, 0.90F) == psx::PadBit::kStart);
+    CHECK(frontend::TouchPointToPadBit(0.50F, 0.50F) == 0U);
 }
 
 void TestDeterministicHBlankGpuModel()

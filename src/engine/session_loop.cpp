@@ -45,7 +45,7 @@ bool DumpVram(const Session& app, const VBlankAnchor& at)
     int width = 0;
     int height = 0;
     const std::string file = core::FormatAnchorPath(app.options.dump_path, at);
-    if (psx::SaveVramPpm(file, &width, &height))
+    if (frontend::SaveVramPpm(file, &width, &height))
     {
         core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, file);
         return true;
@@ -220,7 +220,8 @@ void ObserveVBlank(Session& app, const machine::Machine& machine, const machine:
 {
     const auto vblank = static_cast<std::int64_t>(step.vsync);
     app.spu_log.Advance();
-    if (psx::DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
+    if (frontend::DigestLogger* digest = app.digest_log.Logger();
+        digest != nullptr && digest->IsOpen())
     {
         digest->RecordVBlank(step.vsync, machine.Audio());
     }
@@ -311,10 +312,10 @@ unsigned AudioDecimationFor(const Session& app, bool uncapped)
     return (uncapped && speed < kUncappedAudioDecimation) ? kUncappedAudioDecimation : speed;
 }
 
-FrameSample CaptureFrameSample(const Session& app, const psx::PacedTickTiming& timing,
+FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTiming& timing,
                                unsigned vblanks)
 {
-    const psx::VideoStats vs = psx::GetVideoStats();
+    const frontend::VideoStats vs = frontend::GetVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
     const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
     return FrameSample{
@@ -335,20 +336,20 @@ FrameSample CaptureFrameSample(const Session& app, const psx::PacedTickTiming& t
 bool IsUncappedPacedMode(const Session& app)
 {
     return app.options.unthrottled || IsFastForwardUncapped(app) ||
-           app.settings.vsync_mode == psx::kVsyncLimitless;
+           app.settings.vsync_mode == frontend::kVsyncLimitless;
 }
 
 class IHost
 {
 public:
-    IHost(psx::CSDL3Video& video, bool is_pal, std::chrono::steady_clock::time_point started)
+    IHost(frontend::CSDL3Video& video, bool is_pal, std::chrono::steady_clock::time_point started)
         : m_video(video), m_started(started), m_loop(is_pal)
     {
     }
 
     virtual ~IHost() = default;
 
-    [[nodiscard]] virtual bool ShouldQuit() const { return psx::QuitRequested(); }
+    [[nodiscard]] virtual bool ShouldQuit() const { return frontend::QuitRequested(); }
 
     virtual bool HandlePaused(Session& /*app*/) { return false; }
 
@@ -369,23 +370,25 @@ public:
 protected:
     FrameSample PresentWithTiming(Session& app, unsigned vblanks, bool uncapped, bool presented)
     {
-        const psx::PacedTickTiming timing = m_loop.EndTick(m_video, m_plan, uncapped, presented);
+        const frontend::PacedTickTiming timing =
+            m_loop.EndTick(m_video, m_plan, uncapped, presented);
         return CaptureFrameSample(app, timing, vblanks);
     }
 
     void LogReadyIfFirst(bool presented) { LogFirstFrame(m_first_frame, presented, m_started); }
 
-    psx::CSDL3Video& m_video;
+    frontend::CSDL3Video& m_video;
     std::chrono::steady_clock::time_point m_started;
-    psx::PacedLoop m_loop;
-    psx::PacedPlan m_plan{};
+    frontend::PacedLoop m_loop;
+    frontend::PacedPlan m_plan{};
     bool m_first_frame = true;
 };
 
 class CWindowHost final : public IHost
 {
 public:
-    CWindowHost(psx::CSDL3Video& video, bool is_pal, std::chrono::steady_clock::time_point started)
+    CWindowHost(frontend::CSDL3Video& video, bool is_pal,
+                std::chrono::steady_clock::time_point started)
         : IHost(video, is_pal, started)
     {
     }
@@ -394,14 +397,14 @@ public:
     {
         if (m_ff_vsync_overridden)
         {
-            psx::SetVsyncMode(m_saved_vsync_mode);
+            frontend::SetVsyncMode(m_saved_vsync_mode);
         }
     }
 
     [[nodiscard]] bool ShouldQuit() const override
     {
-        psx::PollHostEvents();
-        return psx::QuitRequested();
+        frontend::PollHostEvents();
+        return frontend::QuitRequested();
     }
 
     bool HandlePaused(Session& app) override
@@ -425,7 +428,7 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         m_router = app.input.PollRouter();
         if (!app.options.vanilla)
         {
@@ -493,11 +496,11 @@ private:
         if (want)
         {
             m_saved_vsync_mode = app.settings.vsync_mode;
-            psx::SetVsyncMode(psx::kVsyncLimitless);
+            frontend::SetVsyncMode(frontend::kVsyncLimitless);
         }
         else
         {
-            psx::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
+            frontend::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
         }
     }
 
@@ -507,13 +510,13 @@ private:
     bool m_ff_vsync_overridden = false;
     bool m_uncapped_ff = false;
     unsigned m_audio_factor = 1U;
-    int m_saved_vsync_mode = psx::kVsyncAuto;
+    int m_saved_vsync_mode = frontend::kVsyncAuto;
 };
 
 class CHeadlessHost final : public IHost
 {
 public:
-    CHeadlessHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
+    CHeadlessHost(frontend::CSDL3Video& video, std::chrono::steady_clock::time_point started)
         : IHost(video, false, started)
     {
     }
@@ -654,7 +657,7 @@ private:
 
 } // namespace
 
-void RunGameLoop(Session& app, psx::CSDL3Video& video,
+void RunGameLoop(Session& app, frontend::CSDL3Video& video,
                  std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))

@@ -67,7 +67,7 @@ bool WriteVramPng(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(frontend::AllocVramDump(width, height));
     if (!rgb)
     {
         return false;
@@ -76,7 +76,8 @@ bool WriteVramPng(const std::filesystem::path& path)
     const std::span<const std::uint8_t> bytes(rgb.get(), static_cast<std::size_t>(width) *
                                                              static_cast<std::size_t>(height) *
                                                              kBytesPerPixel);
-    return psx::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
+    return frontend::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale,
+                                  kVramWidth / 2 * scale);
 }
 
 toml::table PercentileTable(const FrametimeRing& samples)
@@ -142,7 +143,7 @@ SessionObserver::~SessionObserver() = default;
 void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    if (psx::SaveCapturedFramePng(path, true))
+    if (frontend::SaveCapturedFramePng(path, true))
     {
         m_shots.push_back({.at = anchor.event.empty()
                                      ? std::to_string(anchor.offset)
@@ -188,7 +189,7 @@ void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
 }
 
 void SessionObserver::Start(const Options& options, std::span<const machine::ProgramImage> images,
-                            AudioRecorder* audio_out, psx::DigestLogger* digest_log)
+                            AudioRecorder* audio_out, frontend::DigestLogger* digest_log)
 {
     m_options = &options;
     m_images = images;
@@ -381,12 +382,12 @@ void SessionObserver::Finish(int status, const char* reason)
     core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
-        const psx::VideoStats vs = psx::GetVideoStats();
+        const frontend::VideoStats vs = frontend::GetVideoStats();
         core::Log::Debug(
             "video",
             "observe video: gpu_mem={:.2f} MiB tex_scale={}x hits={} misses={} evictions={} "
             "cache={:.2f} MiB upload_us={:.1f} vblanks={}",
-            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, psx::GetTextureScale(),
+            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, frontend::GetTextureScale(),
             vs.tex_scale_cache_hits, vs.tex_scale_cache_misses, vs.tex_scale_evictions,
             static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
             m_vblank.load());

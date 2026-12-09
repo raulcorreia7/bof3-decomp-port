@@ -27,11 +27,15 @@
 #include <utility>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 class CSDL3Video;
+}
+
+namespace psx
+{
 class IDiscSource;
-} // namespace psx
+}
 
 namespace engine
 {
@@ -82,14 +86,14 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override
     {
-        return m_logger ? sizeof(psx::DigestLogger) : 0U;
+        return m_logger ? sizeof(frontend::DigestLogger) : 0U;
     }
 
-    [[nodiscard]] psx::DigestLogger* Logger() noexcept { return m_logger.get(); }
+    [[nodiscard]] frontend::DigestLogger* Logger() noexcept { return m_logger.get(); }
 
 private:
     std::filesystem::path m_path;
-    std::unique_ptr<psx::DigestLogger> m_logger;
+    std::unique_ptr<frontend::DigestLogger> m_logger;
 };
 
 struct Session
@@ -148,15 +152,15 @@ void InstallSDLLog();
                                                          const std::filesystem::path& settings_dir);
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc);
 [[nodiscard]] bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc,
-                                        psx::CSDL3Video& video);
+                                        frontend::CSDL3Video& video);
 void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
-[[nodiscard]] bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video);
+[[nodiscard]] bool PrepareToRun(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video);
 [[nodiscard]] bool PrepareInitialSimOptions(Session& app);
 [[nodiscard]] std::string SetupFailureMessage(std::string_view config_name);
 void FatalSessionError(const Session& app, std::string_view sentence);
 void UpdateFlightRuntimeSettings(Session& app) noexcept;
 
-void RunGameLoop(Session& app, psx::CSDL3Video& video,
+void RunGameLoop(Session& app, frontend::CSDL3Video& video,
                  std::chrono::steady_clock::time_point started);
 
 [[nodiscard]] bool TryRestoreSuspendState(Session& app, machine::Machine& machine);

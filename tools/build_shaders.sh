@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
     echo "#include <cstddef>"
     echo "#include <cstdint>"
     echo ""
-    echo "namespace psx"
+    echo "namespace frontend"
     echo "{"
     for entry in \
         "psx.vert:kPsxVertSpv" \

@@ -100,7 +100,7 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 {
     int cap_w = 0;
     int cap_h = 0;
-    const core::UniqueMalloc<unsigned char> raw(psx::AllocCapturedFrame(cap_w, cap_h));
+    const core::UniqueMalloc<unsigned char> raw(frontend::AllocCapturedFrame(cap_w, cap_h));
     if (!raw)
     {
         return {};
@@ -124,8 +124,8 @@ psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<s
 void WriteScreenshotPng(const std::filesystem::path& path, int width, int height,
                         std::vector<std::uint8_t> pixels)
 {
-    const bool ok =
-        core::EnsureParentDir(path) && psx::SaveRgb24Png(path, pixels, width, 0, 0, width, height);
+    const bool ok = core::EnsureParentDir(path) &&
+                    frontend::SaveRgb24Png(path, pixels, width, 0, 0, width, height);
     if (ok)
     {
         core::Log::Info("video", "saved screenshot \"{}\"", path.string());
@@ -149,7 +149,7 @@ void PreviewRewindCursor()
     {
         return;
     }
-    (void)PreviewSnapshotVisuals(bytes, psx::DefaultVideo());
+    (void)PreviewSnapshotVisuals(bytes, frontend::DefaultVideo());
 }
 
 void ConfirmRewindBar()
@@ -383,7 +383,8 @@ void DoScreenshot()
     }
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(
+        frontend::AllocCapturedCompositeFrame(width, height));
     if (!rgb)
     {
         PushToast("Screenshot capture failed", theme::kDanger);
@@ -440,7 +441,7 @@ void CancelRewindBar()
     OverlayState& ov = Ov();
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
-        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, psx::DefaultVideo());
+        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo());
     }
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);

@@ -675,9 +675,9 @@ void CheckSettingsTableDocsAndCli()
 
 void CheckPresentLayout()
 {
-    using psx::AspectMode;
-    using psx::PresentLayout;
-    using psx::PresentRect;
+    using frontend::AspectMode;
+    using frontend::PresentLayout;
+    using frontend::PresentRect;
     constexpr PresentRect kFull{0, 0, 320, 240};
     constexpr PresentRect kCrop{0, 30, 320, 180};
     constexpr float k4x3 = 4.0F / 3.0F;
@@ -716,7 +716,7 @@ void CheckPresentLayout()
     for (const Case& c : kCases)
     {
         const PresentLayout got =
-            psx::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
+            frontend::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
         CHECK(got.src == c.src && got.dst == c.dst);
     }
 }
@@ -1724,17 +1724,20 @@ void CheckDigestLogAndFnv()
     std::array<std::uint8_t, 16> vram{};
     std::array<std::uint8_t, 16> spu{};
     std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
-    const psx::VBlankDigests base = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
-    const psx::VBlankDigests empty = psx::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    const frontend::VBlankDigests base =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const frontend::VBlankDigests empty = frontend::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
     CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
 
     ram[7] ^= 0x01U;
-    const psx::VBlankDigests mut = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const frontend::VBlankDigests mut =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
     pcm[2] = 301;
-    CHECK(psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
+    CHECK(frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
+          base.audio_pcm);
 
-    const std::string line = psx::FormatDigestLine(psx::VBlankDigests{
+    const std::string line = frontend::FormatDigestLine(frontend::VBlankDigests{
         .vblank = 7U,
         .ram = 0x0123456789abcdefULL,
         .scratchpad = 0x0000000000000001ULL,

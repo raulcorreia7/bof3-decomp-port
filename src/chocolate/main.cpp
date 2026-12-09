@@ -42,19 +42,19 @@ void ConfigureCards(const Config& cfg, const std::filesystem::path& cfg_dir)
     }
 }
 
-void RunPaced(const machine::Game& game, machine::Machine& machine, psx::CSDL3Video& video)
+void RunPaced(const machine::Game& game, machine::Machine& machine, frontend::CSDL3Video& video)
 {
-    psx::DefaultPadHost input;
-    psx::AudioOut audio;
+    frontend::DefaultPadHost input;
+    frontend::AudioOut audio;
     auto close_audio = core::MakeScopeExit([&audio] { audio.Close(); });
     (void)audio.Open();
 
-    psx::PacedLoop loop(game.is_pal);
-    while (!psx::QuitRequested())
+    frontend::PacedLoop loop(game.is_pal);
+    while (!frontend::QuitRequested())
     {
-        psx::PollHostEvents();
-        psx::ApplyPendingHostFullscreen();
-        const psx::PacedPlan plan = loop.BeginTick();
+        frontend::PollHostEvents();
+        frontend::ApplyPendingHostFullscreen();
+        const frontend::PacedPlan plan = loop.BeginTick();
         if (plan.slept || plan.vblanks == 0U)
         {
             continue;
@@ -96,9 +96,10 @@ std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& 
 
 int ReportInitFailure(std::string_view title)
 {
-    const std::string_view err = psx::LastHostInitError();
-    psx::ShowHostErrorDialog(title, err.empty() ? "Vulkan graphics driver is unavailable." : err);
-    psx::ShutdownPlatform();
+    const std::string_view err = frontend::LastHostInitError();
+    frontend::ShowHostErrorDialog(title,
+                                  err.empty() ? "Vulkan graphics driver is unavailable." : err);
+    frontend::ShutdownPlatform();
     return 1;
 }
 
@@ -117,8 +118,9 @@ int RunApp(int argc, char** argv)
         return 0;
     }
     const machine::Game& game = bof3::GameDescriptor();
-    const std::filesystem::path exe_dir = psx::ExecutableDir();
-    const std::filesystem::path cfg_dir = psx::ResolveConfigDir(game.config_name, "chocolate.cfg");
+    const std::filesystem::path exe_dir = frontend::ExecutableDir();
+    const std::filesystem::path cfg_dir =
+        frontend::ResolveConfigDir(game.config_name, "chocolate.cfg");
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
     auto disc = ResolveDisc(opt, cfg, exe_dir, game);
     if (!disc)
@@ -129,11 +131,11 @@ int RunApp(int argc, char** argv)
     }
     ApplyFaithfulDefaults(opt.fullscreen || cfg.fullscreen,
                           std::format("{} (Chocolate)", game.title));
-    if (!psx::InitHostPlatform())
+    if (!frontend::InitHostPlatform())
     {
         return ReportInitFailure(game.title);
     }
-    psx::CSDL3Video& video = psx::DefaultVideo();
+    frontend::CSDL3Video& video = frontend::DefaultVideo();
     auto machine = machine::Machine::Create(*disc, game, video);
     if (!machine)
     {
@@ -142,7 +144,7 @@ int RunApp(int argc, char** argv)
     ConfigureCards(cfg, cfg_dir);
     RunPaced(game, *machine, video);
     machine.reset();
-    psx::ShutdownPlatform();
+    frontend::ShutdownPlatform();
     core::Log::Close();
     return 0;
 }

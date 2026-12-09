@@ -13,9 +13,13 @@
 #include <string>
 #include <string_view>
 
-namespace psx
+namespace frontend
 {
 class AudioOut;
+}
+
+namespace psx
+{
 class IDiscSource;
 }
 
@@ -26,7 +30,7 @@ class Machine;
 
 namespace engine
 {
-using psx::AudioOut;
+using frontend::AudioOut;
 class CCheats;
 class IInput;
 struct OverlayState;

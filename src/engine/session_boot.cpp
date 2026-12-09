@@ -318,7 +318,7 @@ void SyncMemCardSelection(Session& app)
     }
 }
 
-void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
     SharedDiskWorker().Start();
     if (!app.save_dir.empty())
@@ -400,18 +400,18 @@ void BindFeatureCallbacks(Session& app)
     app.fast_story.BindHooks(hooks);
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
-                                 psx::SetAspectMode(aspect_mode);
-                                 psx::SetWidescreenExtraCols(extra_cols);
+                                 frontend::SetAspectMode(aspect_mode);
+                                 frontend::SetWidescreenExtraCols(extra_cols);
                              });
     app.video_filters.BindApply(
         +[](int texture_filter, int output_filter, int post_filter, bool linear)
         {
-            psx::SetTextureFilter(texture_filter);
-            psx::SetOutputFilter(output_filter);
-            psx::SetPostFilter(post_filter);
-            psx::SetPresentLinearFilter(linear);
+            frontend::SetTextureFilter(texture_filter);
+            frontend::SetOutputFilter(output_filter);
+            frontend::SetPostFilter(post_filter);
+            frontend::SetPresentLinearFilter(linear);
         });
-    app.texture_scale.BindApply(&psx::SetTextureScale);
+    app.texture_scale.BindApply(&frontend::SetTextureScale);
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, const std::string& device)
         {
@@ -528,7 +528,7 @@ void CDigestLogFeature::Enable()
     }
     if (!m_logger)
     {
-        m_logger = std::make_unique<psx::DigestLogger>();
+        m_logger = std::make_unique<frontend::DigestLogger>();
     }
     if (!m_logger->IsOpen() && !m_logger->Open(m_path))
     {
@@ -656,7 +656,7 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
     app.flight.Enable();
 }
 
-bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
+bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
@@ -703,23 +703,23 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
     }
 }
 
-bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
+bool PrepareToRun(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
     ApplyRuntimeCliHints(app);
     if (app.options.internal_res_given)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
-    psx::SetHeadlessMode(!Windowed(app.options));
+    frontend::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
                                   app.settings.mute_output);
-    psx::SetWindowTitle(std::string(app.game->title).c_str());
+    frontend::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {
-        psx::SetVsyncMode(psx::kVsyncLimitless);
+        frontend::SetVsyncMode(frontend::kVsyncLimitless);
     }
-    if (!psx::InitHostPlatform())
+    if (!frontend::InitHostPlatform())
     {
         return false;
     }
@@ -733,7 +733,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
         return false;
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
-    psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    frontend::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -774,7 +774,7 @@ bool PrepareInitialSimOptions(Session& app)
 
 std::string SetupFailureMessage(std::string_view config_name)
 {
-    const std::string_view init_err = psx::LastHostInitError();
+    const std::string_view init_err = frontend::LastHostInitError();
     if (!init_err.empty())
     {
         return std::string(init_err);
@@ -802,7 +802,7 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
     }
     const CheatSettings cheats = app.cheats.Settings();
     reporter->SetRuntimeSettings(CrashRuntimeSettings{
-        .internal_res = psx::GetInternalResolution(),
+        .internal_res = frontend::GetInternalResolution(),
         .fast_cd_load = psx::IsFastCdLoadEnabled(),
         .vanilla = app.options.vanilla,
         .unthrottled = app.options.unthrottled,

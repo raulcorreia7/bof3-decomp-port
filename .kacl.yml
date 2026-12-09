@@ -1,0 +1,24 @@
+# python-kacl: validates CHANGELOG.md and cuts releases (`make release-check`, `make release-prepare`).
+kacl:
+  file: CHANGELOG.md
+  allowed_header_titles:
+    - Changelog
+  allowed_version_sections:
+    - Added
+    - Changed
+    - Deprecated
+    - Removed
+    - Fixed
+    - Security
+  default_content:
+    - All user-visible changes to the port.
+  release:
+    add_unreleased: True
+  git:
+    commit: False
+    tag: False
+  links:
+    auto_generate: True
+    compare_versions_template: "{host}/compare/v{previous_version}...v{version}"
+    unreleased_changes_template: "{host}/compare/v{latest_version}...HEAD"
+    initial_version_template: "{host}/releases/tag/v{version}"

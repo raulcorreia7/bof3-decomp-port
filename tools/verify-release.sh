@@ -32,16 +32,20 @@ fi
 
 PKG_BASENAME="$(basename "$PKG_PATH")"
 IS_CHOCOLATE=0
-if [[ "$PKG_BASENAME" == bof3-chocolate* || ( ! -e "$ROOT_DIR/bof3" && -e "$ROOT_DIR/bof3-chocolate" ) ]]; then
+EXE=""
+if [ -e "$ROOT_DIR/bof3.exe" ] || [ -e "$ROOT_DIR/bof3-chocolate.exe" ]; then
+    EXE=".exe"
+fi
+if [[ "$PKG_BASENAME" == bof3-chocolate* || ( ! -e "$ROOT_DIR/bof3$EXE" && -e "$ROOT_DIR/bof3-chocolate$EXE" ) ]]; then
     IS_CHOCOLATE=1
 fi
 
 if [ "$IS_CHOCOLATE" -eq 1 ]; then
-    BIN_NAME="bof3-chocolate"
-    REQUIRED_FILES=(bof3-chocolate chocolate.md)
+    BIN_NAME="bof3-chocolate$EXE"
+    REQUIRED_FILES=("$BIN_NAME" chocolate.md)
 else
-    BIN_NAME="bof3"
-    REQUIRED_FILES=(bof3 README.md NOTICE)
+    BIN_NAME="bof3$EXE"
+    REQUIRED_FILES=("$BIN_NAME" README.md NOTICE)
 fi
 
 for req in "${REQUIRED_FILES[@]}"; do
@@ -66,6 +70,17 @@ fi
 if [ "$IS_CHOCOLATE" -eq 0 ] && ! grep -q "stb" "$ROOT_DIR/NOTICE"; then
     echo "NOTICE is missing third-party attributions (e.g. stb)" >&2
     exit 1
+fi
+
+# A Windows build must not need MinGW runtime DLLs that a player's machine does not have.
+if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
+    FOREIGN_DLLS="$(objdump -p "$ROOT_DIR/$BIN_NAME" | sed -n 's/^[[:space:]]*DLL Name: //p' |
+        grep -iE '^(lib(stdc\+\+|gcc_s|winpthread)|libssp|SDL3)[^ ]*\.dll$' || true)"
+    if [ -n "$FOREIGN_DLLS" ]; then
+        echo "$BIN_NAME depends on DLLs that are not shipped:" >&2
+        echo "$FOREIGN_DLLS" >&2
+        exit 1
+    fi
 fi
 
 WORK_DIR="$STAGE_DIR/clean-run"

@@ -44,6 +44,7 @@ struct VideoStats
     std::uint32_t gpu_hazard_flushes = 0;
     std::uint64_t vram_used_bytes = 0;
     bool driver_vsync = false;
+    bool display_on = false;
 };
 
 struct VBlankPaceResult

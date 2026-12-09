@@ -173,6 +173,8 @@ struct Session
     bool sim_setup_pending = false;
     int soak_hold = 0;
     InputScript script;
+    std::vector<bool> dumped;
+    bool dump_failed = false;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
@@ -244,14 +246,22 @@ void Shutdown(int status, const char* why)
     std::fflush(nullptr);
 }
 
-[[noreturn]] void DumpVram()
+bool DumpVram(const VBlankAnchor& at)
 {
     constexpr std::size_t kBytesPerPixel = 3;
     int width = 0;
     int height = 0;
     const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
-    const char* path = s_session->options.dump_path.c_str();
-    core::UniqueFile out(rgb ? core::OpenFile(s_session->options.dump_path, "wb") : nullptr);
+    std::string file = s_session->options.dump_path;
+    if (const auto slot = file.find("{}"); slot != std::string::npos)
+    {
+        std::string label = at.event.empty() ? std::to_string(at.offset)
+                                             : std::format("{}+{}", at.event, at.offset);
+        std::ranges::replace(label, '/', '_');
+        file.replace(slot, 2, label);
+    }
+    const char* path = file.c_str();
+    core::UniqueFile out(rgb ? core::OpenFile(file, "wb") : nullptr);
     const bool ok = static_cast<bool>(out);
     if (out)
     {
@@ -265,9 +275,27 @@ void Shutdown(int status, const char* why)
     {
         core::Log::Error("video", "cannot write the VRAM image to \"{}\"", path);
     }
+    return ok;
+}
 
-    Shutdown(0, "--dump-vram");
-    std::_Exit(ok ? 0 : 1);
+void DumpDueVram(Session& app, std::int64_t vblank)
+{
+    const std::vector<VBlankAnchor>& dumps = app.options.dump_at;
+    app.dumped.resize(dumps.size(), false);
+    for (std::size_t i = 0; i < dumps.size(); ++i)
+    {
+        const std::optional<std::int64_t> base = ObservedEventVBlank(dumps[i].event);
+        if (!app.dumped[i] && base && vblank >= *base + dumps[i].offset)
+        {
+            app.dumped[i] = true;
+            app.dump_failed = !DumpVram(dumps[i]) || app.dump_failed;
+        }
+    }
+    if (!dumps.empty() && std::ranges::all_of(app.dumped, [](bool done) { return done; }))
+    {
+        Shutdown(0, "--dump-vram");
+        std::_Exit(app.dump_failed ? 1 : 0);
+    }
 }
 
 Pads SoakInput(Session& app)
@@ -297,12 +325,12 @@ Pads SoakInput(Session& app)
 
 Pads ScriptInput(const Session& app)
 {
-    return {.port1 = SampleInputScript(app.script, app.frame, app.vsyncs)};
+    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank)};
 }
 
 bool Windowed(const Options& options)
 {
-    if (options.headless || options.dump_after > 0 || options.load_only || options.list_missing)
+    if (options.headless || !options.dump_at.empty() || options.load_only || options.list_missing)
     {
         return false;
     }
@@ -517,18 +545,29 @@ void TrySaveSuspendState(const Session& app, const Machine& machine)
     }
 }
 
+Settings VanillaSettings()
+{
+    Settings settings;
+    settings.rewind_enabled = false;
+    settings.intro_fade = false;
+    return settings;
+}
+
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     std::error_code ec;
     const Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
     const std::filesystem::path settings_path = SettingsIn(app.options, game, settings_dir);
-    app.settings = ReadSettings(settings_path);
+    app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
     ConfigureLogging(app, settings_dir);
     const std::filesystem::path preferred_dir = exe_dir.empty() ? settings_dir : exe_dir;
-    app.settings_file = std::filesystem::exists(settings_path, ec)
-                            ? settings_path
-                            : SettingsIn(app.options, game, preferred_dir);
+    if (!app.options.vanilla)
+    {
+        app.settings_file = std::filesystem::exists(settings_path, ec)
+                                ? settings_path
+                                : SettingsIn(app.options, game, preferred_dir);
+    }
 
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
@@ -633,11 +672,11 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     psx::SetAudioOutputMuted(app.options.mute_audio || app.options.headless ||
                              app.settings.mute_output);
     psx::SetWindowTitle(std::string(app.game->title).c_str());
-    if (app.options.headless || app.options.unthrottled || app.options.dump_after > 0)
+    if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
-    app.cheats.BindHooks(app.game != nullptr ? app.game->cheats : nullptr);
+    app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
     app.cheats.SetSettings(app.settings.cheats);
     app.plugins.Register(app.cheats);
     app.plugins.AttachAll();
@@ -712,6 +751,27 @@ void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBla
     }
 }
 
+void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    const auto vblank = static_cast<std::int64_t>(step.vsync);
+    app.spu_log.Advance();
+    if (app.digest_log.IsOpen())
+    {
+        app.digest_log.RecordVBlank(step.vsync);
+    }
+    if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
+        vblank >= app.options.frames)
+    {
+        if (!machine.CanSnapshot())
+        {
+            return;
+        }
+        TryWriteSaveSnapshot(app, 0);
+    }
+    app.observer.OnVBlank(vblank, psx::GetVideoStats().display_on);
+    DumpDueVram(app, vblank);
+}
+
 VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
                      bool present_last)
 {
@@ -729,9 +789,9 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
             MaybeApplyStartSnapshotAndSimSetup(app, machine);
         }
         app.flight.NoteFrame(step.frame);
-        if (app.digest_log.IsOpen() && step.running)
+        if (step.running)
         {
-            app.digest_log.RecordVBlank(step.vsync);
+            ObserveVBlank(app, machine, step);
         }
         any_presented = any_presented || step.presented;
         if (!step.running)
@@ -881,29 +941,6 @@ bool IsUncappedPacedMode(const Session& app)
            app.settings.vsync_mode == psx::kVsyncLimitless;
 }
 
-void AdvancePresentedArtifacts(Session& app, const VBlankStep& step)
-{
-    if (!step.presented)
-    {
-        return;
-    }
-    if (!app.options.save_snapshot.empty() && app.options.frames > 0 &&
-        step.frame >= app.options.frames)
-    {
-        TryWriteSaveSnapshot(app, 0);
-    }
-    app.observer.OnFrame();
-    std::int64_t& frames_left = app.options.dump_after;
-    if (frames_left > 0)
-    {
-        --frames_left;
-        if (frames_left == 0)
-        {
-            DumpVram();
-        }
-    }
-}
-
 struct PacedLoopState
 {
     FrameClock clock;
@@ -973,7 +1010,10 @@ public:
     {
         psx::PollHostEvents();
         m_router = app.input.PollRouter();
-        app.overlay.PollFastForward(m_router);
+        if (!app.options.vanilla)
+        {
+            app.overlay.PollFastForward(m_router);
+        }
         m_uncapped_ff = IsUncappedPacedMode(app);
         SyncFastForwardVsync(app);
         m_sim_start = std::chrono::steady_clock::now();
@@ -1022,8 +1062,7 @@ public:
             app.vsyncs = static_cast<std::int64_t>(step.vsync);
             app.frame = step.frame;
             app.overlay.AfterVBlank(m_router, true, sample);
-            app.spu_log.Advance();
-            AdvancePresentedArtifacts(app, step);
+            app.observer.OnTick(sample, step.presented);
             LogFirstFrame(m_state.first_frame, step.presented, m_started);
         }
         else
@@ -1140,8 +1179,7 @@ public:
         app.frame = step.frame;
         const RouterOutput router = app.input.PollRouter();
         app.overlay.AfterVBlank(router, step.presented, sample);
-        app.spu_log.Advance();
-        AdvancePresentedArtifacts(app, step);
+        app.observer.OnTick(sample, step.presented);
         m_pads = ResolveScriptOrSoakPads(app, Pads{.port1 = router.game_pad});
         LogFirstFrame(m_first_frame, step.presented, m_started);
     }
@@ -1291,8 +1329,8 @@ bool PrepareInitialSimOptions(Session& app)
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto settings_dir = SettingsDir(app.game->config_name);
-    app.save_dir =
-        psx::ResolveSaveDir(settings_dir, !Windowed(app.options) || app.options.offscreen);
+    app.save_dir = psx::ResolveSaveDir(
+        settings_dir, app.options.vanilla || !Windowed(app.options) || app.options.offscreen);
     app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
     psx::ConfigureMemCards(app.save_dir);
     const auto disc = OpenDisc(app, settings_dir);

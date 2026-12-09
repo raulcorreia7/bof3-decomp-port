@@ -325,7 +325,7 @@ void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) no
 
 std::string CCrashReporter::FormatInputScript() const
 {
-    std::string out = "# clock: vsync\n";
+    std::string out;
     const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
     const std::size_t count = std::min(total, kSpanRingCapacity);
     const std::size_t start = total - count;
@@ -419,7 +419,6 @@ void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
     {
         return;
     }
-    core::WriteTextRaw(fd, "# clock: vsync\n");
     const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
     const std::size_t count = std::min(total, kSpanRingCapacity);
     const std::size_t start = total - count;

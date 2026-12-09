@@ -790,6 +790,7 @@ VideoStats GetVideoStats()
     out.gpu_hazard_flushes = gpu.last_hazard_flushes;
     out.vram_used_bytes = ComputeGpuMemoryBytes();
     out.driver_vsync = gpu.stats.using_driver_vsync;
+    out.display_on = gpu.disp_on;
     return out;
 }
 

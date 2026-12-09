@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -32,25 +31,21 @@ namespace
 constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
 
-std::vector<std::int64_t> ParseFrames(std::string_view list)
+std::vector<VBlankAnchor> ParseAnchors(std::string_view list)
 {
-    std::vector<std::int64_t> frames;
+    std::vector<VBlankAnchor> anchors;
     while (!list.empty())
     {
-        std::int64_t frame = 0;
-        const auto [end, error] = std::from_chars(list.data(), list.data() + list.size(), frame);
-        if (error != std::errc{})
+        const auto comma = list.find(',');
+        VBlankAnchor anchor;
+        if (!ParseVBlankAnchor(list.substr(0, comma), anchor))
         {
             break;
         }
-        frames.push_back(frame);
-        list.remove_prefix(static_cast<std::size_t>(end - list.data()));
-        if (!list.empty())
-        {
-            list.remove_prefix(1);
-        }
+        anchors.push_back(std::move(anchor));
+        list.remove_prefix(comma == std::string_view::npos ? list.size() : comma + 1);
     }
-    return frames;
+    return anchors;
 }
 
 template <bool Options::* Field>
@@ -72,7 +67,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 45> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -83,6 +78,7 @@ constexpr std::array<OptionSpec, 45> kOptionSpecs = {{
     {"--no-audio-output", 0, SetFlag<&Options::mute_audio>},
     {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
     {"--fast-cd-load", 0, SetFlag<&Options::fast_cd_load>},
+    {"--vanilla", 0, SetFlag<&Options::vanilla>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
@@ -133,11 +129,11 @@ constexpr std::array<OptionSpec, 45> kOptionSpecs = {{
              o.until_image = sv.substr(kUntilImage.size());
          }
      }},
-    {"--shot", 1, [](Options& o, std::span<const char* const> a) { o.shots = ParseFrames(a[0]); }},
+    {"--shot", 1, [](Options& o, std::span<const char* const> a) { o.shots = ParseAnchors(a[0]); }},
     {"--dump-vram", 2,
      [](Options& o, std::span<const char* const> a)
      {
-         o.dump_after = std::strtol(a[0], nullptr, kDecimalBase);
+         o.dump_at = ParseAnchors(a[0]);
          o.dump_path = a[1];
      }},
 }};
@@ -156,7 +152,7 @@ const OptionSpec* FindOption(std::string_view arg)
 
 void ApplyDefaults(Options& options)
 {
-    if ((options.dump_after > 0 || options.headless) && !options.internal_res_given)
+    if ((!options.dump_at.empty() || options.headless) && !options.internal_res_given)
     {
         options.internal_res = 1;
     }
@@ -402,26 +398,36 @@ constexpr HelpLine kHelp[] = {
     {"--fast-cd-load", "Settings",
      "Accelerate non-streaming CD loads within the game's sector buffer limit "
      "([gameplay] fast_cd_load)"},
+    {"--vanilla", "Settings",
+     "Play the console as it was: ignore the settings file, cheats, fast-forward, rewind, the "
+     "intro "
+     "fade and suspend states, and keep memory cards in memory unless BOF3_SAVE_DIR names a "
+     "folder. "
+     "Switches after it still apply"},
     {"--headless", "Developer", "Run without a window or sound, at 1x (default: off)"},
     {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
     {"--no-audio-output", "Developer", "Alias for --mute-audio"},
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
     {"--hud-mode N", "Developer",
      "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
-    {"--frames N", "Developer", "Stop after N frames (default: run until closed)"},
+    {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},
     {"--until image:NAME", "Developer", "Stop when that program image loads"},
     {"--seed SEED", "Developer", "Press random buttons from this seed (--soak is the same)"},
-    {"--input FILE", "Developer", "Press the buttons FILE schedules (MASK@FROM-UNTIL words)"},
-    {"--shot F[,F...]", "Developer", "Save a screenshot at these frames"},
+    {"--input FILE", "Developer",
+     "Press the buttons FILE schedules (MASK@FROM-UNTIL or MASK@EVENT+FROM-UNTIL words, VBlanks)"},
+    {"--shot V[,V...]", "Developer",
+     "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N"},
     {"--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end"},
-    {"--dump-vram N FILE", "Developer", "Write the VRAM after N frames, then exit"},
+    {"--dump-vram V[,V...] FILE", "Developer",
+     "Write the VRAM at these VBlanks (as --shot; {} in FILE becomes each V), then exit"},
     {"--out DIR", "Developer", "Folder for screenshots and the report"},
     {"--audio-out FILE", "Developer",
-     "Write the game's sound to this WAV, in step with the frames, instead of a sound device"},
+     "Write the game's sound to this WAV, in step with the VBlanks, instead of a sound device"},
     {"--spu-log FILE", "Developer",
-     "Write every SPU register write as FRAME OFFSET VALUE lines (hex), for comparing sound"},
+     "Write every SPU register write as VBLANK OFFSET VALUE lines (hex), for comparing sound"},
     {"--digest-log FILE", "Developer",
-     "Write per-VBlank 64-bit state digests (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as TSV"},
+     "Write per-VBlank 64-bit state digests (RAM, scratchpad, VRAM, SPU RAM, audio PCM) and the "
+     "display-enable bit as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles"},
     {"--record-input FILE", "Developer",
@@ -667,7 +673,7 @@ unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
         return options.internal_res;
     }
 
-    return options.dump_after > 0 || options.headless ? 1U : settings.internal_res;
+    return !options.dump_at.empty() || options.headless ? 1U : settings.internal_res;
 }
 
 bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept

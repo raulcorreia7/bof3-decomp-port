@@ -93,10 +93,9 @@ void TestInputRoundTrip()
     InputScript parsed{};
     std::string bad;
     CHECK(ParseInputScript(text, parsed, bad));
-    CHECK(parsed.clock == RouteClock::VSync);
     for (std::size_t v = 0; v < kExpected.size(); ++v)
     {
-        const std::uint16_t got = SampleInputScript(parsed, 0, static_cast<std::int64_t>(v));
+        const std::uint16_t got = SampleInputScript(parsed, static_cast<std::int64_t>(v), nullptr);
         CHECK(got == kExpected[v]);
     }
     recorder.Stop();
@@ -111,8 +110,8 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     InputScript parsed{};
     std::string bad;
     CHECK(ParseInputScript(input_text, parsed, bad));
-    CHECK(SampleInputScript(parsed, 0, 1) == 0x0008U);
-    CHECK(SampleInputScript(parsed, 0, 3) == 0x4000U);
+    CHECK(SampleInputScript(parsed, 1, nullptr) == 0x0008U);
+    CHECK(SampleInputScript(parsed, 3, nullptr) == 0x4000U);
 
     const auto snap_bytes = core::ReadFileBytes(bundle / "snapshot.bin");
     CHECK(snap_bytes.has_value() && *snap_bytes == expected_snap);

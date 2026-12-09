@@ -72,7 +72,7 @@ bool DigestLogger::Open(const std::filesystem::path& file,
         return false;
     }
     m_resident_state = resident_state;
-    std::fputs("frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\n", m_log.get());
+    std::fputs("vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n", m_log.get());
     m_vram_buf.resize(psx::kCanonicalVramBytes);
     m_audio_hash = core::kFnv1a64OffsetBasis;
     psx::InitSpu();
@@ -106,8 +106,9 @@ void DigestLogger::RecordVBlank(std::uint64_t frame)
 
     std::fprintf(m_log.get(),
                  "%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
-                 "\t%016" PRIx64 "\n",
-                 frame, ram_hash, sp_hash, vram_hash, spu_hash, audio_hash);
+                 "\t%016" PRIx64 "\t%d\n",
+                 frame, ram_hash, sp_hash, vram_hash, spu_hash, audio_hash,
+                 psx::GetVideoStats().display_on ? 1 : 0);
 }
 
 void DigestLogger::Close()

@@ -403,7 +403,8 @@ void CheckBasicOptions()
                                  "--list-missing", "--dump-vram", "90", "out.ppm", "--load-only"});
     CHECK(flags.disc == "/tree" && flags.config == "/cfg/bof3.toml");
     CHECK(flags.list_missing && flags.load_only);
-    CHECK(flags.dump_after == 90 && flags.dump_path == "out.ppm");
+    CHECK(flags.dump_at.size() == 1 && flags.dump_at[0].offset == 90 &&
+          flags.dump_path == "out.ppm");
     CHECK(flags.internal_res == 1 && !flags.internal_res_given);
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
@@ -432,7 +433,7 @@ void CheckBasicOptions()
     CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
 
     const Options none = Parse({"bof3", "notes.txt"});
-    CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_after == 0 &&
+    CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_at.empty() &&
           none.internal_res == 0 && none.soak_seed == 0);
 }
 
@@ -440,11 +441,14 @@ void CheckObserveOptions()
 {
     const Options observed =
         Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
-               "image:emi/title/game/01", "--shot", "10,20", "--vram-dump", "--fast-cd-load"});
+               "image:emi/title/game/01", "--shot", "10,image:emi/title/game/01+20", "--vram-dump",
+               "--fast-cd-load", "--vanilla"});
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump &&
-          observed.fast_cd_load);
-    CHECK((observed.shots == std::vector<std::int64_t>{10, 20}) && observed.internal_res == 1);
+          observed.fast_cd_load && observed.vanilla);
+    CHECK(observed.shots.size() == 2 && observed.shots[0].event.empty() &&
+          observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
+          observed.shots[1].offset == 20 && observed.internal_res == 1);
     CHECK(observed.out_dir == "build/observe/run" &&
           observed.report == "build/observe/run/report.json");
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
@@ -734,7 +738,7 @@ void CheckSearchOrder()
 
     CHECK(EffectiveInternalRes(options, settings) == 3);
 
-    options.dump_after = 60;
+    options.dump_at = {VBlankAnchor{.event = {}, .offset = 60}};
     CHECK(EffectiveInternalRes(options, settings) == 1);
     options.internal_res = 4;
     options.internal_res_given = true;
@@ -869,23 +873,37 @@ void CheckChordsAndLayers()
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
 }
 
-void CheckRouteClockAndNeutrality()
+std::optional<std::int64_t> TitleAt500(std::string_view event)
 {
-    InputScript vsync_script;
-    std::string error;
-    CHECK(ParseInputScript("# comment\n0008@100-104 4000@200-204\n", vsync_script, error));
-    CHECK(vsync_script.clock == RouteClock::VSync);
-    CHECK(SampleInputScript(vsync_script, 50, 100) == 0x0008U);
-    CHECK(SampleInputScript(vsync_script, 100, 200) == 0x4000U);
+    return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
+}
 
-    InputScript frame_script;
-    CHECK(ParseInputScript("# clock: frames\n0008@100-104\n", frame_script, error));
-    CHECK(frame_script.clock == RouteClock::Frames);
-    CHECK(SampleInputScript(frame_script, 100, 200) == 0x0008U);
-    CHECK(SampleInputScript(frame_script, 50, 100) == 0U);
-    CHECK(!ParseInputScript("not_a_press\n", frame_script, error));
-    CHECK(!ParseInputScript("0008@100-104xyz\n", frame_script, error));
-    CHECK(!ParseInputScript("10000@100-104\n", frame_script, error));
+void CheckRouteAnchorsAndNeutrality()
+{
+    InputScript script;
+    std::string error;
+    CHECK(ParseInputScript("# comment\n0008@100-104 4000@200-204\n", script, error));
+    CHECK(SampleInputScript(script, 100, TitleAt500) == 0x0008U);
+    CHECK(SampleInputScript(script, 200, TitleAt500) == 0x4000U);
+    CHECK(SampleInputScript(script, 104, TitleAt500) == 0U);
+
+    InputScript anchored;
+    CHECK(ParseInputScript("0008@image:etc/title+10-12 0020@display:2+0-1\n", anchored, error));
+    CHECK(SampleInputScript(anchored, 509, TitleAt500) == 0U);
+    CHECK(SampleInputScript(anchored, 510, TitleAt500) == 0x0008U);
+    CHECK(SampleInputScript(anchored, 512, TitleAt500) == 0U);
+    CHECK(!ParseInputScript("not_a_press\n", script, error));
+    CHECK(!ParseInputScript("0008@100-104xyz\n", script, error));
+    CHECK(!ParseInputScript("10000@100-104\n", script, error));
+    CHECK(!ParseInputScript("0008@image:etc/title\n", script, error));
+
+    VBlankAnchor anchor;
+    CHECK(ParseVBlankAnchor("1920", anchor) && anchor.event.empty() && anchor.offset == 1920);
+    CHECK(ParseVBlankAnchor("image:etc/title+30", anchor) && anchor.event == "image:etc/title" &&
+          anchor.offset == 30);
+    CHECK(ParseVBlankAnchor("display:2", anchor) && anchor.event == "display:2" &&
+          anchor.offset == 0);
+    CHECK(!ParseVBlankAnchor("title+3", anchor));
 
     for (const InputSettingSpec& spec : InputSettingsRegistry())
     {
@@ -1083,7 +1101,7 @@ void TestOptions()
     CheckKeybindings();
     CheckStickAndTriggerRouting();
     CheckChordsAndLayers();
-    CheckRouteClockAndNeutrality();
+    CheckRouteAnchorsAndNeutrality();
     CheckControlsDocMatchesRegistry();
     CheckLog();
     CheckDiscSentence();

@@ -17,18 +17,20 @@
 #include <SDL3/SDL_surface.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <ios>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -43,7 +45,9 @@ namespace
 constexpr std::size_t kLogTailLines = 20;
 constexpr int kVramWidth = 1024;
 constexpr int kBytesPerPixel = 3;
-constexpr double kMsPerSecond = 1000.0;
+constexpr std::int64_t kDisplayOffDebounce = 2;
+constexpr std::string_view kImageEvent = "image:";
+constexpr std::string_view kDisplayEvent = "display:";
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
@@ -133,15 +137,19 @@ SessionObserver* SessionObserver::Active() noexcept
     return s_active_observer;
 }
 
-void SessionObserver::WriteShot(std::int64_t frame)
+void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     int width = 0;
     int height = 0;
     core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
-    const auto path = m_options->out_dir / ("shot-" + std::to_string(frame) + ".png");
+    const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
     if (rgb && SavePng(path, std::move(rgb), width, 0, 0, width, height))
     {
-        m_shots.push_back(path.string());
+        m_shots.push_back({.at = anchor.event.empty()
+                                     ? std::to_string(anchor.offset)
+                                     : std::format("{}+{}", anchor.event, anchor.offset),
+                           .vblank = vblank,
+                           .path = path.string()});
     }
 }
 
@@ -198,27 +206,32 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
     std::setvbuf(stderr, nullptr, _IOLBF, 0);
 }
 
-void SessionObserver::OnFrame()
+void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 {
-    const std::int64_t frame = ++m_frame;
-    const std::clock_t now = std::clock();
-    if (m_last_clock != 0)
+    m_vblank = vblank;
+    if (display_on && m_display_off_run >= kDisplayOffDebounce)
     {
-        m_frame_cpu_ms.push_back(static_cast<double>(now - m_last_clock) * kMsPerSecond /
-                                 CLOCKS_PER_SEC);
+        m_display_edges.push_back(vblank);
     }
-    m_last_clock = now;
+    m_display_off_run = display_on ? 0 : m_display_off_run + 1;
 
     if (m_options == nullptr)
     {
         return;
     }
     const Options& options = *m_options;
-    if (std::ranges::find(options.shots, frame) != options.shots.end())
+    m_shot_taken.resize(options.shots.size(), false);
+    for (std::size_t i = 0; i < options.shots.size(); ++i)
     {
-        WriteShot(frame);
+        const VBlankAnchor& shot = options.shots[i];
+        const std::optional<std::int64_t> base = EventVBlank(shot.event);
+        if (!m_shot_taken[i] && base && vblank >= *base + shot.offset)
+        {
+            m_shot_taken[i] = true;
+            WriteShot(shot, vblank);
+        }
     }
-    if (options.frames > 0 && frame >= options.frames)
+    if (options.frames > 0 && vblank >= options.frames)
     {
         if (options.until_image.empty())
         {
@@ -226,6 +239,46 @@ void SessionObserver::OnFrame()
         }
         Finish(kObserveTimeout, "timeout before the --until image installed");
     }
+}
+
+void SessionObserver::OnTick(const FrameSample& sample, bool presented)
+{
+    if (sample.vblanks == 0U)
+    {
+        return;
+    }
+    ++m_vblanks_per_tick[sample.vblanks];
+    m_sim_ms_per_vblank.push_back(sample.sim_ms / static_cast<double>(sample.vblanks));
+    m_wall_since_present_ms += sample.total_ms;
+    if (presented)
+    {
+        m_wall_ms_per_frame.push_back(m_wall_since_present_ms);
+        m_wall_since_present_ms = 0;
+    }
+}
+
+std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event) const
+{
+    if (event.empty())
+    {
+        return 0;
+    }
+    if (event.starts_with(kImageEvent))
+    {
+        const std::string_view name = event.substr(kImageEvent.size());
+        const auto hit =
+            std::ranges::find_if(m_loaded, [&](const LoadedImage& x) { return name == x.image; });
+        return hit == m_loaded.end() ? std::nullopt : std::optional(hit->vblank);
+    }
+    std::size_t nth = 0;
+    const std::string_view digits = event.substr(std::min(kDisplayEvent.size(), event.size()));
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), nth);
+    if (!event.starts_with(kDisplayEvent) || error != std::errc{} ||
+        end != digits.data() + digits.size() || nth == 0 || nth > m_display_edges.size())
+    {
+        return std::nullopt;
+    }
+    return m_display_edges[nth - 1];
 }
 
 void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
@@ -242,7 +295,7 @@ void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
         const bool now = registry.IsInstalled(image);
         if (now && !m_installed[i])
         {
-            m_loaded.push_back({m_frame.load(), image.name});
+            m_loaded.push_back({m_vblank.load() + 1, image.name});
             if (m_options != nullptr && m_options->until_image == image.name)
             {
                 m_installed[i] = now;
@@ -268,10 +321,12 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
         {"schema", 1},
         {"status", status},
         {"reason", reason},
-        {"frames", m_frame.load()},
+        {"vblanks", m_vblank.load()},
         {"seed", static_cast<std::int64_t>(options.soak_seed)},
-        {"images", MapToTomlArray(m_loaded, [](const LoadedImage& x)
-                                  { return toml::table{{"frame", x.frame}, {"image", x.image}}; })},
+        {"images",
+         MapToTomlArray(m_loaded, [](const LoadedImage& x)
+                        { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
+        {"display_on", MapToTomlArray(m_display_edges, [](std::int64_t v) { return v; })},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
                                {"low_read_sites", low_read_sites}}},
         {"low_reads", std::move(low_reads)},
@@ -282,14 +337,37 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                          {"name", s.name},
                                          {"calls", static_cast<std::int64_t>(s.calls)}};
                                  })},
-        {"frame_cpu_ms", toml::table{{"p50", Percentile(m_frame_cpu_ms, kP50)},
-                                     {"p99", Percentile(m_frame_cpu_ms, kP99)}}},
+        {"frametime",
+         toml::table{
+             {"wall_ms_per_presented_frame",
+              toml::table{{"p50", Percentile(m_wall_ms_per_frame, kP50)},
+                          {"p99", Percentile(m_wall_ms_per_frame, kP99)}}},
+             {"sim_ms_per_vblank", toml::table{{"p50", Percentile(m_sim_ms_per_vblank, kP50)},
+                                               {"p99", Percentile(m_sim_ms_per_vblank, kP99)}}},
+             {"vblanks_per_tick",
+              [this]
+              {
+                  toml::table out;
+                  for (const auto& [vblanks, ticks] : m_vblanks_per_tick)
+                  {
+                      out.insert(std::to_string(vblanks), ticks);
+                  }
+                  return out;
+              }()},
+         }},
         {"stack",
          MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
         {"log_tail", MapToTomlArray(LogTail(), id)},
         {"artifacts", toml::table{{"log", m_log.string()},
                                   {"vram", m_vram},
-                                  {"shots", MapToTomlArray(m_shots, id)}}},
+                                  {"shots", MapToTomlArray(m_shots,
+                                                           [](const Shot& s)
+                                                           {
+                                                               return toml::table{
+                                                                   {"at", s.at},
+                                                                   {"vblank", s.vblank},
+                                                                   {"path", s.path}};
+                                                           })}}},
     };
     std::ofstream out(options.report);
     out << toml::json_formatter{report} << "\n";
@@ -315,7 +393,7 @@ void SessionObserver::WriteReport(int status, const char* reason)
 
 void SessionObserver::Finish(int status, const char* reason)
 {
-    core::Log::Info("game", "{} after {} frames", reason, m_frame.load());
+    core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
     if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->Stop();
@@ -340,6 +418,12 @@ void ObserveImagesChanged(const OverlayRegistry& registry)
     {
         observer->OnImagesChanged(registry);
     }
+}
+
+std::optional<std::int64_t> ObservedEventVBlank(std::string_view event)
+{
+    const SessionObserver* observer = SessionObserver::Active();
+    return observer != nullptr ? observer->EventVBlank(event) : std::nullopt;
 }
 
 void ObserveFinish(int status, const char* reason)

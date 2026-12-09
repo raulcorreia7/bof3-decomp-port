@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -260,10 +261,10 @@ private:
     std::uint32_t m_prev_shell = 0;
 };
 
-enum class RouteClock : std::uint8_t
+struct VBlankAnchor
 {
-    VSync,
-    Frames,
+    std::string event;
+    std::int64_t offset = 0;
 };
 
 struct RoutePress
@@ -271,13 +272,16 @@ struct RoutePress
     std::uint16_t mask = 0;
     std::int64_t from = 0;
     std::int64_t until = 0;
+    std::size_t event = 0;
 };
 
 struct InputScript
 {
-    RouteClock clock = RouteClock::VSync;
     std::vector<RoutePress> presses;
+    std::vector<std::string> events;
 };
+
+using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event);
 
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
 
@@ -305,7 +309,9 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
 
-[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame,
-                                              std::int64_t vsync);
+[[nodiscard]] bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out);
+
+[[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
+                                              EventVBlankFn event_vblank);
 
 }

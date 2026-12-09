@@ -453,28 +453,6 @@ std::string PadColumn(std::string_view value, std::size_t width)
     return out;
 }
 
-bool ParseClockDirective(std::string_view comment, RouteClock& clock)
-{
-    const std::string lower = core::LowerAscii(core::TrimAscii(comment));
-    constexpr std::string_view kPrefix = "clock:";
-    if (!lower.starts_with(kPrefix))
-    {
-        return false;
-    }
-    const std::string_view value = core::TrimAscii(std::string_view(lower).substr(kPrefix.size()));
-    if (value == "frames")
-    {
-        clock = RouteClock::Frames;
-        return true;
-    }
-    if (value == "vsync" || value == "vsyncs")
-    {
-        clock = RouteClock::VSync;
-        return true;
-    }
-    return false;
-}
-
 bool ParseExact(std::string_view text, auto& value, int base)
 {
     const char* begin = text.data();
@@ -483,29 +461,44 @@ bool ParseExact(std::string_view text, auto& value, int base)
     return ec == std::errc{} && ptr == end;
 }
 
-bool ParseRouteWord(std::string_view word, RoutePress& out)
+std::size_t EventLength(std::string_view text)
+{
+    if (!text.starts_with("image:") && !text.starts_with("display:"))
+    {
+        return 0;
+    }
+    const auto plus = text.rfind('+');
+    return plus == std::string_view::npos ? text.size() : plus;
+}
+
+bool ParseRouteWord(std::string_view word, RoutePress& out, std::vector<std::string>& events)
 {
     const auto at = word.find('@');
     if (at == std::string_view::npos)
     {
         return false;
     }
-    const auto dash = word.find('-', at + 1);
+    const std::string_view span = word.substr(at + 1);
+    const std::size_t event = EventLength(span);
+    if (event == span.size())
+    {
+        return false;
+    }
+    const std::string_view range = span.substr(event == 0 ? 0 : event + 1);
+    const auto dash = range.find('-');
     if (dash == std::string_view::npos)
     {
         return false;
     }
-    std::uint16_t mask = 0;
-    std::int64_t from = 0;
-    std::int64_t until = 0;
-    if (!ParseExact(word.substr(0, at), mask, kHexBase) ||
-        !ParseExact(word.substr(at + 1, dash - (at + 1)), from, kDecimalBase) ||
-        !ParseExact(word.substr(dash + 1), until, kDecimalBase))
+    out = RoutePress{};
+    if (event > 0)
     {
-        return false;
+        events.emplace_back(span.substr(0, event));
+        out.event = events.size();
     }
-    out = {mask, from, until};
-    return true;
+    return ParseExact(word.substr(0, at), out.mask, kHexBase) &&
+           ParseExact(range.substr(0, dash), out.from, kDecimalBase) &&
+           ParseExact(range.substr(dash + 1), out.until, kDecimalBase);
 }
 
 }
@@ -797,7 +790,6 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         const auto hash = line.find('#');
         if (hash != std::string::npos)
         {
-            ParseClockDirective(std::string_view(line).substr(hash + 1), out.clock);
             line.resize(hash);
         }
         std::istringstream words(line);
@@ -805,7 +797,7 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         while (words >> word)
         {
             RoutePress press{};
-            if (!ParseRouteWord(word, press))
+            if (!ParseRouteWord(word, press, out.events))
             {
                 error = word;
                 return false;
@@ -816,13 +808,27 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
     return true;
 }
 
-std::uint16_t SampleInputScript(const InputScript& script, std::int64_t frame, std::int64_t vsync)
+bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
 {
-    const std::int64_t tick = script.clock == RouteClock::VSync ? vsync : frame;
+    const std::size_t event = EventLength(text);
+    out = VBlankAnchor{.event = std::string(text.substr(0, event))};
+    if (event == text.size())
+    {
+        return event > 0;
+    }
+    return ParseExact(text.substr(event == 0 ? 0 : event + 1), out.offset, kDecimalBase);
+}
+
+std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
+                                EventVBlankFn event_vblank)
+{
     std::uint16_t buttons = 0;
     for (const RoutePress& press : script.presses)
     {
-        if (tick >= press.from && tick < press.until)
+        const std::optional<std::int64_t> base = press.event == 0
+                                                     ? std::optional<std::int64_t>(0)
+                                                     : event_vblank(script.events[press.event - 1]);
+        if (base && vblank - *base >= press.from && vblank - *base < press.until)
         {
             buttons = static_cast<std::uint16_t>(buttons | press.mask);
         }

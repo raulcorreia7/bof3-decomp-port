@@ -3,8 +3,8 @@ language: cpp
 severity: error
 message: GPU code must only do GPU work; keep SDL lifecycle/events, window creation, audio, and pad hooks in host/audio/vsync.
 files:
-  - "src/psx/gpu*.cpp"
-  - "src/psx/gpu*.h"
+  - "src/frontend/gpu_sdl3*.cpp"
+  - "src/frontend/gpu_sdl3*.h"
 rule:
   kind: call_expression
   has:

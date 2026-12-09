@@ -1,10 +1,10 @@
 #include "psx/backend.h"
 #include "psx/psyq/libgpu.h"
-#include "psx/shaders/psx_spv.h"
 #include "psx/video.h"
 
 #include "core/log.h"
 #include "frontend/host.h"
+#include "frontend/shaders/psx_spv.h"
 #include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
 

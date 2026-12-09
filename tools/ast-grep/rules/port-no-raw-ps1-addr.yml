@@ -4,7 +4,7 @@ severity: error
 message: Raw PS1 address literal outside a named constant; use psx/address_space.h or a constexpr.
 ignores:
   - "src/psx/psyq/**"
-  - "src/psx/shaders/**"
+  - "src/frontend/shaders/**"
   - "src/game/port.h"
 rule:
   kind: number_literal

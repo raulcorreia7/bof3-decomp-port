@@ -4,7 +4,7 @@ severity: error
 message: File-local variables in an anonymous namespace must use the s_ prefix, not g_.
 ignores:
   - "src/psx/psyq/**"
-  - "src/psx/shaders/**"
+  - "src/frontend/shaders/**"
 rule:
   kind: declaration
   inside:

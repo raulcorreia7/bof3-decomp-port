@@ -81,6 +81,7 @@ std::uint64_t UpdateAudioHash(std::uint64_t state, std::span<const std::int16_t>
 void VerifyHostPointerFallbackRejected(const Machine& machine)
 {
     const auto heap_word = std::make_unique<std::uint64_t>(0U);
+    CHECK(psx::PackableGuestAddress(heap_word.get()) == 0U);
     (void)psx::EncodeGpuTagAddress(heap_word.get());
     CHECK(psx::HasGpuTagHostFallback());
     std::vector<std::uint8_t> rejected;

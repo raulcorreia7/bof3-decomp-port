@@ -76,7 +76,6 @@ deny game -> frontend
 deny game -> engine
 deny game -> third_party
 deny path ^src/game/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
-deny path ^src/game/ -> ^src/psx/shaders/
 
 # GPU/host in frontend must not depend on engine, game, sim, machine, or imgui
 deny path ^src/frontend/gpu_sdl3 -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|pad_bits|snapshot|spu|vsync)
@@ -87,5 +86,5 @@ deny path ^src/frontend/gpu_sdl3 -> ^third_party/imgui/
 deny engine -> game
 deny engine -> sim
 deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
-deny path ^src/engine/ -> ^src/psx/shaders/
+deny path ^src/engine/ -> ^src/frontend/shaders/
 deny path ^src/engine/ -> ^third_party/psyz/

@@ -2,6 +2,8 @@
 
 #include "psx/arena.h"
 
+#include "platform/platform.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +52,36 @@ std::size_t s_bss_slab_count = 0U;
 std::array<ResidentRegion, kMaxResidentRegions> s_resident_regions{};
 std::size_t s_resident_region_count = 0U;
 bool s_gpu_tag_host_fallback = false;
+
+bool InMainExecutableImage(std::uintptr_t addr) noexcept
+{
+    const core::ProcessImageRange img = core::MainExecutableImageRange();
+    return img.begin < img.end && addr >= img.begin && addr < img.end;
+}
+
+std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
+{
+    if (!InMainExecutableImage(addr))
+    {
+        return 0U;
+    }
+    const auto delta =
+        static_cast<std::int64_t>(addr) -
+        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(&s_static_anchor));
+    constexpr auto kHalf = static_cast<std::int64_t>(kStaticWindowHalf);
+    if (delta > -kHalf && delta < kHalf)
+    {
+        return kStaticWindowBase + static_cast<std::uint32_t>(delta);
+    }
+    return 0U;
+}
+
+std::uint8_t* UnpackStaticAddress(std::uint32_t address) noexcept
+{
+    std::uint8_t* const host = &s_static_anchor + (static_cast<std::int64_t>(address) -
+                                                   static_cast<std::int64_t>(kStaticWindowBase));
+    return InMainExecutableImage(reinterpret_cast<std::uintptr_t>(host)) ? host : nullptr;
+}
 }
 
 void ClearBssSlabs() noexcept
@@ -118,8 +150,7 @@ std::uint8_t* HostPointer(std::uint32_t address)
     }
     if (address - (kStaticWindowBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
     {
-        return &s_static_anchor +
-               (static_cast<std::int64_t>(address) - static_cast<std::int64_t>(kStaticWindowBase));
+        return UnpackStaticAddress(address);
     }
     return nullptr;
 }
@@ -173,15 +204,7 @@ std::uint32_t PackableGuestAddress(const void* host)
                    static_cast<std::uint32_t>(addr - base);
         }
     }
-    const auto delta =
-        static_cast<std::int64_t>(addr) -
-        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(&s_static_anchor));
-    constexpr auto kHalf = static_cast<std::int64_t>(kStaticWindowHalf);
-    if (delta > -kHalf && delta < kHalf)
-    {
-        return kStaticWindowBase + static_cast<std::uint32_t>(delta);
-    }
-    return 0U;
+    return PackStaticAddress(addr);
 }
 
 std::uint64_t EncodeGpuTagAddress(const void* host) noexcept

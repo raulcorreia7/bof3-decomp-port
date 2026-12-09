@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-out="src/psx/shaders/psx_spv.h"
+out="src/frontend/shaders/psx_spv.h"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -25,7 +25,7 @@ trap 'rm -rf "$tmp"' EXIT
         sym=${entry##*:}
         stage=${shader##*.}
         glslangValidator -V --target-env vulkan1.0 -S "$stage" \
-            "src/psx/shaders/${shader}.glsl" -o "$tmp/${shader}.spv" >/dev/null
+            "src/frontend/shaders/${shader}.glsl" -o "$tmp/${shader}.spv" >/dev/null
         if command -v spirv-opt >/dev/null 2>&1; then
             spirv-opt -Os --strip-debug "$tmp/${shader}.spv" -o "$tmp/${shader}.opt.spv"
             mv "$tmp/${shader}.opt.spv" "$tmp/${shader}.spv"

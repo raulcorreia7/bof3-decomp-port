@@ -4,7 +4,7 @@ severity: warning
 message: Raw hexadecimal literal in an expression; bind it to a named constexpr constant.
 ignores:
   - "src/psx/psyq/**"
-  - "src/psx/shaders/**"
+  - "src/frontend/shaders/**"
   - "src/game/port.h"
 rule:
   kind: number_literal

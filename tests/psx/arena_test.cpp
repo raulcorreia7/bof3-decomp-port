@@ -273,12 +273,23 @@ void TestGpuTagHostFallback()
 #if !CORE_PTR32
     auto console = std::make_unique<Console>();
     Console* prev = SetActiveConsole(console.get());
+    static const std::uint8_t s_static_tag[8]{};
     ClearGpuTagHostFallback();
     CHECK(!HasGpuTagHostFallback());
     CHECK(EncodeGpuTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
+    CHECK(EncodeGpuTagAddress(&s_static_tag[0]) != 0ULL);
     CHECK(!HasGpuTagHostFallback());
+
     const auto heap_word = std::make_unique<std::uint64_t>(0U);
+    CHECK(PackableGuestAddress(heap_word.get()) == 0U);
     (void)EncodeGpuTagAddress(heap_word.get());
+    CHECK(HasGpuTagHostFallback());
+    ClearGpuTagHostFallback();
+    CHECK(!HasGpuTagHostFallback());
+
+    std::uint64_t stack_word = 0U;
+    CHECK(PackableGuestAddress(&stack_word) == 0U);
+    (void)EncodeGpuTagAddress(&stack_word);
     CHECK(HasGpuTagHostFallback());
     ClearGpuTagHostFallback();
     CHECK(!HasGpuTagHostFallback());

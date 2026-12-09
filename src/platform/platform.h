@@ -159,6 +159,14 @@ struct ProcessBinaryInfo
     std::string status;
 };
 
+struct ProcessImageRange
+{
+    std::uintptr_t begin = 0U;
+    std::uintptr_t end = 0U;
+};
+
+[[nodiscard]] ProcessImageRange MainExecutableImageRange() noexcept;
+
 struct SymbolizedFrame
 {
     std::uintptr_t address = 0U;

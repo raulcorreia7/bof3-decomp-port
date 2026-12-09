@@ -42,6 +42,9 @@
 #include <ucontext.h> // IWYU pragma: keep
 #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+
 #include <csignal>
 #include <execinfo.h>
 #include <fcntl.h>
@@ -788,6 +791,7 @@ struct ElfImageData
 struct MainModuleSearch
 {
     std::uintptr_t module_base = 0U;
+    std::uintptr_t module_end = 0U;
     bool found = false;
 };
 
@@ -799,23 +803,25 @@ int FindMainModuleCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size
         return 0;
     }
     std::uintptr_t min_vaddr = std::numeric_limits<std::uintptr_t>::max();
+    std::uintptr_t max_vaddr = 0U;
     bool has_load = false;
     for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
     {
         const ElfW(Phdr) & ph = info->dlpi_phdr[i];
-        if (ph.p_type == PT_LOAD)
+        if (ph.p_type != PT_LOAD)
         {
-            const auto vaddr = static_cast<std::uintptr_t>(ph.p_vaddr);
-            if (!has_load || vaddr < min_vaddr)
-            {
-                min_vaddr = vaddr;
-                has_load = true;
-            }
+            continue;
         }
+        const auto vaddr = static_cast<std::uintptr_t>(ph.p_vaddr);
+        min_vaddr = std::min(min_vaddr, vaddr);
+        max_vaddr = std::max(max_vaddr, vaddr + static_cast<std::uintptr_t>(ph.p_memsz));
+        has_load = true;
     }
     if (has_load)
     {
-        out->module_base = static_cast<std::uintptr_t>(info->dlpi_addr) + min_vaddr;
+        const auto bias = static_cast<std::uintptr_t>(info->dlpi_addr);
+        out->module_base = bias + min_vaddr;
+        out->module_end = bias + max_vaddr;
         out->found = true;
     }
     return 1;
@@ -1176,6 +1182,62 @@ std::uintptr_t ComputeLoadBias(const ElfImageData& elf, std::uintptr_t module_ba
 }
 #endif
 
+ProcessImageRange ComputeMainExecutableImageRange() noexcept
+{
+#if CORE_PLATFORM_LINUX
+    MainModuleSearch search{};
+    dl_iterate_phdr(&FindMainModuleCallback, &search);
+    if (search.found && search.module_base < search.module_end)
+    {
+        return {.begin = search.module_base, .end = search.module_end};
+    }
+#elif CORE_PLATFORM_WINDOWS
+    MODULEINFO mod{};
+    if (const HMODULE exe = GetModuleHandleW(nullptr);
+        exe != nullptr && GetModuleInformation(GetCurrentProcess(), exe, &mod, sizeof(mod)) != 0)
+    {
+        const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
+        return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
+    }
+#elif CORE_PLATFORM_MACOS
+    const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(0U));
+    if (header != nullptr && header->magic == MH_MAGIC_64)
+    {
+        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(0U));
+        const auto* cmd = reinterpret_cast<const load_command*>(header + 1);
+        std::uintptr_t min_addr = std::numeric_limits<std::uintptr_t>::max();
+        std::uintptr_t max_addr = 0U;
+        for (std::uint32_t i = 0U; i < header->ncmds; ++i)
+        {
+            if (cmd->cmd == LC_SEGMENT_64)
+            {
+                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
+                if (seg->vmsize > 0U && std::string_view(seg->segname) != "__PAGEZERO")
+                {
+                    const auto seg_begin = slide + static_cast<std::uintptr_t>(seg->vmaddr);
+                    const auto seg_end = seg_begin + static_cast<std::uintptr_t>(seg->vmsize);
+                    min_addr = std::min(min_addr, seg_begin);
+                    max_addr = std::max(max_addr, seg_end);
+                }
+            }
+            cmd = reinterpret_cast<const load_command*>(reinterpret_cast<const std::uint8_t*>(cmd) +
+                                                        cmd->cmdsize);
+        }
+        if (min_addr < max_addr)
+        {
+            return {.begin = min_addr, .end = max_addr};
+        }
+    }
+#endif
+    return {};
+}
+
+} // namespace
+
+ProcessImageRange MainExecutableImageRange() noexcept
+{
+    static const ProcessImageRange s_range = ComputeMainExecutableImageRange();
+    return s_range;
 }
 
 ProcessBinaryInfo ReadProcessBinaryInfo()

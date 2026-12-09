@@ -6,7 +6,7 @@ ignores:
   - "src/platform/platform.h"
   - "src/game/port.h"
   - "src/psx/psyq/**"
-  - "src/psx/shaders/**"
+  - "src/frontend/shaders/**"
 rule:
   any:
     - kind: preproc_if

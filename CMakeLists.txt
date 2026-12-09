@@ -273,6 +273,16 @@ if(BOF3_SIM)
     add_subdirectory(src/sim)
 endif()
 add_subdirectory(src/game)
+if(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+    # Decomp C units carry intentional cross-TU type mismatches that GCC LTO rejects; keep LTO on port/third-party targets.
+    get_property(_bof3_game_targets DIRECTORY src/game PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_t IN LISTS _bof3_game_targets)
+        get_target_property(_t_type "${_t}" TYPE)
+        if(_t_type STREQUAL "OBJECT_LIBRARY")
+            set_property(TARGET "${_t}" PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+        endif()
+    endforeach()
+endif()
 
 # ==============================================================================
 # Testing

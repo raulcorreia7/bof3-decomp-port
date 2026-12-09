@@ -64,7 +64,7 @@ enum class SnapshotError : std::uint8_t
     TruncatedChunk,
     TrailingData,
     DuplicateChunk,
-    UnsafeState,
+    NotAtBoundary,
     InvalidPayload,
 };
 

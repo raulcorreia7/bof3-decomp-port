@@ -184,10 +184,8 @@ void ConfirmRewindBar()
     }
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
-    psx::SnapshotArchive archive;
     if (!ov.rewind.PeekAt(ov.rewind_cursor, vsync, bytes) ||
-        psx::SnapshotArchive::Parse(bytes, archive) != psx::SnapshotError::Ok ||
-        ov.cfg.machine->RestoreSnapshot(archive) != psx::SnapshotError::Ok)
+        ov.cfg.machine->Restore(bytes) != psx::SnapshotError::Ok)
     {
         PushToast("Failed to restore rewind snapshot", theme::kDanger);
         CancelRewindBar();
@@ -350,15 +348,16 @@ void DoLoadSlot(int slot)
         return;
     }
     SharedDiskWorker().Flush();
-    psx::SnapshotArchive archive;
     std::string err;
     const auto path = SaveStatePath(OverlayDataDir(), slot);
-    if (ReadSaveSlotArchive(path, archive, err) != psx::SnapshotError::Ok)
+    const auto bytes = core::ReadFileBytes(path, &err);
+    if (!bytes)
     {
-        PushToast(std::format("Slot {} unreadable: {}", slot, err), theme::kDanger);
+        PushToast(std::format("Slot {} unreadable: {}", slot, err.empty() ? "not found" : err),
+                  theme::kDanger);
         return;
     }
-    if (const psx::SnapshotError rerr = ov.cfg.machine->RestoreSnapshot(archive);
+    if (const psx::SnapshotError rerr = ov.cfg.machine->Restore(*bytes);
         rerr != psx::SnapshotError::Ok)
     {
         PushToast(std::format("Load Slot {} failed: {}", slot, SnapshotErrorString(rerr)),
@@ -514,7 +513,7 @@ void MaybeCaptureRewindSnapshot()
     {
         return;
     }
-    if (ov.cfg.machine->CaptureSnapshotBytes(ov.rewind_scratch) == psx::SnapshotError::Ok)
+    if (ov.cfg.machine->Snapshot(ov.rewind_scratch) == psx::SnapshotError::Ok)
     {
         (void)ov.rewind.Push(vsync, ov.rewind_scratch);
         ov.last_rewind_vsync = vsync;

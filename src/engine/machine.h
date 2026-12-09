@@ -44,23 +44,21 @@ struct SnapshotSlotMeta
 class Machine
 {
 public:
-    using ExitFn = void (*)(int status, const char* why);
-
-    static std::unique_ptr<Machine> Boot(psx::IDiscSource& disc, const Game& game, ExitFn on_exit);
+    static std::unique_ptr<Machine> Create(psx::IDiscSource& disc, const Game& game);
 
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
     ~Machine();
 
-    VBlankStep StepVBlank(const Pads& pads, bool present_display = true, unsigned ff_substeps = 1U);
+    VBlankStep RunVBlank(const Pads& pads, bool present_display = true, unsigned ff_substeps = 1U);
 
     [[nodiscard]] bool SoftReset(psx::IDiscSource& disc);
 
     [[nodiscard]] bool CanSnapshot() const;
+    [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
+    [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
     [[nodiscard]] psx::SnapshotError
     CaptureSnapshot(psx::SnapshotArchive& out, const SnapshotSlotMeta* extra_meta = nullptr) const;
-    [[nodiscard]] psx::SnapshotError
-    CaptureSnapshotBytes(std::vector<std::uint8_t>& out_bytes) const;
     [[nodiscard]] psx::SnapshotError RestoreSnapshot(const psx::SnapshotArchive& archive);
     [[nodiscard]] static bool PreviewSnapshotVisuals(const psx::SnapshotArchive& archive);
 

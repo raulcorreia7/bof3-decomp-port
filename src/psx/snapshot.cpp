@@ -131,7 +131,7 @@ std::string_view SnapshotErrorString(SnapshotError error)
         return "unexpected trailing bytes after final chunk";
     case SnapshotError::DuplicateChunk:
         return "duplicate snapshot chunk id";
-    case SnapshotError::UnsafeState:
+    case SnapshotError::NotAtBoundary:
         return "cannot capture or restore snapshot while an exec program, overlay transfer, or "
                "worker thread is active";
     case SnapshotError::InvalidPayload:

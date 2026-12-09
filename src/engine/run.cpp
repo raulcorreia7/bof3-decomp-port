@@ -243,7 +243,7 @@ void TryWriteSaveSnapshot(const Session& app, int status)
         return;
     }
     std::vector<std::uint8_t> bytes;
-    if (app.machine->CaptureSnapshotBytes(bytes) != psx::SnapshotError::Ok)
+    if (app.machine->Snapshot(bytes) != psx::SnapshotError::Ok)
     {
         core::Log::Warn("snapshot", "failed to capture snapshot for \"{}\"",
                         app.options.save_snapshot.string());
@@ -554,10 +554,9 @@ bool TryRestoreSuspendState(const Session& app, Machine& machine)
     {
         return true;
     }
-    psx::SnapshotArchive archive;
     std::string err;
-    if (ReadSaveSlotArchive(path, archive, err) == psx::SnapshotError::Ok &&
-        machine.RestoreSnapshot(archive) == psx::SnapshotError::Ok)
+    if (const auto bytes = core::ReadFileBytes(path, &err);
+        bytes && machine.Restore(*bytes) == psx::SnapshotError::Ok)
     {
         core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
     }
@@ -576,11 +575,11 @@ void TrySaveSuspendState(const Session& app, const Machine& machine)
     {
         return;
     }
-    psx::SnapshotArchive archive;
-    if (machine.CaptureSnapshot(archive) == psx::SnapshotError::Ok)
+    std::vector<std::uint8_t> bytes;
+    if (machine.Snapshot(bytes) == psx::SnapshotError::Ok)
     {
         std::string err;
-        if (WriteSaveSlotArchive(path, archive, err) == psx::SnapshotError::Ok)
+        if (core::WriteFileAtomic(path, bytes, &err))
         {
             core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
         }
@@ -784,9 +783,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
     {
         app.load_snapshot_pending = false;
         const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
-        psx::SnapshotArchive archive;
-        if (!bytes || psx::SnapshotArchive::Parse(*bytes, archive) != psx::SnapshotError::Ok ||
-            machine.RestoreSnapshot(archive) != psx::SnapshotError::Ok)
+        if (!bytes || machine.Restore(*bytes) != psx::SnapshotError::Ok)
         {
             core::Log::Error("snapshot", "failed to restore snapshot \"{}\"",
                              app.options.load_snapshot.string());
@@ -812,7 +809,7 @@ void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBla
         return;
     }
     auto& buf = app.flight.NextSnapshotBuffer();
-    if (machine.CaptureSnapshotBytes(buf) == psx::SnapshotError::Ok)
+    if (machine.Snapshot(buf) == psx::SnapshotError::Ok)
     {
         app.flight.PublishSnapshot(step.vsync, step.frame);
         app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
@@ -861,7 +858,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     for (unsigned s = 0; s < substeps; ++s)
     {
         app.flight.RecordVBlank(machine.VSync(), pads.port1);
-        step = machine.StepVBlank(pads, present_last && ((s + 1U) == substeps), audio_factor);
+        step = machine.RunVBlank(pads, present_last && ((s + 1U) == substeps), audio_factor);
         if (step.running)
         {
             MaybeApplyStartSnapshotAndSimSetup(app, machine);
@@ -1440,7 +1437,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     StartFlightRecorder(app, *disc);
-    const auto machine = Machine::Boot(*disc, *app.game, Shutdown);
+    const auto machine = Machine::Create(*disc, *app.game);
     if (!machine)
     {
         Fatal(app,

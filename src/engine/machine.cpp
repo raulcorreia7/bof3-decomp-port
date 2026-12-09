@@ -603,9 +603,8 @@ Machine::~Machine()
     }
 }
 
-std::unique_ptr<Machine> Machine::Boot(psx::IDiscSource& disc, const Game& game, ExitFn on_exit)
+std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& game)
 {
-    (void)on_exit;
     if (game.main == nullptr)
     {
         core::Log::Error("game", "game descriptor has no entry point");
@@ -635,7 +634,7 @@ std::unique_ptr<Machine> Machine::Boot(psx::IDiscSource& disc, const Game& game,
     return machine;
 }
 
-VBlankStep Machine::StepVBlank(const Pads& pads, bool present_display, unsigned ff_substeps)
+VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display, unsigned ff_substeps)
 {
     if (!m_running || psx::QuitRequested())
     {
@@ -751,7 +750,7 @@ psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
 {
     if (!CanSnapshot())
     {
-        return psx::SnapshotError::UnsafeState;
+        return psx::SnapshotError::NotAtBoundary;
     }
     psx::SnapshotArchive archive(m_vsync);
     if (const psx::SnapshotError err =
@@ -764,11 +763,11 @@ psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
     return psx::SnapshotError::Ok;
 }
 
-psx::SnapshotError Machine::CaptureSnapshotBytes(std::vector<std::uint8_t>& out_bytes) const
+psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
 {
     if (!CanSnapshot())
     {
-        return psx::SnapshotError::UnsafeState;
+        return psx::SnapshotError::NotAtBoundary;
     }
     s_snap_scratch.writer.Reset(m_vsync);
     if (const psx::SnapshotError err =
@@ -781,11 +780,26 @@ psx::SnapshotError Machine::CaptureSnapshotBytes(std::vector<std::uint8_t>& out_
     return psx::SnapshotError::Ok;
 }
 
+psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
+{
+    if (!CanSnapshot())
+    {
+        return psx::SnapshotError::NotAtBoundary;
+    }
+    psx::SnapshotArchive archive;
+    if (const psx::SnapshotError err = psx::SnapshotArchive::Parse(bytes, archive);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    return RestoreSnapshot(archive);
+}
+
 psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
 {
     if (!CanSnapshot())
     {
-        return psx::SnapshotError::UnsafeState;
+        return psx::SnapshotError::NotAtBoundary;
     }
     // Phase 1: Validate every chunk before mutating any live state (atomic restore).
     const psx::SnapshotChunk* meta = archive.FindChunk(psx::kChunkMeta);

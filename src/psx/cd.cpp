@@ -27,7 +27,6 @@ extern "C"
     void PsxBackend_KernelRaise(unsigned int desc, unsigned int spec);
     void PsxBackend_SpuWrite(unsigned int reg_offset, unsigned short value);
     unsigned short PsxBackend_SpuRead(unsigned int reg_offset);
-    void PsxBackend_SpuFlushCdRing(void);
 
     constexpr std::size_t kPsyqCommandNameSlots = 32;
     constexpr std::size_t kPsyqInterruptNameSlots = 8;
@@ -230,11 +229,6 @@ public:
 
 CKernelCdEventSink s_cd_kernel_events;
 
-void FlushSpuCdRingShim()
-{
-    PsxBackend_SpuFlushCdRing();
-}
-
 CdDrive& ActiveCd()
 {
     Console* console = ActiveConsole();
@@ -259,13 +253,11 @@ void CdDrive::Reset()
     IDiscSource* saved_source = m_source;
     XaDecoder* saved_xa = m_xa;
     IEventSink* const saved_sink = m_event_sink;
-    const FlushSpuFn saved_flush = m_flush_spu;
     const bool saved_fast = m_fast_load;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
     m_event_sink = saved_sink;
-    m_flush_spu = saved_flush;
     m_fast_load = saved_fast;
 }
 
@@ -401,10 +393,6 @@ void CdDrive::FlushAudioBuffers() const
     if (m_xa != nullptr)
     {
         m_xa->Reset();
-    }
-    if (m_flush_spu != nullptr)
-    {
-        m_flush_spu();
     }
 }
 
@@ -1141,7 +1129,6 @@ bool AttachDisc(IDiscSource& source)
 {
     CdDrive& drive = ActiveCd();
     drive.SetEventSink(&s_cd_kernel_events);
-    drive.SetSpuFlushSink(&FlushSpuCdRingShim);
     drive.AttachDisc(source);
     return true;
 }
@@ -1183,7 +1170,6 @@ bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)
 bool RestoreCdSnapshot(std::span<const std::uint8_t> data)
 {
     CdDrive& drive = ActiveCd();
-    drive.SetSpuFlushSink(&FlushSpuCdRingShim);
     if (!drive.RestoreSnapshot(data))
     {
         return false;
@@ -1269,7 +1255,6 @@ extern "C"
     {
         psx::CdDrive& drive = psx::ActiveCd();
         drive.SetEventSink(&psx::s_cd_kernel_events);
-        drive.SetSpuFlushSink(&psx::FlushSpuCdRingShim);
         psx::SyncFromPsyqGlobals(drive);
         const int status = drive.ControlWrite(command, param, result, timeout != 0);
         psx::SyncToPsyqGlobals(drive);

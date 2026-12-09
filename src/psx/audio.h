@@ -32,7 +32,6 @@ using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
 void InitSpu();
 void ResetAudioClock() noexcept;
 void PullSpuSamples(std::int16_t* dst, int frames);
-void FlushSpuCdRing();
 void PumpAudioVBlank(std::vector<std::int16_t>& out);
 void SetAudioMusicVolume(float volume);
 void SetAudioSfxVolume(float volume);

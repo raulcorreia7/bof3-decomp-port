@@ -36,13 +36,10 @@ public:
     static constexpr std::size_t kFastLoadSectorsPerFrame = 22U;
 
     using CallbackFn = void (*)(unsigned char intr, unsigned char* result);
-    using FlushSpuFn = void (*)();
 
     void SetXaDecoder(XaDecoder* xa) noexcept { m_xa = xa; }
 
     void SetEventSink(IEventSink* sink) noexcept { m_event_sink = sink; }
-
-    void SetSpuFlushSink(FlushSpuFn flush_spu) noexcept { m_flush_spu = flush_spu; }
 
     void Reset();
     void AttachDisc(IDiscSource& source);
@@ -162,7 +159,6 @@ private:
     IDiscSource* m_source = nullptr;
     XaDecoder* m_xa = nullptr;
     IEventSink* m_event_sink = nullptr;
-    FlushSpuFn m_flush_spu = nullptr;
 
     std::array<std::uint8_t, kRawSectorSize> m_raw{};
     std::array<std::uint8_t, kResultBytes> m_last_result{};

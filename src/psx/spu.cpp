@@ -1,6 +1,5 @@
 #include "psx/spu.h"
 
-#include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/psyq/_backend.h"
 
@@ -536,36 +535,28 @@ void Spu::FifoWrite(std::uint16_t word)
     m_transfer_addr = (m_transfer_addr + 2U) & kRamMask;
 }
 
-void Spu::FifoWriteBulk(const std::uint8_t* src, std::uint32_t size)
-{
-    MemWrite(m_transfer_addr, src, size);
-    m_transfer_addr = (m_transfer_addr + size) & kRamMask;
-}
-
 void Spu::MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const
 {
     const std::uint32_t start = offset & kRamMask;
-    const std::uint32_t head = static_cast<std::uint32_t>(kSpuRamSize) - start;
-    if (size <= head)
-    {
-        std::memcpy(dst, &m_ram[start], size);
-        return;
-    }
+    const std::uint32_t head =
+        std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
     std::memcpy(dst, &m_ram[start], head);
-    std::memcpy(static_cast<std::uint8_t*>(dst) + head, m_ram.data(), size - head);
+    if (size > head)
+    {
+        std::memcpy(static_cast<std::uint8_t*>(dst) + head, m_ram.data(), size - head);
+    }
 }
 
 void Spu::MemWrite(std::uint32_t offset, const void* src, std::uint32_t size)
 {
     const std::uint32_t start = offset & kRamMask;
-    const std::uint32_t head = static_cast<std::uint32_t>(kSpuRamSize) - start;
-    if (size <= head)
-    {
-        std::memcpy(&m_ram[start], src, size);
-        return;
-    }
+    const std::uint32_t head =
+        std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
     std::memcpy(&m_ram[start], src, head);
-    std::memcpy(m_ram.data(), static_cast<const std::uint8_t*>(src) + head, size - head);
+    if (size > head)
+    {
+        std::memcpy(m_ram.data(), static_cast<const std::uint8_t*>(src) + head, size - head);
+    }
 }
 
 void Spu::KeyOnVoice(std::size_t voice)
@@ -1657,16 +1648,6 @@ void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void PsxBackend_SpuInit(void)
-    {
-        psx::GlobalSpu().Init();
-    }
-
-    void PsxBackend_SpuReset(int hot)
-    {
-        psx::GlobalSpu().Reset(hot != 0);
-    }
-
     void PsxBackend_SpuBindExternalRegs(unsigned short* regs)
     {
         psx::GlobalSpu().BindExternalRegs(regs);
@@ -1686,26 +1667,6 @@ extern "C"
         return psx::GlobalSpu().ReadReg(reg_offset);
     }
 
-    void PsxBackend_SpuSetTransferAddr(unsigned int addr)
-    {
-        psx::GlobalSpu().SetTransferAddr(addr);
-    }
-
-    unsigned int PsxBackend_SpuGetTransferAddr(void)
-    {
-        return psx::GlobalSpu().GetTransferAddr();
-    }
-
-    void PsxBackend_SpuFifoWrite(unsigned short word)
-    {
-        psx::GlobalSpu().FifoWrite(word);
-    }
-
-    void PsxBackend_SpuFifoWriteBulk(const unsigned char* src, unsigned int size)
-    {
-        psx::GlobalSpu().FifoWriteBulk(src, size);
-    }
-
     void PsxBackend_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
     {
         psx::GlobalSpu().MemRead(offset, dst, size);
@@ -1714,38 +1675,6 @@ extern "C"
     void PsxBackend_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
     {
         psx::GlobalSpu().MemWrite(offset, src, size);
-    }
-
-    void PsxBackend_SpuPullSamples(short* out, int num_frames)
-    {
-        psx::GlobalSpu().PullSamples(out, num_frames, psx::XaPullSamples);
-    }
-
-    unsigned char* PsxBackend_SpuGetRam(void)
-    {
-        return psx::GlobalSpu().Ram();
-    }
-
-    void PsxBackend_SpuFlushCdRing(void) {}
-
-    unsigned PsxBackend_SpuActiveVoiceCount(void)
-    {
-        return psx::GlobalSpu().ActiveVoiceCount();
-    }
-
-    std::size_t PsxBackend_SpuSnapshotSize(void)
-    {
-        return psx::Spu::SnapshotSize();
-    }
-
-    int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size)
-    {
-        return psx::GlobalSpu().CaptureSnapshot(dst, size) ? 1 : 0;
-    }
-
-    int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size)
-    {
-        return psx::GlobalSpu().RestoreSnapshot(src, size) ? 1 : 0;
     }
 
     void Psx_SpuSetMusicVoiceMask(std::uint32_t mask)

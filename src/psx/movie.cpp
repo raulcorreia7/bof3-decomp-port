@@ -1,6 +1,5 @@
 #include "psx/movie.h"
 
-#include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/console.h"
 #include "psx/disc.h"
@@ -317,7 +316,6 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     auto decoder = std::make_unique<MovieDecoder>();
     decoder->Init(spec.is_pal);
     XaReset();
-    FlushSpuCdRing();
     XaSetVolume({0, 0, 0, 0});
 
     constexpr std::uint32_t kSkipButtons = PADstart | PADRdown;
@@ -338,7 +336,6 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     }
     XaSetVolume({0, 0, 0, 0});
     XaReset();
-    FlushSpuCdRing();
     if (!IsFastCdLoadEnabled())
     {
         WaitCyclesAsVSyncs(CdDrive::PauseCycles(true), spec.is_pal);

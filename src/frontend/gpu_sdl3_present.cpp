@@ -8,6 +8,7 @@
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -20,7 +21,7 @@ namespace gpu_detail
 {
 namespace
 {
-SDL_Rect FitToWindow(float aspect, int win_w, int win_h)
+PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
 {
     if (aspect <= 0.0F || win_w <= 0 || win_h <= 0)
     {
@@ -28,7 +29,7 @@ SDL_Rect FitToWindow(float aspect, int win_w, int win_h)
     }
     const float win_aspect = static_cast<float>(win_w) / static_cast<float>(win_h);
     constexpr float kRoundHalf = 0.5F;
-    SDL_Rect r{};
+    PresentRect r{};
     if (win_aspect > aspect)
     {
         r.h = win_h;
@@ -42,6 +43,40 @@ SDL_Rect FitToWindow(float aspect, int win_w, int win_h)
     r.x = (win_w - r.w) / 2;
     r.y = (win_h - r.h) / 2;
     return r;
+}
+
+PresentRect IntegerRectInWindow(int win_w, int win_h, int disp_w, int disp_h,
+                                float fallback_aspect) noexcept
+{
+    if (win_w <= 0 || win_h <= 0 || disp_w <= 0 || disp_h <= 0)
+    {
+        return FitRectToWindow(fallback_aspect, win_w, win_h);
+    }
+    const int scale = std::min(win_w / disp_w, win_h / disp_h);
+    if (scale < 1)
+    {
+        return FitRectToWindow(fallback_aspect, win_w, win_h);
+    }
+    const int w = disp_w * scale;
+    const int h = disp_h * scale;
+    return {(win_w - w) / 2, (win_h - h) / 2, w, h};
+}
+
+PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
+                             float display_aspect) noexcept
+{
+    constexpr float kAspect16x9 = 16.0F / 9.0F;
+    const PresentRect dst = FitRectToWindow(kAspect16x9, win_w, win_h);
+    PresentRect src = full_src;
+    if (display_aspect > 0.0F && display_aspect < kAspect16x9 && full_src.h > 0)
+    {
+        const float keep = display_aspect / kAspect16x9;
+        const int crop_h = std::clamp(
+            static_cast<int>(std::lround(static_cast<float>(full_src.h) * keep)), 1, full_src.h);
+        src.y = full_src.y + ((full_src.h - crop_h) / 2);
+        src.h = crop_h;
+    }
+    return {src, dst};
 }
 
 }
@@ -141,26 +176,29 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const unsigned src_tex_h =
         (rgb24 != nullptr) ? ActiveGpu().rgb24_tex_h : (static_cast<unsigned>(kVramHeight) * n);
     const int scale = static_cast<int>(n);
-    SDL_Rect src_rect{
+    PresentRect full_src{
         rgb24 != nullptr ? 0 : ActiveGpu().disp_x * scale,
         rgb24 != nullptr ? 0 : ActiveGpu().disp_y * scale,
         ActiveGpu().disp_w * scale,
         ActiveGpu().disp_h * scale,
     };
     float aspect =
-        ActiveGpu().aspect_mode == PSYZ_ASPECT_DISPLAY
-            ? (kAspectFourThirds * (static_cast<float>(ActiveGpu().disp_horiz) / kBaseHorizRange))
-            : (static_cast<float>(ActiveGpu().disp_w) /
-               static_cast<float>(std::max(1, ActiveGpu().disp_h)));
+        kAspectFourThirds * (static_cast<float>(ActiveGpu().disp_horiz) / kBaseHorizRange);
+    AspectMode mode = ActiveGpu().present_aspect_mode;
+    int disp_w = ActiveGpu().disp_w;
+    int disp_h = ActiveGpu().disp_h;
     if (ActiveGpu().debug_show_vram)
     {
-        src_rect = {0, 0, kVramWidth * scale, kVramHeight * scale};
+        full_src = {0, 0, kVramWidth * scale, kVramHeight * scale};
         aspect = static_cast<float>(kVramWidth) / static_cast<float>(kVramHeight);
+        mode = AspectMode::FourThree;
+        disp_w = kVramWidth;
+        disp_h = kVramHeight;
     }
-    const SDL_Rect dst_rect =
-        (ActiveGpu().aspect_fill && !ActiveGpu().debug_show_vram)
-            ? SDL_Rect{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)}
-            : FitToWindow(aspect, static_cast<int>(sc_w), static_cast<int>(sc_h));
+    const PresentLayout layout = ComputePresentLayout(
+        mode, static_cast<int>(sc_w), static_cast<int>(sc_h), full_src, disp_w, disp_h, aspect);
+    const SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
+    const SDL_Rect dst_rect{layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
     ActiveGpu().last_dst_rect = dst_rect;
     DrawPresentPass(cmd, swapchain, target_fmt, src_tex, src_rect, src_tex_w, src_tex_h, dst_rect);
 }
@@ -453,6 +491,25 @@ bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& 
         }
     }
     return true;
+}
+
+PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, PresentRect full_src,
+                                   int disp_w, int disp_h, float display_aspect) noexcept
+{
+    if (mode == AspectMode::Stretch)
+    {
+        return {full_src, {0, 0, win_w, win_h}};
+    }
+    if (mode == AspectMode::Integer)
+    {
+        return {full_src,
+                gpu_detail::IntegerRectInWindow(win_w, win_h, disp_w, disp_h, display_aspect)};
+    }
+    if (mode == AspectMode::Crop16x9)
+    {
+        return gpu_detail::Crop16x9Layout(win_w, win_h, full_src, display_aspect);
+    }
+    return {full_src, gpu_detail::FitRectToWindow(display_aspect, win_w, win_h)};
 }
 
 unsigned char* AllocVramDump(int& width, int& height)

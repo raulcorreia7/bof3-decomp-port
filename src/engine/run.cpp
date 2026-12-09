@@ -276,6 +276,7 @@ struct Session
     CHudFeature hud;
     CInputDisplayFeature input_display;
     CScreenshotFeature screenshot;
+    CWidescreenFeature widescreen;
     InputScript script;
     CDigestLogFeature digest_log;
     Settings settings;
@@ -836,6 +837,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     app.features.Register(app.input_display);
     app.features.Register(app.digest_log);
     app.features.Register(app.screenshot);
+    app.features.Register(app.widescreen);
     if (!app.options.vanilla)
     {
         app.cheats.Enable();
@@ -856,6 +858,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    psx::SetAspectMode(app.widescreen.AspectMode());
     UpdateFlightRuntimeSettings(app);
     return true;
 }

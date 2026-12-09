@@ -8,10 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace engine
 {
@@ -184,10 +186,11 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
     {"8", "8x", 8},
 }};
 
-constexpr std::array<ChoiceOption, 3> kAspectChoices = {{
+constexpr std::array<ChoiceOption, 4> kAspectChoices = {{
     {"display", "4:3", 0},
-    {"native", "Native", 1},
-    {"fill", "Fill", 2},
+    {"integer", "Integer", 1},
+    {"fill", "Stretch", 2},
+    {"crop_16_9", "16:9 Crop", 3},
 }};
 
 constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
@@ -358,7 +361,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Basic,
         .label = "Aspect Ratio",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Viewport aspect ratio mode",
+        .vanilla_off = true,
+        .help = "Viewport aspect ratio (display, integer, fill, or crop_16_9)",
         .default_int = 0,
         .choices = kAspectChoices,
         .get_int = &GetIntField<&Settings::aspect_mode>,
@@ -1044,6 +1048,71 @@ std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept
     }
     const int idx = ChoiceIndexForValue(spec, value);
     return spec.choices[static_cast<std::size_t>(idx)].config_name;
+}
+
+namespace
+{
+std::string FormatSettingDefault(const SettingSpec& spec)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        return spec.default_bool ? "true" : "false";
+    }
+    if (spec.type == SettingType::Choice)
+    {
+        if (spec.config_as_int)
+        {
+            return std::to_string(spec.default_int);
+        }
+        return std::format("\"{}\"", ChoiceConfigName(spec, spec.default_int));
+    }
+    if (spec.type == SettingType::IntRange)
+    {
+        return std::to_string(spec.default_int);
+    }
+    if (spec.type == SettingType::FloatRange)
+    {
+        return std::format("{:.1f}", spec.default_float);
+    }
+    if (spec.id == "log.level")
+    {
+        return "\"info\"";
+    }
+    return "\"\"";
+}
+}
+
+std::string FormatSettingsTomlMarkdown()
+{
+    std::vector<std::string_view> sections;
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (std::ranges::find(sections, spec.section) == sections.end())
+        {
+            sections.push_back(spec.section);
+        }
+    }
+    std::string out = "```toml\n";
+    bool first_section = true;
+    for (const std::string_view section : sections)
+    {
+        if (!first_section)
+        {
+            out += '\n';
+        }
+        first_section = false;
+        out += std::format("[{}]\n", section);
+        for (const SettingSpec& spec : kSettingsTable)
+        {
+            if (spec.section == section)
+            {
+                out +=
+                    std::format("{} = {}  # {}\n", spec.key, FormatSettingDefault(spec), spec.help);
+            }
+        }
+    }
+    out += "```";
+    return out;
 }
 
 }

@@ -108,4 +108,6 @@ void ApplyVanillaSettings(Settings& settings) noexcept;
 
 [[nodiscard]] std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept;
 
+[[nodiscard]] std::string FormatSettingsTomlMarkdown();
+
 }

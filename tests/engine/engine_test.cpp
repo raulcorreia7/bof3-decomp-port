@@ -15,6 +15,7 @@
 #include "engine/overlay.h"
 #include "engine/saves.h"
 #include "engine/settings_table.h"
+#include "frontend/video_sdl3.h"
 #include "machine/game.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
@@ -628,6 +629,18 @@ void CheckSettingsTableDocsAndCli()
     CHECK(docs_in.is_open());
     const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
                                 std::istreambuf_iterator<char>());
+    constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:settings -->\n\n";
+    constexpr std::string_view kEnd = "\n\n<!-- END GENERATED:settings -->";
+    const auto start = docs_text.find(kBegin);
+    const auto stop = docs_text.find(kEnd);
+    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
+    if (start != std::string::npos && stop != std::string::npos && stop > start)
+    {
+        const std::string_view actual = std::string_view(docs_text).substr(
+            start + kBegin.size(), stop - (start + kBegin.size()));
+        const std::string expected = FormatSettingsTomlMarkdown();
+        CHECK(actual == expected);
+    }
     for (const SettingSpec& spec : SettingsTable())
     {
         CHECK(FindSetting(spec.id) == &spec);
@@ -637,8 +650,54 @@ void CheckSettingsTableDocsAndCli()
             CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
             CHECK(help_all.find(spec.cli_flag) != std::string::npos);
         }
-        const std::string needle = std::string(spec.key) + " =";
-        CHECK(docs_text.find(needle) != std::string::npos);
+    }
+}
+
+void CheckPresentLayout()
+{
+    using psx::AspectMode;
+    using psx::PresentLayout;
+    using psx::PresentRect;
+    constexpr PresentRect kFull{0, 0, 320, 240};
+    constexpr PresentRect kCrop{0, 30, 320, 180};
+    constexpr float k4x3 = 4.0F / 3.0F;
+
+    struct Case
+    {
+        int w;
+        int h;
+        AspectMode mode;
+        PresentRect src;
+        PresentRect dst;
+    };
+
+    constexpr std::array<Case, 20> kCases = {{
+        {640, 360, AspectMode::FourThree, kFull, {80, 0, 480, 360}},
+        {640, 360, AspectMode::Integer, kFull, {160, 60, 320, 240}},
+        {640, 360, AspectMode::Stretch, kFull, {0, 0, 640, 360}},
+        {640, 360, AspectMode::Crop16x9, kCrop, {0, 0, 640, 360}},
+        {1280, 720, AspectMode::FourThree, kFull, {160, 0, 960, 720}},
+        {1280, 720, AspectMode::Integer, kFull, {160, 0, 960, 720}},
+        {1280, 720, AspectMode::Stretch, kFull, {0, 0, 1280, 720}},
+        {1280, 720, AspectMode::Crop16x9, kCrop, {0, 0, 1280, 720}},
+        {1920, 1080, AspectMode::FourThree, kFull, {240, 0, 1440, 1080}},
+        {1920, 1080, AspectMode::Integer, kFull, {320, 60, 1280, 960}},
+        {1920, 1080, AspectMode::Stretch, kFull, {0, 0, 1920, 1080}},
+        {1920, 1080, AspectMode::Crop16x9, kCrop, {0, 0, 1920, 1080}},
+        {2560, 1080, AspectMode::FourThree, kFull, {560, 0, 1440, 1080}},
+        {2560, 1080, AspectMode::Integer, kFull, {640, 60, 1280, 960}},
+        {2560, 1080, AspectMode::Stretch, kFull, {0, 0, 2560, 1080}},
+        {2560, 1080, AspectMode::Crop16x9, kCrop, {320, 0, 1920, 1080}},
+        {1080, 1920, AspectMode::FourThree, kFull, {0, 555, 1080, 810}},
+        {1080, 1920, AspectMode::Integer, kFull, {60, 600, 960, 720}},
+        {1080, 1920, AspectMode::Stretch, kFull, {0, 0, 1080, 1920}},
+        {1080, 1920, AspectMode::Crop16x9, kCrop, {0, 656, 1080, 608}},
+    }};
+    for (const Case& c : kCases)
+    {
+        const PresentLayout got =
+            psx::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
+        CHECK(got.src == c.src && got.dst == c.dst);
     }
 }
 
@@ -1370,6 +1429,7 @@ void TestOptions()
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckTurboConfirmAndDefaults();
+    CheckPresentLayout();
     CheckFeatureRegistryAndCheats();
     CheckPayForUseHeap();
 }
@@ -1389,7 +1449,12 @@ int RunEngineTest()
 
 } // namespace engine::test
 
-int main()
+int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
+    {
+        std::fputs(engine::FormatSettingsTomlMarkdown().c_str(), stdout);
+        return 0;
+    }
     return engine::test::RunEngineTest();
 }

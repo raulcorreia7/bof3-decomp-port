@@ -227,4 +227,25 @@ private:
     bool m_enabled = false;
 };
 
+class CWidescreenFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_aspect_mode != 0; }
+
+    void Enable() override {}
+
+    void Disable() override { m_aspect_mode = 0; }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] int AspectMode() const noexcept { return m_aspect_mode; }
+
+private:
+    int m_aspect_mode = 0;
+};
+
 }

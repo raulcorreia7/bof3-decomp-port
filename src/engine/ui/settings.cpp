@@ -11,7 +11,6 @@
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/host.h"
-#include "frontend/video_sdl3.h"
 #include "machine/machine.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
@@ -479,12 +478,9 @@ ui::Device ActiveDevice()
 ui::UiFrame CurrentFrame()
 {
     const OverlayState& ov = Ov();
-    const psx::DisplayViewport vp = psx::GetDisplayViewport();
-    return ui::MakeFrame(ImGui::GetIO().DisplaySize,
-                         ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
-                         ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
-                                  static_cast<float>(vp.x + vp.w),
-                                  static_cast<float>(vp.y + vp.h)});
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    return ui::MakeFrame(ds, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
+                         ui::Rect{0.0F, 0.0F, ds.x, ds.y});
 }
 
 void OpenSoftResetDialog()

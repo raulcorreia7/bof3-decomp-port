@@ -231,4 +231,9 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
     }
 }
 
+void CWidescreenFeature::OnSettings(const Settings& settings)
+{
+    m_aspect_mode = settings.aspect_mode;
+}
+
 }

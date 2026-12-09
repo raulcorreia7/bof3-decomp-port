@@ -555,8 +555,10 @@ std::uint32_t GetInternalResolution()
 
 void SetAspectMode(int mode)
 {
-    ActiveGpu().aspect_fill = (mode == kAspectFillMode);
-    ActiveGpu().aspect_mode = (mode == 1) ? PSYZ_ASPECT_SQUARE : PSYZ_ASPECT_DISPLAY;
+    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::Crop16x9);
+    const int clamped = std::clamp(mode, 0, kMaxAspectMode);
+    ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
+    ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
 }
 
 void SetPresentLinearFilter(bool linear)

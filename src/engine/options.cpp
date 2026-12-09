@@ -176,6 +176,17 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
     {
         return 1;
     }
+    if (spec.id == "video.aspect")
+    {
+        if (lower == "native")
+        {
+            return 1;
+        }
+        if (lower == "stretch")
+        {
+            return 2;
+        }
+    }
     for (const ChoiceOption& opt : spec.choices)
     {
         if (opt.config_name == lower)

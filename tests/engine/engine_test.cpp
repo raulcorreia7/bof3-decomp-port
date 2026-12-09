@@ -13,6 +13,7 @@
 #include "engine/overlay.h"
 #include "engine/plugin.h"
 #include "engine/saves.h"
+#include "engine/settings_table.h"
 #include "machine/game.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
@@ -565,6 +566,129 @@ void CheckSettingsFile()
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
     CHECK(kept.keys[static_cast<std::size_t>(PadButton::Cross)] == std::vector<std::string>{"J"});
     CheckExtendedSettingsAndRebinds(folder / "good.toml", updated, kept);
+
+    {
+        Settings mutated;
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            if (!spec.save_in_bulk || spec.id == "video.show_fps")
+            {
+                continue;
+            }
+            switch (spec.type)
+            {
+            case SettingType::Bool:
+                spec.set_bool(mutated, !spec.default_bool);
+                break;
+            case SettingType::Choice:
+            {
+                int alt = spec.default_int;
+                for (const ChoiceOption& opt : spec.choices)
+                {
+                    if (opt.value != spec.default_int)
+                    {
+                        alt = opt.value;
+                        break;
+                    }
+                }
+                spec.set_int(mutated, alt);
+                break;
+            }
+            case SettingType::IntRange:
+            {
+                const int alt = spec.default_int == spec.int_max ? spec.int_min
+                                                                 : spec.default_int + spec.int_step;
+                spec.set_int(mutated, alt);
+                break;
+            }
+            case SettingType::FloatRange:
+            {
+                const float alt = spec.default_float > 0.5F ? 0.35F : 0.75F;
+                spec.set_float(mutated, alt);
+                break;
+            }
+            case SettingType::String:
+            case SettingType::Path:
+                break;
+            }
+        }
+        const fs::path table_file = folder / "table_roundtrip.toml";
+        CHECK(SaveSettings(table_file, mutated));
+        const Settings reloaded = ReadSettings(table_file);
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            if (!spec.save_in_bulk || spec.id == "video.show_fps")
+            {
+                continue;
+            }
+            switch (spec.type)
+            {
+            case SettingType::Bool:
+                CHECK(spec.get_bool(reloaded) == spec.get_bool(mutated));
+                break;
+            case SettingType::Choice:
+            case SettingType::IntRange:
+                CHECK(spec.get_int(reloaded) == spec.get_int(mutated));
+                break;
+            case SettingType::FloatRange:
+                CHECK(std::abs(spec.get_float(reloaded) - spec.get_float(mutated)) < 0.01F);
+                break;
+            case SettingType::String:
+            case SettingType::Path:
+                break;
+            }
+        }
+
+        Settings vanilla_check = mutated;
+        ApplyVanillaSettings(vanilla_check);
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            if (!spec.vanilla_off)
+            {
+                continue;
+            }
+            if (spec.type == SettingType::Bool)
+            {
+                CHECK(!spec.get_bool(vanilla_check));
+            }
+            else if (spec.type == SettingType::IntRange || spec.type == SettingType::Choice)
+            {
+                CHECK(spec.get_int(vanilla_check) == spec.default_int);
+            }
+        }
+
+        const Game test_game{
+            .title = "Test Game",
+            .short_name = "TEST",
+            .serial = "SLUS-00001",
+            .region = "USA",
+            .boot_exe = "SLUS_000.01",
+            .config_name = "bof3",
+        };
+        const std::string help_all = HelpText(true, test_game);
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            CHECK(FindSetting(spec.id) == &spec);
+            CHECK(FindSettingByKey(spec.section, spec.key) == &spec);
+            if (!spec.cli_flag.empty())
+            {
+                CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
+                CHECK(help_all.find(spec.cli_flag) != std::string::npos);
+            }
+        }
+
+        const fs::path docs_path =
+            fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
+        std::ifstream docs_in(docs_path);
+        CHECK(docs_in.is_open());
+        const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
+                                    std::istreambuf_iterator<char>());
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            const std::string needle = std::string(spec.key) + " =";
+            CHECK(docs_text.find(needle) != std::string::npos);
+        }
+    }
     fs::remove_all(folder);
 }
 

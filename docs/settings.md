@@ -16,6 +16,7 @@ internal_res = 0        # 0 = auto, 1 = native PS1, 2..8 = a multiple (--interna
 fullscreen = false      # true = borderless fullscreen (F11 / Alt+Enter)
 aspect = "display"      # display (4:3), native, or fill
 filter = "nearest"      # nearest or bilinear
+present_shader = "sharp_bilinear" # sharp_bilinear, nearest, crt_scanline, or lcd_grid
 tex_3d_filter = "nearest" # nearest, bilinear, or sharp_bilinear
 dither = "auto"         # auto, off, or on
 color_24bit = false     # true = 24-bit color output instead of 15-bit PS1 RGB555
@@ -34,6 +35,7 @@ music_volume = 1.0      # 0.0..1.0 music (BGM / XA) volume
 sfx_volume = 1.0        # 0.0..1.0 sound effects volume
 latency = "balanced"    # low (25 ms), balanced (35 ms), or safe (50 ms)
 muted = false           # silence all audio output
+mute_output = false     # mute system audio output while still running the SPU mixer (--mute-audio)
 mute_on_focus_loss = true
 pause_on_focus_loss = false
 
@@ -47,6 +49,13 @@ turbo_confirm = false   # rapid-fire confirm button while held
 input_display = false   # on-screen controller input overlay
 suspend_on_quit = false # save a suspend state on exit and resume on next launch
 fast_cd_load = false    # opt-in faster non-streaming CD loads (up to 22 sectors/frame)
+intro_fade = true       # smoothly fade in the first frame on launch
+
+[cheats]
+no_random_encounters = false # disable random battles on the field and world map
+exp_multiplier = 1      # 1..10 battle experience multiplier
+zenny_multiplier = 1    # 1..10 battle zenny multiplier
+drop_rate_multiplier = 1 # 1..10 battle item drop rate multiplier
 
 [window]                # written by bof3 when the window is resized
 width = 960

@@ -9,6 +9,7 @@ set(_engine_sources
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_table.cpp
 )
 
 set(_engine_headers
@@ -25,6 +26,7 @@ set(_engine_headers
     run.h
     save_cli.h
     saves.h
+    settings_table.h
 )
 
 if(BOF3_HAS_SDL)

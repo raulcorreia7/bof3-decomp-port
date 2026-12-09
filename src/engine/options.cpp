@@ -5,6 +5,7 @@
 #include "core/strings.h"
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
+#include "engine/settings_table.h"
 #include "machine/game.h"
 
 #include <algorithm>
@@ -170,156 +171,91 @@ void ApplyDefaults(Options& options)
     }
 }
 
-unsigned PositiveSetting(toml::node_view<const toml::node> node)
-{
-    const std::int64_t raw = node.value_or<std::int64_t>(0);
-    return raw > 0 ? static_cast<unsigned>(raw) : 0U;
-}
-
-int ParseChoice(toml::node_view<const toml::node> node, std::span<const std::string_view> names,
-                int fallback)
+int ParseChoiceFromSpec(toml::node_view<const toml::node> node, const SettingSpec& spec)
 {
     if (const auto text = node.value<std::string>())
     {
         const std::string lower = core::LowerAscii(core::TrimAscii(*text));
-        for (std::size_t i = 0; i < names.size(); ++i)
+        if (spec.id == "video.filter" && lower == "linear")
         {
-            if (names[i] == lower)
+            return 1;
+        }
+        for (const ChoiceOption& opt : spec.choices)
+        {
+            if (opt.config_name == lower)
             {
-                return static_cast<int>(i);
+                return opt.value;
             }
         }
     }
     if (const auto raw = node.value<std::int64_t>())
     {
-        if (*raw >= 0 && static_cast<std::size_t>(*raw) < names.size())
+        if (spec.normalize_int != nullptr)
         {
-            return static_cast<int>(*raw);
+            return spec.normalize_int(*raw);
+        }
+        for (const ChoiceOption& opt : spec.choices)
+        {
+            if (opt.value == *raw)
+            {
+                return opt.value;
+            }
         }
     }
-    return fallback;
+    return spec.default_int;
 }
 
-unsigned NormalizeFastForwardSpeed(std::int64_t value)
+void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Settings& out)
 {
-    constexpr unsigned kSpeed2x = 2U;
-    constexpr unsigned kSpeed3x = 3U;
-    constexpr unsigned kSpeed4x = 4U;
-    constexpr std::int64_t kSpeed4xMax = 6;
-    if (value <= 0)
+    const auto node = table[spec.section][spec.key];
+    if (!node)
     {
-        return kUncappedFastForwardSpeed;
+        return;
     }
-    if (std::cmp_less_equal(value, kSpeed2x))
+    switch (spec.type)
     {
-        return kSpeed2x;
+    case SettingType::Bool:
+        if (spec.set_bool != nullptr)
+        {
+            spec.set_bool(out, node.value_or(spec.default_bool));
+        }
+        break;
+    case SettingType::Choice:
+        if (spec.set_int != nullptr)
+        {
+            spec.set_int(out, ParseChoiceFromSpec(node, spec));
+        }
+        break;
+    case SettingType::IntRange:
+        if (spec.set_int != nullptr)
+        {
+            const std::int64_t raw = node.value_or<std::int64_t>(spec.default_int);
+            const int value =
+                spec.normalize_int != nullptr
+                    ? spec.normalize_int(raw)
+                    : static_cast<int>(std::clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
+            spec.set_int(out, value);
+        }
+        break;
+    case SettingType::FloatRange:
+        if (spec.set_float != nullptr)
+        {
+            const float raw =
+                static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
+            spec.set_float(out, std::clamp(raw, spec.float_min, spec.float_max));
+        }
+        break;
+    case SettingType::String:
+    case SettingType::Path:
+        if (spec.set_string != nullptr)
+        {
+            if (const auto text = node.value<std::string>())
+            {
+                spec.set_string(out, *text);
+            }
+        }
+        break;
     }
-    if (std::cmp_equal(value, kSpeed3x))
-    {
-        return kSpeed3x;
-    }
-    if (value <= kSpeed4xMax)
-    {
-        return kSpeed4x;
-    }
-    return kMaxFastForwardSpeed;
-}
-
-constexpr std::array<std::string_view, 3> kAspectNames = {"display", "native", "fill"};
-constexpr std::array<std::string_view, 3> kDitherNames = {"auto", "off", "on"};
-constexpr std::array<std::string_view, 3> kVsyncNames = {"auto", "off", "on"};
-constexpr std::array<std::string_view, 3> kTex3dFilterNames = {"nearest", "bilinear",
-                                                               "sharp_bilinear"};
-constexpr std::array<std::string_view, 4> kPresentShaderNames = {"sharp_bilinear", "nearest",
-                                                                 "crt_scanline", "lcd_grid"};
-constexpr std::array<std::string_view, 4> kPostShaderNames = {"off", "scanlines", "crt", "lcd"};
-constexpr std::array<std::string_view, 3> kAudioLatencyNames = {"low", "balanced", "safe"};
-constexpr std::array<std::string_view, 4> kHudCornerNames = {"top_left", "top_right", "bottom_left",
-                                                             "bottom_right"};
-constexpr std::array<std::string_view, 4> kGlyphStyleNames = {"auto", "playstation", "xbox",
-                                                              "switch"};
-
-std::string_view NameOrFirst(std::span<const std::string_view> names, int index)
-{
-    const auto idx = (index >= 0 && static_cast<std::size_t>(index) < names.size())
-                         ? static_cast<std::size_t>(index)
-                         : 0U;
-    return names[idx];
-}
-
-void ReadVideoSettings(const toml::table& table, Settings& out)
-{
-    out.fullscreen = table["video"]["fullscreen"].value_or(false);
-    out.aspect_mode = ParseChoice(table["video"]["aspect"], kAspectNames, 0);
-    const std::string filter =
-        core::LowerAscii(table["video"]["filter"].value_or(std::string{"nearest"}));
-    out.linear_filter = (filter == "bilinear" || filter == "linear");
-    out.present_shader = ParseChoice(table["video"]["present_shader"], kPresentShaderNames, 0);
-    out.tex_3d_filter = ParseChoice(table["video"]["tex_3d_filter"], kTex3dFilterNames, 0);
-    out.dither_mode = ParseChoice(table["video"]["dither"], kDitherNames, 0);
-    out.color_24bit = table["video"]["color_24bit"].value_or(false);
-    out.post_shader = ParseChoice(table["video"]["post_shader"], kPostShaderNames, 0);
-    out.flash_reduction = table["video"]["flash_reduction"].value_or(false);
-    out.vsync_mode = ParseChoice(table["video"]["vsync"], kVsyncNames, 0);
-    out.show_fps = table["video"]["show_fps"].value_or(false);
-    constexpr std::int64_t kMaxMetricsHudMode = 2;
-    if (const auto hud_mode = table["video"]["metrics_hud_mode"].value<std::int64_t>())
-    {
-        out.metrics_hud_mode =
-            static_cast<int>(std::clamp<std::int64_t>(*hud_mode, 0, kMaxMetricsHudMode));
-    }
-    else
-    {
-        out.metrics_hud_mode = out.show_fps ? 1 : 0;
-    }
-    out.show_fps = (out.metrics_hud_mode > 0);
-    out.debug_vram = table["video"]["debug_vram"].value_or(false);
-    constexpr std::int64_t kMaxHudOpacity = 100;
-    out.hud_opacity = static_cast<int>(std::clamp<std::int64_t>(
-        table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, kMaxHudOpacity));
-    out.hud_corner = ParseChoice(table["video"]["hud_corner"], kHudCornerNames, 0);
-}
-
-void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
-{
-    out.volume = std::clamp(static_cast<float>(table["audio"]["volume"].value_or(1.0)), 0.0F, 1.0F);
-    out.music_volume =
-        std::clamp(static_cast<float>(table["audio"]["music_volume"].value_or(1.0)), 0.0F, 1.0F);
-    out.sfx_volume =
-        std::clamp(static_cast<float>(table["audio"]["sfx_volume"].value_or(1.0)), 0.0F, 1.0F);
-    out.audio_latency_mode = ParseChoice(table["audio"]["latency"], kAudioLatencyNames, 1);
-    out.muted = table["audio"]["muted"].value_or(false);
-    out.mute_output = table["audio"]["mute_output"].value_or(false);
-    out.mute_on_focus_loss = table["audio"]["mute_on_focus_loss"].value_or(true);
-    out.pause_on_focus_loss = table["audio"]["pause_on_focus_loss"].value_or(false);
-
-    if (const auto raw_ff = table["gameplay"]["fast_forward_speed"].value<std::int64_t>())
-    {
-        out.fast_forward_speed = NormalizeFastForwardSpeed(*raw_ff);
-    }
-    else
-    {
-        out.fast_forward_speed = kDefaultFastForwardSpeed;
-    }
-    const std::string ff_mode =
-        core::LowerAscii(table["gameplay"]["fast_forward_mode"].value_or(std::string{"hold"}));
-    out.fast_forward_toggle = (ff_mode == "toggle");
-    out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(false);
-    out.rewind_enabled = table["gameplay"]["rewind_enabled"].value_or(true);
-    out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
-    out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
-    out.input_display = table["gameplay"]["input_display"].value_or(false);
-    out.suspend_on_quit = table["gameplay"]["suspend_on_quit"].value_or(false);
-    out.fast_cd_load = table["gameplay"]["fast_cd_load"].value_or(false);
-    out.intro_fade = table["gameplay"]["intro_fade"].value_or(true);
-
-    out.cheats.no_random_encounters = table["cheats"]["no_random_encounters"].value_or(false);
-    out.cheats.exp_multiplier = ClampCheatMultiplier(
-        static_cast<int>(table["cheats"]["exp_multiplier"].value_or<std::int64_t>(1)));
-    out.cheats.zenny_multiplier = ClampCheatMultiplier(
-        static_cast<int>(table["cheats"]["zenny_multiplier"].value_or<std::int64_t>(1)));
-    out.cheats.drop_rate_multiplier = ClampCheatMultiplier(
-        static_cast<int>(table["cheats"]["drop_rate_multiplier"].value_or<std::int64_t>(1)));
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -329,6 +265,68 @@ toml::table& SubTable(toml::table& table, std::string_view name)
         table.insert_or_assign(name, toml::table{});
     }
     return *table[name].as_table();
+}
+
+void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Settings& settings)
+{
+    toml::table& section = SubTable(table, spec.section);
+    switch (spec.type)
+    {
+    case SettingType::Bool:
+        if (spec.get_bool != nullptr)
+        {
+            section.insert_or_assign(spec.key, spec.get_bool(settings));
+        }
+        break;
+    case SettingType::Choice:
+        if (spec.get_int != nullptr)
+        {
+            int value = spec.get_int(settings);
+            if (spec.normalize_int != nullptr)
+            {
+                value = spec.normalize_int(value);
+            }
+            if (spec.config_as_int)
+            {
+                section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
+            }
+            else
+            {
+                section.insert_or_assign(spec.key, ChoiceConfigName(spec, value));
+            }
+        }
+        break;
+    case SettingType::IntRange:
+        if (spec.get_int != nullptr)
+        {
+            int value = spec.get_int(settings);
+            if (spec.normalize_int != nullptr)
+            {
+                value = spec.normalize_int(value);
+            }
+            else
+            {
+                value = std::clamp(value, spec.int_min, spec.int_max);
+            }
+            section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
+        }
+        break;
+    case SettingType::FloatRange:
+        if (spec.get_float != nullptr)
+        {
+            const float value =
+                std::clamp(spec.get_float(settings), spec.float_min, spec.float_max);
+            section.insert_or_assign(spec.key, static_cast<double>(value));
+        }
+        break;
+    case SettingType::String:
+    case SettingType::Path:
+        if (spec.get_string != nullptr)
+        {
+            section.insert_or_assign(spec.key, spec.get_string(settings));
+        }
+        break;
+    }
 }
 
 template <typename Fn> bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate)
@@ -386,7 +384,6 @@ struct HelpLine
 
 constexpr HelpLine kHelp[] = {
     {"[DISC]", "Play", "The disc: a .cue image or a folder of extracted files (default: search)"},
-    {"--disc PATH", "Play", "The same, as a switch"},
     {"--doctor", "Play", "Print a plain-English environment and disc diagnostic report, then exit"},
     {"save export|import MCR FILE [--slot N] [--format toml|json]", "Play",
      "Export or import a memory card save slot as human-readable TOML or JSON"},
@@ -394,20 +391,10 @@ constexpr HelpLine kHelp[] = {
     {"--help-all", "Play", "Show this help with the Developer options"},
     {"--config FILE", "Settings",
      "Read this settings file (default: <name>.toml in your user folder)"},
-    {"--log-level LEVEL", "Settings",
-     "Log error, warn, info or debug and above (default: info; [log] level in the file)"},
     {"-v, --verbose", "Settings", "Log one level more; -q, --quiet logs one level less"},
     {"--log-file FILE", "Settings",
      "Write the log here (default: <name>.log in your user folder; the last run is kept as "
      "<name>.previous.log)"},
-    {"--internal-res N", "Settings",
-     "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)"},
-    {"--mute-audio", "Settings",
-     "Mute system audio output while still running the SPU mixer and --audio-out "
-     "([audio] mute_output)"},
-    {"--fast-cd-load", "Settings",
-     "Accelerate non-streaming CD loads within the game's sector buffer limit "
-     "([gameplay] fast_cd_load)"},
     {"--vanilla", "Settings",
      "Play the console as it was: ignore the settings file, cheats, fast-forward, rewind, the "
      "intro "
@@ -418,8 +405,6 @@ constexpr HelpLine kHelp[] = {
     {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
     {"--no-audio-output", "Developer", "Alias for --mute-audio"},
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
-    {"--hud-mode N", "Developer",
-     "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
     {"--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla"},
     {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},
@@ -487,6 +472,14 @@ std::string HelpText(bool all, const Game& game)
             {
                 text += std::format("  {}\n      {}\n", line.usage,
                                     FormatHelpLine(line.text, game.config_name));
+            }
+        }
+        for (const SettingSpec& spec : SettingsTable())
+        {
+            if (!spec.cli_flag.empty() && spec.cli_group == group)
+            {
+                text += std::format("  {}\n      {}\n", spec.cli_usage,
+                                    FormatHelpLine(spec.help, game.config_name));
             }
         }
     }
@@ -564,20 +557,16 @@ Settings ReadSettings(const std::filesystem::path& file)
         return {};
     }
     const toml::table& table = parsed.table();
-    const auto raw_res = table["video"]["internal_res"].value<std::int64_t>();
-    const unsigned res = raw_res.has_value()
-                             ? std::min(static_cast<unsigned>(std::max<std::int64_t>(0, *raw_res)),
-                                        kMaxInternalResSetting)
-                             : 1U;
-    Settings out{
-        .disc = table["disc"]["path"].value_or(std::string{}),
-        .internal_res = res,
-        .window_width = PositiveSetting(table["window"]["width"]),
-        .window_height = PositiveSetting(table["window"]["height"]),
-        .log_level = table["log"]["level"].value_or(std::string{}),
-    };
-    ReadVideoSettings(table, out);
-    ReadAudioAndGameplaySettings(table, out);
+    Settings out;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        ReadSettingFromToml(table, spec, out);
+    }
+    if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
+    {
+        out.metrics_hud_mode = out.show_fps ? 1 : 0;
+    }
+    out.show_fps = (out.metrics_hud_mode > 0);
     return out;
 }
 
@@ -602,84 +591,25 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                });
 }
 
-namespace
-{
-void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
-{
-    toml::table& video = SubTable(table, "video");
-    video.insert_or_assign("internal_res", static_cast<std::int64_t>(std::min(
-                                               settings.internal_res, kMaxInternalResSetting)));
-    video.insert_or_assign("fullscreen", settings.fullscreen);
-    video.insert_or_assign("aspect", NameOrFirst(kAspectNames, settings.aspect_mode));
-    video.insert_or_assign("filter", settings.linear_filter ? "bilinear" : "nearest");
-    video.insert_or_assign("present_shader",
-                           NameOrFirst(kPresentShaderNames, settings.present_shader));
-    video.insert_or_assign("tex_3d_filter", NameOrFirst(kTex3dFilterNames, settings.tex_3d_filter));
-    video.insert_or_assign("dither", NameOrFirst(kDitherNames, settings.dither_mode));
-    video.insert_or_assign("color_24bit", settings.color_24bit);
-    video.insert_or_assign("post_shader", NameOrFirst(kPostShaderNames, settings.post_shader));
-    video.insert_or_assign("flash_reduction", settings.flash_reduction);
-    video.insert_or_assign("vsync", NameOrFirst(kVsyncNames, settings.vsync_mode));
-    constexpr int kMaxHudMode = 2;
-    const int hud_mode = (settings.metrics_hud_mode == 0 && settings.show_fps)
-                             ? 1
-                             : std::clamp(settings.metrics_hud_mode, 0, kMaxHudMode);
-    video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
-    video.insert_or_assign("show_fps", hud_mode > 0);
-    video.insert_or_assign("debug_vram", settings.debug_vram);
-    constexpr int kMaxHudOpacity = 100;
-    video.insert_or_assign("hud_opacity", static_cast<std::int64_t>(
-                                              std::clamp(settings.hud_opacity, 0, kMaxHudOpacity)));
-    video.insert_or_assign("hud_corner", NameOrFirst(kHudCornerNames, settings.hud_corner));
-
-    toml::table& audio = SubTable(table, "audio");
-    audio.insert_or_assign("volume", static_cast<double>(std::clamp(settings.volume, 0.0F, 1.0F)));
-    audio.insert_or_assign("music_volume",
-                           static_cast<double>(std::clamp(settings.music_volume, 0.0F, 1.0F)));
-    audio.insert_or_assign("sfx_volume",
-                           static_cast<double>(std::clamp(settings.sfx_volume, 0.0F, 1.0F)));
-    audio.insert_or_assign("latency", NameOrFirst(kAudioLatencyNames, settings.audio_latency_mode));
-    audio.insert_or_assign("muted", settings.muted);
-    audio.insert_or_assign("mute_output", settings.mute_output);
-    audio.insert_or_assign("mute_on_focus_loss", settings.mute_on_focus_loss);
-    audio.insert_or_assign("pause_on_focus_loss", settings.pause_on_focus_loss);
-}
-
-void WriteGameplayTable(toml::table& table, const Settings& settings)
-{
-    toml::table& gameplay = SubTable(table, "gameplay");
-    gameplay.insert_or_assign("fast_forward_speed",
-                              static_cast<std::int64_t>(NormalizeFastForwardSpeed(
-                                  static_cast<std::int64_t>(settings.fast_forward_speed))));
-    gameplay.insert_or_assign("fast_forward_mode",
-                              settings.fast_forward_toggle ? "toggle" : "hold");
-    gameplay.insert_or_assign("mute_fast_forward", settings.mute_fast_forward);
-    gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
-    gameplay.insert_or_assign("glyph_style", NameOrFirst(kGlyphStyleNames, settings.glyph_style));
-    gameplay.insert_or_assign("turbo_confirm", settings.turbo_confirm);
-    gameplay.insert_or_assign("input_display", settings.input_display);
-    gameplay.insert_or_assign("suspend_on_quit", settings.suspend_on_quit);
-    gameplay.insert_or_assign("fast_cd_load", settings.fast_cd_load);
-    gameplay.insert_or_assign("intro_fade", settings.intro_fade);
-
-    toml::table& cheats = SubTable(table, "cheats");
-    cheats.insert_or_assign("no_random_encounters", settings.cheats.no_random_encounters);
-    cheats.insert_or_assign("exp_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
-                                                  settings.cheats.exp_multiplier)));
-    cheats.insert_or_assign("zenny_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
-                                                    settings.cheats.zenny_multiplier)));
-    cheats.insert_or_assign("drop_rate_multiplier", static_cast<std::int64_t>(ClampCheatMultiplier(
-                                                        settings.cheats.drop_rate_multiplier)));
-}
-} // namespace
-
 bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
 {
+    Settings normalized = settings;
+    constexpr int kMaxHudMode = 2;
+    const int hud_mode = (normalized.metrics_hud_mode == 0 && normalized.show_fps)
+                             ? 1
+                             : std::clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
+    normalized.metrics_hud_mode = hud_mode;
+    normalized.show_fps = (hud_mode > 0);
     return UpdateSettingsFile(file,
                               [&](toml::table& table)
                               {
-                                  WriteVideoAndAudioTable(table, settings);
-                                  WriteGameplayTable(table, settings);
+                                  for (const SettingSpec& spec : SettingsTable())
+                                  {
+                                      if (spec.save_in_bulk)
+                                      {
+                                          WriteSettingToToml(table, spec, normalized);
+                                      }
+                                  }
                               });
 }
 

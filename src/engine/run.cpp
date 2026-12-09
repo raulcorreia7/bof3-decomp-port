@@ -28,6 +28,7 @@
 #include "engine/plugin.h"
 #include "engine/save_cli.h"
 #include "engine/saves.h"
+#include "engine/settings_table.h"
 #include "engine/worker.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
@@ -585,8 +586,7 @@ void TrySaveSuspendState(const Session& app, const Machine& machine)
 Settings VanillaSettings()
 {
     Settings settings;
-    settings.rewind_enabled = false;
-    settings.intro_fade = false;
+    ApplyVanillaSettings(settings);
     return settings;
 }
 

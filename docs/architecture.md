@@ -4,38 +4,13 @@ Out of the box, `bof3-decomp-port` runs *Breath of Fire III* with original conso
 visuals, and sound on modern 64-bit hardware. Optional comfort features sit outside the game loop
 and stay off by default unless enabled.
 
-## Four-layer layout
+## Layer boundaries
 
-The codebase is organized into four flat libraries under `src/`, plus clean-room PsyQ C ABI headers
-under `src/psx/psyq/`. Each library declares an explicit CMake `FILE_SET HEADERS` interface, and
-`arch_rules.txt` enforces strict downward dependencies via `ripwire . --arch=arch_rules.txt`.
-
-```mermaid
-flowchart TD
-    game["game (bof3 C units, EMI loader, entry)"]
-    engine["engine (Machine, FrameClock, overlay, save CLI)"]
-    psx["psx (PS1 RAM/arenas, SDL3 GPU, SPU/XA, CD, IDiscSource)"]
-    psyq["psx/psyq (clean-room C ABI headers)"]
-    core["core (logging, fs, endian, platform)"]
-
-    game --> engine
-    game --> psx
-    game --> psyq
-    game --> core
-    engine --> psx
-    engine --> psyq
-    engine --> core
-    psx --> psyq
-    psx --> core
-```
-
-| Layer    | May use                                                  | May not use                                       | Tested by   |
-| -------- | -------------------------------------------------------- | ------------------------------------------------- | ----------- |
-| `core`   | C++20 stdlib, thin OS helpers                            | `psyq`, `psx`, `engine`, `game`, `third_party`    | `make test` |
-| `psyq`   | Pure C ABI headers (`src/psx/psyq/`)                     | Any other layer or `third_party`                  | `make test` |
-| `psx`    | `core`, `psyq`, `third_party` (SDL3, PsyZ, minicoro)     | `engine`, `game`                                  | `make test` |
-| `engine` | `core`, `psyq`, public `psx` headers                     | `game`, private `psx` headers, `third_party/psyz` | `make test` |
-| `game`   | `core`, `psyq`, public `psx` headers, `engine`, decomp C | `third_party`, private `psx` headers              | `make test` |
+The codebase is split into four flat libraries under `src/` (`core`, `psx`, `engine`, `game`) plus
+clean-room PsyQ C ABI headers under `src/psx/psyq/`. Each library declares a CMake
+`FILE_SET HEADERS` interface, and `arch_rules.txt` is the source of truth for allowed downward
+dependencies (enforced by `make lint` via `ripwire . --arch=arch_rules.txt`; see the overview
+diagram in [README.md](../README.md#four-layer-architecture)).
 
 ## Key design choices
 
@@ -83,19 +58,6 @@ Generated files live under `build/<preset>/gen` and are never committed:
   from TOML or JSON and update the slot checksum on import.
 - **Logs:** `bof3.log` (and `bof3.previous.log`) live in the user config folder, or next to `bof3`
   in portable mode (`portable.txt`). Headless runs write no log file unless `--log-file` is passed.
-
-## Code style and gates
-
-`make format` formats C++, Python, and Markdown; `make format CHECK=1` and `make lint` verify:
-
-- `clang-format` (`.clang-format`): Allman braces, 4-space indent, 100 columns.
-- `clang-tidy` (`.clang-tidy`): zero warnings on `bugprone`, `performance`, `modernize`,
-  `readability`, and `include-cleaner`.
-- Static checks: `cppcheck`, `ripwire . --arch=arch_rules.txt`, and `ast-grep` rules in
-  `tools/ast-grep/`.
-- Compiler warnings are errors (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion`), with exceptions
-  and RTTI disabled.
-- `ruff` formats and lints `tools/`; `mdformat --wrap 100` formats Markdown.
 
 ## SDK headers
 

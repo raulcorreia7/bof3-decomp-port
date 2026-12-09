@@ -575,6 +575,16 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     {
         return nullptr;
     }
+    if (!game.boot_exe.empty())
+    {
+        if (const auto exe = disc.Find(game.boot_exe))
+        {
+            const std::uint32_t exe_sectors =
+                (exe->size + static_cast<std::uint32_t>(psx::kSectorSize) - 1U) /
+                static_cast<std::uint32_t>(psx::kSectorSize);
+            machine->m_console.cd.SetHeadLba(exe->lba + exe_sectors);
+        }
+    }
     if (!psx::StartGame(RunGameTrampoline))
     {
         core::Log::Error("game",
@@ -794,6 +804,7 @@ bool Machine::PlayLogoMovieImpl()
     }
     const ScopedExecGuard exec_guard(m_overlays, OverlayRegistry::kNoExecImage);
     const psx::LogoMovieSpec spec{
+        .exe_path = m_game.logo_exe_path,
         .path = m_game.logo_movie_path,
         .sectors = m_game.logo_movie_sectors,
         .is_pal = m_game.is_pal,

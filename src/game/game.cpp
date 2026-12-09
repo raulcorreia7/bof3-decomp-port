@@ -99,6 +99,7 @@ const engine::Game& GameDescriptor()
         .boot_exe = "SLUS_004.22",
         .config_name = "bof3",
         .is_pal = false,
+        .logo_exe_path = "LOGO/LOGO.EXE",
         .logo_movie_path = "LOGO/CAPCOM30.STR",
         .logo_movie_sectors = kLogoMovieSectors,
         .overlays = generated::kProgramImages,

@@ -31,6 +31,8 @@ bool ResumeGame();
 
 void YieldAtVSync();
 
+[[nodiscard]] bool IsInGameFiber() noexcept;
+
 [[nodiscard]] int ActiveThreadIndex();
 
 }

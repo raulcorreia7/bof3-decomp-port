@@ -296,15 +296,103 @@ void TestVanillaDefaultCdRate()
     BeginDoubleSpeedRead(disc);
     CHECK(!IsFastCdLoadEnabled());
 
-    // Vanilla PS1 default (double speed = 150 sectors/sec = 2.5 sectors/VBlank): 2 then 3 sectors.
+    // First VBlank pays INT3 + read-start lock-on (~0.44 VBlanks), then sustains 2x rate
+    // (150 sectors/sec ~= 2.51 sectors/VBlank).
     s_fast_ready_calls = 0U;
     s_fast_consume_limit = 100U;
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == 2U);
+    CHECK(s_fast_ready_calls == 1U);
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == 5U);
-    CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    CHECK(s_fast_ready_calls == 3U);
+    for (int v = 0; v < 8; ++v)
+    {
+        DeliverCdSectors();
+    }
+    // Across 10 VBlanks at 2x (minus ~0.44 startup), expect 23 sectors delivered.
+    CHECK(s_fast_ready_calls == 23U);
+
+    CHECK(CD_cw(0x09U, nullptr, nullptr, 0) == 0); // CdlPause (2-response)
+    CHECK(CD_sync(1, nullptr) == 0); // CdlNoIntr while pausing
+    while (CD_sync(1, nullptr) == 0)
+    {
+        DeliverCdSectors();
+    }
+    CHECK(CD_sync(1, nullptr) == 2); // CdlComplete
     CD_cbready = nullptr;
+}
+
+void TestVanillaSingleSpeedCdRate()
+{
+    CFakeDiscSource disc(64);
+    AttachDisc(disc);
+    ResetVSyncState();
+    CD_cbready = OnFastReadyConsume;
+    std::uint8_t mode_1x = 0x00U;
+    CHECK(CD_cw(0x0EU, &mode_1x, nullptr, 0) == 0);
+    CdlLOC loc = {0x00U, 0x02U, 0x00U, 0x00U};
+    CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
+    CHECK(CD_cw(0x06U, nullptr, nullptr, 0) == 0);
+    s_fast_ready_calls = 0U;
+    s_fast_consume_limit = 100U;
+    for (int v = 0; v < 20 && s_fast_ready_calls == 0U; ++v)
+    {
+        DeliverCdSectors();
+    }
+    const std::uint32_t after_first = s_fast_ready_calls;
+    CHECK(after_first > 0U);
+    for (int v = 0; v < 10; ++v)
+    {
+        DeliverCdSectors();
+    }
+    const std::uint32_t delivered_1x = s_fast_ready_calls - after_first;
+    CHECK(delivered_1x >= 12U && delivered_1x <= 13U);
+
+    CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    CHECK(CD_sync(0, nullptr) == 2);
+    CD_cbready = nullptr;
+}
+
+void TestCdSeekSpinUpAndAsyncRead()
+{
+    // Seek latency scales monotonically with LBA distance.
+    const std::uint64_t zero_seek = CdDrive::SeekCycles(1000U, 1000U);
+    const std::uint64_t near_seek = CdDrive::SeekCycles(1000U, 2000U);
+    const std::uint64_t far_seek = CdDrive::SeekCycles(1000U, 200000U);
+    CHECK(zero_seek < near_seek && near_seek < far_seek);
+
+    CFakeDiscSource disc(32);
+    AttachDisc(disc);
+    ResetVSyncState();
+    SetFastCdLoad(false);
+
+    // Stopping the motor makes the next Seek/Standby pay spin-up latency (> 50 VBlanks).
+    CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
+    CHECK(CD_sync(0, nullptr) == 2);
+    CHECK(!ActiveConsole()->cd.MotorRunning());
+    CHECK(CD_cw(0x07U, nullptr, nullptr, 0) == 0); // CdlStandby
+    int spinup_vblanks = 0;
+    while (CD_sync(1, nullptr) == 0 && spinup_vblanks < 120)
+    {
+        DeliverCdSectors();
+        ++spinup_vblanks;
+    }
+    CHECK(spinup_vblanks >= 55 && spinup_vblanks <= 65);
+    CHECK(ActiveConsole()->cd.MotorRunning());
+
+    // Async CdRead delivers sectors across VBlanks and decrements CdReadSync(1) to 0.
+    CdlLOC loc = {0x00U, 0x02U, 0x00U, 0x00U};
+    CHECK(CD_cw(0x02U, reinterpret_cast<std::uint8_t*>(&loc), nullptr, 0) == 0);
+    std::vector<std::uint32_t> buf(std::size_t{10U} * std::size_t{512U}, 0U);
+    CHECK(CdRead(10, buf.data(), 0x80) == 1);
+    CHECK(CdReadSync(1, nullptr) == 10);
+    int read_vblanks = 0;
+    while (CdReadSync(1, nullptr) > 0 && read_vblanks < 30)
+    {
+        DeliverCdSectors();
+        ++read_vblanks;
+    }
+    CHECK(CdReadSync(1, nullptr) == 0);
+    CHECK(read_vblanks >= 4 && read_vblanks <= 15);
 }
 
 void TestFastCdBurstCapAndBackpressure()
@@ -387,6 +475,8 @@ int RunAudioCdVsyncTest()
     TestXaHalfRateResampler();
     TestCdSeekGetlocLAndFlush();
     TestVanillaDefaultCdRate();
+    TestVanillaSingleSpeedCdRate();
+    TestCdSeekSpinUpAndAsyncRead();
     TestFastCdBurstCapAndBackpressure();
     TestDeterministicVSync();
     if (s_failures != 0)

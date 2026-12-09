@@ -106,7 +106,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake cppcheck shellcheck python3-yaml \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
       - if: matrix.part == 'lint'

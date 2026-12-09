@@ -45,6 +45,10 @@ COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 STATIC_FN_RE = re.compile(
     r"(?m)^(?:MATCH\s+|NON_MATCHING\s+)?static\s+[^;={}()]+?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*[\{;]"
 )
+STATIC_VAR_RE = re.compile(
+    r"(?m)^static\s+(?:(?:const|volatile|struct)\s+)*[A-Za-z_][A-Za-z0-9_\s\*]*?\b([A-Za-z_]\w*)\s*"
+    r"(?:\[[^;{}]*\])*\s*(?:ALIGNED\([^)]*\)\s*)?[=;]"
+)
 UNDEF_RE = re.compile(r"(?m)^#undef\s+([A-Za-z_]\w*)\b")
 EXT_VAR_RE = re.compile(
     r"(?m)^(?!\s*(?:static|extern|typedef|union|enum|#|return|if|for|while|switch|case|default)\b)"
@@ -178,9 +182,13 @@ def sdk_names(decomp: Path, manifest: dict) -> set[str]:
     return names
 
 
-def format_alias_asm(sym: str, rhs: str, sym_prefix: str, is_global: bool = True) -> list[str]:
+def format_alias_asm(
+    sym: str, rhs: str, off: int, sym_prefix: str, is_global: bool = True
+) -> list[str]:
     p = sym_prefix
     globl = f".globl {p}{sym}\\n" if is_global else ""
+    if off == 0:
+        return [f'__asm__("{globl}.set {p}{sym}, {rhs}\\n");']
     return [
         "#ifdef __APPLE__",
         f'__asm__("{globl}.alt_entry {p}{sym}\\n.set {p}{sym}, {rhs}\\n");',
@@ -345,6 +353,11 @@ def _build_defined_spans(
                 prev = row_map.get(sym)
                 if prev is None or gsz > prev[1]:
                     row_map[sym] = (ga, gsz)
+    for sym in all_defined:
+        if sym not in row_map:
+            m = DATA_ADDR_RE.match(sym)
+            if m:
+                row_map[sym] = (int(m.group(1), 16), 0)
     data_rows = sorted((a, s, sz) for s, (a, sz) in row_map.items())
     defined_rows = [(a, s, sz) for a, s, sz in data_rows if s in all_defined]
     spans: list[tuple[int, int, str]] = []
@@ -422,10 +435,16 @@ def _collect_sub_aliases(
         img_refs: set[str] = set()
         for u in units:
             p = decomp / u["file"]
-            img_refs.update(IDENT_RE.findall(_read_with_inc_c(p, decomp_src)))
-            _, ev, _, _ = _scan_unit_defs(p, decomp_src)
-            unit_vars[p.as_posix()] = ev
-            all_defined.update(ev)
+            txt = strip_comments(_read_with_inc_c(p, decomp_src))
+            img_refs.update(IDENT_RE.findall(txt))
+            ef, ev, sf, _ = _scan_unit_defs(p, decomp_src)
+            sv = {
+                n
+                for n in STATIC_VAR_RE.findall(txt)
+                if n not in sf and n not in ef and n not in C_KW
+            }
+            unit_vars[p.as_posix()] = ev | sv
+            all_defined.update(ev | sv)
 
         data_rows, spans = _build_defined_spans(img, all_defined, is_res, global_data_by_sym)
         if not spans:
@@ -538,7 +557,7 @@ def _append_overlay_sub_aliases(
     for sub_sym, parent, off in sorted(sub_list):
         p_sym = f"{pref}{parent}" if parent in pref_set else parent
         rhs = f"{sym_prefix}{p_sym}" if off == 0 else f"{sym_prefix}{p_sym} + 0x{off:X}"
-        asm_lines = format_alias_asm(f"{pref}{sub_sym}", rhs, sym_prefix, is_global=True)
+        asm_lines = format_alias_asm(f"{pref}{sub_sym}", rhs, off, sym_prefix, is_global=True)
         target = (
             split_win_lines.setdefault(split_var_map[parent], [])
             if parent in split_var_map
@@ -758,7 +777,7 @@ def _emit_resident_groups(
             ]
             for sub_sym, parent, off in sorted(aliases):
                 rhs = f"{sym_prefix}{parent}" if off == 0 else f"{sym_prefix}{parent} + 0x{off:X}"
-                w_lines.extend(format_alias_asm(sub_sym, rhs, sym_prefix, is_global=True))
+                w_lines.extend(format_alias_asm(sub_sym, rhs, off, sym_prefix, is_global=True))
             w_path = sub_dir / f"res_{Path(src_path).name}"
             write_if_changed(w_path, "\n".join(w_lines) + "\n")
             compile_file = w_path.as_posix()
@@ -1106,9 +1125,9 @@ def _emit_resident_bss_c(
     for sym, base, offset in alias_entries:
         if isinstance(offset, int):
             rhs = f"{p}{base}" if offset == 0 else f"{p}{base} + 0x{offset:X}"
-            lines.extend(format_alias_asm(sym, rhs, sym_prefix, is_global=True))
+            lines.extend(format_alias_asm(sym, rhs, offset, sym_prefix, is_global=True))
         elif offset == "0":
-            lines.extend(format_alias_asm(sym, f"{p}{base}", sym_prefix, is_global=True))
+            lines.extend(format_alias_asm(sym, f"{p}{base}", 0, sym_prefix, is_global=True))
         else:
             expr_aliases.append((sym, base, offset))
 

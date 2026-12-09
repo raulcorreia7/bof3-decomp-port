@@ -27,8 +27,6 @@ bisect to the first diverging VBlank and fix the root cause in the layer that ow
    `spu_ram`, `audio_pcm`) on every VBlank, reporting the exact first frame and domain that diverge.
 1. **Reproduce with soak or input scripts.** `make soak DISC=GAME.cue` runs seeded random input
    headless and writes reports under `build/observe/soak` ([observe.md](observe.md)).
-1. **Narrow to a single function.** `make diff DISC=GAME.cue FUNC=Name SEED=1 FRAMES=1200` runs one
-   function natively and as retail MIPS from the same RAM and registers, then compares the output.
 1. **Fix in the right layer.**
    - A decomp portability defect (`AVOID_UB` or `PSX_ADDR` seam): fix upstream in `bof3-decomp`.
    - A PS1 hardware or PsyQ behavior gap (GPU, SPU, CD, kernel events, memcard): fix in `src/psx/`

@@ -1,0 +1,45 @@
+id: port-no-os-ifdef-outside-core
+language: cpp
+severity: error
+message: Keep OS-specific #ifdefs (_WIN32, __linux__, __APPLE__) isolated in src/core/ (or psyq shims).
+files:
+  - "src/psx/**"
+  - "src/engine/**"
+  - "src/game/**"
+ignores:
+  - "src/psx/psyq/**"
+  # Existing platform-boundary shims (host timer slack, ASan ucontext, PsyZ C ABI, SDL gamepad hints, localtime):
+  - "src/psx/host_platform.cpp"
+  - "src/psx/kernel.cpp"
+  - "src/psx/memcard.cpp"
+  - "src/engine/input_state.cpp"
+  - "src/engine/overlay.cpp"
+  - "src/engine/save_states.cpp"
+  - "src/game/bof3_port.h"
+rule:
+  any:
+    - kind: preproc_ifdef
+      has:
+        field: name
+        kind: identifier
+        regex: '^(_WIN32|__linux__|__APPLE__)$'
+    - kind: preproc_if
+      has:
+        field: condition
+        any:
+          - kind: identifier
+            regex: '^(_WIN32|__linux__|__APPLE__)$'
+          - has:
+              kind: identifier
+              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              stopBy: end
+    - kind: preproc_elif
+      has:
+        field: condition
+        any:
+          - kind: identifier
+            regex: '^(_WIN32|__linux__|__APPLE__)$'
+          - has:
+              kind: identifier
+              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              stopBy: end

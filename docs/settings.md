@@ -122,19 +122,8 @@ holding `right_stick` (`radial`) hides R3 and right-stick camera turns from the 
 
 ## Command line
 
-| option             | effect                                                                |
-| ------------------ | --------------------------------------------------------------------- |
-| `FILE.cue`         | the disc image (the same as `--disc`)                                 |
-| `--disc PATH`      | a `.cue` image or an extracted folder                                 |
-| `--config PATH`    | another settings file                                                 |
-| `--doctor`         | check disc, saves, audio, and video setup and exit                    |
-| `--internal-res N` | the `[video] internal_res` value; a VRAM dump and headless runs use 1 |
-| `--fast-cd-load`   | accelerate non-streaming CD loads (`[gameplay] fast_cd_load`)         |
-| `--log-level L`    | the `[log] level` value: error, warn, info (default), or debug        |
-| `-v`, `--verbose`  | one log level more; `-q`, `--quiet` one less (repeat to step again)   |
-| `--log-file PATH`  | write the log here instead of `bof3.log` in the user folder           |
-| `--list-missing`   | print the game functions with no native body                          |
-| `--load-only`      | stop after loading the executable                                     |
+Run `bof3 --help` for the full CLI flag reference (disc path, config override, `--doctor`, video/log
+flags, and headless options; see also [observe.md](observe.md)).
 
 Save card CLI:
 
@@ -142,9 +131,6 @@ Save card CLI:
 bof3 save export <card.mcr> <out.toml> [--slot N] [--format toml|json]
 bof3 save import <card.mcr> <in.toml> [--slot N] [--format toml|json]
 ```
-
-The options for runs without a window (`--headless`, `--seed`, `--frames`, `--shot` and the rest)
-are in [observe.md](observe.md).
 
 ## First run
 

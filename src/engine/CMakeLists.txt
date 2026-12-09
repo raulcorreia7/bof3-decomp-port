@@ -81,6 +81,23 @@ target_link_libraries(
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
+find_package(Git QUIET)
+set(BOF3_GIT_COMMIT "unknown")
+if(GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _bof3_git_hash
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE _bof3_git_rc
+    )
+    if(_bof3_git_rc EQUAL 0 AND NOT _bof3_git_hash STREQUAL "")
+        set(BOF3_GIT_COMMIT "${_bof3_git_hash}")
+    endif()
+endif()
+set(BOF3_BUILD_TYPE_EXPR "$<IF:$<BOOL:${CMAKE_BUILD_TYPE}>,${CMAKE_BUILD_TYPE},$<CONFIG>>")
+set(BOF3_COMPILER_STRING "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 set_source_files_properties(
     build_info.cpp
     PROPERTIES

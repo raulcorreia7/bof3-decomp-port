@@ -7,7 +7,7 @@ JOBS ?=
 
 CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h')
 PY_SOURCES = tools
-MD_SOURCES = README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
+MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8
 RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21

@@ -47,11 +47,11 @@
             }
         },
         {
-            "name": "linux-x64-v3-release",
-            "displayName": "Linux x86_64-v3 (Release, AVX2/FMA/BMI2 port targets)",
+            "name": "linux-x64-native",
+            "displayName": "Linux x86_64 (Release tuned for this machine's CPU; local only, never for release)",
             "inherits": "linux-x64-release",
             "cacheVariables": {
-                "BOF3_PORT_ARCH": "x86-64-v3"
+                "BOF3_PORT_ARCH": "native"
             }
         },
         {
@@ -190,8 +190,8 @@
             "configurePreset": "linux-x64-release"
         },
         {
-            "name": "linux-x64-v3-release",
-            "configurePreset": "linux-x64-v3-release"
+            "name": "linux-x64-native",
+            "configurePreset": "linux-x64-native"
         },
         {
             "name": "linux-x64-asan",
@@ -245,9 +245,9 @@
             "configurePreset": "linux-x64-release"
         },
         {
-            "name": "linux-x64-v3-release",
+            "name": "linux-x64-native",
             "inherits": "test-base",
-            "configurePreset": "linux-x64-v3-release"
+            "configurePreset": "linux-x64-native"
         },
         {
             "name": "linux-x64-asan",

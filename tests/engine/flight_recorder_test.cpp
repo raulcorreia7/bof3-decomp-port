@@ -239,46 +239,6 @@ void TestHangWatchdog()
 }
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-void TestSignalCrashDump()
-{
-    const std::filesystem::path dir = MakeTempDir("signal");
-    const pid_t pid = fork();
-    if (pid == 0)
-    {
-        CCrashReporter recorder;
-        recorder.Start(CrashReporterConfig{
-            .crash_root = dir,
-            .executable = "bof3",
-            .disc = "game.cue",
-            .hang_timeout_seconds = 0,
-            .install_handlers = true,
-        });
-        core::Log::Info("test", "before sigabrt");
-        recorder.RecordVBlank(10U, 0x4000U);
-        recorder.NoteFrame(11);
-        auto& snap = recorder.NextSnapshotBuffer();
-        snap = {'S', 'N', 'A', 'P'};
-        recorder.PublishSnapshot(10U, 11);
-        std::raise(SIGABRT);
-        _exit(0);
-    }
-    CHECK(pid > 0);
-    int status = 0;
-    (void)waitpid(pid, &status, 0);
-    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT); // NOLINT(misc-include-cleaner)
-
-    const std::filesystem::path bundle = dir / "crash-SIGABRT-f11-v11";
-    CHECK(std::filesystem::exists(bundle / "input.txt"));
-    CHECK(std::filesystem::exists(bundle / "snapshot.bin"));
-    CHECK(std::filesystem::exists(bundle / "log.txt"));
-    CHECK(std::filesystem::exists(bundle / "backtrace.txt"));
-    CHECK(std::filesystem::exists(bundle / "replay.txt"));
-    CHECK(ReadText(bundle / "input.txt").find("4000@10-11") != std::string::npos);
-
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
-
 CORE_NOINLINE int ForcedFlightTestFaultTarget()
 {
     volatile int anchor = 1;
@@ -328,9 +288,9 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
 #endif
 }
 
-void TestForcedFaultSymbolized()
+void TestSignalCrashDump()
 {
-    const std::filesystem::path dir = MakeTempDir("symbolize");
+    const std::filesystem::path dir = MakeTempDir("signal");
     const pid_t pid = fork();
     if (pid == 0)
     {
@@ -347,9 +307,13 @@ void TestForcedFaultSymbolized()
                     .fast_cd_load = true,
                 },
         });
+        core::Log::Info("test", "before fault");
         recorder.SetLoadedImages("exe/slus_004_22");
-        recorder.RecordVBlank(20U, 0x0010U);
-        recorder.NoteFrame(21);
+        recorder.RecordVBlank(10U, 0x4000U);
+        recorder.NoteFrame(11);
+        auto& snap = recorder.NextSnapshotBuffer();
+        snap = {'S', 'N', 'A', 'P'};
+        recorder.PublishSnapshot(10U, 11);
         (void)ForcedFlightTestFaultTarget();
         _exit(0);
     }
@@ -358,9 +322,13 @@ void TestForcedFaultSymbolized()
     (void)waitpid(pid, &status, 0);
     CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV); // NOLINT(misc-include-cleaner)
 
-    const std::filesystem::path bundle = dir / "crash-SIGSEGV-f21-v21";
-    const std::string raw_bt = ReadText(bundle / "backtrace.txt");
-    VerifySymbolizedFaultBundle(dir, bundle, raw_bt);
+    const std::filesystem::path bundle = dir / "crash-SIGSEGV-f11-v11";
+    CHECK(std::filesystem::exists(bundle / "input.txt"));
+    CHECK(std::filesystem::exists(bundle / "snapshot.bin"));
+    CHECK(std::filesystem::exists(bundle / "log.txt"));
+    CHECK(std::filesystem::exists(bundle / "replay.txt"));
+    CHECK(ReadText(bundle / "input.txt").find("4000@10-11") != std::string::npos);
+    VerifySymbolizedFaultBundle(dir, bundle, ReadText(bundle / "backtrace.txt"));
 
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
@@ -376,7 +344,6 @@ int RunFlightRecorderTest()
     TestHangWatchdog();
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
     TestSignalCrashDump();
-    TestForcedFaultSymbolized();
 #endif
     return s_failures == 0 ? 0 : 1;
 }

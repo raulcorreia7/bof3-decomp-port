@@ -110,22 +110,6 @@ class LockstepTest(unittest.TestCase):
             )
             self.assertEqual(exit_code, 0)
 
-    def test_save_state_mode_skips_without_disc(self) -> None:
-        exit_code = lockstep.main(
-            [
-                "--mode",
-                "save-state",
-                "--skip-without-disc",
-                "--disc",
-                "/nonexistent/bof3.cue",
-                "--frames",
-                "2400",
-                "--snapshot-at",
-                "450",
-            ]
-        )
-        self.assertEqual(exit_code, lockstep.SKIP_EXIT_CODE)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,7 +129,7 @@ lint: $(BUILD_DIR)/build.ninja
 	fi
 	$(RUFF) check $(PY_SOURCES)
 	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
-	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
+	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 check:
 	$(MAKE) format CHECK=1

@@ -55,6 +55,14 @@ private:
     std::uint8_t m_tag = 0;
 };
 
+void OnTestCdCb(unsigned char status, unsigned char* result)
+{
+    if (result != nullptr)
+    {
+        *result = status;
+    }
+}
+
 void TestIndependentCdDrives()
 {
     CFakeDisc disc_a(0x11U);
@@ -81,6 +89,8 @@ void TestIndependentCdDrives()
     CHECK(res_b[2] == 0x09U && res_b[4] == 0x22U);
 
     // Zero-alloc snapshot buffer reuse check
+    drive_a.SetSyncCallback(&OnTestCdCb);
+    drive_a.SetReadyCallback(&OnTestCdCb);
     std::vector<std::uint8_t> snap;
     CHECK(drive_a.CaptureSnapshot(snap));
     const std::size_t cap = snap.capacity();
@@ -88,6 +98,8 @@ void TestIndependentCdDrives()
     CHECK(snap.capacity() == cap);
     CHECK(drive_b.RestoreSnapshot(snap));
     CHECK(drive_b.Pos().sector == 0x03U);
+    CHECK(drive_b.SyncCallback() == &OnTestCdCb);
+    CHECK(drive_b.ReadyCallback() == &OnTestCdCb);
 }
 
 void TestIndependentMemoryCards()
@@ -158,6 +170,8 @@ void TestIndependentEventKernelsAndConsole()
     CHECK(EventKernel::ValidateVSyncSnapshot(vs_snap));
     CHECK(k2.RestoreVSyncSnapshot(vs_snap));
     CHECK(k2.VSyncCount() == 2U);
+    k2.VBlank();
+    CHECK(g_vsync_cb_hits == 2);
     CHECK(k2.CloseEvent(ev) == 1);
 
     // Console owns all hardware subsystems cleanly and supports binding/unbinding.

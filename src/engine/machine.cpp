@@ -160,6 +160,7 @@ struct SnapshotScratch
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     std::vector<std::uint8_t> spu;
+    std::vector<std::uint8_t> snd;
     std::vector<std::uint8_t> cd;
     std::vector<std::uint8_t> vsync;
     std::vector<std::uint8_t> memcard;
@@ -171,10 +172,14 @@ SnapshotScratch s_snap_scratch;
 struct ResidentStateGuard
 {
     std::uint64_t build_id = 0U;
-    std::uint64_t base_slide = 0U;
+    std::uint64_t reloc_version = 0U;
 };
 
 constexpr std::size_t kResidentGuardBytes = sizeof(ResidentStateGuard);
+constexpr std::uint64_t kResidentRelocVersion = 2U;
+constexpr std::uint64_t kRelocPtrMagic = 0xB0F30000ULL;
+constexpr unsigned kRelocPtrShift = 32U;
+constexpr std::uint64_t kRelocGuestMask = 0xFFFFFFFFULL;
 
 std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexcept
 {
@@ -186,7 +191,8 @@ std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexce
     return total;
 }
 
-ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions) noexcept
+ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
+                                        std::span<const StatePointerSpan> pointers) noexcept
 {
     static constexpr char kBuildStamp[] = __DATE__ "@" __TIME__;
     std::uint64_t build_hash = core::kFnv1a64OffsetBasis;
@@ -204,31 +210,157 @@ ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions) no
         build_hash = core::Fnv1a64Update(build_hash,
                                          {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
     }
-    const auto code_addr = reinterpret_cast<std::uintptr_t>(&ComputeResidentGuard);
-    const auto data_addr =
-        !regions.empty() ? reinterpret_cast<std::uintptr_t>(regions[0].ptr) : std::uintptr_t{0U};
-    const std::uint64_t slide = static_cast<std::uint64_t>(code_addr) ^
-                                (static_cast<std::uint64_t>(data_addr) * 0x9E3779B97F4A7C15ULL);
-    return ResidentStateGuard{.build_id = build_hash, .base_slide = slide};
+    const auto span_count = static_cast<std::uint64_t>(pointers.size());
+    build_hash = core::Fnv1a64Update(
+        build_hash, {reinterpret_cast<const std::uint8_t*>(&span_count), sizeof(span_count)});
+    return ResidentStateGuard{.build_id = build_hash, .reloc_version = kResidentRelocVersion};
 }
 
-void CaptureResidentStateInto(std::span<const StateRegion> regions, std::vector<std::uint8_t>& out)
+void ZeroBindingInRegions(std::span<const StateRegion> regions,
+                          std::span<const std::size_t> region_offsets,
+                          const OverlayDataBinding& binding, std::vector<std::uint8_t>& out)
 {
-    const ResidentStateGuard guard = ComputeResidentGuard(regions);
+    const std::size_t bsize = binding.ResolvedSize();
+    if (binding.dest == nullptr || bsize == 0U)
+    {
+        return;
+    }
+    const auto dest_addr = reinterpret_cast<std::uintptr_t>(binding.dest);
+    for (std::size_t i = 0; i < regions.size(); ++i)
+    {
+        const StateRegion& region = regions[i];
+        if (region.ptr == nullptr || region.size == 0U)
+        {
+            continue;
+        }
+        const auto base = reinterpret_cast<std::uintptr_t>(region.ptr);
+        if (dest_addr >= base && dest_addr - base <= region.size &&
+            bsize <= region.size - (dest_addr - base))
+        {
+            const auto rel = static_cast<std::size_t>(dest_addr - base);
+            std::memset(out.data() + region_offsets[i] + rel, 0, bsize);
+            return;
+        }
+    }
+}
+
+void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
+                               std::span<const std::size_t> region_offsets,
+                               const OverlayRegistry& overlays, std::vector<std::uint8_t>& out)
+{
+    for (const ProgramImage* image : overlays.Installed())
+    {
+        if (image == nullptr)
+        {
+            continue;
+        }
+        for (const OverlayDataBinding& binding : image->data_bindings)
+        {
+            ZeroBindingInRegions(regions, region_offsets, binding, out);
+        }
+    }
+}
+
+void PackResidentPointerSlot(std::uint8_t* slot) noexcept
+{
+    std::uintptr_t raw = 0U;
+    std::memcpy(&raw, slot, sizeof(raw));
+    if (raw == 0U)
+    {
+        return;
+    }
+    const std::uint32_t guest = psx::PackableGuestAddress(reinterpret_cast<const void*>(raw));
+    if (guest == 0U)
+    {
+        return;
+    }
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        const std::uint64_t tagged =
+            (kRelocPtrMagic << kRelocPtrShift) | static_cast<std::uint64_t>(guest);
+        std::memcpy(slot, &tagged, sizeof(tagged));
+    }
+    else
+    {
+        const auto narrowed = static_cast<std::uintptr_t>(guest);
+        std::memcpy(slot, &narrowed, sizeof(narrowed));
+    }
+}
+
+void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
+{
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        std::uint64_t val = 0U;
+        std::memcpy(&val, slot, sizeof(val));
+        if ((val >> kRelocPtrShift) != kRelocPtrMagic)
+        {
+            return;
+        }
+        const auto guest = static_cast<std::uint32_t>(val & kRelocGuestMask);
+        std::uint8_t* const host = psx::HostPointer(guest);
+        const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
+        std::memcpy(slot, &ptr_val, sizeof(ptr_val));
+    }
+    else
+    {
+        std::uintptr_t raw = 0U;
+        std::memcpy(&raw, slot, sizeof(raw));
+        if (raw == 0U)
+        {
+            return;
+        }
+        if (std::uint8_t* const host = psx::HostPointer(static_cast<std::uint32_t>(raw));
+            host != nullptr)
+        {
+            const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
+            std::memcpy(slot, &ptr_val, sizeof(ptr_val));
+        }
+    }
+}
+
+void CaptureResidentStateInto(std::span<const StateRegion> regions,
+                              std::span<const StatePointerSpan> pointers,
+                              const OverlayRegistry& overlays, std::vector<std::uint8_t>& out)
+{
+    const ResidentStateGuard guard = ComputeResidentGuard(regions, pointers);
     out.resize(kResidentGuardBytes + ResidentStateTotalBytes(regions));
     std::memcpy(out.data(), &guard, kResidentGuardBytes);
+    std::vector<std::size_t> offsets(regions.size(), 0U);
     std::size_t offset = kResidentGuardBytes;
-    for (const StateRegion& region : regions)
+    for (std::size_t i = 0; i < regions.size(); ++i)
     {
+        offsets[i] = offset;
+        const StateRegion& region = regions[i];
         if (region.ptr != nullptr && region.size > 0U)
         {
             std::memcpy(out.data() + offset, region.ptr, region.size);
         }
         offset += region.size;
     }
+    ZeroInstalledDataBindings(regions, offsets, overlays, out);
+    for (const StatePointerSpan& span : pointers)
+    {
+        if (span.region_index >= regions.size())
+        {
+            continue;
+        }
+        const std::size_t region_size = regions[span.region_index].size;
+        const std::size_t region_off = offsets[span.region_index];
+        for (std::uint32_t k = 0; k < span.count; ++k)
+        {
+            const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
+                                    (static_cast<std::size_t>(k) * span.stride);
+            if (rel + sizeof(std::uintptr_t) <= region_size)
+            {
+                PackResidentPointerSlot(out.data() + region_off + rel);
+            }
+        }
+    }
 }
 
 bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
+                               std::span<const StatePointerSpan> pointers,
                                std::span<const std::uint8_t> in) noexcept
 {
     if (in.size() != kResidentGuardBytes + ResidentStateTotalBytes(regions))
@@ -237,21 +369,45 @@ bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
     }
     ResidentStateGuard stored{};
     std::memcpy(&stored, in.data(), kResidentGuardBytes);
-    const ResidentStateGuard expected = ComputeResidentGuard(regions);
-    if (stored.build_id != expected.build_id || stored.base_slide != expected.base_slide)
+    const ResidentStateGuard expected = ComputeResidentGuard(regions, pointers);
+    if (stored.build_id != expected.build_id || stored.reloc_version != expected.reloc_version)
     {
-        core::Log::Warn(
-            "state",
-            "rejecting snapshot: resident build or ASLR base mismatch (cannot relocate pointers)");
+        core::Log::Warn("state",
+                        "rejecting snapshot: resident build or relocation layout mismatch");
         return false;
     }
     return true;
 }
 
+void UnpackResidentPointerSpan(std::span<const StateRegion> regions,
+                               const StatePointerSpan& span) noexcept
+{
+    if (span.region_index >= regions.size())
+    {
+        return;
+    }
+    const StateRegion& region = regions[span.region_index];
+    if (region.ptr == nullptr)
+    {
+        return;
+    }
+    auto* const base = static_cast<std::uint8_t*>(region.ptr);
+    for (std::uint32_t k = 0; k < span.count; ++k)
+    {
+        const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
+                                (static_cast<std::size_t>(k) * span.stride);
+        if (rel + sizeof(std::uintptr_t) <= region.size)
+        {
+            UnpackResidentPointerSlot(base + rel);
+        }
+    }
+}
+
 bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
+                              std::span<const StatePointerSpan> pointers,
                               std::span<const std::uint8_t> in) noexcept
 {
-    if (!ValidateResidentStateFrom(regions, in))
+    if (!ValidateResidentStateFrom(regions, pointers, in))
     {
         return false;
     }
@@ -263,6 +419,10 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
             std::memcpy(region.ptr, in.data() + offset, region.size);
         }
         offset += region.size;
+    }
+    for (const StatePointerSpan& span : pointers)
+    {
+        UnpackResidentPointerSpan(regions, span);
     }
     return true;
 }
@@ -294,6 +454,12 @@ template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
     if (err_spu != psx::SnapshotError::Ok)
     {
         return err_spu;
+    }
+    const auto err_snd = AddIfCaptured(sink, psx::CaptureSndSnapshot(s_snap_scratch.snd),
+                                       psx::kChunkSnd, s_snap_scratch.snd);
+    if (err_snd != psx::SnapshotError::Ok)
+    {
+        return err_snd;
     }
     const auto err_cd = AddIfCaptured(sink, psx::CaptureCdSnapshot(s_snap_scratch.cd),
                                       psx::kChunkCd, s_snap_scratch.cd);
@@ -328,6 +494,11 @@ bool ValidateHardwareChunks(const psx::SnapshotArchive& archive) noexcept
     {
         return false;
     }
+    if (const psx::SnapshotChunk* snd = archive.FindChunk(psx::kChunkSnd);
+        snd != nullptr && !psx::ValidateSndSnapshot(snd->data))
+    {
+        return false;
+    }
     if (const psx::SnapshotChunk* cd = archive.FindChunk(psx::kChunkCd);
         cd != nullptr && cd->data.size() != psx::CdDrive::SnapshotSize())
     {
@@ -358,6 +529,10 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
     {
         (void)psx::RestoreSpuSnapshot(spu->data);
         psx::ArmAudioSmoothRamp();
+    }
+    if (const psx::SnapshotChunk* snd = archive.FindChunk(psx::kChunkSnd); snd != nullptr)
+    {
+        (void)psx::RestoreSndSnapshot(snd->data);
     }
     if (const psx::SnapshotChunk* cd = archive.FindChunk(psx::kChunkCd); cd != nullptr)
     {
@@ -555,7 +730,8 @@ psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overl
     }
     if (s_game != nullptr && !s_game->resident_state.empty())
     {
-        CaptureResidentStateInto(s_game->resident_state, s_snap_scratch.resident);
+        CaptureResidentStateInto(s_game->resident_state, s_game->resident_pointers, overlays,
+                                 s_snap_scratch.resident);
         if (const psx::SnapshotError err =
                 sink.AddChunk(psx::kChunkResident, s_snap_scratch.resident);
             err != psx::SnapshotError::Ok)
@@ -625,16 +801,17 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
     if (s_game != nullptr && !s_game->resident_state.empty())
     {
         res = archive.FindChunk(psx::kChunkResident);
-        if (res == nullptr || !ValidateResidentStateFrom(s_game->resident_state, res->data))
+        if (res == nullptr || !ValidateResidentStateFrom(s_game->resident_state,
+                                                         s_game->resident_pointers, res->data))
         {
             return psx::SnapshotError::InvalidPayload;
         }
     }
 
-    // Phase 2: Commit validated state atomically.
     if (res != nullptr)
     {
-        (void)RestoreResidentStateFrom(s_game->resident_state, res->data);
+        (void)RestoreResidentStateFrom(s_game->resident_state, s_game->resident_pointers,
+                                       res->data);
     }
     m_overlays.ForgetAll();
     (void)psx::ActiveArenas()->RestoreSnapshot(arenas->data);

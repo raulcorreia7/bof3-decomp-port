@@ -6,9 +6,13 @@
 
 void* bof3_host_ptr(uint32_t address);
 uint32_t bof3_guest_addr(const void* host);
+uint64_t bof3_ot_encode_addr(uintptr_t addr);
+void* bof3_ot_decode_addr(uint64_t addr);
 void bof3_unbound_call(uint32_t address, const char* name);
 #define PSX_ADDR(address) bof3_host_ptr((uint32_t)(address))
 #define PSX_GUEST_ADDR(host) bof3_guest_addr((const void*)(host))
+#define PSYQ_OT_ENCODE_ADDR(addr) bof3_ot_encode_addr((uintptr_t)(addr))
+#define PSYQ_OT_DECODE_ADDR(addr) bof3_ot_decode_addr((uint64_t)(addr))
 
 int Port_PlayLogoMovie(void);
 void Port_OnFrameBoundary(void);

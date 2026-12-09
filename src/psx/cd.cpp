@@ -1,5 +1,6 @@
 #include "psx/cd.h"
 
+#include "psx/address_space.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc_source.h"
@@ -156,6 +157,8 @@ struct CdSnapshotPod
     std::uint8_t filter_channel = 0;
     std::uint8_t flags = 0;
     std::array<std::uint8_t, kCdSnapPadBytes> pad{};
+    std::uint32_t sync_cb_guest = 0;
+    std::uint32_t ready_cb_guest = 0;
 };
 
 constexpr std::uint8_t kCdFlagReading = 0x01U;
@@ -659,6 +662,10 @@ bool CdDrive::CaptureSnapshot(std::vector<std::uint8_t>& out) const
     pod.flags = static_cast<std::uint8_t>(
         (m_reading ? kCdFlagReading : 0U) | (m_valid ? kCdFlagValid : 0U) |
         (m_has_header ? kCdFlagHasHeader : 0U) | (m_consumed ? kCdFlagConsumed : 0U));
+    pod.sync_cb_guest = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_cbsync)));
+    pod.ready_cb_guest = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_cbready)));
     out.clear();
     out.resize(sizeof(pod));
     std::memcpy(out.data(), &pod, sizeof(pod));
@@ -692,6 +699,14 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
     m_valid = (pod.flags & kCdFlagValid) != 0U;
     m_has_header = (pod.flags & kCdFlagHasHeader) != 0U;
     m_consumed = (pod.flags & kCdFlagConsumed) != 0U;
+    m_cbsync = pod.sync_cb_guest != 0U
+                   ? reinterpret_cast<CallbackFn>(
+                         reinterpret_cast<std::uintptr_t>(HostPointer(pod.sync_cb_guest)))
+                   : nullptr;
+    m_cbready = pod.ready_cb_guest != 0U
+                    ? reinterpret_cast<CallbackFn>(
+                          reinterpret_cast<std::uintptr_t>(HostPointer(pod.ready_cb_guest)))
+                    : nullptr;
     FlushAudioBuffers();
     return true;
 }

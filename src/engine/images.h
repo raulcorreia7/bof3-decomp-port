@@ -65,6 +65,14 @@ struct StateRegion
     }
 };
 
+struct StatePointerSpan
+{
+    std::uint32_t region_index = 0;
+    std::uint32_t base_offset = 0;
+    std::uint32_t stride = 0;
+    std::uint32_t count = 1;
+};
+
 struct ProgramImage
 {
     const char* name = nullptr;

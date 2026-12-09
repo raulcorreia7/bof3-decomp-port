@@ -614,13 +614,19 @@ PSYQ_ASSERT_SIZE(DR_STP, DR_STP, PSYQ_OT_SIZE(16));
 PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, PSYQ_OT_SIZE(16));
 
 #define PSYQ_OT_TERM_ADDR 0x00ffffffffffffffULL
+#ifndef PSYQ_OT_ENCODE_ADDR
+#define PSYQ_OT_ENCODE_ADDR(addr) ((uint64_t)(uintptr_t)(addr) & PSYQ_OT_TERM_ADDR)
+#endif
+#ifndef PSYQ_OT_DECODE_ADDR
+#define PSYQ_OT_DECODE_ADDR(addr) ((void*)(uintptr_t)(addr))
+#endif
 #define setlen(p, _len) (((P_TAG*)(p))->len = (uint64_t)(_len) & 0xffULL)
 #define getlen(p) ((uint8_t)(((const P_TAG*)(p))->len))
 #define getaddr(p) ((uint64_t)(((const P_TAG*)(p))->addr))
 #define setcode(p, _code) (((P_TAG*)(p))->code = (uint8_t)(_code))
 #define getcode(p) ((uint8_t)(((const P_TAG*)(p))->code))
-#define setaddr(p, _addr) (((P_TAG*)(p))->addr = (uint64_t)(uintptr_t)(_addr) & PSYQ_OT_TERM_ADDR)
-#define nextPrim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR ? (void*)0 : (void*)(uintptr_t)getaddr(p))
+#define setaddr(p, _addr) (((P_TAG*)(p))->addr = PSYQ_OT_ENCODE_ADDR(_addr))
+#define nextPrim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR ? (void*)0 : PSYQ_OT_DECODE_ADDR(getaddr(p)))
 #define isendprim(p) (getaddr(p) == PSYQ_OT_TERM_ADDR)
 #define termPrim(p) (((P_TAG*)(p))->addr = PSYQ_OT_TERM_ADDR)
 

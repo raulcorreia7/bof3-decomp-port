@@ -285,6 +285,8 @@ def run_port_digest(
     input_script: Path | None = None,
     vram_at: str | None = None,
     vram_out: Path | None = None,
+    save_snapshot: Path | None = None,
+    load_snapshot: Path | None = None,
     timeout_sec: int = 180,
 ) -> list[DigestRow]:
     with tempfile.TemporaryDirectory(prefix="bof3-lockstep-port-") as tmp:
@@ -314,6 +316,10 @@ def run_port_digest(
             cmd.extend(["--input", str(input_script)])
         if vram_at and vram_out is not None:
             cmd.extend(["--dump-vram", vram_at, str(vram_out)])
+        if save_snapshot is not None:
+            cmd.extend(["--save-snapshot", str(save_snapshot)])
+        if load_snapshot is not None:
+            cmd.extend(["--load-snapshot", str(load_snapshot)])
         subprocess.run(cmd, env=env, check=True, timeout=timeout_sec)
     return parse_digest_log(out_tsv)
 
@@ -425,9 +431,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mode",
-        choices=("self", "reference", "compare"),
+        choices=("self", "save-state", "reference", "compare"),
         default="self",
-        help="self: port vs port determinism; reference: port vs psx-machine; compare: two TSV logs",
+        help="self: port vs port determinism; save-state: cross-process save/load determinism; "
+        "reference: port vs psx-machine; compare: two TSV logs",
     )
     parser.add_argument(
         "--disc",
@@ -457,6 +464,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help=f"Named scenarios to run ({', '.join(SCENARIOS)})",
     )
     parser.add_argument("--frames", type=int, help="Run this many VBlanks instead of --scenarios")
+    parser.add_argument(
+        "--snapshot-at",
+        type=int,
+        default=450,
+        help="VBlank at which --mode save-state captures the snapshot (default: 450)",
+    )
     parser.add_argument("--scenario-name", help="Label for custom --frames run")
     parser.add_argument(
         "--min-vblanks",
@@ -575,6 +588,68 @@ def _run_reference_scenario(
     ), failures
 
 
+def _run_save_state_scenario(
+    args: argparse.Namespace, name: str, vblanks: int, log_root: Path
+) -> tuple[ComparisonResult, list[str]]:
+    snap_at = args.snapshot_at
+    snap_a = log_root / f"{name}.snap-a.b3s"
+    snap_b = log_root / f"{name}.snap-b.b3s"
+    rows_ref = run_port_digest(
+        args.port_bin,
+        args.disc,
+        vblanks,
+        log_root / f"{name}.ref.tsv",
+        mcr=args.mcr,
+        input_script=args.input_script,
+        timeout_sec=args.timeout,
+    )
+    run_port_digest(
+        args.port_bin,
+        args.disc,
+        snap_at,
+        log_root / f"{name}.snap-a.tsv",
+        mcr=args.mcr,
+        input_script=args.input_script,
+        save_snapshot=snap_a,
+        timeout_sec=args.timeout,
+    )
+    run_port_digest(
+        args.port_bin,
+        args.disc,
+        snap_at,
+        log_root / f"{name}.snap-b.tsv",
+        mcr=args.mcr,
+        input_script=args.input_script,
+        save_snapshot=snap_b,
+        timeout_sec=args.timeout,
+    )
+    failures: list[str] = []
+    if not snap_a.is_file() or not snap_b.is_file():
+        failures.append("snapshot file was not written")
+    elif snap_a.read_bytes() != snap_b.read_bytes():
+        failures.append("snapshots from two separate processes differed in bytes")
+    rows_resumed = run_port_digest(
+        args.port_bin,
+        args.disc,
+        vblanks,
+        log_root / f"{name}.resumed.tsv",
+        mcr=args.mcr,
+        input_script=args.input_script,
+        load_snapshot=snap_a,
+        timeout_sec=args.timeout,
+    )
+    ref_after = [r for r in rows_ref if r.vblank > snap_at]
+    resumed_after = [r for r in rows_resumed if r.vblank > snap_at]
+    result = compare_digests(
+        name,
+        ref_after,
+        resumed_after,
+        domains=args.domains or DOMAINS,
+        vblank_offset=args.vblank_offset,
+    )
+    return result, failures
+
+
 def _run_live_mode(args: argparse.Namespace) -> tuple[list[ComparisonResult], list[str]]:
     scenarios = _resolve_scenarios(args)
     ref_dir = (args.ref_dir or build_reference_bins()) if args.mode == "reference" else None
@@ -586,6 +661,11 @@ def _run_live_mode(args: argparse.Namespace) -> tuple[list[ComparisonResult], li
         for name, vblanks in scenarios:
             if ref_dir is not None:
                 result, problems = _run_reference_scenario(args, ref_dir, name, vblanks, log_root)
+                results.append(result)
+                failures.extend(f"[{name}] {p}" for p in problems)
+                continue
+            if args.mode == "save-state":
+                result, problems = _run_save_state_scenario(args, name, vblanks, log_root)
                 results.append(result)
                 failures.extend(f"[{name}] {p}" for p in problems)
                 continue

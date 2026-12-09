@@ -692,6 +692,10 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     {
         InstallWindowedServices(app, machine, disc);
     }
+    else if (!app.options.save_snapshot.empty() || !app.options.load_snapshot.empty())
+    {
+        psx::InitSpu();
+    }
     if (!OpenTelemetryOutputs(app))
     {
         return false;

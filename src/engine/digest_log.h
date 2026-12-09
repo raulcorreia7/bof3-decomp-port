@@ -95,6 +95,11 @@ CanonicalizeScratchPointerSlot(const std::uint8_t* slot,
             return kResidentPointerTagBase | (idx << kResidentIdxShift) | off;
         }
     }
+    if (const std::uint32_t packed = psx::PackableGuestAddress(reinterpret_cast<const void*>(val));
+        packed != 0U)
+    {
+        return packed;
+    }
     return core::ReadLe32(slot);
 }
 

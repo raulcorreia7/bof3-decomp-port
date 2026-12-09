@@ -217,6 +217,27 @@ if(BOF3_BUILD_GAME)
             TIMEOUT 900
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
+
+    add_test(
+        NAME save_state_determinism_test
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py"
+            --mode save-state
+            --skip-without-disc
+            --port-bin "$<TARGET_FILE:bof3>"
+            --frames 2400
+            --snapshot-at 450
+            --min-vblanks 1900
+    )
+    set_tests_properties(
+        save_state_determinism_test
+        PROPERTIES
+            LABELS big
+            SKIP_RETURN_CODE 77
+            TIMEOUT 900
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
 endif()
 
 if(BOF3_BUILD_GAME AND DEFINED ENV{BOF3_DISC} AND EXISTS "$ENV{BOF3_DISC}")

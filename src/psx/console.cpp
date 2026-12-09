@@ -1029,6 +1029,11 @@ bool Console::RestoreArenasSnapshot(std::span<const std::uint8_t> in)
     return arenas.RestoreSnapshot(in);
 }
 
+bool HasActiveConsole() noexcept
+{
+    return s_active_console != nullptr;
+}
+
 Console* ActiveConsole()
 {
     if (s_active_console == nullptr)

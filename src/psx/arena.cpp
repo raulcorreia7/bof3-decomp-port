@@ -86,6 +86,10 @@ void MemoryArenas::BindExternal(std::uint8_t* slab, std::uint8_t* scratchpad) no
 {
     m_external_slab = slab;
     m_external_scratchpad = scratchpad;
+    if (slab != nullptr)
+    {
+        m_slab.reset();
+    }
 }
 
 void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept
@@ -100,20 +104,28 @@ void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept
 static_assert(kArenaTotalBytes % kArenaAlign == 0U);
 static_assert(kArenaScratchpadBytes % kArenaAlign == 0U);
 
-MemoryArenas::MemoryArenas() : m_slab(std::make_unique<AlignedBlock[]>(kArenaBlockCount)) {}
-
 MemoryArenas::MemoryArenas(std::uint8_t* external_slab, std::uint8_t* external_scratchpad) noexcept
     : m_external_slab(external_slab), m_external_scratchpad(external_scratchpad)
 {
 }
 
+void MemoryArenas::EnsureOwnSlab() const
+{
+    if (m_external_slab == nullptr && !m_slab)
+    {
+        m_slab = std::make_unique<AlignedBlock[]>(kArenaBlockCount);
+    }
+}
+
 std::uint8_t* MemoryArenas::SlabData() noexcept
 {
+    EnsureOwnSlab();
     return m_external_slab != nullptr ? m_external_slab : m_slab[0].bytes.data();
 }
 
 const std::uint8_t* MemoryArenas::SlabData() const noexcept
 {
+    EnsureOwnSlab();
     return m_external_slab != nullptr ? m_external_slab : m_slab[0].bytes.data();
 }
 
@@ -129,7 +141,14 @@ const std::uint8_t* MemoryArenas::ScratchpadData() const noexcept
 
 void MemoryArenas::Reset() noexcept
 {
-    std::memset(SlabData(), 0, kArenaTotalBytes);
+    if (m_external_slab != nullptr)
+    {
+        std::memset(m_external_slab, 0, kArenaTotalBytes);
+    }
+    else if (m_slab != nullptr)
+    {
+        std::memset(m_slab[0].bytes.data(), 0, kArenaTotalBytes);
+    }
     std::memset(ScratchpadData(), 0, kArenaScratchpadBytes + kArenaAlign);
 }
 
@@ -232,10 +251,13 @@ std::uint32_t ScratchHostToGuestOffset(std::uint32_t host_off, bool external) no
 std::uint32_t MemoryArenas::GuestAddress(const void* host) const noexcept
 {
     const auto addr = reinterpret_cast<std::uintptr_t>(host);
-    const auto slab_base = reinterpret_cast<std::uintptr_t>(SlabData());
-    if (addr >= slab_base && addr - slab_base < kArenaTotalBytes)
+    if (m_external_slab != nullptr || m_slab != nullptr)
     {
-        return kArenaRangeBase + static_cast<std::uint32_t>(addr - slab_base);
+        const auto slab_base = reinterpret_cast<std::uintptr_t>(SlabData());
+        if (addr >= slab_base && addr - slab_base < kArenaTotalBytes)
+        {
+            return kArenaRangeBase + static_cast<std::uint32_t>(addr - slab_base);
+        }
     }
     const auto sp_base = reinterpret_cast<std::uintptr_t>(ScratchpadData());
     const bool external = m_external_scratchpad != nullptr;

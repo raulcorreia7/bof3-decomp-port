@@ -15,6 +15,10 @@ constexpr std::uint32_t kTcbTablePointer = 0x80000110U;
 constexpr std::uint32_t kTcbTable = 0x8000E000U;
 constexpr std::size_t kGuestRamAlign = 16;
 constexpr std::size_t kMaxBssSlabs = 8;
+constexpr std::uint32_t kStaticWindowBase = 0x30000000U;
+constexpr std::uint32_t kStaticWindowHalf = 0x10000000U;
+
+alignas(kGuestRamAlign) std::uint8_t s_static_anchor = 0U;
 
 struct BssSlab
 {
@@ -65,6 +69,11 @@ std::uint8_t* HostPointer(std::uint32_t address)
     {
         return s_guest_ram.data() + (address - kRamBase);
     }
+    if (address - (kStaticWindowBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
+    {
+        return &s_static_anchor +
+               (static_cast<std::int64_t>(address) - static_cast<std::int64_t>(kStaticWindowBase));
+    }
     return nullptr;
 }
 
@@ -92,6 +101,28 @@ std::uint32_t GuestAddress(const void* host)
     return 0U;
 }
 
+std::uint32_t PackableGuestAddress(const void* host)
+{
+    if (host == nullptr)
+    {
+        return 0U;
+    }
+    if (const std::uint32_t guest = GuestAddress(host); guest != 0U)
+    {
+        return guest;
+    }
+    const auto addr = reinterpret_cast<std::uintptr_t>(host);
+    const auto delta =
+        static_cast<std::int64_t>(addr) -
+        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(&s_static_anchor));
+    constexpr auto kHalf = static_cast<std::int64_t>(kStaticWindowHalf);
+    if (delta > -kHalf && delta < kHalf)
+    {
+        return kStaticWindowBase + static_cast<std::uint32_t>(delta);
+    }
+    return 0U;
+}
+
 void SeedKernelRam()
 {
     std::memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
@@ -109,7 +140,7 @@ extern "C"
 
     std::uint32_t bof3_guest_addr(const void* host)
     {
-        return psx::GuestAddress(host);
+        return psx::PackableGuestAddress(host);
     }
 }
 // NOLINTEND(readability-identifier-naming)

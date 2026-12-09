@@ -166,6 +166,12 @@ void TestCAbiAndAddressSpace()
     std::uint8_t* sp = HostPointer(kScratchpadBase + 0x44U);
     CHECK(sp == console.arenas.Scratchpad().data() + 0x44U);
     CHECK(GuestAddress(sp) == kScratchpadBase + 0x44U);
+
+    static const std::uint8_t s_static_data[4] = {1, 2, 3, 4};
+    const std::uint32_t guest = PackableGuestAddress(&s_static_data[2]);
+    CHECK(guest != 0U);
+    CHECK(HostPointer(guest) == &s_static_data[2]);
+    CHECK(PackableGuestAddress(nullptr) == 0U);
 #endif
 
     SetActiveConsole(prev);

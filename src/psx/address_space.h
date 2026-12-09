@@ -26,5 +26,6 @@ inline bool InScratchpad(std::uint32_t address)
 
 std::uint8_t* HostPointer(std::uint32_t address);
 std::uint32_t GuestAddress(const void* host);
+std::uint32_t PackableGuestAddress(const void* host);
 
 } // namespace psx

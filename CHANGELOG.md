@@ -71,6 +71,9 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Settings given on the command line (`--set`, `--fullscreen`, `--mute-audio`) last for that run
+  only; changing any option in the menu no longer writes them into `config.toml`. Mute Output in the
+  menu takes effect at once.
 - A save written with `--save-import` loads in the game; it was listed on the card but the game said
   "Can't open file!".
 - Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches

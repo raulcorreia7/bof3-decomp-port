@@ -17,6 +17,7 @@
 #include "machine/machine.h"
 #include "machine/overlay_registry.h"
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
@@ -506,7 +507,7 @@ int RunApp(int argc, char** argv)
     }
     if (opt.headless)
     {
-        SDL_setenv_unsafe("SDL_VIDEO_DRIVER", "offscreen", 1);
+        SDL_setenv_unsafe(SDL_HINT_VIDEO_DRIVER, "offscreen", 1);
     }
 
     const engine::Game& game = bof3::GameDescriptor();

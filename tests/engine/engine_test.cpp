@@ -1,4 +1,5 @@
 #include "psx/address_space.h"
+#include "psx/disc.h"
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
@@ -918,9 +919,9 @@ void CheckLog()
 
 void CheckDiscSentence()
 {
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
-    CHECK(SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
-    CHECK(!SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
+    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
+    CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
     const Game test_game{
         .title = "Test Game",
         .short_name = "TEST",

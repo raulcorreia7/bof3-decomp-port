@@ -70,6 +70,16 @@ template <std::string Settings::* Field> void SetStrField(Settings& s, std::stri
     s.*Field = std::string(v);
 }
 
+template <std::size_t Slot> std::string GetRadialSlot(const Settings& s)
+{
+    return s.radial_slots[Slot];
+}
+
+template <std::size_t Slot> void SetRadialSlot(Settings& s, std::string_view v)
+{
+    s.radial_slots[Slot] = std::string(v);
+}
+
 template <std::filesystem::path Settings::* Field> std::string GetPathField(const Settings& s)
 {
     return (s.*Field).generic_string();
@@ -224,13 +234,6 @@ constexpr std::array<ChoiceOption, 3> kDitherChoices = {{
     {"on", "On", 2},
 }};
 
-constexpr std::array<ChoiceOption, 4> kPostShaderChoices = {{
-    {"off", "Off", 0},
-    {"scanlines", "Scanlines", 1},
-    {"crt", "CRT", 2},
-    {"lcd", "LCD", 3},
-}};
-
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
     {"auto", "Auto", 0},
     {"off", "Off", 1},
@@ -341,6 +344,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Restart,
         .save_in_bulk = false,
         .help = "Log error, warn, info or debug and above (default: info; [log] level in the file)",
+        .default_string = "info",
         .get_string = &GetStrField<&Settings::log_level>,
         .set_string = &SetStrField<&Settings::log_level>,
     },
@@ -504,20 +508,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::color_24bit>,
         .set_bool = &SetBoolField<&Settings::color_24bit>,
-    },
-    {
-        .id = "video.post_shader",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "post_shader",
-        .menu_page = SettingPage::None,
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Legacy overlay display shader (replaced by post_filter)",
-        .default_int = 0,
-        .choices = kPostShaderChoices,
-        .get_int = &GetIntField<&Settings::post_shader>,
-        .set_int = &SetIntField<&Settings::post_shader>,
     },
     {
         .id = "video.flash_reduction",
@@ -743,9 +733,12 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .type = SettingType::String,
         .section = "audio",
         .key = "device",
-        .menu_page = SettingPage::None,
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Output Device",
         .apply_mode = ApplyMode::Immediate,
         .help = "Audio playback device name (empty uses system default)",
+        .has_dynamic_choices = true,
         .get_string = &GetStrField<&Settings::audio_device>,
         .set_string = &SetStrField<&Settings::audio_device>,
     },
@@ -1064,7 +1057,125 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::turbo_confirm>,
         .set_bool = &SetBoolField<&Settings::turbo_confirm>,
     },
+    {
+        .id = "saves.card1",
+        .type = SettingType::String,
+        .section = "saves",
+        .key = "card1",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Memory card image file name for Slot 1",
+        .default_string = "card1.mcr",
+        .get_string = &GetStrField<&Settings::memcard_slot1>,
+        .set_string = &SetStrField<&Settings::memcard_slot1>,
+    },
+    {
+        .id = "saves.card2",
+        .type = SettingType::String,
+        .section = "saves",
+        .key = "card2",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Memory card image file name for Slot 2",
+        .default_string = "card2.mcr",
+        .get_string = &GetStrField<&Settings::memcard_slot2>,
+        .set_string = &SetStrField<&Settings::memcard_slot2>,
+    },
+    {
+        .id = "radial.slot_1",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_1",
+        .menu_page = SettingPage::None,
+        .label = "Radial North (1)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 1 (North)",
+        .default_string = "save",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<0>,
+        .set_string = &SetRadialSlot<0>,
+    },
+    {
+        .id = "radial.slot_2",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_2",
+        .menu_page = SettingPage::None,
+        .label = "Radial North-East (2)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 2 (North-East)",
+        .default_string = "load",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<1>,
+        .set_string = &SetRadialSlot<1>,
+    },
+    {
+        .id = "radial.slot_3",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_3",
+        .menu_page = SettingPage::None,
+        .label = "Radial South-East (3)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 3 (South-East)",
+        .default_string = "rewind",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<2>,
+        .set_string = &SetRadialSlot<2>,
+    },
+    {
+        .id = "radial.slot_4",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_4",
+        .menu_page = SettingPage::None,
+        .label = "Radial South (4)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 4 (South)",
+        .default_string = "fast_forward",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<3>,
+        .set_string = &SetRadialSlot<3>,
+    },
+    {
+        .id = "radial.slot_5",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_5",
+        .menu_page = SettingPage::None,
+        .label = "Radial South-West (5)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 5 (South-West)",
+        .default_string = "fast_story",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<4>,
+        .set_string = &SetRadialSlot<4>,
+    },
+    {
+        .id = "radial.slot_6",
+        .type = SettingType::String,
+        .section = "radial",
+        .key = "slot_6",
+        .menu_page = SettingPage::None,
+        .label = "Radial North-West (6)",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Command assigned to radial menu wedge 6 (North-West)",
+        .default_string = "menu",
+        .has_dynamic_choices = true,
+        .get_string = &GetRadialSlot<5>,
+        .set_string = &SetRadialSlot<5>,
+    },
 });
+
+struct DynamicProviderSlot
+{
+    std::string_view id{};
+    DynamicChoicesProvider provider = nullptr;
+};
+
+constexpr std::size_t kMaxDynamicProviders = 16U;
+std::array<DynamicProviderSlot, kMaxDynamicProviders> s_dynamic_providers{};
+std::size_t s_dynamic_provider_count = 0U;
 
 }
 
@@ -1204,12 +1315,36 @@ std::string FormatSettingDefault(const SettingSpec& spec)
     {
         return std::format("{:.1f}", spec.default_float);
     }
-    if (spec.id == "log.level")
-    {
-        return "\"info\"";
-    }
-    return "\"\"";
+    return std::format("\"{}\"", spec.default_string);
 }
+}
+
+void RegisterDynamicChoices(std::string_view setting_id, DynamicChoicesProvider provider) noexcept
+{
+    for (std::size_t i = 0U; i < s_dynamic_provider_count; ++i)
+    {
+        if (s_dynamic_providers[i].id == setting_id)
+        {
+            s_dynamic_providers[i].provider = provider;
+            return;
+        }
+    }
+    if (s_dynamic_provider_count < kMaxDynamicProviders)
+    {
+        s_dynamic_providers[s_dynamic_provider_count++] = {.id = setting_id, .provider = provider};
+    }
+}
+
+std::vector<DynamicChoice> ResolveDynamicChoices(const SettingSpec& spec)
+{
+    for (std::size_t i = 0U; i < s_dynamic_provider_count; ++i)
+    {
+        if (s_dynamic_providers[i].id == spec.id && s_dynamic_providers[i].provider != nullptr)
+        {
+            return s_dynamic_providers[i].provider();
+        }
+    }
+    return {};
 }
 
 std::string FormatSettingsTomlMarkdown()

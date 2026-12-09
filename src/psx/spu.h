@@ -55,8 +55,8 @@ struct alignas(64) SpuVoice
 struct SpuReverbState
 {
     std::uint32_t cursor = 0U;
-    std::array<std::array<std::int32_t, 2>, 64> input_ring{};
-    std::array<std::array<std::int16_t, 32>, 2> output_ring{};
+    std::array<std::array<std::array<std::int16_t, 64>, 2>, 2> input_half{};
+    std::array<std::array<std::int16_t, 64>, 2> output_ring{};
     std::array<std::uint32_t, 2> output_ticks{};
 };
 

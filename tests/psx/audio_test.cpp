@@ -2,6 +2,8 @@
 #include "psx/resampler.h"
 #include "psx/spu.h"
 
+#include "../test_util.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -70,7 +72,8 @@ void SetupBasicVoice(Spu& spu, std::uint32_t voice, std::uint32_t addr, std::uin
 std::array<std::int16_t, 128> RenderSingleBlockVoice(std::uint8_t shift_filter,
                                                      std::uint8_t nibble_byte)
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto blk = MakeAdpcmBlock(shift_filter, 0x03U, nibble_byte);
     spu.MemWrite(0x1000U, blk.data(), 16U);
@@ -92,7 +95,8 @@ void TestSpuAdpcmGoldenAndFullBlock()
     CHECK(RenderSingleBlockVoice(0x74U, 0x22U) == RenderSingleBlockVoice(0x04U, 0x22U));
 
     // Full 28-sample end-block completion (no chop-off at sample 20!).
-    Spu spu_end;
+    auto spu_end_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_end = *spu_end_owner;
     spu_end.Init();
     const auto blk_end = MakeAdpcmBlock(0x04U, 0x01U, 0x44U);
     spu_end.MemWrite(0x2000U, blk_end.data(), 16U);
@@ -110,7 +114,8 @@ void TestSpuAdpcmGoldenAndFullBlock()
 
 void TestSpuGaussAndPitchClamp()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -124,8 +129,10 @@ void TestSpuGaussAndPitchClamp()
         CHECK(std::abs(static_cast<int>(pcm[i * 2U]) - 1024) <= 12);
     }
 
-    Spu spu_hi;
-    Spu spu_max;
+    auto spu_hi_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_hi = *spu_hi_owner;
+    auto spu_max_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu_max = *spu_max_owner;
     spu_hi.Init();
     spu_max.Init();
     const auto ramp = MakeAdpcmBlock(0x14U, 0x03U, 0x12U);
@@ -146,7 +153,8 @@ void TestSpuGaussAndPitchClamp()
 
 void TestSpuAdsrCurve()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -171,7 +179,8 @@ void TestSpuAdsrCurve()
 
 void TestSpuNoisePmonSweep()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     const auto osc = MakeAdpcmBlock(0x02U, 0x03U, 0x79U);
     spu.MemWrite(0x1100U, osc.data(), 16U);
@@ -229,7 +238,8 @@ void ConfigureRoomReverb(Spu& spu, std::uint16_t base_reg)
 
 void TestSpuReverbWrapAndSnapshot()
 {
-    Spu spu;
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
     spu.Init();
     constexpr std::uint16_t kRoomBaseReg = 0xFB28U;
     constexpr std::uint32_t kRoomBaseBytes = static_cast<std::uint32_t>(kRoomBaseReg) << 3U;
@@ -262,7 +272,8 @@ void TestSpuReverbWrapAndSnapshot()
     std::array<std::int16_t, 512> ref_next{};
     spu.PullSamples(ref_next.data(), 256, nullptr);
 
-    Spu restored;
+    auto restored_owner = test_util::MakeOnHeap<Spu>();
+    Spu& restored = *restored_owner;
     CHECK(restored.RestoreSnapshot(snap.data(), snap.size()));
     std::array<std::int16_t, 512> rest_next{};
     restored.PullSamples(rest_next.data(), 256, nullptr);
@@ -273,7 +284,8 @@ void TestSpuMusicSfxBusSeparation()
 {
     // Music vs SFX bus separation: voice 0 marked as SEQ music scales with MusicVolume, not
     // SfxVolume.
-    Spu bus_spu;
+    auto bus_spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& bus_spu = *bus_spu_owner;
     bus_spu.Init();
     const auto tone = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     bus_spu.MemWrite(0x1000U, tone.data(), 16U);
@@ -333,7 +345,8 @@ void TestXaPolyphaseSineSnr()
     constexpr double kOutRate = 44100.0;
     constexpr std::size_t kStart = 512U;
     constexpr std::size_t kWindow = 8192U;
-    XaDecoder dec;
+    auto dec_owner = test_util::MakeOnHeap<XaDecoder>();
+    XaDecoder& dec = *dec_owner;
     dec.Reset();
     dec.SetMute(false);
     dec.SetVolume({kXaUnityVolume, 0, kXaUnityVolume, 0});

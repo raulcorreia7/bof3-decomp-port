@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 
 namespace
 {
@@ -256,8 +257,8 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
         return false;
     }
 
-    MovieDecoder decoder;
-    decoder.Init(spec.is_pal);
+    auto decoder = std::make_unique<MovieDecoder>();
+    decoder->Init(spec.is_pal);
     XaReset();
     FlushSpuCdRing();
     int volume = 0;
@@ -265,17 +266,17 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
 
     constexpr std::uint32_t kMinSkipFrames = 15U;
     constexpr std::uint32_t kSkipButtons = PADstart | PADRdown;
-    Stream stream(disc, *file, spec);
-    FrameBuffer frame{};
+    auto stream = std::make_unique<Stream>(disc, *file, spec);
+    auto frame = std::make_unique<FrameBuffer>();
     std::uint32_t decoded_frames = 0U;
-    while (stream.Next(frame))
+    while (stream->Next(*frame))
     {
         if (decoded_frames >= kMinSkipFrames && (PadRead(0) & kSkipButtons) != 0U)
         {
             break;
         }
         ++decoded_frames;
-        if (!decoder.DecodeAndPresent(frame, spec.last_frame, volume))
+        if (!decoder->DecodeAndPresent(*frame, spec.last_frame, volume))
         {
             break;
         }
@@ -288,8 +289,8 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     XaReset();
     FlushSpuCdRing();
     SetDispMask(0);
-    decoder.env[0].isrgb24 = 0;
-    PutDispEnv(decoder.env.data());
+    decoder->env[0].isrgb24 = 0;
+    PutDispEnv(decoder->env.data());
     return true;
 }
 

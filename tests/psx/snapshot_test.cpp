@@ -45,6 +45,33 @@ std::vector<std::uint8_t> MakeBytes(std::size_t n, std::uint32_t s)
     return out;
 }
 
+void TestCorruption(const std::vector<std::uint8_t>& blob, SnapshotReader& r)
+{
+    if (blob.size() < 112U)
+    {
+        CHECK(blob.size() >= 112U);
+        return;
+    }
+    auto bad_magic = blob;
+    bad_magic[0] ^= 1U;
+    auto legacy_v1 = blob;
+    const std::uint32_t legacy_crc = 0xDEADBEEFU;
+    std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
+    auto trailing = blob;
+    trailing.push_back(0xAAU);
+    auto dup = blob;
+    std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
+    CHECK(r.Header().payload_crc32 == 0U &&
+          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
+              SnapshotError::TruncatedHeader &&
+          SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
+          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
+          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
+              SnapshotError::TruncatedChunk &&
+          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
+}
+
 void TestChunksAndCorruption()
 {
     struct ImgsPod
@@ -76,24 +103,7 @@ void TestChunksAndCorruption()
         CHECK(v && v->data.size() == want.size() &&
               std::memcmp(v->data.data(), want.data(), want.size()) == 0);
     }
-    auto bad_magic = blob;
-    bad_magic[0] ^= 1U;
-    auto legacy_v1 = blob;
-    const std::uint32_t legacy_crc = 0xDEADBEEFU;
-    std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
-    auto trailing = blob;
-    trailing.push_back(0xAAU);
-    auto dup = blob;
-    std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
-    CHECK(r.Header().payload_crc32 == 0U &&
-          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
-              SnapshotError::TruncatedHeader &&
-          SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
-          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
-              SnapshotError::TruncatedChunk &&
-          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
+    TestCorruption(blob, r);
 }
 
 void TestXorRle()
@@ -177,6 +187,11 @@ void TestLz4DeltaCodec()
     CHECK(!codec.Encode(base, wrong_sz, bad_out));
     const std::array<std::uint8_t, 3> too_short = {0U, 0U, 0U};
     CHECK(!codec.Decode(base, too_short, decoded));
+    if (encoded.empty())
+    {
+        CHECK(!encoded.empty());
+        return;
+    }
     auto bad_hdr = encoded;
     bad_hdr[0] ^= 0xFFU;
     CHECK(!codec.Decode(base, bad_hdr, decoded));

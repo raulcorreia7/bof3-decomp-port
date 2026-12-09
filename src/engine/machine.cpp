@@ -90,25 +90,19 @@ std::vector<std::uint8_t> EncodeSnapshotMeta(std::uint32_t image_count, std::uin
                                              const SnapshotSlotMeta* extra)
 {
     const bool has_extra = extra != nullptr;
-    const std::size_t total =
-        has_extra ? (kSnapshotSlotMetaHeaderBytes + extra->thumb_rgb.size()) : kSnapshotMetaBytes;
-    std::vector<std::uint8_t> bytes(total, 0U);
-    core::WriteInt<std::uint32_t, false>(bytes.data(), kSnapshotMetaVersion);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
-                                         static_cast<std::uint32_t>(sizeof(void*)));
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, image_count);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, frame);
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(has_extra ? (kSnapshotSlotMetaHeaderBytes + extra->thumb_rgb.size())
+                            : kSnapshotMetaBytes);
+    core::AppendLe<std::uint32_t>(bytes, kSnapshotMetaVersion);
+    core::AppendLe<std::uint32_t>(bytes, static_cast<std::uint32_t>(sizeof(void*)));
+    core::AppendLe<std::uint32_t>(bytes, image_count);
+    core::AppendLe<std::uint32_t>(bytes, frame);
     if (has_extra)
     {
-        core::WriteInt<std::uint64_t, false>(bytes.data() + kMetaTimestampOffset,
-                                             static_cast<std::uint64_t>(extra->timestamp_sec));
-        core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaThumbWidthOffset, extra->thumb_w);
-        core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaThumbHeightOffset, extra->thumb_h);
-        if (!extra->thumb_rgb.empty())
-        {
-            std::memcpy(bytes.data() + kSnapshotSlotMetaHeaderBytes, extra->thumb_rgb.data(),
-                        extra->thumb_rgb.size());
-        }
+        core::AppendLe<std::uint64_t>(bytes, static_cast<std::uint64_t>(extra->timestamp_sec));
+        core::AppendLe<std::uint32_t>(bytes, extra->thumb_w);
+        core::AppendLe<std::uint32_t>(bytes, extra->thumb_h);
+        bytes.insert(bytes.end(), extra->thumb_rgb.begin(), extra->thumb_rgb.end());
     }
     return bytes;
 }

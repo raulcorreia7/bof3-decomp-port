@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace psx
@@ -1573,20 +1574,20 @@ bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
     {
         return false;
     }
-    SpuSnapshotPod snap{};
-    snap.ram = m_ram;
-    snap.voices = m_voices;
-    snap.regs = m_regs;
-    snap.active_mask = m_active_mask;
-    snap.transfer_addr = m_transfer_addr;
-    snap.ticks = m_ticks;
-    snap.capture_pos = m_capture_pos;
-    snap.noise_level = m_noise_level;
-    snap.noise_timer = m_noise_timer;
-    snap.main_vol_l = m_main_vol_l;
-    snap.main_vol_r = m_main_vol_r;
-    CaptureReverbSnapshot(m_reverb, snap.reverb);
-    std::memcpy(dst, &snap, sizeof(snap));
+    auto snap = std::make_unique<SpuSnapshotPod>();
+    snap->ram = m_ram;
+    snap->voices = m_voices;
+    snap->regs = m_regs;
+    snap->active_mask = m_active_mask;
+    snap->transfer_addr = m_transfer_addr;
+    snap->ticks = m_ticks;
+    snap->capture_pos = m_capture_pos;
+    snap->noise_level = m_noise_level;
+    snap->noise_timer = m_noise_timer;
+    snap->main_vol_l = m_main_vol_l;
+    snap->main_vol_r = m_main_vol_r;
+    CaptureReverbSnapshot(m_reverb, snap->reverb);
+    std::memcpy(dst, snap.get(), sizeof(SpuSnapshotPod));
     return true;
 }
 
@@ -1596,24 +1597,24 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
     {
         return false;
     }
-    SpuSnapshotPod snap{};
-    std::memcpy(&snap, src, sizeof(snap));
+    auto snap = std::make_unique<SpuSnapshotPod>();
+    std::memcpy(snap.get(), src, sizeof(SpuSnapshotPod));
     if (!m_initialized)
     {
         Init();
     }
-    m_ram = snap.ram;
-    m_voices = snap.voices;
-    m_regs = snap.regs;
-    m_active_mask = snap.active_mask & ((1U << kSpuNumVoices) - 1U);
-    m_transfer_addr = snap.transfer_addr & kRamMask;
-    m_ticks = snap.ticks;
-    m_capture_pos = static_cast<std::uint16_t>(snap.capture_pos & kCaptureMask);
-    m_noise_level = snap.noise_level;
-    m_noise_timer = snap.noise_timer;
-    m_main_vol_l = snap.main_vol_l;
-    m_main_vol_r = snap.main_vol_r;
-    RestoreReverbSnapshot(snap.reverb, m_reverb);
+    m_ram = snap->ram;
+    m_voices = snap->voices;
+    m_regs = snap->regs;
+    m_active_mask = snap->active_mask & ((1U << kSpuNumVoices) - 1U);
+    m_transfer_addr = snap->transfer_addr & kRamMask;
+    m_ticks = snap->ticks;
+    m_capture_pos = static_cast<std::uint16_t>(snap->capture_pos & kCaptureMask);
+    m_noise_level = snap->noise_level;
+    m_noise_timer = snap->noise_timer;
+    m_main_vol_l = snap->main_vol_l;
+    m_main_vol_r = snap->main_vol_r;
+    RestoreReverbSnapshot(snap->reverb, m_reverb);
     const std::uint32_t base = ReverbBase();
     if (m_reverb.cursor < base || m_reverb.cursor >= kSpuRamSize)
     {

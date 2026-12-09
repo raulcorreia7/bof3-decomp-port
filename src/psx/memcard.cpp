@@ -105,29 +105,30 @@ bool VerifyHeader(const std::array<std::uint8_t, kMemCardSize>& data)
     return header[kMemCardFrameSize - 1] == MemCardFrameChecksum(view);
 }
 
-void FormatCardData(std::array<std::uint8_t, kMemCardSize>& data)
+void FormatCardData(std::span<std::uint8_t, kMemCardSize> data)
 {
-    data.fill(0);
-    std::uint8_t* header = FramePtr(data, 0);
+    std::ranges::fill(data, std::uint8_t{0});
+    auto frame_ptr = [&](std::size_t frame) { return data.data() + (frame * kMemCardFrameSize); };
+    std::uint8_t* header = frame_ptr(0);
     header[0] = 'M';
     header[1] = 'C';
     UpdateFrameChecksum(header);
 
     for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
     {
-        std::uint8_t* entry = FramePtr(data, slot + 1);
+        std::uint8_t* entry = frame_ptr(slot + 1);
         core::WriteLe32(entry, kBlockStateFree);
         core::WriteLe16(entry + kDirNextOffset, kNextBlockEnd);
         UpdateFrameChecksum(entry);
     }
     for (std::size_t frame = kBrokenSectorFramesBegin; frame < kBrokenSectorFramesEnd; ++frame)
     {
-        std::uint8_t* entry = FramePtr(data, frame);
+        std::uint8_t* entry = frame_ptr(frame);
         core::WriteLe32(entry, kBrokenSectorWord);
         core::WriteLe16(entry + kDirNextOffset, kNextBlockEnd);
         UpdateFrameChecksum(entry);
     }
-    std::uint8_t* test_sector = FramePtr(data, kTestSectorFrame);
+    std::uint8_t* test_sector = frame_ptr(kTestSectorFrame);
     std::memcpy(test_sector, header, kMemCardFrameSize);
 }
 
@@ -1046,9 +1047,8 @@ bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept
 
 void FormatBlankMemCard(std::vector<std::uint8_t>& card)
 {
-    std::array<std::uint8_t, kMemCardSize> formatted{};
-    FormatCardData(formatted);
-    card.assign(formatted.begin(), formatted.end());
+    card.assign(kMemCardSize, 0U);
+    FormatCardData(std::span<std::uint8_t, kMemCardSize>(card.data(), kMemCardSize));
 }
 
 bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept

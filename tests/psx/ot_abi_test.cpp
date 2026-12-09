@@ -4,6 +4,8 @@
 #include "psx/psyq/libgte.h"
 #include "psx/video.h"
 
+#include "../test_util.h"
+
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -37,7 +39,8 @@ void RecordGp0Packet(std::span<const std::uint32_t> words)
 
 void TestDrawOTagChain()
 {
-    Console console;
+    auto console_owner = test_util::MakeOnHeap<Console>();
+    Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
     std::array<OT_TYPE, 4> ot{};
@@ -75,7 +78,8 @@ void TestDrawOTagChain()
 
 void TestPortableMacros()
 {
-    Console console;
+    auto console_owner = test_util::MakeOnHeap<Console>();
+    Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
     POLY_FT4 quad{};
@@ -111,7 +115,8 @@ void TestPortableMacros()
 
 void TestArenaOrderingTableUsesGuestAddresses()
 {
-    Console console;
+    auto console_owner = test_util::MakeOnHeap<Console>();
+    Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
     const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaId::GfxPrim);

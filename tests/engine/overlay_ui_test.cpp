@@ -1,3 +1,5 @@
+#include "psx/disc.h"
+
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -5,11 +7,15 @@
 #include "engine/overlay.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
+#include "engine/ui/console.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
+#include "engine/ui/skin_atlas.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "machine/game.h"
+#include "machine/ui_skin.h"
 #include "ui_raster.h"
 
 #include <algorithm>
@@ -18,8 +24,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define CHECK(expr) ::engine::test::CheckMsg((expr), #expr, __FILE__, __LINE__)
@@ -92,7 +101,7 @@ struct MenuFixture
         model[0].rows.push_back(ui::Choice(
             "Mode", {"A", "B", "C"}, [this] { return choice; }, [this](int v) { choice = v; }));
         model[0].rows.push_back(ui::Action("Last", [this] { ran += 10; }));
-        for (std::size_t t = 1; t < model.size(); ++t)
+        for (std::size_t t = 1; std::cmp_less(t, model.tab_count); ++t)
         {
             model[t].name = "Tab" + std::to_string(t);
             model[t].rows.push_back(ui::Action("Only", [] {}));
@@ -149,7 +158,7 @@ void TestNavigation()
     ui::MenuState st;
     st.focus.fill(0);
     using Res = ui::Result;
-    const std::array<NavStep, 21> script = {{
+    const std::array<NavStep, 20> script = {{
         {kD, 1, 0, 2, false, 50, 0, false, Res::None},
         {kOk, 1, 0, 2, false, 50, 0, true, Res::Changed},
         {kD, 1, 0, 3, false, 50, 0, true, Res::None},
@@ -168,9 +177,8 @@ void TestNavigation()
         {kU, 1, 0, 0, true, 40, 2, true, Res::None},
         {kR, 1, 0, 6, false, 40, 2, true, Res::None},
         {kU, 7, 0, 1, false, 40, 2, true, Res::None},
-        {kBack, 1, 0, 1, true, 40, 2, true, Res::None},
-        {kBack, 1, 0, 1, true, 40, 2, true, Res::Close},
-        {kD, 1, 1, 1, true, 40, 2, true, Res::None},
+        {kBack, 1, 0, 1, false, 40, 2, true, Res::Close},
+        {kL, 1, 0, 1, true, 40, 2, true, Res::None},
     }};
     int n = 0;
     for (const NavStep& step : script)
@@ -909,6 +917,431 @@ void TestBackendParity()
     controller.Close();
 }
 
+BakedUiSkin MakeTestBakedSkin()
+{
+    BakedUiSkin s;
+    s.width = 64;
+    s.height = 64;
+    s.source_hash = 0x123456789ABCDEF0ULL;
+    s.rgba.assign(static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * 4U,
+                  255U);
+    s.panel_tile = {0.0F, 0.0F, 0.25F, 0.25F, 16, 16};
+    s.frame = {0.0F,   0.0F,   0.625F, 0.625F, 0.25F, 0.25F,
+               0.375F, 0.375F, 16.0F,  16.0F,  16.0F, 16.0F};
+    s.cursor = {0.625F, 0.0F, 1.0F, 0.2F, 24, 12};
+    for (SkinUvRect& b : s.ps_buttons)
+    {
+        b = {0.0F, 0.75F, 0.125F, 0.9375F, 8, 12};
+    }
+    return s;
+}
+
+class CDummyDisc final : public psx::IDiscSource
+{
+public:
+    std::optional<psx::DiscFile> Find(std::string_view /*path*/) override { return std::nullopt; }
+
+    bool ReadSector(std::uint32_t /*lba*/, std::uint8_t* /*raw*/) override { return false; }
+
+    [[nodiscard]] std::string Describe() const override { return "dummy"; }
+};
+
+class CFakeSkinProvider final : public IUiSkinProvider
+{
+public:
+    mutable int bake_calls = 0;
+
+    [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& /*disc*/) const override
+    {
+        return 0x123456789ABCDEF0ULL;
+    }
+
+    [[nodiscard]] bool Bake(psx::IDiscSource& /*disc*/, BakedUiSkin& out) const override
+    {
+        ++bake_calls;
+        out = MakeTestBakedSkin();
+        return true;
+    }
+};
+
+void TestLazySkinAtlas()
+{
+    Gui native(ui::BackendKind::Native);
+    Settings settings;
+    settings.ui_theme = 0;
+    CDummyDisc disc;
+    CFakeSkinProvider provider;
+    Game game{};
+    game.ui_skin = &provider;
+    CFakeInput input;
+    input.Install({});
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "bof3-ui2d-skin-cache-test";
+    std::filesystem::remove_all(tmp_dir);
+
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.game = &game;
+    cfg.disc = &disc;
+    cfg.settings = &settings;
+    cfg.input = &input;
+    cfg.data_dir = tmp_dir;
+    controller.Install(cfg);
+    OverlayState& ov = overlay_detail::Ov();
+    ov.active_backend = native.backend.get();
+
+    // Closed overlay must hold zero atlas bytes until first open.
+    CHECK(ov.skin_atlas.AtlasBytes() == 0U);
+    CHECK(!ov.skin_atlas.Loaded());
+    CHECK(provider.bake_calls == 0);
+
+    // First open loads lazily and caches to disk.
+    const std::filesystem::path cache_dir = tmp_dir / "cache";
+    CHECK(ov.skin_atlas.EnsureLoaded(native.backend.get(), &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.Loaded());
+    CHECK(ov.skin_atlas.AtlasBytes() > 0U);
+    CHECK(provider.bake_calls == 1);
+
+    // Releasing frees atlas bytes back to zero; second load hits disk cache without re-baking.
+    ov.skin_atlas.Release(native.backend.get());
+    CHECK(ov.skin_atlas.AtlasBytes() == 0U);
+    CHECK(!ov.skin_atlas.Loaded());
+    CHECK(ov.skin_atlas.EnsureLoaded(native.backend.get(), &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.Loaded());
+    CHECK(provider.bake_calls == 1);
+
+    ov.skin_atlas.Release(native.backend.get());
+    ov.active_backend = nullptr;
+    controller.Close();
+    std::filesystem::remove_all(tmp_dir);
+}
+
+int CountBasicFocusableRows(const ui::Tab& tab)
+{
+    int count = 0;
+    for (const ui::Row& r : tab.rows)
+    {
+        if (r.Focusable())
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void StepMenuPad(const ui::Canvas& canvas, OverlayState& ov, ui::NavMask keys)
+{
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    const ui::Result res = ui::Update(canvas, model, ov.menu, keys, ui::Mouse{});
+    if (res == ui::Result::Changed)
+    {
+        overlay_detail::ApplyMenuChanges(ov);
+    }
+    else if (res == ui::Result::Close)
+    {
+        overlay_detail::CloseAllMenus();
+    }
+}
+
+void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
+{
+    constexpr ui::NavMask kTabNext = ui::Bit(ui::NavKey::TabNext);
+    // Game tab: Choice change (Fast-Forward Speed is row 2).
+    const unsigned ff_before = settings.fast_forward_speed;
+    StepMenuPad(canvas, ov, kD);
+    StepMenuPad(canvas, ov, kD);
+    StepMenuPad(canvas, ov, kR);
+    CHECK(settings.fast_forward_speed != ff_before);
+    CHECK(!ov.menu.in_tabs);
+
+    // Open Save States sub-view (row 1), navigate 2x5 grid, cycle action, Back.
+    StepMenuPad(canvas, ov, kU);
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::SaveStates);
+    StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kD);
+    CHECK(ov.menu.sub_focus == 6);
+    StepMenuPad(canvas, ov, kTabNext);
+    CHECK(ov.menu.save_action == 1);
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+
+    // Sound tab (L1/R1 x2): Slider (Master Volume) + Toggle (Mute).
+    StepMenuPad(canvas, ov, kTabNext);
+    CHECK(ov.menu.tab == 1);
+    StepMenuPad(canvas, ov, kTabNext);
+    CHECK(ov.menu.tab == 2);
+    const float vol_before = settings.volume;
+    StepMenuPad(canvas, ov, kL);
+    CHECK(settings.volume < vol_before);
+    StepMenuPad(canvas, ov, kD);
+    StepMenuPad(canvas, ov, kD);
+    StepMenuPad(canvas, ov, kD);
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(settings.muted);
+    StepMenuPad(canvas, ov, kTabNext);
+    CHECK(ov.menu.tab == 3);
+}
+
+void CheckRadialAndVanillaPad(OverlayState& ov, Settings& settings)
+{
+    // 1-press Back closes menu and re-collapses Advanced.
+    ov.menu.advanced_open[0] = true;
+    overlay_detail::CloseAllMenus();
+    CHECK(ov.mode == OverlayMode::Hidden);
+    CHECK(!ov.menu.advanced_open[0]);
+
+    // Radial hold (5 VBlanks latch) + D-pad step + L1/R1 slot cycle + release toggles FF.
+    RouterOutput r{};
+    r.radial_held = true;
+    for (int i = 0; i < 5; ++i)
+    {
+        overlay_detail::UpdateRadial(r);
+    }
+    CHECK(ov.mode == OverlayMode::Radial);
+    ov.nav_fired = ui::Bit(ui::NavKey::TabNext) | ui::Bit(ui::NavKey::Right);
+    overlay_detail::DrawRadialMode();
+    CHECK(ov.active_slot == 2);
+    CHECK(ov.radial.hovered == 0);
+    ov.nav_fired = ui::Bit(ui::NavKey::Right);
+    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode();
+    CHECK(ov.radial.hovered == 3);
+    r.radial_held = false;
+    overlay_detail::UpdateRadial(r);
+    CHECK(ov.mode == OverlayMode::Hidden);
+    CHECK(ov.fast_forward_active);
+
+    // Vanilla mode hides non-vanilla rows.
+    ov.cfg.vanilla = true;
+    ui::Model vm;
+    overlay_detail::BuildMenuModel(ov, vm);
+    CHECK(vm.vanilla);
+    CHECK(CountBasicFocusableRows(vm[0]) < 6);
+    settings.developer_mode = true;
+    overlay_detail::BuildMenuModel(ov, vm);
+    CHECK(vm.tab_count == 5);
+}
+
+void TestPadOnlySimulation()
+{
+    Gui native(ui::BackendKind::Native);
+    Settings settings;
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.settings = &settings;
+    cfg.input = &input;
+    controller.Install(cfg);
+    OverlayState& ov = overlay_detail::Ov();
+    ov.active_backend = native.backend.get();
+    ov.last_input_gamepad = true;
+    ov.pad_device = ui::Device::PlayStation;
+
+    const ui::Vec2 win(1280.0F, 720.0F);
+    native.Begin(win);
+    const ui::Canvas canvas(native.backend.get(), ui::MakeFrame(win, 1.0F, {}));
+    overlay_detail::OpenMenuOnTab(OverlayTab::Game);
+    ov.menu_alpha = 1.0F;
+
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(model.tab_count == 4);
+    for (int t = 0; t < model.tab_count; ++t)
+    {
+        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 7,
+                  "tab " + std::to_string(t) + " basic row budget");
+    }
+    CheckMenuPadChanges(canvas, ov, settings);
+    StepMenuPad(canvas, ov, kBack);
+    CHECK(ov.mode == OverlayMode::Hidden);
+    CheckRadialAndVanillaPad(ov, settings);
+    native.End();
+
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
+void VerifyStructuralRaster(ui::IBackend* backend, int w, int h, const ui::Probe& probe,
+                            bool expect_focus, const std::string& tag)
+{
+    ui_test::Raster ras(w, h, true);
+    ras.Draw(backend->CaptureDrawData());
+    const auto pixels = ras.Pixels();
+    int non_black = 0;
+    for (std::size_t i = 0U; i < pixels.size(); i += 4U)
+    {
+        if (pixels[i] != 0U || pixels[i + 1U] != 0U || pixels[i + 2U] != 0U)
+        {
+            ++non_black;
+        }
+    }
+    CHECK_MSG(non_black > 0, tag + " empty raster");
+    CheckProbe(probe, ui::Rect{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)}, tag,
+               false);
+    bool has_focus = false;
+    bool has_text = false;
+    for (const ui::ProbeItem& item : probe.items)
+    {
+        if (item.name == "focus" && !item.rect.Empty())
+        {
+            has_focus = true;
+        }
+        if (item.kind == ui::ProbeKind::Label || item.kind == ui::ProbeKind::Value)
+        {
+            has_text = true;
+        }
+    }
+    CHECK_MSG(has_text, tag + " missing text");
+    if (expect_focus)
+    {
+        CHECK_MSG(has_focus, tag + " missing focus rect");
+    }
+}
+
+void CheckHudStructural(ui::IBackend* backend, const RuntimeMetrics& metrics,
+                        const Keybindings& bindings, const ui::UiFrame& frame, int w, int h,
+                        int level, bool banner, const std::string& tag,
+                        const theme::UiTheme& ui_theme)
+{
+    backend->BeginFrame({static_cast<float>(w), static_cast<float>(h)});
+    ui::Probe probe;
+    const ui::Canvas canvas(backend, frame, &probe);
+    const std::vector<OsdToast> toasts = {{"Saved Slot 1", ui_theme.accent, 2.0F, 2.55F}};
+    HudScene scene;
+    scene.metrics = &metrics;
+    scene.level = level;
+    scene.banner = banner;
+    scene.toasts = toasts;
+    scene.bindings = &bindings;
+    scene.ui_theme = &ui_theme;
+    DrawHudScene(canvas, scene);
+    backend->EndFrame();
+    VerifyStructuralRaster(backend, w, h, probe, false, tag);
+}
+
+void CheckExtraStructuralSurfaces(ui::IBackend* backend, OverlayState& ov,
+                                  const RuntimeMetrics& metrics, const Keybindings& bindings,
+                                  const ui::UiFrame& frame, int w, int h, const std::string& pfx,
+                                  const theme::UiTheme& ui_theme)
+{
+    const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
+    const std::array<ui::SubViewKind, 2> subs = {ui::SubViewKind::SaveStates,
+                                                 ui::SubViewKind::Boosters};
+    for (const ui::SubViewKind sub : subs)
+    {
+        backend->BeginFrame(win);
+        ui::Probe probe;
+        const ui::Canvas c(backend, frame, &probe);
+        ov.menu.tab = 0;
+        ov.menu.sub_view = sub;
+        ui::Model model;
+        overlay_detail::BuildMenuModel(ov, model);
+        ui::Draw(c, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III", ui_theme);
+        backend->EndFrame();
+        VerifyStructuralRaster(backend, w, h, probe, true,
+                               pfx + (sub == ui::SubViewKind::SaveStates ? "saves" : "boosters"));
+    }
+    ov.menu.sub_view = ui::SubViewKind::None;
+    CheckHudStructural(backend, metrics, bindings, frame, w, h, 1, false, pfx + "hud_simple_toast",
+                       ui_theme);
+
+    backend->BeginFrame(win);
+    ov.radial.hovered = 0;
+    overlay_detail::DrawRadialMode();
+    backend->EndFrame();
+    ui_test::Raster rad_ras(w, h, true);
+    rad_ras.Draw(backend->CaptureDrawData());
+    CHECK_MSG(!rad_ras.Pixels().empty(), pfx + "radial");
+
+    backend->BeginFrame(win);
+    overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
+                                      "Drop disc image here.", false);
+    backend->EndFrame();
+    ui_test::Raster boot_ras(w, h, true);
+    boot_ras.Draw(backend->CaptureDrawData());
+    CHECK_MSG(!boot_ras.Pixels().empty(), pfx + "boot");
+}
+
+void CheckStructuralCase(ui::IBackend* backend, OverlayState& ov, const RuntimeMetrics& metrics,
+                         const Keybindings& bindings, Size sz, bool game_theme)
+{
+    const ui::Vec2 win(sz.w, sz.h);
+    const int w = static_cast<int>(sz.w);
+    const int h = static_cast<int>(sz.h);
+    const std::string pfx =
+        std::to_string(w) + "x" + std::to_string(h) + (game_theme ? "_game_" : "_neutral_");
+    const theme::UiTheme ui_theme =
+        game_theme ? theme::MakeGameTheme(&ov.skin_atlas) : theme::MakeNeutralTheme();
+    const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
+
+    for (int tab = 0; tab < 5; ++tab)
+    {
+        backend->BeginFrame(win);
+        ui::Probe probe;
+        const ui::Canvas c(backend, frame, &probe);
+        ov.menu.tab = tab;
+        ov.menu.sub_view = ui::SubViewKind::None;
+        ov.menu.advanced_open[static_cast<std::size_t>(tab)] = (tab == 0);
+        ui::Model model;
+        overlay_detail::BuildMenuModel(ov, model);
+        ui::Draw(c, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III", ui_theme);
+        backend->EndFrame();
+        VerifyStructuralRaster(backend, w, h, probe, true, pfx + "tab" + std::to_string(tab));
+    }
+    ov.menu.advanced_open.fill(false);
+
+    backend->BeginFrame(win);
+    ui::Probe cprobe;
+    const ui::Canvas cc(backend, frame, &cprobe);
+    ui::DrawConsole(cc, ov.console, ui::Device::PlayStation, bindings, ui_theme);
+    backend->EndFrame();
+    VerifyStructuralRaster(backend, w, h, cprobe, true, pfx + "console");
+
+    CheckHudStructural(backend, metrics, bindings, frame, w, h, 2, true, pfx + "hud", ui_theme);
+    CheckExtraStructuralSurfaces(backend, ov, metrics, bindings, frame, w, h, pfx, ui_theme);
+}
+
+void TestStructuralThemes()
+{
+    constexpr std::array<Size, 3> kSizes = {{
+        {640.0F, 360.0F, 1.0F},
+        {1280.0F, 720.0F, 1.0F},
+        {1920.0F, 1080.0F, 1.0F},
+    }};
+    Gui native(ui::BackendKind::Native);
+    Settings settings;
+    settings.developer_mode = true;
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.settings = &settings;
+    cfg.input = &input;
+    controller.Install(cfg);
+    OverlayState& ov = overlay_detail::Ov();
+    ov.active_backend = native.backend.get();
+    CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
+    const Keybindings bindings = DefaultKeybindings();
+    RuntimeMetrics metrics;
+    metrics.summary.display_fps = 60.0F;
+    metrics.summary.avg_ms = 16.7F;
+    metrics.display_w = 320;
+    metrics.display_h = 240;
+
+    for (const Size& sz : kSizes)
+    {
+        CheckStructuralCase(native.backend.get(), ov, metrics, bindings, sz, false);
+        CheckStructuralCase(native.backend.get(), ov, metrics, bindings, sz, true);
+    }
+    ov.skin_atlas.Release(native.backend.get());
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
 }
 }
 
@@ -920,6 +1353,9 @@ int main()
     engine::test::TestRadialSequence();
     engine::test::TestGeometryParity();
     engine::test::TestBackendParity();
+    engine::test::TestLazySkinAtlas();
+    engine::test::TestPadOnlySimulation();
+    engine::test::TestStructuralThemes();
     if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
     {
         engine::test::TakeScreenshots(dir);

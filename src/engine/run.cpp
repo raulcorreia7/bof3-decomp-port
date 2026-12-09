@@ -743,6 +743,14 @@ void ApplyRuntimeCliHints(Session& app)
     {
         app.settings.ui_backend = std::clamp(app.options.ui_backend, 0, 1);
     }
+    if (app.options.ui_theme >= 0)
+    {
+        app.settings.ui_theme = std::clamp(app.options.ui_theme, 0, 1);
+    }
+    if (app.options.dev_mode)
+    {
+        app.settings.developer_mode = true;
+    }
 }
 
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
@@ -791,6 +799,8 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
         .force_fast_cd_load = app.options.fast_cd_load,
+        .vanilla = app.options.vanilla,
+        .initial_surface = app.options.ui_open,
     });
 }
 

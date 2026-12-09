@@ -50,9 +50,12 @@ struct Options
     bool unthrottled = false;
     bool fast_cd_load = false;
     bool vanilla = false;
+    bool dev_mode = false;
     unsigned turbo = 0;
     int hud_mode = -1;
     int ui_backend = -1;
+    int ui_theme = -1;
+    std::string ui_open;
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<VBlankAnchor> shots;
@@ -98,7 +101,8 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    int ui_backend = 0;
+    int ui_backend = 1;
+    int ui_theme = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;
@@ -119,6 +123,7 @@ struct Settings
     bool suspend_on_quit = false;
     bool fast_cd_load = false;
     bool intro_fade = true;
+    bool developer_mode = false;
     CheatSettings cheats{};
 };
 

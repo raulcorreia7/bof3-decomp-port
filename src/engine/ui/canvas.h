@@ -77,6 +77,12 @@ public:
                   bool closed = false) const;
     void Image(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
                Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
+    void Image(TextureHandle texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
+               Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
+    void DrawNineSlice(TextureHandle texture, const Rect& dst, const NineSlice& ns,
+                       Color32 tint = kWhite) const;
+    void DrawTiled(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Vec2 tile_px,
+                   Color32 tint = kWhite) const;
     void PushClipRect(const Rect& r, bool intersect = true) const;
     void PopClipRect() const;
 

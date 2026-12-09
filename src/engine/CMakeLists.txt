@@ -44,6 +44,7 @@ if(BOF3_HAS_SDL)
         ui/backend_native.cpp
         ui/boot.cpp
         ui/canvas.cpp
+        ui/console.cpp
         ui/font_atlas.cpp
         ui/fonts.cpp
         ui/fonts_data.cpp
@@ -54,7 +55,9 @@ if(BOF3_HAS_SDL)
         ui/radial.cpp
         ui/saves.cpp
         ui/settings.cpp
+        ui/skin_atlas.cpp
         ui/views.cpp
+        ui/widgets.cpp
     )
     list(
         APPEND _engine_headers

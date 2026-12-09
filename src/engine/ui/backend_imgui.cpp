@@ -1,18 +1,22 @@
 #include "engine/ui/backend.h"
 #include "engine/ui/fonts.h"
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_keyboard.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace engine::ui
@@ -109,6 +113,60 @@ void AppendDrawList(const ImDrawList* list, std::unordered_map<const ImTextureDa
     }
 }
 
+struct ManagedImGuiTexture
+{
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> rgba;
+    ImTextureData im_tex;
+    SDL_GPUTexture* gpu_tex = nullptr;
+    bool uploaded = false;
+};
+
+SDL_GPUTexture* UploadImGuiGpuTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* cmd, int width,
+                                      int height, std::span<const std::uint8_t> rgba)
+{
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = static_cast<std::uint32_t>(width);
+    info.height = static_cast<std::uint32_t>(height);
+    info.layer_count_or_depth = 1U;
+    info.num_levels = 1U;
+    SDL_GPUTexture* tex = SDL_CreateGPUTexture(device, &info);
+    if (tex == nullptr)
+    {
+        return nullptr;
+    }
+    SDL_GPUTransferBufferCreateInfo tb_info{};
+    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tb_info.size = static_cast<std::uint32_t>(rgba.size());
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device, &tb_info);
+    if (tb == nullptr)
+    {
+        SDL_ReleaseGPUTexture(device, tex);
+        return nullptr;
+    }
+    if (void* mapped = SDL_MapGPUTransferBuffer(device, tb, false))
+    {
+        std::memcpy(mapped, rgba.data(), rgba.size());
+        SDL_UnmapGPUTransferBuffer(device, tb);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = tb;
+        SDL_GPUTextureRegion dst{};
+        dst.texture = tex;
+        dst.w = static_cast<std::uint32_t>(width);
+        dst.h = static_cast<std::uint32_t>(height);
+        dst.d = 1U;
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+        SDL_EndGPUCopyPass(copy);
+    }
+    SDL_ReleaseGPUTransferBuffer(device, tb);
+    return tex;
+}
+
 class CImGuiBackend final : public IBackend
 {
 public:
@@ -137,6 +195,8 @@ public:
             m_ctx = nullptr;
             return false;
         }
+        m_window = window;
+        m_device = device;
         m_gpu_mode = true;
         return true;
     }
@@ -158,8 +218,20 @@ public:
 
     void Shutdown() override
     {
+        SetTextInputActive(false);
+        for (auto& [handle, tex] : m_textures)
+        {
+            (void)handle;
+            if (m_device != nullptr && tex->gpu_tex != nullptr)
+            {
+                SDL_ReleaseGPUTexture(m_device, tex->gpu_tex);
+            }
+        }
+        m_textures.clear();
         if (m_ctx == nullptr)
         {
+            m_window = nullptr;
+            m_device = nullptr;
             return;
         }
         ImGui::SetCurrentContext(m_ctx);
@@ -173,10 +245,16 @@ public:
         m_ctx = nullptr;
         m_regular = nullptr;
         m_semibold = nullptr;
+        m_window = nullptr;
+        m_device = nullptr;
     }
 
     void ProcessEvent(const SDL_Event& event) override
     {
+        if (m_text_input_active)
+        {
+            CaptureTextInputEvent(event, m_text_input);
+        }
         if (m_ctx == nullptr || !m_gpu_mode)
         {
             return;
@@ -222,6 +300,16 @@ public:
         {
             return;
         }
+        for (auto& [handle, tex] : m_textures)
+        {
+            (void)handle;
+            if (!tex->uploaded && m_device != nullptr && cmd != nullptr)
+            {
+                tex->gpu_tex =
+                    UploadImGuiGpuTexture(m_device, cmd, tex->width, tex->height, tex->rgba);
+                tex->uploaded = tex->gpu_tex != nullptr;
+            }
+        }
         ImGui::SetCurrentContext(m_ctx);
         if (ImDrawData* dd = ImGui::GetDrawData())
         {
@@ -257,6 +345,7 @@ public:
         state.mouse_pos = {io.MousePos.x, io.MousePos.y};
         state.mouse_wheel = io.MouseWheel;
         state.mouse_left_clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        state.mouse_right_clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
         state.arrow_down[static_cast<std::size_t>(ArrowKey::Up)] =
             ImGui::IsKeyDown(ImGuiKey_UpArrow);
         state.arrow_down[static_cast<std::size_t>(ArrowKey::Down)] =
@@ -266,6 +355,35 @@ public:
         state.arrow_down[static_cast<std::size_t>(ArrowKey::Right)] =
             ImGui::IsKeyDown(ImGuiKey_RightArrow);
         return state;
+    }
+
+    void SetTextInputActive(bool active) override
+    {
+        if (m_text_input_active == active)
+        {
+            return;
+        }
+        m_text_input_active = active;
+        if (!active)
+        {
+            m_text_input = {};
+        }
+        if (m_window != nullptr)
+        {
+            if (active)
+            {
+                SDL_StartTextInput(m_window);
+            }
+            else
+            {
+                SDL_StopTextInput(m_window);
+            }
+        }
+    }
+
+    [[nodiscard]] TextInputEvent ConsumeTextInput() override
+    {
+        return std::exchange(m_text_input, {});
     }
 
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override
@@ -360,6 +478,43 @@ public:
         ActiveList()->AddText(font, size, ToIm(pos), col, text.data(), text.data() + text.size());
     }
 
+    [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
+                                                   std::span<const std::uint8_t> rgba) override
+    {
+        constexpr std::size_t kRgbaBytes = 4U;
+        const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
+                                     static_cast<std::size_t>(std::max(0, height)) * kRgbaBytes;
+        if (width <= 0 || height <= 0 || rgba.size() < expected)
+        {
+            return kInvalidTexture;
+        }
+        const TextureHandle handle = m_next_tex_handle++;
+        auto tex = std::make_unique<ManagedImGuiTexture>();
+        tex->width = width;
+        tex->height = height;
+        tex->rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
+        tex->im_tex.Format = ImTextureFormat_RGBA32;
+        tex->im_tex.Width = width;
+        tex->im_tex.Height = height;
+        tex->im_tex.Pixels = tex->rgba.data();
+        m_textures.emplace(handle, std::move(tex));
+        return handle;
+    }
+
+    void DestroyTexture(TextureHandle handle) override
+    {
+        const auto it = m_textures.find(handle);
+        if (it == m_textures.end())
+        {
+            return;
+        }
+        if (m_device != nullptr && it->second->gpu_tex != nullptr)
+        {
+            SDL_ReleaseGPUTexture(m_device, it->second->gpu_tex);
+        }
+        m_textures.erase(it);
+    }
+
     void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
                   Color32 tint) override
     {
@@ -370,6 +525,26 @@ public:
         ActiveList()->AddImage(
             ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture))),
             ToIm(dst.Min()), ToIm(dst.Max()), ToIm(uv0), ToIm(uv1), tint);
+    }
+
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                        Color32 tint) override
+    {
+        const auto it = m_textures.find(handle);
+        if (it == m_textures.end() || dst.Empty())
+        {
+            return;
+        }
+        const ImTextureID id =
+            m_gpu_mode
+                ? static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second->gpu_tex))
+                : static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(&it->second->im_tex));
+        if (id == 0U)
+        {
+            return;
+        }
+        ActiveList()->AddImage(ImTextureRef(id), ToIm(dst.Min()), ToIm(dst.Max()), ToIm(uv0),
+                               ToIm(uv1), tint);
     }
 
     void PushClipRect(const Rect& r, bool intersect) override
@@ -407,9 +582,15 @@ private:
     ImGuiContext* m_ctx = nullptr;
     ImFont* m_regular = nullptr;
     ImFont* m_semibold = nullptr;
+    SDL_Window* m_window = nullptr;
+    SDL_GPUDevice* m_device = nullptr;
     bool m_gpu_mode = false;
+    bool m_text_input_active = false;
+    TextInputEvent m_text_input;
     Layer m_layer = Layer::Foreground;
     std::vector<ImVec2> m_tmp_pts;
+    TextureHandle m_next_tex_handle = 1U;
+    std::unordered_map<TextureHandle, std::unique_ptr<ManagedImGuiTexture>> m_textures;
 };
 
 } // namespace

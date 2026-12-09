@@ -3,6 +3,7 @@
 #include "frontend/ui2d_sdl3.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
@@ -16,6 +17,8 @@
 #include <numbers>
 #include <span>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace engine::ui
@@ -286,6 +289,16 @@ struct NativeCmd
     std::uint32_t elem_count = 0U;
     std::uint32_t idx_offset = 0U;
     SDL_GPUTexture* custom_tex = nullptr;
+    TextureHandle managed_tex = kInvalidTexture;
+};
+
+struct ManagedNativeTexture
+{
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> rgba;
+    SDL_GPUTexture* gpu_tex = nullptr;
+    bool uploaded = false;
 };
 
 struct NativeDrawList
@@ -311,14 +324,15 @@ struct NativeDrawList
         return clip_stack.empty() ? Rect{} : clip_stack.back();
     }
 
-    NativeCmd& AcquireCmd(SDL_GPUTexture* custom_tex)
+    NativeCmd& AcquireCmd(SDL_GPUTexture* custom_tex, TextureHandle managed_tex = kInvalidTexture)
     {
         const Rect clip = CurrentClip();
         if (!cmds.empty())
         {
             NativeCmd& back = cmds.back();
-            if (back.custom_tex == custom_tex && back.clip.x0 == clip.x0 &&
-                back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1)
+            if (back.custom_tex == custom_tex && back.managed_tex == managed_tex &&
+                back.clip.x0 == clip.x0 && back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 &&
+                back.clip.y1 == clip.y1)
             {
                 return back;
             }
@@ -328,14 +342,16 @@ struct NativeDrawList
             .elem_count = 0U,
             .idx_offset = static_cast<std::uint32_t>(indices.size()),
             .custom_tex = custom_tex,
+            .managed_tex = managed_tex,
         });
         return cmds.back();
     }
 
     void PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, Color32 c1, Color32 c2,
-                  Color32 c3, SDL_GPUTexture* custom_tex = nullptr)
+                  Color32 c3, SDL_GPUTexture* custom_tex = nullptr,
+                  TextureHandle managed_tex = kInvalidTexture)
     {
-        NativeCmd& cmd = AcquireCmd(custom_tex);
+        NativeCmd& cmd = AcquireCmd(custom_tex, managed_tex);
         const auto base = static_cast<std::uint32_t>(vertices.size());
         vertices.push_back({p0.x, p0.y, uv0.x, uv0.y, c0});
         vertices.push_back({p1.x, p0.y, uv1.x, uv0.y, c1});
@@ -504,7 +520,7 @@ struct NativeDrawList
     {
         for (const NativeCmd& cmd : cmds)
         {
-            if (cmd.custom_tex != nullptr)
+            if (cmd.custom_tex != nullptr || cmd.managed_tex != kInvalidTexture)
             {
                 continue;
             }
@@ -518,7 +534,27 @@ struct NativeDrawList
     }
 };
 
+SDL_GPUTexture*
+ResolveNativeGpuTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
+                        const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures)
+{
+    if (c.custom_tex != nullptr)
+    {
+        return c.custom_tex;
+    }
+    if (c.managed_tex != kInvalidTexture)
+    {
+        if (const auto it = textures.find(c.managed_tex); it != textures.end())
+        {
+            return it->second.gpu_tex;
+        }
+        return nullptr;
+    }
+    return atlas_tex;
+}
+
 void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex,
+                           const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
                            std::vector<frontend::Ui2dVertex>& verts,
                            std::vector<std::uint32_t>& idxs,
                            std::vector<frontend::Ui2dDrawCmd>& cmds)
@@ -541,12 +577,39 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
             .elem_count = c.elem_count,
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
-            .texture = c.custom_tex != nullptr ? c.custom_tex : atlas_tex,
+            .texture = ResolveNativeGpuTexture(c, atlas_tex, textures),
         });
     }
 }
 
-void AppendNativeListToCapture(const NativeDrawList& list, DrawFrameData& out)
+int RegisterNativeCaptureTex(
+    TextureHandle handle, const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
+    std::unordered_map<TextureHandle, int>& seen, DrawFrameData& out)
+{
+    if (const auto sit = seen.find(handle); sit != seen.end())
+    {
+        return sit->second;
+    }
+    const auto tit = textures.find(handle);
+    if (tit == textures.end() || tit->second.rgba.empty())
+    {
+        return -1;
+    }
+    const int idx = static_cast<int>(out.textures.size());
+    out.textures.push_back(CpuTextureView{
+        .pixels = tit->second.rgba.data(),
+        .width = tit->second.width,
+        .height = tit->second.height,
+        .alpha8 = false,
+    });
+    seen.emplace(handle, idx);
+    return idx;
+}
+
+void AppendNativeListToCapture(
+    const NativeDrawList& list,
+    const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
+    std::unordered_map<TextureHandle, int>& seen, DrawFrameData& out)
 {
     const auto base_vtx = static_cast<std::uint32_t>(out.vertices.size());
     const auto base_idx = static_cast<std::uint32_t>(out.indices.size());
@@ -554,12 +617,21 @@ void AppendNativeListToCapture(const NativeDrawList& list, DrawFrameData& out)
     out.indices.insert(out.indices.end(), list.indices.begin(), list.indices.end());
     for (const NativeCmd& c : list.cmds)
     {
+        int tex_idx = 0;
+        if (c.custom_tex != nullptr)
+        {
+            tex_idx = -1;
+        }
+        else if (c.managed_tex != kInvalidTexture)
+        {
+            tex_idx = RegisterNativeCaptureTex(c.managed_tex, textures, seen, out);
+        }
         out.cmds.push_back(DrawCommand{
             .clip = c.clip,
             .elem_count = c.elem_count,
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
-            .texture_index = c.custom_tex != nullptr ? -1 : 0,
+            .texture_index = tex_idx,
         });
     }
 }
@@ -598,6 +670,13 @@ public:
 
     void Shutdown() override
     {
+        SetTextInputActive(false);
+        for (auto& [handle, tex] : m_textures)
+        {
+            (void)handle;
+            m_batcher.ReleaseTexture(tex.gpu_tex);
+        }
+        m_textures.clear();
         if (m_atlas_tex != nullptr)
         {
             m_batcher.ReleaseTexture(m_atlas_tex);
@@ -613,6 +692,10 @@ public:
 
     void ProcessEvent(const SDL_Event& event) override
     {
+        if (m_text_input_active)
+        {
+            CaptureTextInputEvent(event, m_text_input);
+        }
         if (event.type == SDL_EVENT_MOUSE_MOTION)
         {
             m_mouse_pos = {event.motion.x, event.motion.y};
@@ -623,6 +706,10 @@ public:
             if (event.button.button == SDL_BUTTON_LEFT)
             {
                 m_pending_left_click = true;
+            }
+            else if (event.button.button == SDL_BUTTON_RIGHT)
+            {
+                m_pending_right_click = true;
             }
         }
         else if (event.type == SDL_EVENT_MOUSE_WHEEL)
@@ -663,6 +750,8 @@ public:
         m_pending_wheel = 0.0F;
         m_frame_left_click = m_pending_left_click;
         m_pending_left_click = false;
+        m_frame_right_click = m_pending_right_click;
+        m_pending_right_click = false;
         const Vec2 white = m_atlas.WhiteUv();
         m_bg.Reset(m_display_size, white);
         m_fg.Reset(m_display_size, white);
@@ -678,11 +767,14 @@ public:
             return;
         }
         SyncAtlasTexture(cmd);
+        SyncManagedTextures(cmd);
         m_gpu_verts.clear();
         m_gpu_indices.clear();
         m_gpu_cmds.clear();
-        AppendNativeListToGpu(m_bg, m_atlas_tex, m_gpu_verts, m_gpu_indices, m_gpu_cmds);
-        AppendNativeListToGpu(m_fg, m_atlas_tex, m_gpu_verts, m_gpu_indices, m_gpu_cmds);
+        AppendNativeListToGpu(m_bg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
+                              m_gpu_cmds);
+        AppendNativeListToGpu(m_fg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
+                              m_gpu_cmds);
         m_batcher.Prepare(cmd, m_gpu_verts, m_gpu_indices);
     }
 
@@ -717,8 +809,38 @@ public:
             .mouse_pos = m_mouse_pos,
             .mouse_wheel = m_frame_wheel,
             .mouse_left_clicked = m_frame_left_click,
+            .mouse_right_clicked = m_frame_right_click,
             .arrow_down = m_arrow_down,
         };
+    }
+
+    void SetTextInputActive(bool active) override
+    {
+        if (m_text_input_active == active)
+        {
+            return;
+        }
+        m_text_input_active = active;
+        if (!active)
+        {
+            m_text_input = {};
+        }
+        if (m_window != nullptr)
+        {
+            if (active)
+            {
+                SDL_StartTextInput(m_window);
+            }
+            else
+            {
+                SDL_StopTextInput(m_window);
+            }
+        }
+    }
+
+    [[nodiscard]] TextInputEvent ConsumeTextInput() override
+    {
+        return std::exchange(m_text_input, {});
     }
 
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override
@@ -734,9 +856,40 @@ public:
             return out;
         }
         out.textures.push_back(m_atlas.TextureView());
-        AppendNativeListToCapture(m_bg, out);
-        AppendNativeListToCapture(m_fg, out);
+        std::unordered_map<TextureHandle, int> seen;
+        AppendNativeListToCapture(m_bg, m_textures, seen, out);
+        AppendNativeListToCapture(m_fg, m_textures, seen, out);
         return out;
+    }
+
+    [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
+                                                   std::span<const std::uint8_t> rgba) override
+    {
+        constexpr std::size_t kRgbaBytes = 4U;
+        const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
+                                     static_cast<std::size_t>(std::max(0, height)) * kRgbaBytes;
+        if (width <= 0 || height <= 0 || rgba.size() < expected)
+        {
+            return kInvalidTexture;
+        }
+        const TextureHandle handle = m_next_tex_handle++;
+        ManagedNativeTexture tex;
+        tex.width = width;
+        tex.height = height;
+        tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
+        m_textures.emplace(handle, std::move(tex));
+        return handle;
+    }
+
+    void DestroyTexture(TextureHandle handle) override
+    {
+        const auto it = m_textures.find(handle);
+        if (it == m_textures.end())
+        {
+            return;
+        }
+        m_batcher.ReleaseTexture(it->second.gpu_tex);
+        m_textures.erase(it);
     }
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding) override
@@ -868,6 +1021,17 @@ public:
         ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, texture);
     }
 
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                        Color32 tint) override
+    {
+        if (handle == kInvalidTexture || IsTransparent(tint) || dst.Empty())
+        {
+            return;
+        }
+        ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, nullptr,
+                              handle);
+    }
+
     void PushClipRect(const Rect& r, bool intersect) override
     {
         NativeDrawList& dl = ActiveList();
@@ -954,6 +1118,27 @@ private:
         }
     }
 
+    void SyncManagedTextures(SDL_GPUCommandBuffer* cmd)
+    {
+        for (auto& [handle, tex] : m_textures)
+        {
+            (void)handle;
+            if (tex.uploaded)
+            {
+                continue;
+            }
+            if (tex.gpu_tex == nullptr)
+            {
+                tex.gpu_tex = m_batcher.CreateRgba8Texture(tex.width, tex.height);
+            }
+            if (tex.gpu_tex != nullptr)
+            {
+                m_batcher.UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height, tex.rgba);
+                tex.uploaded = true;
+            }
+        }
+    }
+
     FontAtlas m_atlas;
     frontend::Ui2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;
@@ -970,7 +1155,14 @@ private:
     float m_frame_wheel = 0.0F;
     bool m_pending_left_click = false;
     bool m_frame_left_click = false;
+    bool m_pending_right_click = false;
+    bool m_frame_right_click = false;
+    bool m_text_input_active = false;
+    TextInputEvent m_text_input;
     decltype(InputState::arrow_down) m_arrow_down{};
+
+    TextureHandle m_next_tex_handle = 1U;
+    std::unordered_map<TextureHandle, ManagedNativeTexture> m_textures;
 
     NativeDrawList m_bg;
     NativeDrawList m_fg;

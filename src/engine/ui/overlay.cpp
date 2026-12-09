@@ -14,7 +14,9 @@
 #include "engine/options.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
+#include "engine/ui/console.h"
 #include "engine/ui/internal.h"
+#include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
@@ -44,8 +46,8 @@ namespace engine
 namespace
 {
 constexpr float kFadeSpeedPerSec = 9.0F;
-constexpr float kToastDurationSec = 2.6F;
-constexpr std::size_t kMaxToasts = 4U;
+constexpr float kToastDurationSec = 2.55F;
+constexpr std::size_t kMaxToasts = 3U;
 constexpr unsigned kUncappedFastForwardSubsteps = 4U;
 constexpr float kBytesPerMb = 1024.0F * 1024.0F;
 constexpr std::size_t kMbBytes = std::size_t{1024U} * 1024U;
@@ -222,11 +224,11 @@ void InitWindowSize(SDL_Window* window, OverlayState& ov)
 
 ui::BackendKind SelectedBackendKind(const OverlayState& ov) noexcept
 {
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_backend != 0)
+    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_backend == 0)
     {
-        return ui::BackendKind::Native;
+        return ui::BackendKind::ImGui;
     }
-    return ui::BackendKind::ImGui;
+    return ui::BackendKind::Native;
 }
 
 void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
@@ -313,6 +315,24 @@ void UpdateLastInputDevice(Uint32 type)
     }
 }
 
+bool HandleConsoleToggleKey(const SDL_Event& event, OverlayState& ov)
+{
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_GRAVE ||
+        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    {
+        return false;
+    }
+    if (ov.mode == OverlayMode::Console)
+    {
+        overlay_detail::CloseAllMenus();
+    }
+    else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
+    {
+        overlay_detail::OpenConsole();
+    }
+    return true;
+}
+
 void OnSDLEvent(const SDL_Event& event)
 {
     if (s_active_ov == nullptr)
@@ -336,7 +356,8 @@ void OnSDLEvent(const SDL_Event& event)
         }
         return;
     }
-    if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
+    if (HandleConsoleToggleKey(event, ov) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
+        event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         return;
     }
@@ -393,7 +414,8 @@ void DrawIntroFade()
     c.Fill(c.Frame().Window(), ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, alpha)));
 }
 
-HudScene BuildHudScene(const OverlayState& ov, const Settings* st, RewindBarViewData* rewind)
+HudScene BuildHudScene(const OverlayState& ov, const Settings* st, RewindBarViewData* rewind,
+                       const theme::UiTheme* ui_theme)
 {
     constexpr int kDefaultOpacity = 60;
     HudScene scene;
@@ -410,7 +432,28 @@ HudScene BuildHudScene(const OverlayState& ov, const Settings* st, RewindBarView
     scene.rewind = rewind;
     scene.device = overlay_detail::ActiveDevice();
     scene.bindings = &ov.bindings;
+    scene.ui_theme = ui_theme;
     return scene;
+}
+
+void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Settings* st)
+{
+    if (st == nullptr || !st->flash_reduction)
+    {
+        return;
+    }
+    const float flash_damp = psx::GetFlashDampAlpha();
+    if (flash_damp <= 0.0F)
+    {
+        return;
+    }
+    constexpr float kFlashDampScale = 0.55F;
+    const psx::DisplayViewport vp = psx::GetDisplayViewport();
+    const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
+    bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
+                     static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
+            ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
+                                 std::clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
 void DrawGameOverlays()
@@ -422,41 +465,113 @@ void DrawGameOverlays()
     }
     const ui::UiFrame frame = overlay_detail::CurrentFrame();
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr)
-    {
-        const float flash_damp = st->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
-        const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
-        DrawDisplayPostEffects(bg, psx::GetDisplayViewport(), st->post_shader, flash_damp);
-    }
+    DrawFlashDamp(ov, frame, st);
     DrawIntroFade();
-    const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial;
-    if (!covered)
+    const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
+                         ov.mode == OverlayMode::Console;
+    const bool in_rewind = ov.mode == OverlayMode::RewindBar;
+    const bool has_hud = (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display)) ||
+                         ov.mode == OverlayMode::QuickPause || in_rewind || !ov.toasts.empty();
+    if (covered || !has_hud)
     {
-        const bool in_rewind = ov.mode == OverlayMode::RewindBar;
-        RewindBarViewData rewind = in_rewind ? overlay_detail::RewindView() : RewindBarViewData{};
-        const HudScene scene = BuildHudScene(ov, st, in_rewind ? &rewind : nullptr);
-        const ui::Canvas canvas(ov.active_backend, frame);
-        DrawHudScene(canvas, scene);
-        if (in_rewind)
+        return;
+    }
+    overlay_detail::EnsureSkinAtlasLoaded();
+    const theme::UiTheme ui_theme = overlay_detail::ActiveTheme();
+    RewindBarViewData rewind = in_rewind ? overlay_detail::RewindView() : RewindBarViewData{};
+    const HudScene scene = BuildHudScene(ov, st, in_rewind ? &rewind : nullptr, &ui_theme);
+    const ui::Canvas canvas(ov.active_backend, frame);
+    DrawHudScene(canvas, scene);
+    if (in_rewind)
+    {
+        overlay_detail::ApplyRewindView(rewind);
+    }
+}
+
+int ForcedCaptureMenuTab(std::string_view surface)
+{
+    struct TabName
+    {
+        std::string_view name;
+        OverlayTab tab;
+    };
+
+    static constexpr std::array<TabName, 4> kTabs = {{
+        {"display", OverlayTab::Display},
+        {"sound", OverlayTab::Sound},
+        {"controls", OverlayTab::Controls},
+        {"developer", OverlayTab::Developer},
+    }};
+    for (const TabName& entry : kTabs)
+    {
+        if (surface == entry.name)
         {
-            overlay_detail::ApplyRewindView(rewind);
+            return static_cast<int>(entry.tab);
         }
     }
+    return static_cast<int>(OverlayTab::Game);
+}
+
+void DrawForcedCaptureSurface(OverlayState& ov)
+{
+    const std::string_view s = ov.cfg.initial_surface;
+    if (s == "radial")
+    {
+        ov.radial.hovered = 0;
+        overlay_detail::DrawRadialMode();
+        return;
+    }
+    if (s == "console")
+    {
+        overlay_detail::EnsureSkinAtlasLoaded();
+        if (ov.console.output.empty())
+        {
+            ui::ExecuteConsoleCommand(ov.console, "status", ov);
+        }
+        const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame());
+        ui::DrawConsole(c, ov.console, overlay_detail::ActiveDevice(), ov.bindings,
+                        overlay_detail::ActiveTheme());
+        return;
+    }
+    if (s == "toast")
+    {
+        if (ov.toasts.empty())
+        {
+            overlay_detail::PushToast("Saved State — Slot 1", overlay_detail::ActiveTheme().accent);
+            constexpr float kToastMidLifeFrac = 0.5F;
+            ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
+        }
+        DrawGameOverlays();
+        return;
+    }
+    ov.menu_alpha = 1.0F;
+    ov.menu.sub_view = s == "saves" ? ui::SubViewKind::SaveStates : ui::SubViewKind::None;
+    ov.menu.tab = ForcedCaptureMenuTab(s);
+    overlay_detail::DrawMainMenuShell();
 }
 
 void DrawActiveOverlayLayers()
 {
-    const OverlayState& ov = overlay_detail::Ov();
+    OverlayState& ov = overlay_detail::Ov();
     if (ov.boot_phase != BootPhase::Running)
     {
         overlay_detail::DrawBootCardFrame(ov.boot.title, ov.boot.subtitle, ov.boot.message,
                                           ov.boot_phase == BootPhase::Fatal);
         return;
     }
+    if (!ov.cfg.initial_surface.empty())
+    {
+        DrawForcedCaptureSurface(ov);
+        return;
+    }
     overlay_detail::DrawMainMenuShell();
     if (ov.mode == OverlayMode::Radial)
     {
         overlay_detail::DrawRadialMode();
+    }
+    if (ov.mode == OverlayMode::Console)
+    {
+        overlay_detail::DrawConsoleMode();
     }
     DrawGameOverlays();
 }
@@ -492,7 +607,7 @@ void UpdateNav(float dt)
             break;
         }
     }
-    if (!overlay_detail::IsInteractiveMode(ov.mode))
+    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.boot_phase == BootPhase::Running)
     {
         return;
     }
@@ -581,6 +696,7 @@ void OnGpuDestroy()
     OverlayState& ov = overlay_detail::Ov();
     if (ov.gpu_ready)
     {
+        ov.skin_atlas.Release(ov.active_backend);
         overlay_detail::ReleaseSlotTextures();
         if (ov.backend)
         {
@@ -639,7 +755,7 @@ bool OverlayIsPaused()
 bool IsInteractiveMode(OverlayMode mode)
 {
     return mode == OverlayMode::MainMenu || mode == OverlayMode::RewindBar ||
-           mode == OverlayMode::Radial;
+           mode == OverlayMode::Radial || mode == OverlayMode::Console;
 }
 
 const std::filesystem::path& OverlayDataDir()
@@ -736,10 +852,14 @@ void SetMode(OverlayMode next)
         ov.radial.origin_set = false;
         ov.radial.hovered = -1;
     }
+    if (next != OverlayMode::Console && ov.active_backend != nullptr)
+    {
+        ov.active_backend->SetTextInputActive(false);
+    }
     if (next != OverlayMode::MainMenu)
     {
         ov.rebind.Cancel();
-        ov.menu.dialog = false;
+        ov.menu.ResetTransientOnClose();
     }
     ov.nav.Rearm(SampleHeldNav());
     if (ov.cfg.input != nullptr)
@@ -752,8 +872,10 @@ void SetMode(OverlayMode next)
 void OpenMenuOnTab(OverlayTab tab)
 {
     OverlayState& ov = Ov();
+    EnsureSkinAtlasLoaded();
+    ov.menu.ResetTransientOnClose();
     ov.menu.tab = static_cast<int>(tab);
-    ov.menu.in_tabs = false;
+    ov.menu.focus[static_cast<std::size_t>(OverlayTab::Game)] = 0;
     if (ov.cfg.input != nullptr)
     {
         ov.bindings = ov.cfg.input->CurrentBindings();
@@ -820,6 +942,7 @@ void OverlayController::Close()
     psx::SetHostEventListener(psx::HostEventPriority::Overlay, nullptr);
     if (ov.gpu_ready)
     {
+        ov.skin_atlas.Release(ov.active_backend);
         overlay_detail::ReleaseSlotTextures();
         if (ov.backend)
         {

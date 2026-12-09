@@ -135,6 +135,15 @@ frames = 18000
 expect = { shots_not_black = true, scenes_change = true }
 
 [[cases]]
+id = "frontier-yraall-party-shop-battle"
+suite = "frontier"
+tier = "long"
+description = "Crosses steam train, Cedar Woods, Rei's house, Yraall world map, McNeil Village, Yraall Road (3-member party), all 6 Party Menu pages, Item Shop, and wins a random battle in area029/13 (31 images)"
+route = "yraall-party-shop-battle"
+frames = 70000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

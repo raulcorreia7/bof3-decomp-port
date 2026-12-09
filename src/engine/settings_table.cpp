@@ -193,6 +193,13 @@ constexpr std::array<ChoiceOption, 4> kAspectChoices = {{
     {"crop_16_9", "16:9 Crop", 3},
 }};
 
+constexpr std::array<ChoiceOption, 4> kWidescreenChoices = {{
+    {"off", "Off", 0},
+    {"16_10", "16:10", 1},
+    {"16_9", "16:9", 2},
+    {"21_9", "21:9", 3},
+}};
+
 constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
     {"nearest", "Nearest", 0},
     {"bilinear", "Bilinear", 1},
@@ -381,6 +388,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::aspect_mode>,
     },
     {
+        .id = "video.widescreen",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "widescreen",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Widescreen",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Render extra horizontal columns (off, 16_10, 16_9, or 21_9)",
+        .default_int = 0,
+        .choices = kWidescreenChoices,
+        .get_int = &GetIntField<&Settings::widescreen_mode>,
+        .set_int = &SetIntField<&Settings::widescreen_mode>,
+    },
+    {
         .id = "video.fullscreen",
         .type = SettingType::Bool,
         .section = "video",
@@ -433,7 +456,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .section = "video",
         .key = "present_shader",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Basic,
+        .menu_tier = SettingTier::Advanced,
         .label = "Output Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,

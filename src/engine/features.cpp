@@ -10,6 +10,7 @@
 #include "engine/worker.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -221,9 +222,19 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.input_display);
 }
 
+int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
+{
+    constexpr std::array<int, 4> kCols = {kExtraColsOff, kExtraCols16x10, kExtraCols16x9,
+                                          kExtraCols21x9};
+    const auto idx =
+        static_cast<std::size_t>(std::clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
+    return kCols[idx];
+}
+
 void CWidescreenFeature::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
+    m_widescreen_mode = settings.widescreen_mode;
 }
 
 void CVideoFiltersFeature::OnSettings(const Settings& settings)

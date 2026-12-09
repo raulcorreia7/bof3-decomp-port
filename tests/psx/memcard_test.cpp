@@ -2,6 +2,8 @@
 #include "psx/event_sink.h"
 #include "psx/memcard.h"
 
+#include "core/endian.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -52,19 +54,6 @@ void Check(bool ok, const char* what, const char* file, int line)
     ++g_failures;
 }
 
-std::uint16_t ReadU16(const std::uint8_t* ptr)
-{
-    return static_cast<std::uint16_t>(ptr[0]) |
-           static_cast<std::uint16_t>(static_cast<std::uint16_t>(ptr[1]) << 8U);
-}
-
-std::uint32_t ReadU32(const std::uint8_t* ptr)
-{
-    return static_cast<std::uint32_t>(ptr[0]) | (static_cast<std::uint32_t>(ptr[1]) << 8U) |
-           (static_cast<std::uint32_t>(ptr[2]) << 16U) |
-           (static_cast<std::uint32_t>(ptr[3]) << 24U);
-}
-
 bool HasValidChecksum(std::span<const std::uint8_t> card, std::size_t frame)
 {
     const auto slice = card.subspan(frame * kMemCardFrameSize, kMemCardFrameSize);
@@ -85,14 +74,14 @@ void TestFreshFormatAndChecksums()
     for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
     {
         const std::uint8_t* entry = card0.data() + ((slot + 1) * kMemCardFrameSize);
-        CHECK(ReadU32(entry) == 0xA0U);
-        CHECK(ReadU16(entry + 8) == 0xFFFFU);
+        CHECK(core::ReadLe32(entry) == 0xA0U);
+        CHECK(core::ReadLe16(entry + 8) == 0xFFFFU);
         CHECK(HasValidChecksum(card0, slot + 1));
     }
     for (std::size_t frame = 16; frame < 36; ++frame)
     {
         const std::uint8_t* entry = card0.data() + (frame * kMemCardFrameSize);
-        CHECK(ReadU32(entry) == 0xFFFFFFFFU);
+        CHECK(core::ReadLe32(entry) == 0xFFFFFFFFU);
         CHECK(HasValidChecksum(card0, frame));
     }
 }
@@ -114,13 +103,13 @@ void TestMultiBlockReadWriteAndDirectory()
     CHECK(PsxBackend_Close(fd) == 0);
 
     const auto card = MemCardData(0);
-    CHECK(ReadU32(card.data() + kMemCardFrameSize) == 0x51U);
-    CHECK(ReadU32(card.data() + kMemCardFrameSize + 4) == 3U * kMemCardBlockSize);
-    CHECK(ReadU16(card.data() + kMemCardFrameSize + 8) == 1U);
-    CHECK(ReadU32(card.data() + (2 * kMemCardFrameSize)) == 0x52U);
-    CHECK(ReadU16(card.data() + (2 * kMemCardFrameSize) + 8) == 2U);
-    CHECK(ReadU32(card.data() + (3 * kMemCardFrameSize)) == 0x53U);
-    CHECK(ReadU16(card.data() + (3 * kMemCardFrameSize) + 8) == 0xFFFFU);
+    CHECK(core::ReadLe32(card.data() + kMemCardFrameSize) == 0x51U);
+    CHECK(core::ReadLe32(card.data() + kMemCardFrameSize + 4) == 3U * kMemCardBlockSize);
+    CHECK(core::ReadLe16(card.data() + kMemCardFrameSize + 8) == 1U);
+    CHECK(core::ReadLe32(card.data() + (2 * kMemCardFrameSize)) == 0x52U);
+    CHECK(core::ReadLe16(card.data() + (2 * kMemCardFrameSize) + 8) == 2U);
+    CHECK(core::ReadLe32(card.data() + (3 * kMemCardFrameSize)) == 0x53U);
+    CHECK(core::ReadLe16(card.data() + (3 * kMemCardFrameSize) + 8) == 0xFFFFU);
     CHECK(HasValidChecksum(card, 1) && HasValidChecksum(card, 2) && HasValidChecksum(card, 3));
 
     const int rfd = PsxBackend_Open("bu00:BASLUS-00422BOF3", FREAD);
@@ -169,9 +158,9 @@ void TestListingCapacityAndFragmentedErase()
     CHECK(fd3 >= 0);
     CHECK(PsxBackend_Close(fd3) == 0);
     const auto card = MemCardData(0);
-    CHECK(ReadU16(card.data() + kMemCardFrameSize + 8) == 1U);
-    CHECK(ReadU16(card.data() + (2 * kMemCardFrameSize) + 8) == 3U);
-    CHECK(ReadU16(card.data() + (4 * kMemCardFrameSize) + 8) == 0xFFFFU);
+    CHECK(core::ReadLe16(card.data() + kMemCardFrameSize + 8) == 1U);
+    CHECK(core::ReadLe16(card.data() + (2 * kMemCardFrameSize) + 8) == 3U);
+    CHECK(core::ReadLe16(card.data() + (4 * kMemCardFrameSize) + 8) == 0xFFFFU);
 }
 
 void TestDiskPersistenceRoundTrip()

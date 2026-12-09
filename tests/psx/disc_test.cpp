@@ -1,7 +1,8 @@
 #include "psx/disc.h"
 
+#include "../test_util.h"
+
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -42,10 +43,7 @@ const std::string kCnf = "BOOT = cdrom:\\SLUS_004.22;1\n";
 
 fs::path TempFolder(const char* name)
 {
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path folder =
-        fs::temp_directory_path() / (std::string(name) + "-" + std::to_string(stamp));
-    fs::remove_all(folder);
+    const fs::path folder = test_util::MakeTempDir(name);
     fs::create_directories(folder / "BIN");
     return folder;
 }

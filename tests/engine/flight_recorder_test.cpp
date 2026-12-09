@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "engine/build_info.h"
@@ -25,7 +26,6 @@
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
 #include <csignal>
-#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -50,14 +50,7 @@ void Check(bool ok, const char* what, const char* file, int line)
 
 std::filesystem::path MakeTempDir(std::string_view tag)
 {
-    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() /
-        ("bof3_flight_test_" + std::string(tag) + "_" + std::to_string(now));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir, ec);
-    return dir;
+    return test_util::MakeTempDir("bof3_flight_test_" + std::string(tag));
 }
 
 std::string ReadText(const std::filesystem::path& path)
@@ -291,7 +284,7 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
 void TestSignalCrashDump()
 {
     const std::filesystem::path dir = MakeTempDir("signal");
-    const pid_t pid = fork();
+    const auto pid = fork();
     if (pid == 0)
     {
         CCrashReporter recorder;

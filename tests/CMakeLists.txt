@@ -11,7 +11,12 @@ function(bof3_add_test name)
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES LABELS ${ARG_LABEL})
+    set_tests_properties(
+        ${name}
+        PROPERTIES
+            LABELS ${ARG_LABEL}
+            ENVIRONMENT "SDL_AUDIO_DRIVER=dummy"
+    )
 endfunction()
 
 # Python unit tests

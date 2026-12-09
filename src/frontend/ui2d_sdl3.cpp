@@ -17,7 +17,7 @@
 #include <memory>
 #include <span>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
@@ -49,7 +49,7 @@ ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::
                              std::uint32_t uniform_buffers)
 {
     SDL_GPUShader* s =
-        psx::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
+        frontend::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
     return s != nullptr ? ShaderHandle{dev, s} : ShaderHandle{};
 }
 
@@ -104,12 +104,13 @@ SDL_GPUGraphicsPipeline* CreateUiPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs,
     return pipe;
 }
 
-SDL_GPUSampler* CreateLinearSampler(SDL_GPUDevice* dev)
+SDL_GPUSampler* CreateSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter)
 {
     SDL_GPUSamplerCreateInfo info{};
-    info.min_filter = SDL_GPU_FILTER_LINEAR;
-    info.mag_filter = SDL_GPU_FILTER_LINEAR;
-    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    info.min_filter = filter;
+    info.mag_filter = filter;
+    info.mipmap_mode = filter == SDL_GPU_FILTER_NEAREST ? SDL_GPU_SAMPLERMIPMAPMODE_NEAREST
+                                                        : SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -161,6 +162,7 @@ struct Ui2dBatcher::Impl
     SDL_GPUDevice* device = nullptr;
     PipelineHandle pipeline;
     SamplerHandle sampler;
+    SamplerHandle nearest_sampler;
     TextureHandle white_tex;
     bool white_uploaded = false;
     BufferHandle vbuf;
@@ -230,10 +232,12 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
         return false;
     }
     m_impl->device = device;
-    const ShaderHandle vs = CreateSpvShader(device, psx::kUi2dVertSpv, psx::kUi2dVertSpvLen,
-                                            SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    const ShaderHandle fs = CreateSpvShader(device, psx::kUi2dFragSpv, psx::kUi2dFragSpvLen,
-                                            SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+    const ShaderHandle vs =
+        CreateSpvShader(device, frontend::kUi2dVertSpv, frontend::kUi2dVertSpvLen,
+                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    const ShaderHandle fs =
+        CreateSpvShader(device, frontend::kUi2dFragSpv, frontend::kUi2dFragSpvLen,
+                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     if (!vs || !fs)
     {
         Shutdown();
@@ -241,10 +245,11 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     }
     const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
     m_impl->pipeline.Reset(device, CreateUiPipeline(device, vs.Get(), fs.Get(), fmt));
-    m_impl->sampler.Reset(device, CreateLinearSampler(device));
+    m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
+    m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
     m_impl->white_tex.Reset(device, CreateRgba8Texture(1, 1));
     m_impl->white_uploaded = false;
-    if (!m_impl->pipeline || !m_impl->sampler || !m_impl->white_tex)
+    if (!m_impl->pipeline || !m_impl->sampler || !m_impl->nearest_sampler || !m_impl->white_tex)
     {
         Shutdown();
         return false;
@@ -266,7 +271,7 @@ SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
     {
         return nullptr;
     }
-    return psx::gpu_detail::CreateTexture2D(
+    return frontend::gpu_detail::CreateTexture2D(
         m_impl->device, static_cast<unsigned>(width), static_cast<unsigned>(height),
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
@@ -380,7 +385,8 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
         }
         SDL_SetGPUScissor(pass, &scissor);
         SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
-        const SDL_GPUTextureSamplerBinding sbind{tex, m_impl->sampler.Get()};
+        SDL_GPUSampler* samp = c.nearest ? m_impl->nearest_sampler.Get() : m_impl->sampler.Get();
+        const SDL_GPUTextureSamplerBinding sbind{tex, samp};
         SDL_BindGPUFragmentSamplers(pass, 0, &sbind, 1);
         SDL_DrawGPUIndexedPrimitives(pass, c.elem_count, 1, c.idx_offset,
                                      static_cast<Sint32>(c.vtx_offset), 0);

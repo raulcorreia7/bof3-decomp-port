@@ -7,7 +7,6 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
-#include "engine/feature_config.h"
 #if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
 #endif
@@ -56,8 +55,6 @@ constexpr std::string_view kImageEvent = "image:";
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
-SessionObserver* s_active_observer = nullptr;
-
 template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& range, Fn&& map)
 {
     toml::array out;
@@ -72,7 +69,7 @@ bool WriteVramPng(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(frontend::AllocVramDump(width, height));
     if (!rgb)
     {
         return false;
@@ -81,7 +78,8 @@ bool WriteVramPng(const std::filesystem::path& path)
     const std::span<const std::uint8_t> bytes(rgb.get(), static_cast<std::size_t>(width) *
                                                              static_cast<std::size_t>(height) *
                                                              kBytesPerPixel);
-    return psx::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
+    return frontend::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale,
+                                  kVramWidth / 2 * scale);
 }
 
 toml::table PercentileTable(const FrametimeRing& samples)
@@ -104,10 +102,10 @@ toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
 }
 
 #if BOF3_FEATURE_SCREENSHOT
-std::string FormatActiveImages(const OverlayRegistry& registry)
+std::string FormatActiveImages(const machine::OverlayRegistry& registry)
 {
     std::string active;
-    for (const ProgramImage& image : registry.All())
+    for (const machine::ProgramImage& image : registry.All())
     {
         if (!registry.IsInstalled(image))
         {
@@ -144,23 +142,12 @@ toml::table BuildReportArtifacts(const std::string& log, const std::string& vram
 
 SessionObserver::SessionObserver() = default;
 
-SessionObserver::~SessionObserver()
-{
-    if (s_active_observer == this)
-    {
-        s_active_observer = nullptr;
-    }
-}
-
-SessionObserver* SessionObserver::Active() noexcept
-{
-    return s_active_observer;
-}
+SessionObserver::~SessionObserver() = default;
 
 void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    if (psx::SaveCapturedFramePng(path, true))
+    if (frontend::SaveCapturedFramePng(path, true))
     {
         m_shots.push_back({.at = anchor.event.empty()
                                      ? std::to_string(anchor.offset)
@@ -205,10 +192,9 @@ void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
     m_hang_stack.assign(stack.begin(), stack.end());
 }
 
-void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
-                            AudioRecorder* audio_out, psx::DigestLogger* digest_log)
+void SessionObserver::Start(const Options& options, std::span<const machine::ProgramImage> images,
+                            AudioRecorder* audio_out, frontend::DigestLogger* digest_log)
 {
-    s_active_observer = this;
     m_options = &options;
     m_images = images;
     m_audio_out = audio_out;
@@ -298,7 +284,7 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
     return m_display.Resolve(event);
 }
 
-void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
+void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     m_registry = &registry;
     const auto images = registry.All();
@@ -308,7 +294,7 @@ void SessionObserver::OnImagesChanged(const OverlayRegistry& registry)
     }
     for (std::size_t i = 0; i < images.size(); ++i)
     {
-        const ProgramImage& image = images[i];
+        const machine::ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
         if (now && !m_installed[i])
         {
@@ -402,12 +388,12 @@ void SessionObserver::Finish(int status, const char* reason)
     core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
-        const psx::VideoStats vs = psx::GetVideoStats();
+        const frontend::VideoStats vs = frontend::GetVideoStats();
         core::Log::Debug(
             "video",
             "observe video: gpu_mem={:.2f} MiB tex_scale={}x hits={} misses={} evictions={} "
             "cache={:.2f} MiB upload_us={:.1f} vblanks={}",
-            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, psx::GetTextureScale(),
+            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, frontend::GetTextureScale(),
             vs.tex_scale_cache_hits, vs.tex_scale_cache_misses, vs.tex_scale_evictions,
             static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
             m_vblank.load());
@@ -427,30 +413,6 @@ void SessionObserver::Finish(int status, const char* reason)
     if (m_digest_log != nullptr)
     {
         m_digest_log->Close();
-    }
-    std::fflush(nullptr);
-    std::_Exit(status);
-}
-
-void ObserveImagesChanged(const OverlayRegistry& registry)
-{
-    if (SessionObserver* observer = SessionObserver::Active())
-    {
-        observer->OnImagesChanged(registry);
-    }
-}
-
-std::optional<std::int64_t> ObservedEventVBlank(std::string_view event)
-{
-    const SessionObserver* observer = SessionObserver::Active();
-    return observer != nullptr ? observer->EventVBlank(event) : std::nullopt;
-}
-
-void ObserveFinish(int status, const char* reason)
-{
-    if (SessionObserver* observer = SessionObserver::Active())
-    {
-        observer->Finish(status, reason);
     }
     std::fflush(nullptr);
     std::_Exit(status);

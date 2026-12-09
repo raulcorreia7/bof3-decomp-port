@@ -11,7 +11,7 @@ struct SDL_GPUDevice;
 struct SDL_GPURenderPass;
 struct SDL_Window;
 
-namespace psx
+namespace frontend
 {
 
 inline constexpr int kVsyncAuto = 0;
@@ -152,7 +152,7 @@ void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 void SetFlashReduction(bool enabled);
 [[nodiscard]] float GetFlashDampAlpha();
 [[nodiscard]] DisplayViewport GetDisplayViewport();
-[[nodiscard]] FrameInfo GetFrameInfo();
+[[nodiscard]] psx::FrameInfo GetFrameInfo();
 [[nodiscard]] const char* GetGpuDriverName();
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
@@ -182,7 +182,7 @@ public:
 
 void SetOverlayHooks(IOverlayHooks* hooks);
 
-class CSDL3Video final : public IVideo
+class CSDL3Video final : public psx::IVideo
 {
 public:
     void Present(bool flush_pending = true);
@@ -195,23 +195,24 @@ public:
     void DisplayArea(unsigned int x, unsigned int y) override;
     void DisplayHorizontalRange(unsigned int start, unsigned int end) override;
     void DisplayVerticalRange(unsigned int start, unsigned int end) override;
-    void SetDisplayMode(const VideoDisplayMode& mode) override;
-    void SetTexpageMode(const VideoTexpageMode& mode) override;
+    void SetDisplayMode(const psx::VideoDisplayMode& mode) override;
+    void SetTexpageMode(const psx::VideoTexpageMode& mode) override;
     void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                           unsigned int off_y) override;
     void SetAreaStart(int x, int y) override;
     void SetAreaEnd(int x, int y) override;
     void SetOffset(int x, int y) override;
     void SetMask(int set_mask, int check_mask) override;
-    void ClearImage(const VideoRect& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b) override;
-    void LoadImage(const VideoRect& rect, const std::uint32_t* pixels) override;
-    void StoreImage(const VideoRect& rect, std::uint32_t* pixels) override;
-    void MoveImage(const VideoRect& rect, unsigned int dst_x, unsigned int dst_y) override;
+    void ClearImage(const psx::VideoRect& rect, std::uint8_t r, std::uint8_t g,
+                    std::uint8_t b) override;
+    void LoadImage(const psx::VideoRect& rect, const std::uint32_t* pixels) override;
+    void StoreImage(const psx::VideoRect& rect, std::uint32_t* pixels) override;
+    void MoveImage(const psx::VideoRect& rect, unsigned int dst_x, unsigned int dst_y) override;
     int PushPrim(const std::uint32_t* packets, int max_len) override;
     void FlushBuffer() override;
     int ExequeSync() override;
 
-    [[nodiscard]] FrameInfo GetFrameInfo() const override;
+    [[nodiscard]] psx::FrameInfo GetFrameInfo() const override;
     [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
                                        std::vector<std::uint8_t>& gpu_out) override;
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
@@ -223,4 +224,4 @@ private:
 
 [[nodiscard]] CSDL3Video& DefaultVideo() noexcept;
 
-} // namespace psx
+} // namespace frontend

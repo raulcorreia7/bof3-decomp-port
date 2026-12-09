@@ -16,7 +16,7 @@
 #include <cstring>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -115,7 +115,7 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
 bool WidePresentActive() noexcept
 {
     const GpuContext& gpu = ActiveGpu();
-    return WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
+    return psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 && !gpu.debug_show_vram &&
            static_cast<bool>(gpu.wide_target) && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
            gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
 }
@@ -426,7 +426,8 @@ void UpdateFlashDamping()
 
 bool HasVisibleSwapchain() noexcept
 {
-    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr || !psx::IsHostWindowVisible())
+    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr ||
+        !frontend::IsHostWindowVisible())
     {
         return false;
     }
@@ -465,7 +466,7 @@ void PresentFrame(bool flush_pending)
     {
         return;
     }
-    if (psx::IsHostInBackground())
+    if (frontend::IsHostInBackground())
     {
         ActiveGpu().finish_time = SDL_GetPerformanceCounter();
         return;
@@ -675,7 +676,7 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     unsigned char* PsxBackend_VideoAllocVramDump(int* w, int* h)
     {

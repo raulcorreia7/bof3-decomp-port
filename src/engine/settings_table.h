@@ -1,6 +1,5 @@
 #pragma once
 
-#include "engine/feature_config.h"
 #include "engine/options.h"
 
 #include <cstdint>

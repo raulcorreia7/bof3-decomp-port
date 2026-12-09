@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {

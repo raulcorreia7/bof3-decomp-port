@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <span>
 
-namespace psx
+namespace frontend
 {
 namespace
 {
@@ -574,4 +574,4 @@ void RegisterTextureUpscaler() noexcept
     gpu_detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &UpscaleTextureRgba);
 }
 
-}
+} // namespace frontend

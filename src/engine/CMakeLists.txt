@@ -2,11 +2,13 @@ set(_engine_sources
     build_info.cpp
     worker.cpp
     features.cpp
+    input_script.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_io.cpp
     settings_table.cpp
 )
 
@@ -14,7 +16,7 @@ if(BOF3_FEATURE_CHEATS)
     list(APPEND _engine_sources cheats.cpp)
 endif()
 if(BOF3_FEATURE_CRASH_RECORDER)
-    list(APPEND _engine_sources crash.cpp)
+    list(APPEND _engine_sources crash.cpp crash_symbolize.cpp)
 endif()
 
 set(_engine_headers run.h)
@@ -27,6 +29,8 @@ if(BOF3_HAS_SDL)
         input.cpp
         observe.cpp
         run.cpp
+        session_boot.cpp
+        session_loop.cpp
         spu_log.cpp
         ui/backend.cpp
         ui/boot.cpp

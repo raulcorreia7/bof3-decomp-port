@@ -44,3 +44,9 @@
 #define InitPAD psyz_InitPAD
 #define ApplyMatrix psyz_ApplyMatrix
 #define ApplyRotMatrix psyz_ApplyRotMatrix
+#define SpuSetVoiceAttr psyz_SpuSetVoiceAttr
+#define SpuGetVoiceAttr psyz_SpuGetVoiceAttr
+#define SpuSetCommonAttr psyz_SpuSetCommonAttr
+#define SpuSetReverbModeParam psyz_SpuSetReverbModeParam
+#define SpuGetReverbModeParam psyz_SpuGetReverbModeParam
+#define SpuSetReverbDepth psyz_SpuSetReverbDepth

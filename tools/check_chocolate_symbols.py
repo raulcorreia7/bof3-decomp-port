@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("machine", re.compile(r"engine::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
+    ("machine", re.compile(r"machine::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
     ("game", re.compile(r"\bSYS_Main\b")),
     ("spu", re.compile(r"psx::Spu::")),
 )
@@ -33,8 +33,11 @@ CHOCOLATE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),
     ("rewind_codec", re.compile(r"core::(RewindBuffer|DeltaCodec)\b|\bLZ4_")),
-    ("post_filters", re.compile(r"psx::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b")),
-    ("tex_upscale", re.compile(r"psx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    (
+        "post_filters",
+        re.compile(r"frontend::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b"),
+    ),
+    ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
 )
 
@@ -48,8 +51,11 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "rewind_codec",
         re.compile(r"engine::CRewindFeature\b|core::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
     ),
-    ("post_filters", re.compile(r"psx::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b")),
-    ("tex_upscale", re.compile(r"psx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    (
+        "post_filters",
+        re.compile(r"frontend::RegisterPostFilters\b|\bRunFxaaPass\b|\bTryRunCrtPass\b"),
+    ),
+    ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     (
         "crash_recorder",
         re.compile(r"engine::(CCrashRecorderFeature|CCrashReporter|SymbolizeCrashBundle)\b"),

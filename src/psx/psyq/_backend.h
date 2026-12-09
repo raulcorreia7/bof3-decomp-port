@@ -69,6 +69,12 @@
 #define PsxBackend_Lseek psyz_lseek
 #define PsxBackend_Open psyz_open
 #define PsxBackend_Read psyz_read
+#define PsxBackend_SpuGetReverbModeParam psyz_SpuGetReverbModeParam
+#define PsxBackend_SpuGetVoiceAttr psyz_SpuGetVoiceAttr
+#define PsxBackend_SpuSetCommonAttr psyz_SpuSetCommonAttr
+#define PsxBackend_SpuSetReverbDepth psyz_SpuSetReverbDepth
+#define PsxBackend_SpuSetReverbModeParam psyz_SpuSetReverbModeParam
+#define PsxBackend_SpuSetVoiceAttr psyz_SpuSetVoiceAttr
 #define PsxBackend_Write psyz_write
 
 #endif

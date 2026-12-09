@@ -204,7 +204,8 @@ public:
     [[nodiscard]] DrawFrameData CaptureDrawData();
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
-                                                   std::span<const std::uint8_t> rgba);
+                                                   std::span<const std::uint8_t> rgba,
+                                                   bool nearest = false);
     void DestroyTexture(TextureHandle handle);
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding);

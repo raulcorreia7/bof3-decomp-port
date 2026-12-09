@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 
 std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
@@ -719,4 +719,4 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
     }
 }
 
-} // namespace psx::gpu_detail
+} // namespace frontend::gpu_detail

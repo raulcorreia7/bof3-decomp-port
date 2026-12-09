@@ -11,7 +11,6 @@
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
 #include "engine/crash.h"
-#include "engine/feature_config.h"
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -28,6 +27,7 @@
 #include "sim/setup.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -129,7 +129,8 @@ extern "C" int FirstB()
     return 3;
 }
 
-void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckFind(const machine::OverlayRegistry& registry,
+               std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
@@ -139,7 +140,7 @@ void CheckFind(const OverlayRegistry& registry, std::span<const ProgramImage> im
     CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
 }
 
-void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
+void CheckFirstImage(machine::OverlayRegistry& registry, const machine::ProgramImage& image)
 {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
@@ -152,7 +153,8 @@ void CheckFirstImage(OverlayRegistry& registry, const ProgramImage& image)
     CHECK(pointer == second && CallSlot(s_slot_second) == 2);
 }
 
-void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckReplacement(machine::OverlayRegistry& registry,
+                      std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
     CHECK(registry.IsInstalled(images[0]));
@@ -167,14 +169,16 @@ void CheckReplacement(OverlayRegistry& registry, std::span<const ProgramImage> i
     CHECK(registry.MissingBodies().size() == 1);
 }
 
-void CheckForgotten(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckForgotten(machine::OverlayRegistry& registry,
+                    std::span<const machine::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
 }
 
-void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckSnapshotGuardsAndRestore(machine::OverlayRegistry& registry,
+                                   std::span<const machine::ProgramImage> images)
 {
     CHECK(registry.CanSnapshot());
     CHECK(registry.ImageIndex(images[0]) == 0U);
@@ -183,7 +187,7 @@ void CheckSnapshotGuardsAndRestore(OverlayRegistry& registry, std::span<const Pr
     registry.SetActiveExecImage(0U);
     CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
     const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
     registry.SetActiveExecImage(std::nullopt);
     CHECK(registry.CanSnapshot());
@@ -238,14 +242,16 @@ void CheckUnboundAbort()
 #endif
 }
 
-void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const ProgramImage> images)
+void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
+                               std::span<const machine::ProgramImage> images)
 {
     registry.Activate(images[0]);
     registry.Activate(images[1]);
     CHECK(s_slot_boss_hook == reinterpret_cast<const void*>(&SecondA));
     CHECK(CallSlot(s_slot_boss_hook) == 2);
 
-    const std::string loaded_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string loaded_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(loaded_msg.find("0x800C18FC") != std::string::npos);
     CHECK(loaded_msg.find("emi/battle/battle/03") != std::string::npos);
     CHECK(loaded_msg.find("emi/boss/boss004/13") != std::string::npos);
@@ -261,36 +267,38 @@ void CheckBossImportSlotSwitch(OverlayRegistry& registry, std::span<const Progra
     CHECK(s_slot_boss_hook == nullptr);
 }
 
-ProgramImage MakeBossImage(const char* name, std::span<const ImageFunction> fns, std::uint32_t addr,
-                           std::uint32_t word)
+machine::ProgramImage MakeBossImage(const char* name, std::span<const machine::ImageFunction> fns,
+                                    std::uint32_t addr, std::uint32_t word)
 {
-    return ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
+    return machine::ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
 }
 
 void CheckBossImportSlotAndUnboundCall()
 {
     s_slot_boss_hook = nullptr;
     const std::array battle_fns = {
-        ImageFunction{kTable, kFunctionSize, "BattleStep", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kTable, kFunctionSize, "BattleStep",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array boss_a_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
     };
     const std::array boss_b_fns = {
-        ImageFunction{kBossHookAddr, kFunctionSize, "BossB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_boss_hook},
+        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_boss_hook},
     };
     const std::array images = {
         MakeBossImage("emi/battle/battle/03", battle_fns, kTable, kFirstWordA),
         MakeBossImage("emi/boss/boss004/13", boss_a_fns, kBossHookAddr, kFirstWordB),
         MakeBossImage("emi/boss/boss013/16", boss_b_fns, kBossHookAddr, kAssetWord),
     };
-    OverlayRegistry registry(images);
-    CHECK(OverlayRegistry::Active() == &registry);
+    machine::OverlayRegistry registry(images);
+    CHECK(machine::OverlayRegistry::Active() == &registry);
     CHECK(s_slot_boss_hook == nullptr);
 
-    const std::string empty_msg = FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+    const std::string empty_msg =
+        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(empty_msg.find("0x800C18FC") != std::string::npos);
     CHECK(empty_msg.find("func_800C18FC") != std::string::npos);
     CHECK(empty_msg.find("none") != std::string::npos);
@@ -302,20 +310,21 @@ void CheckMutableStateResetAndSnapshotPreserve()
 {
     std::array<std::uint8_t, 4> mut_state{0xAAU, 0xBBU, 0xCCU, 0xDDU};
     const std::array mut_regions = {
-        StateRegion{mut_state.data(), mut_state.size()},
+        machine::StateRegion{mut_state.data(), mut_state.size()},
     };
     const std::array fns = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA)},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "mut", "", fns, {}, mut_regions, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     registry.Activate(registry.All()[0], true);
     mut_state = {0x11U, 0x22U, 0x33U, 0x44U};
     const std::vector<std::uint8_t> chunk = registry.SerializeImagesChunk();
-    std::vector<OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(registry.ValidateImagesChunk(chunk, parsed));
 
     registry.RestoreInstalledImages(parsed);
@@ -332,16 +341,16 @@ void CheckDataOnlyOverlay()
     const std::array<std::uint8_t, 16> payload_a = {1, 2, 3, 4, 5, 6, 7, 8};
     const std::array<std::uint8_t, 16> payload_b = {9, 8, 7, 6, 5, 4, 3, 2};
     const std::array binds_a = {
-        OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
+        machine::OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
     };
     const std::array binds_b = {
-        OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
+        machine::OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
     };
     const std::array images = {
-        ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
-        ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
+        machine::ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
+        machine::ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &registry.All()[1]);
 
@@ -367,23 +376,23 @@ void TestProgramImages()
     s_slot_first = nullptr;
     s_slot_second = nullptr;
     const std::array functions_a = {
-        ImageFunction{kWindow, kFunctionSize, "FirstA", reinterpret_cast<const void*>(&FirstA),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
-                      reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+                               reinterpret_cast<const void*>(&FirstA), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
+                               reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
     };
     const std::array functions_b = {
-        ImageFunction{kWindow, kFunctionSize, "FirstB", reinterpret_cast<const void*>(&FirstB),
-                      nullptr, &s_slot_first},
-        ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
-                      &s_slot_second},
+        machine::ImageFunction{kWindow, kFunctionSize, "FirstB",
+                               reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_first},
+        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
+                               &s_slot_second},
     };
     const std::array images = {
-        ProgramImage{
+        machine::ProgramImage{
             "a", "", functions_a, {}, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
+        machine::ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
-    OverlayRegistry registry(images);
+    machine::OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
     registry.SetIdentity(1, kWindow, kFirstWordB);
 
@@ -433,7 +442,7 @@ void CheckBasicOptions()
 #endif
     CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -604,34 +613,41 @@ void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const 
     }
 }
 
+void CheckSingleVanillaSetting(const SettingSpec& spec, const Settings& vanilla_check)
+{
+    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    {
+        CHECK(!spec.get_bool(vanilla_check));
+        return;
+    }
+    if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
+        spec.get_int != nullptr)
+    {
+        const int expected =
+            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
+        CHECK(spec.get_int(vanilla_check) == expected);
+        return;
+    }
+    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
+    {
+        CHECK(spec.get_float(vanilla_check) == spec.default_float);
+        return;
+    }
+    if (spec.type == SettingType::String && spec.get_string != nullptr)
+    {
+        CHECK(spec.get_string(vanilla_check) == spec.default_string);
+    }
+}
+
 void CheckVanillaSettingsReset(const Settings& mutated)
 {
     Settings vanilla_check = mutated;
     ApplyVanillaSettings(vanilla_check);
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (!spec.vanilla_off)
+        if (spec.vanilla_off)
         {
-            continue;
-        }
-        if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
-        {
-            CHECK(!spec.get_bool(vanilla_check));
-        }
-        else if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
-                 spec.get_int != nullptr)
-        {
-            const int expected_int =
-                (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
-            CHECK(spec.get_int(vanilla_check) == expected_int);
-        }
-        else if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
-        {
-            CHECK(spec.get_float(vanilla_check) == spec.default_float);
-        }
-        else if (spec.type == SettingType::String && spec.get_string != nullptr)
-        {
-            CHECK(spec.get_string(vanilla_check) == spec.default_string);
+            CheckSingleVanillaSetting(spec, vanilla_check);
         }
     }
 }
@@ -649,13 +665,13 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.skip_logo && !def.auto_save_area && !def.turbo_confirm && def.cheats.IsVanilla());
 
     ApplyRuntimeSettings(def);
-    const psx::VideoConfigSnapshot v = psx::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 1U && v.aspect_mode == psx::AspectMode::ConsolePar &&
-          v.output_filter == static_cast<int>(psx::OutputFilter::Nearest) &&
-          v.post_filter == static_cast<int>(psx::PostFilter::None) &&
-          v.tex_3d_filter == static_cast<int>(psx::TextureFilter::Nearest) &&
-          psx::GetTextureScale() == 0 && v.dither_mode == 0 && !v.color_24bit &&
-          !v.present_linear && !v.flash_reduction && v.vsync_mode == psx::kVsyncOff &&
+    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
+    CHECK(v.internal_res == 1U && v.aspect_mode == frontend::AspectMode::ConsolePar &&
+          v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
+          v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
+          v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
+          frontend::GetTextureScale() == 0 && v.dither_mode == 0 && !v.color_24bit &&
+          !v.present_linear && !v.flash_reduction && v.vsync_mode == frontend::kVsyncOff &&
           !psx::IsFastCdLoadEnabled());
 
     const fs::path compat = folder / "compat_preserve.toml";
@@ -712,9 +728,60 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckFaithfulDefaultsAndPreservation(folder);
 }
 
+void CheckGeneratedDocBlock(const fs::path& path, std::string_view begin_tag,
+                            std::string_view end_tag, const std::string& expected)
+{
+    std::ifstream in(path);
+    CHECK(in.is_open());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto start = text.find(begin_tag);
+    const auto stop = text.find(end_tag);
+    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
+    if (start != std::string::npos && stop != std::string::npos && stop > start)
+    {
+        const std::string_view actual = std::string_view(text).substr(
+            start + begin_tag.size(), stop - (start + begin_tag.size()));
+        CHECK(actual == expected);
+    }
+}
+
+void CheckCompiledOutSettingsAndCli(const std::string& help_all)
+{
+    (void)help_all;
+#if !(BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_REWIND &&                     \
+      BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD &&         \
+      BOF3_FEATURE_INPUT_DISPLAY && BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER &&      \
+      BOF3_FEATURE_CRASH_BACKUP && BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO &&        \
+      BOF3_FEATURE_FAST_CD_LOAD && BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS &&        \
+      BOF3_FEATURE_TEXTURE_SCALE && BOF3_FEATURE_AUDIO_FILTERS)
+    const std::string doc_out = FormatSettingsTomlMarkdown();
+#if !BOF3_FEATURE_CHEATS
+    CHECK(FindSetting("cheats.exp_multiplier") == nullptr &&
+          doc_out.find("exp_multiplier") == std::string::npos);
+#endif
+#if !BOF3_FEATURE_VIDEO_FILTERS
+    CHECK(FindSetting("video.internal_res") == nullptr &&
+          help_all.find("--internal-res") == std::string::npos &&
+          doc_out.find("internal_res") == std::string::npos);
+#endif
+#if !BOF3_FEATURE_FAST_STORY
+    CHECK(FindSetting("gameplay.fast_story") == nullptr &&
+          help_all.find("--fast-story") == std::string::npos);
+#endif
+#if !BOF3_FEATURE_CHEATS && !BOF3_FEATURE_FAST_STORY && !BOF3_FEATURE_REWIND &&                    \
+    !BOF3_FEATURE_FAST_FORWARD && !BOF3_FEATURE_BATTLE_FAST_FORWARD && !BOF3_FEATURE_HUD &&        \
+    !BOF3_FEATURE_INPUT_DISPLAY && !BOF3_FEATURE_SCREENSHOT && !BOF3_FEATURE_CRASH_RECORDER &&     \
+    !BOF3_FEATURE_CRASH_BACKUP && !BOF3_FEATURE_AUTO_SAVE_AREA && !BOF3_FEATURE_SKIP_LOGO &&       \
+    !BOF3_FEATURE_FAST_CD_LOAD && !BOF3_FEATURE_WIDESCREEN && !BOF3_FEATURE_VIDEO_FILTERS &&       \
+    !BOF3_FEATURE_TEXTURE_SCALE && !BOF3_FEATURE_AUDIO_FILTERS
+    CHECK(CompiledFeatureCatalog().empty());
+#endif
+#endif
+}
+
 void CheckSettingsTableDocsAndCli()
 {
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -729,83 +796,29 @@ void CheckSettingsTableDocsAndCli()
     BOF3_FEATURE_CRASH_BACKUP && BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO &&          \
     BOF3_FEATURE_FAST_CD_LOAD && BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS &&          \
     BOF3_FEATURE_TEXTURE_SCALE && BOF3_FEATURE_AUDIO_FILTERS
-    const fs::path docs_path =
-        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
-    std::ifstream docs_in(docs_path);
-    CHECK(docs_in.is_open());
-    const std::string docs_text((std::istreambuf_iterator<char>(docs_in)),
-                                std::istreambuf_iterator<char>());
-    constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:settings -->\n\n";
-    constexpr std::string_view kEnd = "\n\n<!-- END GENERATED:settings -->";
-    const auto start = docs_text.find(kBegin);
-    const auto stop = docs_text.find(kEnd);
-    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
-    if (start != std::string::npos && stop != std::string::npos && stop > start)
-    {
-        const std::string_view actual = std::string_view(docs_text).substr(
-            start + kBegin.size(), stop - (start + kBegin.size()));
-        const std::string expected = FormatSettingsTomlMarkdown();
-        CHECK(actual == expected);
-    }
-    const fs::path tiers_path =
-        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "tiers.md";
-    std::ifstream tiers_in(tiers_path);
-    CHECK(tiers_in.is_open());
-    const std::string tiers_text((std::istreambuf_iterator<char>(tiers_in)),
-                                 std::istreambuf_iterator<char>());
-    constexpr std::string_view kTiersBegin = "<!-- BEGIN GENERATED:tiers -->\n\n";
-    constexpr std::string_view kTiersEnd = "\n<!-- END GENERATED:tiers -->";
-    const auto t_start = tiers_text.find(kTiersBegin);
-    const auto t_stop = tiers_text.find(kTiersEnd);
-    CHECK(t_start != std::string::npos && t_stop != std::string::npos && t_stop > t_start);
-    if (t_start != std::string::npos && t_stop != std::string::npos && t_stop > t_start)
-    {
-        const std::string_view actual =
-            std::string_view(tiers_text)
-                .substr(t_start + kTiersBegin.size(), t_stop - (t_start + kTiersBegin.size()));
-        CHECK(actual == FormatFeaturesMarkdown());
-    }
-#else
-    const std::string doc_out = FormatSettingsTomlMarkdown();
-#if !BOF3_FEATURE_CHEATS
-    CHECK(FindSetting("cheats.exp_multiplier") == nullptr);
-    CHECK(doc_out.find("exp_multiplier") == std::string::npos);
+    const fs::path docs_dir = fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs";
+    CheckGeneratedDocBlock(docs_dir / "settings.md", "<!-- BEGIN GENERATED:settings -->\n\n",
+                           "\n\n<!-- END GENERATED:settings -->", FormatSettingsTomlMarkdown());
+    CheckGeneratedDocBlock(docs_dir / "tiers.md", "<!-- BEGIN GENERATED:tiers -->\n\n",
+                           "\n<!-- END GENERATED:tiers -->", FormatFeaturesMarkdown());
 #endif
-#if !BOF3_FEATURE_VIDEO_FILTERS
-    CHECK(FindSetting("video.internal_res") == nullptr);
-    CHECK(help_all.find("--internal-res") == std::string::npos);
-    CHECK(doc_out.find("internal_res") == std::string::npos);
-#endif
-#if !BOF3_FEATURE_FAST_STORY
-    CHECK(FindSetting("gameplay.fast_story") == nullptr);
-    CHECK(help_all.find("--fast-story") == std::string::npos);
-#endif
-#if !BOF3_FEATURE_CHEATS && !BOF3_FEATURE_FAST_STORY && !BOF3_FEATURE_REWIND &&                    \
-    !BOF3_FEATURE_FAST_FORWARD && !BOF3_FEATURE_BATTLE_FAST_FORWARD && !BOF3_FEATURE_HUD &&        \
-    !BOF3_FEATURE_INPUT_DISPLAY && !BOF3_FEATURE_SCREENSHOT && !BOF3_FEATURE_CRASH_RECORDER &&     \
-    !BOF3_FEATURE_CRASH_BACKUP && !BOF3_FEATURE_AUTO_SAVE_AREA && !BOF3_FEATURE_SKIP_LOGO &&       \
-    !BOF3_FEATURE_FAST_CD_LOAD && !BOF3_FEATURE_WIDESCREEN && !BOF3_FEATURE_VIDEO_FILTERS &&       \
-    !BOF3_FEATURE_TEXTURE_SCALE && !BOF3_FEATURE_AUDIO_FILTERS
-    CHECK(CompiledFeatureCatalog().empty());
-#endif
-#endif
+    CheckCompiledOutSettingsAndCli(help_all);
     for (const SettingSpec& spec : SettingsTable())
     {
-        CHECK(FindSetting(spec.id) == &spec);
-        CHECK(FindSettingByKey(spec.section, spec.key) == &spec);
+        CHECK(FindSetting(spec.id) == &spec && FindSettingByKey(spec.section, spec.key) == &spec);
         if (!spec.cli_flag.empty())
         {
-            CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec);
-            CHECK(help_all.find(spec.cli_flag) != std::string::npos);
+            CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec &&
+                  help_all.find(spec.cli_flag) != std::string::npos);
         }
     }
 }
 
 void CheckPresentLayout()
 {
-    using psx::AspectMode;
-    using psx::PresentLayout;
-    using psx::PresentRect;
+    using frontend::AspectMode;
+    using frontend::PresentLayout;
+    using frontend::PresentRect;
     constexpr PresentRect kFull{0, 0, 320, 240};
     constexpr PresentRect kCrop{0, 30, 320, 180};
     constexpr float k4x3 = 4.0F / 3.0F;
@@ -844,7 +857,7 @@ void CheckPresentLayout()
     for (const Case& c : kCases)
     {
         const PresentLayout got =
-            psx::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
+            frontend::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
         CHECK(got.src == c.src && got.dst == c.dst);
     }
 }
@@ -1074,7 +1087,7 @@ void CheckDiscSentence()
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
     CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
-    const Game test_game{
+    const machine::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00422",
@@ -1233,7 +1246,7 @@ void CheckChordsAndLayers()
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
 }
 
-std::optional<std::int64_t> TitleAt500(std::string_view event)
+std::optional<std::int64_t> TitleAt500(std::string_view event, [[maybe_unused]] const void* user)
 {
     return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
 }
@@ -1317,11 +1330,11 @@ void CheckWalkRouteHelper()
     CHECK(ParseInputScript("walk up left until image etc/title timeout 600\n", walk_script,
                            walk_err));
     const auto up_left = static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft);
-    CHECK(SampleInputScript(walk_script, 0, TitleAt500, fake_pos) == up_left);
-    CHECK(SampleInputScript(walk_script, 24, TitleAt500, fake_pos) == psx::PadBit::kUp);
+    CHECK(SampleInputScript(walk_script, 0, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 24, TitleAt500, nullptr, fake_pos) == psx::PadBit::kUp);
     s_walk_x = 0x10000;
-    CHECK(SampleInputScript(walk_script, 60, TitleAt500, fake_pos) == up_left);
-    CHECK(SampleInputScript(walk_script, 500, TitleAt500, fake_pos) == 0U);
+    CHECK(SampleInputScript(walk_script, 60, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 500, TitleAt500, nullptr, fake_pos) == 0U);
 }
 
 void CheckControlsDocMatchesRegistry()
@@ -1346,7 +1359,7 @@ void CheckControlsDocMatchesRegistry()
 }
 
 #ifdef BOF3_WITH_SIM
-class CFakeSimSetup final : public ISimSetup
+class CFakeSimSetup final : public machine::ISimSetup
 {
 public:
     bool Load(const fs::path& path, std::string& error) override
@@ -1385,7 +1398,7 @@ void CheckSimSetupToml()
                         << "video_mode = \"PAL\"\n"
                         << "rng_seed = 42\n";
     CFakeSimSetup fake;
-    ISimSetup& iface = fake;
+    machine::ISimSetup& iface = fake;
     std::string error;
     CHECK(iface.Load(file, error) && error.empty() && iface.Active());
     const sim::SimSetup& parsed = fake.applied;
@@ -1533,6 +1546,22 @@ Settings AllFeaturesEnabledSettings()
     return s;
 }
 
+void CheckFeatureCatalogAndVanillaState(std::span<IFeature* const> all)
+{
+    const auto catalog = CompiledFeatureCatalog();
+    for (IFeature* f : all)
+    {
+        const auto it = std::ranges::find_if(catalog, [f](const FeatureModuleEntry& entry)
+                                             { return entry.name == f->Name(); });
+        CHECK(it != catalog.end() && it->vanilla_off == f->VanillaDisabled() &&
+              it->needs_refactored_game == f->NeedsRefactoredGame());
+        if (f->VanillaDisabled())
+        {
+            CHECK(!f->IsEnabled() && f->HeapBytes() == 0U);
+        }
+    }
+}
+
 void CheckVanillaFeaturesOff(const fs::path& tmp)
 {
     CCheats cheats;
@@ -1566,23 +1595,9 @@ void CheckVanillaFeaturesOff(const fs::path& tmp)
         reg.Register(*f);
     }
     CHECK(reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
-
-    const Settings s = AllFeaturesEnabledSettings();
     reg.EnableAll(/*vanilla=*/true);
-    reg.OnSettingsAll(s, /*vanilla=*/true);
-    const auto catalog = CompiledFeatureCatalog();
-    for (IFeature* f : all)
-    {
-        const auto it = std::ranges::find_if(catalog, [f](const FeatureModuleEntry& entry)
-                                             { return entry.name == f->Name(); });
-        CHECK(it != catalog.end() && it->vanilla_off == f->VanillaDisabled() &&
-              it->needs_refactored_game == f->NeedsRefactoredGame());
-        if (f->VanillaDisabled())
-        {
-            CHECK(!f->IsEnabled());
-            CHECK(f->HeapBytes() == 0U);
-        }
-    }
+    reg.OnSettingsAll(AllFeaturesEnabledSettings(), /*vanilla=*/true);
+    CheckFeatureCatalogAndVanillaState(all);
     CHECK(shot.IsEnabled() && shot.HeapBytes() == 0U);
     reg.DisableAll();
 }
@@ -1655,9 +1670,9 @@ CheatHookSpy& ActiveCheatSpy()
     return s_spy;
 }
 
-const GameCheats& SpyCheatHooks()
+const machine::GameCheats& SpyCheatHooks()
 {
-    static constexpr GameCheats kHooks{
+    static constexpr machine::GameCheats kHooks{
         .set_no_encounters = [](bool on) { ActiveCheatSpy().no_enc = on; },
         .restore_party_hp_ap = []() { ++ActiveCheatSpy().restore; },
         .grant_max_zenny = []() { ++ActiveCheatSpy().zenny_req; },
@@ -1712,11 +1727,11 @@ void CheckCheatsAndFastStory()
 
 void CheckAreaAutoSaveAndBackup()
 {
-    const std::array<ProgramImage, 2> imgs = {{
+    const std::array<machine::ProgramImage, 2> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
     }};
-    OverlayRegistry ov(imgs);
+    machine::OverlayRegistry ov(imgs);
     CBattleFastForwardFeature battle_ff;
     battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
     Settings s{};
@@ -1884,17 +1899,20 @@ void CheckDigestLogAndFnv()
     std::array<std::uint8_t, 16> vram{};
     std::array<std::uint8_t, 16> spu{};
     std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
-    const psx::VBlankDigests base = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
-    const psx::VBlankDigests empty = psx::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    const frontend::VBlankDigests base =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const frontend::VBlankDigests empty = frontend::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
     CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
 
     ram[7] ^= 0x01U;
-    const psx::VBlankDigests mut = psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const frontend::VBlankDigests mut =
+        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
     pcm[2] = 301;
-    CHECK(psx::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
+    CHECK(frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
+          base.audio_pcm);
 
-    const std::string line = psx::FormatDigestLine(psx::VBlankDigests{
+    const std::string line = frontend::FormatDigestLine(frontend::VBlankDigests{
         .vblank = 7U,
         .ram = 0x0123456789abcdefULL,
         .scratchpad = 0x0000000000000001ULL,

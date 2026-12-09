@@ -4,7 +4,6 @@
 #include "psx/memcard.h"
 
 #include "engine/build_info.h"
-#include "engine/feature_config.h"
 #if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
 #endif
@@ -95,7 +94,7 @@ std::string ProbeAudioDevice()
 }
 
 void PrintDiscStatus(const Options& options, const Settings& settings,
-                     const std::filesystem::path& exe_dir, const Game& game)
+                     const std::filesystem::path& exe_dir, const machine::Game& game)
 {
     std::error_code cwd_ec;
     const auto candidates =
@@ -130,7 +129,7 @@ std::filesystem::path ResolveDoctorCrashDir(const Options& options,
 
 } // namespace
 
-int RunDoctor(const Options& options, const Game& game)
+int RunDoctor(const Options& options, const machine::Game& game)
 {
     const std::filesystem::path exe_dir = ExecutableDir();
     const bool portable = IsPortableMode();

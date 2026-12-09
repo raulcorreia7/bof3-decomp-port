@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -50,14 +51,15 @@ bool HasEnv(const char* val) noexcept
     return val != nullptr && val[0] != '\0';
 }
 
-bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::DigestLogger& digest,
-                   std::int64_t max_frames, std::int64_t shot_frame, const char* shot_path)
+bool RunParityLoop(machine::Machine& machine, frontend::CSDL3Video& video,
+                   frontend::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
+                   const char* shot_path)
 {
     bool shot_ok = !HasEnv(shot_path);
     bool saw_display = false;
     for (std::int64_t i = 0; i < max_frames; ++i)
     {
-        const engine::VBlankStep step = machine.RunVBlank({});
+        const machine::VBlankStep step = machine.RunVBlank({});
         if (!step.running)
         {
             break;
@@ -67,7 +69,7 @@ bool RunParityLoop(engine::Machine& machine, psx::CSDL3Video& video, psx::Digest
         saw_display = saw_display || machine.Frame().display_on;
         if (!shot_ok && std::cmp_greater_equal(step.vsync, shot_frame))
         {
-            shot_ok = psx::SaveCapturedFramePng(shot_path);
+            shot_ok = frontend::SaveCapturedFramePng(shot_path);
         }
     }
     return saw_display && shot_ok;
@@ -133,6 +135,42 @@ bool VerifyMemCardCompatibility(const std::filesystem::path& work_dir)
            psx::IsMemCardImage(loaded) && psx::IsMemCardSlotOccupied(loaded, 1);
 }
 
+bool RunBof3ProfileAndCheck(const std::filesystem::path& bof3_bin,
+                            const std::filesystem::path& disc_path,
+                            const std::vector<std::uint8_t>& ref_bytes,
+                            const std::filesystem::path& work_dir, const std::string& frames_str,
+                            std::string_view name, bool vanilla)
+{
+    const std::filesystem::path out_digest = work_dir / (std::string(name) + "_digest.tsv");
+    std::vector<std::string> argv = {
+        bof3_bin.string(), disc_path.string(), "--headless",   "--mute-audio",
+        "--frames",        frames_str,         "--digest-log", out_digest.string(),
+    };
+    if (vanilla)
+    {
+        argv.emplace_back("--vanilla");
+    }
+    else
+    {
+        argv.emplace_back("--config");
+        argv.push_back((work_dir / "no_config.toml").string());
+    }
+    if (!RunChildProcess(argv))
+    {
+        std::fprintf(stderr, "chocolate_parity_test: bof3 (%.*s) failed\n",
+                     static_cast<int>(name.size()), name.data());
+        return false;
+    }
+    const auto got_bytes = core::ReadFileBytes(out_digest);
+    if (!got_bytes || *got_bytes != ref_bytes)
+    {
+        std::fprintf(stderr, "chocolate_parity_test: digest mismatch for bof3 (%.*s)\n",
+                     static_cast<int>(name.size()), name.data());
+        return false;
+    }
+    return true;
+}
+
 bool VerifyBof3ProfilesMatchReference(const std::filesystem::path& bof3_bin,
                                       const std::filesystem::path& disc_path,
                                       const std::filesystem::path& ref_digest,
@@ -146,50 +184,10 @@ bool VerifyBof3ProfilesMatchReference(const std::filesystem::path& bof3_bin,
         return false;
     }
     const std::string frames_str = std::to_string(max_frames);
-    const std::filesystem::path missing_cfg = work_dir / "no_config.toml";
-
-    struct ProfileRun
-    {
-        std::string_view name;
-        bool vanilla;
-    };
-
-    constexpr std::array<ProfileRun, 2> kProfiles = {{
-        {"default", false},
-        {"vanilla", true},
-    }};
-    for (const ProfileRun& profile : kProfiles)
-    {
-        const std::filesystem::path out_digest =
-            work_dir / (std::string(profile.name) + "_digest.tsv");
-        std::vector<std::string> argv = {
-            bof3_bin.string(), disc_path.string(), "--headless",   "--mute-audio",
-            "--frames",        frames_str,         "--digest-log", out_digest.string(),
-        };
-        if (profile.vanilla)
-        {
-            argv.emplace_back("--vanilla");
-        }
-        else
-        {
-            argv.emplace_back("--config");
-            argv.push_back(missing_cfg.string());
-        }
-        if (!RunChildProcess(argv))
-        {
-            std::fprintf(stderr, "chocolate_parity_test: bof3 (%.*s) failed\n",
-                         static_cast<int>(profile.name.size()), profile.name.data());
-            return false;
-        }
-        const auto got_bytes = core::ReadFileBytes(out_digest);
-        if (!got_bytes || *got_bytes != *ref_bytes)
-        {
-            std::fprintf(stderr, "chocolate_parity_test: digest mismatch for bof3 (%.*s)\n",
-                         static_cast<int>(profile.name.size()), profile.name.data());
-            return false;
-        }
-    }
-    return true;
+    return RunBof3ProfileAndCheck(bof3_bin, disc_path, *ref_bytes, work_dir, frames_str, "default",
+                                  false) &&
+           RunBof3ProfileAndCheck(bof3_bin, disc_path, *ref_bytes, work_dir, frames_str, "vanilla",
+                                  true);
 }
 
 std::filesystem::path ParseBof3BinArg(int argc, char** argv)
@@ -198,39 +196,39 @@ std::filesystem::path ParseBof3BinArg(int argc, char** argv)
     {
         if (std::string_view(argv[i]) == "--bof3")
         {
-            return std::filesystem::path(argv[i + 1]);
+            return {argv[i + 1]};
         }
     }
     return {};
 }
 
-bool RunChocolateReference(psx::IDiscSource& disc, const engine::Game& game,
+bool RunChocolateReference(psx::IDiscSource& disc, const machine::Game& game,
                            const std::filesystem::path& ref_digest, std::int64_t max_frames,
                            std::int64_t shot_frame)
 {
     chocolate::ApplyFaithfulDefaults(false, "Breath of Fire III (Chocolate)");
-    psx::SetHeadlessMode(true);
-    psx::SetVsyncMode(psx::kVsyncLimitless);
-    if (!psx::InitHostPlatform())
+    frontend::SetHeadlessMode(true);
+    frontend::SetVsyncMode(frontend::kVsyncLimitless);
+    if (!frontend::InitHostPlatform())
     {
-        psx::ShutdownPlatform();
+        frontend::ShutdownPlatform();
         return false;
     }
 
-    psx::CSDL3Video& video = psx::DefaultVideo();
-    auto machine = engine::Machine::Create(disc, game, video);
+    frontend::CSDL3Video& video = frontend::DefaultVideo();
+    auto machine = machine::Machine::Create(disc, game, video);
     if (!machine)
     {
-        psx::ShutdownPlatform();
+        frontend::ShutdownPlatform();
         return false;
     }
     psx::ConfigureMemCards({});
 
-    psx::DigestLogger digest;
+    frontend::DigestLogger digest;
     if (!digest.Open(ref_digest))
     {
         machine.reset();
-        psx::ShutdownPlatform();
+        frontend::ShutdownPlatform();
         return false;
     }
 
@@ -238,7 +236,7 @@ bool RunChocolateReference(psx::IDiscSource& disc, const engine::Game& game,
                                   core::GetEnv("BOF3_CHOCOLATE_SHOT"));
     digest.Close();
     machine.reset();
-    psx::ShutdownPlatform();
+    frontend::ShutdownPlatform();
     return ok;
 }
 
@@ -254,7 +252,7 @@ int main(int argc, char** argv)
     }
     const std::filesystem::path bof3_bin = ParseBof3BinArg(argc, argv);
     const std::array<std::filesystem::path, 1> candidates = {std::filesystem::path(disc_env)};
-    const engine::Game& game = bof3::GameDescriptor();
+    const machine::Game& game = bof3::GameDescriptor();
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {
@@ -273,7 +271,6 @@ int main(int argc, char** argv)
         HasEnv(env_digest) ? std::filesystem::path(env_digest) : (work_dir / "chocolate.tsv");
     const std::int64_t max_frames = EnvInt("BOF3_CHOCOLATE_FRAMES", kDefaultFrames);
     const std::int64_t shot_frame = EnvInt("BOF3_CHOCOLATE_SHOT_FRAME", kDefaultShotFrame);
-
     bool ok = VerifyMemCardCompatibility(work_dir) &&
               RunChocolateReference(*disc, game, ref_digest, max_frames, shot_frame);
     if (ok && !bof3_bin.empty())

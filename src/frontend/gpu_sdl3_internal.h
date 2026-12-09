@@ -47,7 +47,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -496,7 +496,7 @@ struct GpuContext
     std::vector<std::uint32_t> tex_scale_dst_scratch;
     std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
 
-    psx::IOverlayHooks* overlay_hooks = nullptr;
+    frontend::IOverlayHooks* overlay_hooks = nullptr;
     gpu_detail::DecodePsxFn decode_psx_fn = nullptr;
     gpu_detail::UpscaleRgbaFn upscale_fn = nullptr;
     gpu_detail::PostFilterFn post_filter_fn = nullptr;

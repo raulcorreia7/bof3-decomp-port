@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -9,6 +10,8 @@ namespace psx
 {
 
 inline constexpr std::uint32_t kAudioSampleRate = 44100U;
+inline constexpr std::size_t kAdpcmBlockBytes = 16U;
+inline constexpr std::size_t kAdpcmBlockSamples = 28U;
 
 struct AudioStats
 {
@@ -24,7 +27,7 @@ struct AudioStats
     std::uint32_t active_voices = 0;
 };
 
-using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value);
+using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
 using SndSnapshotSizeFn = std::size_t (*)();
 using SndCaptureSnapshotFn = int (*)(void* dst, std::size_t size);
 using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
@@ -44,6 +47,8 @@ void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture
 [[nodiscard]] bool CaptureSndSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept;
 [[nodiscard]] bool RestoreSndSnapshot(std::span<const std::uint8_t> in);
-void SetSpuWriteObserver(SpuWriteObserverFn observer);
+void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user = nullptr);
+void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                      std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept;
 
-} // namespace psx
+}

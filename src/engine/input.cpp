@@ -258,7 +258,7 @@ void CSDLInput::AddGamepad(std::uint32_t id)
     if (SDL_Gamepad* pad = m_pads.Add(id, true))
     {
         PadDeviceState initial{};
-        psx::MergeGamepadState(pad, initial);
+        frontend::MergeGamepadState(pad, initial);
         m_router.SuppressCurrentHeld(0U, initial);
         m_connected_pad_count = m_pads.ConnectedCount();
     }
@@ -363,7 +363,7 @@ void CSDLInput::Install(std::filesystem::path file)
     m_connected_pad_count = m_pads.Sample(initial);
     m_router.SuppressCurrentHeld(0U, initial);
     m_registered_listener = true;
-    psx::SetHostEventListener(psx::HostEventPriority::Input, this);
+    frontend::SetHostEventListener(frontend::HostEventPriority::Input, this);
 
     if (!m_file.empty())
     {
@@ -378,7 +378,7 @@ void CSDLInput::Close()
 {
     if (m_registered_listener)
     {
-        psx::RemoveHostEventListener(psx::HostEventPriority::Input, this);
+        frontend::RemoveHostEventListener(frontend::HostEventPriority::Input, this);
         m_registered_listener = false;
     }
     if (m_watching_file)
@@ -438,7 +438,7 @@ RouterOutput CSDLInput::PollRouter()
     }
     DrainHotplug(true);
     MaybeReloadFile();
-    if (!psx::IsWindowFocused())
+    if (!frontend::IsWindowFocused())
     {
         m_last_pad_state = PadDeviceState{};
         return m_router.Update(0U, m_last_pad_state);

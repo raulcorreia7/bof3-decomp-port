@@ -1,6 +1,5 @@
 #include "engine/features.h"
 
-#include "engine/feature_config.h"
 #if BOF3_FEATURE_CRASH_BACKUP
 #include "core/fs.h"
 #endif
@@ -627,7 +626,7 @@ void CBattleFastForwardFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.battle_fast_forward);
 }
 
-void CBattleFastForwardFeature::OnImagesChanged(const OverlayRegistry& registry)
+void CBattleFastForwardFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     if (!IsEnabled())
     {
@@ -635,7 +634,7 @@ void CBattleFastForwardFeature::OnImagesChanged(const OverlayRegistry& registry)
         return;
     }
     bool found = false;
-    for (const ProgramImage* img : registry.Installed())
+    for (const machine::ProgramImage* img : registry.Installed())
     {
         if (img == nullptr || img->name == nullptr)
         {
@@ -672,7 +671,7 @@ bool CBattleFastForwardFeature::IsUncapped() const noexcept
 #endif
 
 #if BOF3_FEATURE_SKIP_LOGO
-void CLogoSkipFeature::BindMachine(Machine* machine) noexcept
+void CLogoSkipFeature::BindMachine(machine::Machine* machine) noexcept
 {
     m_machine = machine;
     if (m_machine != nullptr)
@@ -732,14 +731,14 @@ std::size_t CAutoSaveAreaFeature::HeapBytes() const noexcept
     return m_writer.HeapBytes();
 }
 
-void CAutoSaveAreaFeature::OnImagesChanged(const OverlayRegistry& registry)
+void CAutoSaveAreaFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     if (!IsEnabled() || m_area_prefix.empty())
     {
         return;
     }
     std::string_view area;
-    for (const ProgramImage* img : registry.Installed())
+    for (const machine::ProgramImage* img : registry.Installed())
     {
         if (img != nullptr && img->name != nullptr &&
             std::string_view(img->name).starts_with(m_area_prefix))

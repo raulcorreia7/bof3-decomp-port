@@ -13,7 +13,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace engine
+namespace machine
 {
 class ISaveSlotCodec;
 class IUiSkinProvider;
@@ -72,4 +72,4 @@ struct Game
     const IUiSkinProvider* ui_skin = nullptr;
 };
 
-} // namespace engine
+} // namespace machine

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/raii.h"
-#include "engine/feature_config.h"
 #if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
 #endif
@@ -94,6 +93,8 @@ struct OverlayState
     ui::Device pad_device = ui::Device::Xbox;
     bool bindings_dirty = false;
     float menu_alpha = 0.0F;
+    float ui_anim_sec = 0.0F;
+    float skin_idle_sec = 0.0F;
     float intro_fade_elapsed_sec = 0.0F;
     bool intro_fade_active = false;
     bool window_focused = true;
@@ -223,6 +224,8 @@ void OpenSoftResetDialog();
 void OpenConsole();
 void DrawConsoleMode();
 void EnsureSkinAtlasLoaded();
+void TickSkinIdleEviction(float dt_sec);
+void PlayUiSfx(machine::SkinSfxId id);
 [[nodiscard]] theme::UiTheme ActiveTheme();
 [[nodiscard]] ui::Device ActiveDevice();
 [[nodiscard]] ui::UiFrame CurrentFrame();

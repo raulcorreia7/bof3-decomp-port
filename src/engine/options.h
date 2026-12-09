@@ -59,7 +59,7 @@ struct Options
     bool dev_mode = false;
     unsigned turbo = 0;
     int hud_mode = -1;
-    int ui_theme = -1;
+    int ui_style = -1;
     std::string ui_open;
     std::int64_t frames = 0;
     std::string until_image;
@@ -82,7 +82,9 @@ struct Options
     std::string parse_error;
 };
 
-std::string HelpText(bool all, const Game& game);
+[[nodiscard]] std::optional<bool> ParseBoolText(std::string_view text);
+
+std::string HelpText(bool all, const machine::Game& game);
 
 Options ParseOptions(int argc, char** argv);
 
@@ -112,7 +114,7 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    int ui_theme = 0;
+    int ui_style = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

@@ -417,7 +417,7 @@ ui::NavMask PollBootKeyboardNav()
 
 ui::NavMask PollBootGamepadNav(bool& saw_pad)
 {
-    const PadDeviceState snap = psx::SampleAnyGamepad();
+    const PadDeviceState snap = frontend::SampleAnyGamepad();
     const auto btn = [&snap](PadToken t) { return snap.buttons[static_cast<std::size_t>(t)]; };
     ui::NavMask held = 0U;
     if (btn(PadToken::DpadLeft) || snap.left_x < -kBootStickThreshold)
@@ -534,7 +534,7 @@ ui::Rect LayoutBootCardRect(const ui::UiFrame& frame, float margin, float hint_h
     return {(frame.size.x - card_w) * kHalf, top, (frame.size.x + card_w) * kHalf, top + card_h};
 }
 
-void InitBootPickerState(OverlayState& ov, const Game& game, std::string_view message,
+void InitBootPickerState(OverlayState& ov, const machine::Game& game, std::string_view message,
                          const DiscCheck& check)
 {
     ov.boot_phase = BootPhase::Picker;
@@ -672,14 +672,14 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
 
 }
 
-bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check)
+bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check)
 {
     std::unique_ptr<OverlayController> owned;
     if (overlay_detail::ActiveOverlay() == nullptr)
     {
-        psx::SetHeadlessMode(false);
+        frontend::SetHeadlessMode(false);
         const std::string title(game.title);
-        psx::SetWindowTitle(title.c_str());
+        frontend::SetWindowTitle(title.c_str());
         owned = std::make_unique<OverlayController>();
         OverlayConfig cfg{};
         cfg.game = &game;
@@ -690,28 +690,28 @@ bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscChe
     InitBootPickerState(ov, game, message, check);
     (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
-    while (!ov.boot.accepted && !ov.boot.dismissed && !psx::QuitRequested())
+    while (!ov.boot.accepted && !ov.boot.dismissed && !frontend::QuitRequested())
     {
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         StepBootLoopNav(ov);
         if (TryAcceptPendingBootDisc(ov, check))
         {
             break;
         }
-        psx::PresentPausedFrame();
+        frontend::PresentPausedFrame();
     }
     return ov.boot.accepted;
 }
 
-void RunBootFatal(const Game& game, std::string_view sentence,
+void RunBootFatal(const machine::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path)
 {
     std::unique_ptr<OverlayController> owned;
     if (overlay_detail::ActiveOverlay() == nullptr)
     {
-        psx::SetHeadlessMode(false);
+        frontend::SetHeadlessMode(false);
         const std::string title(game.title);
-        psx::SetWindowTitle(title.c_str());
+        frontend::SetWindowTitle(title.c_str());
         owned = std::make_unique<OverlayController>();
         OverlayConfig cfg{};
         cfg.game = &game;
@@ -731,15 +731,15 @@ void RunBootFatal(const Game& game, std::string_view sentence,
     ov.boot.dismissed = false;
     (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
-    while (!ov.boot.dismissed && !psx::QuitRequested())
+    while (!ov.boot.dismissed && !frontend::QuitRequested())
     {
-        psx::PollHostEvents();
+        frontend::PollHostEvents();
         StepBootLoopNav(ov);
-        psx::PresentPausedFrame();
+        frontend::PresentPausedFrame();
     }
 }
 
-std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
+std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
                               std::string_view reason)
 {
     if (!found)
@@ -761,23 +761,23 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const Gam
 
 std::filesystem::path ExecutableDir()
 {
-    return psx::ExecutableDir();
+    return frontend::ExecutableDir();
 }
 
 bool IsPortableMode()
 {
     constexpr std::string_view kPortableMarker = "portable.txt";
     std::error_code ec;
-    const std::filesystem::path exe_dir = psx::ExecutableDir();
+    const std::filesystem::path exe_dir = frontend::ExecutableDir();
     return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
 }
 
 std::filesystem::path SettingsDir(std::string_view config_name)
 {
-    return psx::ResolveConfigDir(config_name);
+    return frontend::ResolveConfigDir(config_name);
 }
 
-bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& check,
+bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
                 [[maybe_unused]] const std::filesystem::path& settings_file,
                 [[maybe_unused]] Settings* settings)
 {
@@ -788,10 +788,10 @@ bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& che
     return RunBootDiscPicker(game, message, check);
 }
 
-void ShowFatal(const Game& game, std::string_view sentence)
+void ShowFatal(const machine::Game& game, std::string_view sentence)
 {
     const auto log = core::Log::Path();
-    if (!WindowlessVideoDriver() && std::string_view(psx::GetGpuDriverName()) != "none")
+    if (!WindowlessVideoDriver() && std::string_view(frontend::GetGpuDriverName()) != "none")
     {
         RunBootFatal(game, sentence, log);
         return;
@@ -801,7 +801,7 @@ void ShowFatal(const Game& game, std::string_view sentence)
     {
         text += "\n\nDetails are in " + log.string();
     }
-    psx::ShowHostErrorDialog(game.title, text);
+    frontend::ShowHostErrorDialog(game.title, text);
 }
 
 }

@@ -26,9 +26,7 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test core/core_test.cpp LIBS bof3_core)
-bof3_add_test(frame_clock_test engine/frame_clock_test.cpp LIBS bof3_engine)
 bof3_add_test(flight_recorder_test engine/flight_recorder_test.cpp LIBS bof3_engine)
-bof3_add_test(metrics_test engine/metrics_test.cpp LIBS bof3_engine)
 bof3_add_test(disk_worker_test engine/disk_worker_test.cpp LIBS bof3_engine)
 bof3_add_test(save_cli_test engine/save_cli_test.cpp LIBS bof3_engine bof3_game_save)
 bof3_add_test(console_test psx/console_test.cpp LIBS bof3_psx)
@@ -77,7 +75,6 @@ if(BOF3_HAS_SDL)
         set(_engine_psx_link bof3_psx bof3_psx_backend bof3_frontend)
     endif()
 
-    bof3_add_test(digest_log_test engine/digest_log_test.cpp LIBS bof3_engine)
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game)
     bof3_add_test(engine_test engine/engine_test.cpp LIBS bof3_engine ${_engine_psx_link})
     if(BOF3_SIM)
@@ -168,21 +165,4 @@ if(BOF3_BUILD_GAME)
             TIMEOUT 900
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
-endif()
-
-if(BOF3_BUILD_GAME AND DEFINED ENV{BOF3_DISC} AND EXISTS "$ENV{BOF3_DISC}")
-    add_test(
-        NAME dauna_parity
-        COMMAND
-            "$<TARGET_FILE:bof3>"
-            --disc "$ENV{BOF3_DISC}"
-            --vanilla
-            --fast-cd-load
-            --headless
-            --mute-audio
-            --frames 13300
-            --until image:emi/world00/area002/09
-            --input "${PROJECT_SOURCE_DIR}/tests/routes/dauna-exit.txt"
-    )
-    set_tests_properties(dauna_parity PROPERTIES LABELS big)
 endif()

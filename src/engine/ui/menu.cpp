@@ -1241,24 +1241,17 @@ Row Action(std::string label, std::function<void()> run, std::function<std::stri
 
 Row Expander(std::string label, bool expanded, std::function<void()> toggle, std::string help)
 {
-    Row r;
+    Row r = Action(std::move(label), std::move(toggle), {}, {}, std::move(help));
     r.kind = Row::Kind::Expander;
-    r.label = std::move(label);
-    r.help = std::move(help);
     r.expanded = expanded;
-    r.run = std::move(toggle);
     return r;
 }
 
 Row SubViewRow(std::string label, std::function<void()> open, std::function<std::string()> detail,
                std::string help)
 {
-    Row r;
+    Row r = Action(std::move(label), std::move(open), std::move(detail), {}, std::move(help));
     r.kind = Row::Kind::SubView;
-    r.label = std::move(label);
-    r.help = std::move(help);
-    r.detail = std::move(detail);
-    r.run = std::move(open);
     return r;
 }
 

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
+#include <span>
 
 struct SDL_Window;
 union SDL_Event;
@@ -47,5 +49,11 @@ void SetFullscreen(bool fullscreen);
 [[nodiscard]] bool QuitRequested();
 void RequestQuit();
 void ShutdownPlatform();
+
+[[nodiscard]] bool SaveRgb24Png(const std::filesystem::path& path,
+                                std::span<const std::uint8_t> rgb, int stride_w, int x, int y,
+                                int w, int h);
+[[nodiscard]] bool SaveRgba32Png(const std::filesystem::path& path,
+                                 std::span<const std::uint8_t> rgba, int w, int h);
 
 } // namespace psx

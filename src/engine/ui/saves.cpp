@@ -12,16 +12,14 @@
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "engine/worker.h"
+#include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/machine.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_gpu.h>
-#include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_surface.h>
 
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -45,19 +43,6 @@ constexpr std::size_t kRgbBpp = 3U;
 constexpr std::size_t kRgbaBpp = 4U;
 constexpr std::size_t kAlphaChannel = 3U;
 constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
-
-struct SDLSurfaceDeleter
-{
-    void operator()(SDL_Surface* surf) const noexcept
-    {
-        if (surf != nullptr)
-        {
-            SDL_DestroySurface(surf);
-        }
-    }
-};
-
-using UniqueSurface = core::UniqueHandle<SDL_Surface, SDLSurfaceDeleter>;
 
 void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, std::size_t idx)
 {
@@ -139,12 +124,8 @@ psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<s
 void WriteScreenshotPng(const std::filesystem::path& path, int width, int height,
                         std::vector<std::uint8_t> pixels)
 {
-    const bool dir_ok = core::EnsureParentDir(path);
-    const UniqueSurface surf(dir_ok ? SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGB24,
-                                                            pixels.data(),
-                                                            width * static_cast<int>(kRgbBpp))
-                                    : nullptr);
-    const bool ok = surf && SDL_SavePNG(surf.get(), path.string().c_str());
+    const bool ok =
+        core::EnsureParentDir(path) && psx::SaveRgb24Png(path, pixels, width, 0, 0, width, height);
     if (ok)
     {
         core::Log::Info("video", "saved screenshot \"{}\"", path.string());
@@ -300,9 +281,7 @@ void DoSaveSlot(int slot)
         return;
     }
     std::vector<std::uint8_t> thumb = CaptureSaveThumbnail();
-    const auto now_sec = std::chrono::duration_cast<std::chrono::seconds>(
-                             std::chrono::system_clock::now().time_since_epoch())
-                             .count();
+    const std::int64_t now_sec = core::WallClockSecondsPlatform();
     SnapshotSlotMeta meta{
         .frame = static_cast<std::uint32_t>(ov.cfg.machine->FrameCount()),
         .timestamp_sec = now_sec,
@@ -319,9 +298,10 @@ void DoSaveSlot(int slot)
         return;
     }
     const auto path = SaveStatePath(OverlayDataDir(), slot);
-    if (!SharedDiskWorker().EnqueueAtomicWrite(path, std::move(serialized)))
+    std::string write_err;
+    if (!WriteSnapshotBytes(path, std::move(serialized), &SharedDiskWorker(), &write_err))
     {
-        PushToast(std::format("Save Slot {} failed: disk queue full", slot), theme::kDanger);
+        PushToast(std::format("Save Slot {} failed: {}", slot, write_err), theme::kDanger);
         return;
     }
     const auto idx = static_cast<std::size_t>(slot - 1);
@@ -412,7 +392,7 @@ void DoScreenshot()
     const std::size_t byte_count =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kRgbBpp;
     std::vector<std::uint8_t> pixels(rgb.get(), rgb.get() + byte_count);
-    const std::time_t now = std::time(nullptr);
+    const auto now = static_cast<std::time_t>(core::WallClockSecondsPlatform());
     std::tm tm_val{};
     (void)core::LocalTimePlatform(now, tm_val);
     const std::string_view prefix = (ov.cfg.game != nullptr && !ov.cfg.game->config_name.empty())

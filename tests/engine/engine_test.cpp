@@ -2,12 +2,13 @@
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
-#include "core/endian.h"
+#include "core/hash.h"
 #include "core/log.h"
 #include "core/rewind.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
 #include "engine/crash.h"
+#include "engine/digest_log.h"
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -35,6 +36,7 @@
 #include <functional>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -811,8 +813,7 @@ void CheckSaveStateSlotsAndRewind()
     const std::vector<std::uint8_t> thumb = DownscaleRgb24(src_rgb, 2, 2, 2, 2);
     CHECK(thumb.size() == 12U);
 
-    std::array<std::uint8_t, 16> raw_meta{};
-    core::WriteInt<std::uint32_t, false>(raw_meta.data() + 12U, 420U);
+    const auto raw_meta = psx::EncodeSnapshotMeta({.image_count = 0U, .frame = 420U});
     psx::SnapshotWriter raw_writer(999U);
     CHECK(raw_writer.AddChunk(psx::kChunkMeta, raw_meta) == psx::SnapshotError::Ok);
     const std::vector<std::uint8_t> raw_bytes = raw_writer.Finish();
@@ -1517,6 +1518,124 @@ void CheckFastStoryFeature()
     CHECK(s_true_calls == 1 && s_false_calls == 1);
 }
 
+void CheckClockDrift(VideoStandard std, std::int64_t hz, std::int64_t frames, std::uint64_t want)
+{
+    constexpr std::int64_t kSec = 1'000'000'000;
+    FrameClock clock(std);
+    std::int64_t prev_ns = 0;
+    std::uint64_t sum = 0;
+    bool ok = true;
+    for (std::int64_t i = 0; i < frames; ++i)
+    {
+        const std::int64_t next_ns = ((i + 1) * kSec) / hz;
+        const StepPlan p = clock.Advance(next_ns - prev_ns);
+        prev_ns = next_ns;
+        sum += p.vblanks;
+        ok = ok && p.vblanks <= 1U && !p.clamped && p.alpha >= 0.0 && p.alpha < 1.0 &&
+             p.time_to_next_tick_ns > 0;
+    }
+    CHECK(ok && sum == want && clock.TotalVBlanks() == want);
+}
+
+void CheckFrameClockCadenceAndPause()
+{
+    constexpr std::int64_t kMs = 1'000'000;
+    constexpr std::int64_t kSec = 1'000'000'000;
+    CheckClockDrift(VideoStandard::Ntsc, 60, 6006, 6000U);
+    CheckClockDrift(VideoStandard::Ntsc, 120, 12012, 6000U);
+    CheckClockDrift(VideoStandard::Pal, 60, 6000, 5000U);
+
+    FrameClock clock(VideoStandard::Pal);
+    const StepPlan half = clock.Advance(10 * kMs);
+    CHECK(half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
+          half.time_to_next_tick_ns == 10 * kMs);
+    clock.RequestSingleStep();
+    clock.SetPaused(true);
+    const StepPlan frozen = clock.Advance(10 * kSec);
+    CHECK(frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9);
+    clock.RequestSingleStep();
+    CHECK(clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U);
+    CHECK(clock.Advance(20 * kMs).vblanks == 0U);
+
+    clock.SetPaused(false);
+    clock.SetSpeedScale(2.0);
+    CHECK(clock.Advance(20 * kMs).vblanks == 2U);
+    clock.SetSpeedScale(1.0);
+    const StepPlan stall = clock.Advance(10 * kSec);
+    CHECK(stall.clamped && stall.vblanks == FrameClock::kDefaultMaxCatchupTicks &&
+          stall.alpha == 0.0);
+    clock.SetTickRate({100'000'000, 1});
+    CHECK(clock.Rate() == TickRateFor(VideoStandard::Ntsc));
+    clock.SetMaxFrameDtNs(0);
+    const StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
+    CHECK(overflow.clamped && overflow.vblanks == FrameClock::kDefaultMaxCatchupTicks);
+}
+
+void CheckMetricsRingAndFormatStack()
+{
+    auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
+    MetricsTracker tracker;
+    CHECK(tracker.Count() == 0U && tracker.ComputeSummary().display_fps == 0.0F);
+    for (std::size_t i = 0U; i < 60U; ++i)
+    {
+        tracker.PushSample(FrameSample{.total_ms = 100.0F, .vblanks = 1U});
+    }
+    for (std::size_t i = 1U; i <= MetricsTracker::kHistorySize; ++i)
+    {
+        tracker.PushSample(FrameSample{.total_ms = static_cast<float>(i),
+                                       .spu_pull_us = static_cast<float>(i * 2U),
+                                       .vblanks = 1U});
+    }
+    CHECK(tracker.Count() == MetricsTracker::kHistorySize);
+    CHECK(near(tracker.SampleAt(0U).total_ms, 1.0F) && near(tracker.Latest().total_ms, 240.0F));
+    const MetricsSummary s = tracker.ComputeSummary();
+    CHECK(near(s.min_ms, 1.0F) && near(s.max_ms, 240.0F) && near(s.avg_ms, 120.5F));
+    CHECK(near(s.p95_ms, 228.0F) && near(s.p99_ms, 238.0F));
+    CHECK(near(s.one_pct_low_fps, 1000.0F / 239.0F) && s.jitter_ms > 60.0F &&
+          near(s.spu_max_us, 480.0F));
+
+    const std::string_view long_name =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_EXTRA";
+    tracker.SetActiveOverlay(long_name);
+    CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
+    const auto clipped = FormatStack<8>("1234567890");
+    CHECK(clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0');
+}
+
+void CheckDigestLogAndFnv()
+{
+    constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
+    constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
+    constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
+    CHECK(core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv);
+
+    std::array<std::uint8_t, 16> ram{};
+    std::array<std::uint8_t, 8> scratch{};
+    std::array<std::uint8_t, 16> vram{};
+    std::array<std::uint8_t, 16> spu{};
+    std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
+    const VBlankDigests base = ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const VBlankDigests empty = ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
+
+    ram[7] ^= 0x01U;
+    const VBlankDigests mut = ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
+    pcm[2] = 301;
+    CHECK(ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm != base.audio_pcm);
+
+    const std::string line = FormatDigestLine(VBlankDigests{
+        .frame = 7U,
+        .ram = 0x0123456789abcdefULL,
+        .scratchpad = 0x0000000000000001ULL,
+        .vram = 0xfedcba9876543210ULL,
+        .spu_ram = 0x0ULL,
+        .audio_pcm = kEmptyFnv,
+    });
+    CHECK(line == "7\t0123456789abcdef\t0000000000000001\tfedcba9876543210\t0000000000000000\t"
+                  "cbf29ce484222325\n");
+}
+
 }
 
 void TestOptions()
@@ -1537,6 +1656,9 @@ void TestOptions()
     CheckSimSetupToml();
 #endif
     CheckDecoupledHostLoopMetrics();
+    CheckFrameClockCadenceAndPause();
+    CheckMetricsRingAndFormatStack();
+    CheckDigestLogAndFnv();
     CheckTurboConfirmAndDefaults();
     CheckPresentLayout();
     CheckFeatureRegistryAndCheats();

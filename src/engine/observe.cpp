@@ -11,13 +11,12 @@
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
 #include "platform/platform.h"
-#include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_surface.h>
 
 #include <algorithm>
 #include <charconv>
@@ -67,34 +66,20 @@ template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& r
     return out;
 }
 
-struct SurfaceDeleter
-{
-    void operator()(SDL_Surface* surface) const noexcept { SDL_DestroySurface(surface); }
-};
-
-using UniqueSurface = core::UniqueHandle<SDL_Surface, SurfaceDeleter>;
-
-bool SavePng(const std::filesystem::path& path, core::UniqueMalloc<unsigned char> rgb, int width,
-             int x, int y, int w, int h)
-{
-    unsigned char* origin =
-        rgb.get() + ((static_cast<std::ptrdiff_t>(y) * width + x) * kBytesPerPixel);
-    const UniqueSurface surface(
-        SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGB24, origin, width * kBytesPerPixel));
-    return surface && SDL_SavePNG(surface.get(), path.string().c_str());
-}
-
 bool WriteVramPng(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(psx::AllocVramDump(width, height));
     if (!rgb)
     {
         return false;
     }
     const int scale = std::max(1, width / kVramWidth);
-    return SavePng(path, std::move(rgb), width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
+    const std::span<const std::uint8_t> bytes(rgb.get(), static_cast<std::size_t>(width) *
+                                                             static_cast<std::size_t>(height) *
+                                                             kBytesPerPixel);
+    return psx::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale, kVramWidth / 2 * scale);
 }
 
 toml::table PercentileTable(const FrametimeRing& samples)
@@ -172,9 +157,12 @@ void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     int width = 0;
     int height = 0;
-    core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(psx::AllocCapturedCompositeFrame(width, height));
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    if (rgb && SavePng(path, std::move(rgb), width, 0, 0, width, height))
+    const std::size_t byte_count =
+        rgb ? (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kBytesPerPixel)
+            : 0U;
+    if (rgb && psx::SaveRgb24Png(path, {rgb.get(), byte_count}, width, 0, 0, width, height))
     {
         m_shots.push_back({.at = anchor.event.empty()
                                      ? std::to_string(anchor.offset)

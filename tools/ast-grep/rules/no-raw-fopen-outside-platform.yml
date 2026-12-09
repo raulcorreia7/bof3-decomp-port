@@ -5,6 +5,9 @@ message: Use core::OpenFile (RAII UniqueFile + UTF-8 path handling) instead of r
 files:
   - "src/core/**"
   - "src/psx/**"
+  - "src/machine/**"
+  - "src/frontend/**"
+  - "src/sim/**"
   - "src/engine/**"
   - "src/game/**"
 ignores:

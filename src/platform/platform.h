@@ -150,6 +150,8 @@ RawProcessCounters ReadProcessCountersPlatform() noexcept;
 
 bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept;
 
+[[nodiscard]] std::int64_t WallClockSecondsPlatform() noexcept;
+
 struct ProcessBinaryInfo
 {
     bool supported = false;

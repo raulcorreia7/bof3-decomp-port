@@ -11,7 +11,10 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <span>
 
 namespace psx::gpu_detail
 {
@@ -44,6 +47,55 @@ struct SDLWindowDeleter
 };
 
 using UniqueWindow = core::UniqueHandle<SDL_Window, SDLWindowDeleter>;
+
+struct SDLSurfaceDeleter
+{
+    void operator()(SDL_Surface* surf) const noexcept
+    {
+        if (surf != nullptr)
+        {
+            SDL_DestroySurface(surf);
+        }
+    }
+};
+
+using UniqueSurface = core::UniqueHandle<SDL_Surface, SDLSurfaceDeleter>;
+
+constexpr int kRgbBpp = 3;
+constexpr int kRgbaBpp = 4;
+
+bool SavePngSurface(const std::filesystem::path& path, SDL_PixelFormat format,
+                    std::span<const std::uint8_t> pixels, int stride_bytes, int x, int y, int w,
+                    int h, int bpp)
+{
+    if (w <= 0 || h <= 0 || x < 0 || y < 0 || stride_bytes < (x + w) * bpp)
+    {
+        return false;
+    }
+    const std::size_t required =
+        (static_cast<std::size_t>(y + h - 1) * static_cast<std::size_t>(stride_bytes)) +
+        (static_cast<std::size_t>(x + w) * static_cast<std::size_t>(bpp));
+    if (pixels.size() < required)
+    {
+        return false;
+    }
+    const UniqueSurface surf(SDL_CreateSurface(w, h, format));
+    if (!surf)
+    {
+        return false;
+    }
+    const std::size_t row_bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(bpp);
+    auto* dst = static_cast<std::uint8_t*>(surf->pixels);
+    for (int row = 0; row < h; ++row)
+    {
+        const std::size_t src_off =
+            (static_cast<std::size_t>(y + row) * static_cast<std::size_t>(stride_bytes)) +
+            (static_cast<std::size_t>(x) * static_cast<std::size_t>(bpp));
+        std::memcpy(dst + (static_cast<std::size_t>(row) * static_cast<std::size_t>(surf->pitch)),
+                    pixels.data() + src_off, row_bytes);
+    }
+    return SDL_SavePNG(surf.get(), path.string().c_str());
+}
 
 struct HostPlatformState
 {
@@ -313,6 +365,19 @@ void RequestQuit()
 void ShutdownPlatform()
 {
     ShutdownHostPlatform();
+}
+
+bool SaveRgb24Png(const std::filesystem::path& path, std::span<const std::uint8_t> rgb,
+                  int stride_w, int x, int y, int w, int h)
+{
+    return SavePngSurface(path, SDL_PIXELFORMAT_RGB24, rgb, stride_w * kRgbBpp, x, y, w, h,
+                          kRgbBpp);
+}
+
+bool SaveRgba32Png(const std::filesystem::path& path, std::span<const std::uint8_t> rgba, int w,
+                   int h)
+{
+    return SavePngSurface(path, SDL_PIXELFORMAT_RGBA32, rgba, w * kRgbaBpp, 0, 0, w, h, kRgbaBpp);
 }
 
 void SetWindowTitle(const char* title)

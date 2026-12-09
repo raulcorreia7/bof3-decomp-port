@@ -204,12 +204,15 @@ void HandleThemeCmd(ConsoleState& st, const std::vector<std::string>& args, Sett
 
 void HandleHudCmd(ConsoleState& st, const std::vector<std::string>& args, Settings& s)
 {
+    if (args.size() < 2U)
+    {
+        overlay_detail::DispatchCommand(overlay_detail::OverlayCommand::CycleMetricsHud);
+        PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
+        return;
+    }
     constexpr int kHudModes = 3;
-    s.metrics_hud_mode =
-        args.size() >= 2U
-            ? std::clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
-                         kHudModes - 1)
-            : ((s.metrics_hud_mode + 1) % kHudModes);
+    s.metrics_hud_mode = std::clamp(
+        static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0, kHudModes - 1);
     s.show_fps = s.metrics_hud_mode > 0;
     overlay_detail::SaveCurrentSettings();
     PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
@@ -326,7 +329,7 @@ bool HandleSimpleCmd(ConsoleState& st, std::string_view cmd)
     }
     if (cmd == "close")
     {
-        overlay_detail::CloseAllMenus();
+        overlay_detail::DispatchCommand(overlay_detail::OverlayCommand::Resume);
         return true;
     }
     return false;

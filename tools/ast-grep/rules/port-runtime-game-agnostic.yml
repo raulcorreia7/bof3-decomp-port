@@ -1,18 +1,20 @@
 id: port-runtime-game-agnostic
 language: cpp
 severity: error
-message: Core, PSX, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.
+message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.
 files:
   - "src/core/**"
   - "src/psx/**"
+  - "src/machine/**"
+  - "src/frontend/**"
   - "src/engine/**"
 rule:
   any:
     - kind: identifier
-      regex: '^(SLUS_004|Game_|Battle_|Area_|D_801)'
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
     - kind: type_identifier
-      regex: '^(SLUS_004|Game_|Battle_|Area_|D_801)'
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
     - kind: field_identifier
-      regex: '^(SLUS_004|Game_|Battle_|Area_|D_801)'
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
     - kind: string_literal
-      regex: '(SLUS_004|Game_|Battle_|Area_|D_801)'
+      regex: '(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'

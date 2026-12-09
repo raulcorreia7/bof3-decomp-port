@@ -14,10 +14,8 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
-#include "frontend/host.h"
 #include "machine/machine.h"
 #include "machine/ui_skin.h"
-#include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>
 
@@ -25,7 +23,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
-#include <ctime>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -42,7 +40,6 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
-constexpr std::size_t kTimestampBufSize = 24U;
 constexpr int kPresetFaithful = 0;
 constexpr int kPresetSharp = 1;
 constexpr int kPresetSmooth = 2;
@@ -54,33 +51,6 @@ constexpr unsigned kScale4x = 4U;
 constexpr int kPresentSharp = 0;
 constexpr int kPresentNearest = 1;
 constexpr int kPresentCrt = 2;
-
-void ExecuteSoftReset()
-{
-    OverlayState& ov = Ov();
-    if (!ov.cfg.reset_machine)
-    {
-        return;
-    }
-    if (Machine* next = ov.cfg.reset_machine(); next != nullptr)
-    {
-        ov.cfg.machine = next;
-        if (ov.cfg.audio != nullptr)
-        {
-            ov.cfg.audio->ArmSmoothRamp();
-        }
-        ov.rewind.Clear();
-        ov.last_rewind_vsync = 0;
-        ov.rewind_has_cancel = false;
-        CloseAllMenus();
-        PushToast("Game Soft Reset", ActiveTheme().accent);
-    }
-    else
-    {
-        ov.cfg.machine = nullptr;
-        PushToast("Soft Reset failed", theme::kDanger);
-    }
-}
 
 void OpenConfigFolder()
 {
@@ -130,12 +100,7 @@ std::string SlotDetail(int slot)
     {
         return "empty";
     }
-    const auto t = static_cast<std::time_t>(s.timestamp_sec);
-    std::tm tm_val{};
-    (void)core::LocalTimePlatform(t, tm_val);
-    std::array<char, kTimestampBufSize> buf{};
-    (void)std::strftime(buf.data(), buf.size(), "%Y-%m-%d %H:%M", &tm_val);
-    return buf.data();
+    return FormatSlotTimestamp(s.timestamp_sec);
 }
 
 unsigned PresetInternalRes(int preset)
@@ -364,31 +329,22 @@ void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
     ov.menu.in_tabs = false;
 }
 
-void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanilla)
+void AddGameAdvancedRows(Settings& st, ui::Tab& t, bool vanilla)
 {
     if (!vanilla)
     {
         t.rows.push_back(ui::Action(
-            "Rewind Timeline",
-            []
-            {
-                CloseAllMenus();
-                OpenRewindBar();
-            },
-            {}, {}, "Scrub backward through recent gameplay frames."));
+            "Rewind Timeline", [] { DispatchCommand(OverlayCommand::OpenRewind); }, {}, {},
+            "Scrub backward through recent gameplay frames."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, vanilla, true);
     t.rows.push_back(ui::Action(
-        "Screenshot",
-        [&ov]
-        {
-            CloseAllMenus();
-            ov.pending_screenshot = true;
-        },
-        {}, {}, "Capture a clean screenshot of the game viewport."));
-    t.rows.push_back(ui::Action("Soft Reset", ExecuteSoftReset, {},
-                                "Restart the game from the beginning? Unsaved progress is lost.",
-                                "Restart the emulated console from boot."));
+        "Screenshot", [] { DispatchCommand(OverlayCommand::TakeScreenshot); }, {}, {},
+        "Capture a clean screenshot of the game viewport."));
+    t.rows.push_back(ui::Action(
+        "Soft Reset", [] { DispatchCommand(OverlayCommand::SoftReset); }, {},
+        "Restart the game from the beginning? Unsaved progress is lost.",
+        "Restart the emulated console from boot."));
     t.rows.push_back(ui::Action("Reset All Settings", ResetAllSettings, {},
                                 "Reset every setting and binding to the defaults?",
                                 "Restore all port settings and bindings to defaults."));
@@ -401,8 +357,9 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.name = "Game";
     t.help = "Resume play, save states, boosters, and session actions.";
     t.rows.clear();
-    t.rows.push_back(
-        ui::Action("Resume", [] { CloseAllMenus(); }, {}, {}, "Return immediately to the game."));
+    t.rows.push_back(ui::Action(
+        "Resume", [] { DispatchCommand(OverlayCommand::Resume); }, {}, {},
+        "Return immediately to the game."));
     if (!vanilla)
     {
         t.rows.push_back(ui::SubViewRow(
@@ -425,10 +382,10 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
         "Reveal rewind, CD speed, reset, and developer options."));
     if (open)
     {
-        AddGameAdvancedRows(ov, st, t, vanilla);
+        AddGameAdvancedRows(st, t, vanilla);
     }
     t.rows.push_back(ui::Action(
-        "Exit Game", [] { psx::RequestQuit(); }, {}, "Exit the game?",
+        "Exit Game", [] { DispatchCommand(OverlayCommand::ExitGame); }, {}, "Exit the game?",
         "Close the port and return to the desktop."));
 }
 
@@ -538,8 +495,9 @@ void AddDeveloperTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.name = "Developer";
     t.help = "Debug console, log verbosity, VRAM inspection, and diagnostics.";
     t.rows.clear();
-    t.rows.push_back(ui::Action("Open Console (~)", OpenConsole, {}, {},
-                                "Open the live log and command console."));
+    t.rows.push_back(ui::Action(
+        "Open Console (~)", [] { DispatchCommand(OverlayCommand::OpenConsole); }, {}, {},
+        "Open the live log and command console."));
     static constexpr std::array<const char*, 4> kLogNames = {"error", "warn", "info", "debug"};
     t.rows.push_back(ui::Choice(
         "Log Level", {"Error", "Warn", "Info", "Debug"},
@@ -760,6 +718,33 @@ ui::UiFrame CurrentFrame()
                          ui::Rect{0.0F, 0.0F, disp.x, disp.y});
 }
 
+void ExecuteSoftReset()
+{
+    OverlayState& ov = Ov();
+    if (!ov.cfg.reset_machine)
+    {
+        return;
+    }
+    if (Machine* next = ov.cfg.reset_machine(); next != nullptr)
+    {
+        ov.cfg.machine = next;
+        if (ov.cfg.audio != nullptr)
+        {
+            ov.cfg.audio->ArmSmoothRamp();
+        }
+        ov.rewind.Clear();
+        ov.last_rewind_vsync = 0;
+        ov.rewind_has_cancel = false;
+        CloseAllMenus();
+        PushToast("Game Soft Reset", ActiveTheme().accent);
+    }
+    else
+    {
+        ov.cfg.machine = nullptr;
+        PushToast("Soft Reset failed", theme::kDanger);
+    }
+}
+
 void OpenSoftResetDialog()
 {
     OverlayState& ov = Ov();
@@ -767,7 +752,7 @@ void OpenSoftResetDialog()
     ov.menu.dialog = true;
     ov.menu.dialog_btn = 0;
     ov.menu.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
-    ov.menu.dialog_run = ExecuteSoftReset;
+    ov.menu.dialog_run = [] { DispatchCommand(OverlayCommand::SoftReset); };
 }
 
 void OpenConsole()

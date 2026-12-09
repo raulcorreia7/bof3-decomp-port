@@ -1,0 +1,8 @@
+id: ui-draw-via-canvas
+valid:
+  - 'c.Fill(rect, color, 4.0F);'
+  - 'c.Text(pos, 14.0F, color, "ok");'
+invalid:
+  - 'backend->AddRectFilled(rect, color, 4.0F);'
+  - 'backend->AddText(pos, 14.0F, color, "bad", false);'
+  - 'b.AddTextureQuad(tex, rect, uv0, uv1, tint);'

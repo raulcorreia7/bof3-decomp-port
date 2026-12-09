@@ -753,6 +753,11 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
 #endif
 }
 
+std::int64_t WallClockSecondsPlatform() noexcept
+{
+    return static_cast<std::int64_t>(std::time(nullptr));
+}
+
 namespace
 {
 

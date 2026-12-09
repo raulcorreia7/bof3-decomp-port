@@ -1,4 +1,4 @@
-#include "engine/digest_log.h"
+#include "frontend/digest_log.h"
 
 #include "psx/arena.h"
 #include "psx/spu.h"
@@ -16,7 +16,7 @@
 #include <span>
 #include <system_error>
 
-namespace engine
+namespace psx
 {
 
 DigestLogger::~DigestLogger()
@@ -39,7 +39,7 @@ bool DigestLogger::Open(const std::filesystem::path& file)
         return false;
     }
     std::fputs("vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n", m_log.get());
-    m_vram_buf.resize(psx::kCanonicalVramBytes);
+    m_vram_buf.resize(kCanonicalVramBytes);
     return true;
 }
 
@@ -49,17 +49,16 @@ void DigestLogger::RecordVBlank(std::uint64_t frame, std::span<const std::int16_
     {
         return;
     }
-    const psx::MemoryArenas* arenas = psx::ActiveArenas();
-    const std::span<const std::uint8_t> ram(arenas->Resolve(psx::kArenaRangeBase),
-                                            psx::kArenaTotalBytes);
-    std::array<std::uint8_t, psx::kArenaScratchpadBytes> sp_buf{};
+    const MemoryArenas* arenas = ActiveArenas();
+    const std::span<const std::uint8_t> ram(arenas->Resolve(kArenaRangeBase), kArenaTotalBytes);
+    std::array<std::uint8_t, kArenaScratchpadBytes> sp_buf{};
     const std::span<const std::uint8_t> scratchpad = arenas->CanonicalizeScratchpad(sp_buf)
                                                          ? std::span<const std::uint8_t>(sp_buf)
                                                          : std::span<const std::uint8_t>{};
-    const bool vram_ok = psx::ReadCanonicalVram16(m_vram_buf);
+    const bool vram_ok = ReadCanonicalVram16(m_vram_buf);
     const std::span<const std::uint8_t> vram =
         vram_ok ? std::span<const std::uint8_t>(m_vram_buf) : std::span<const std::uint8_t>{};
-    const std::span<const std::uint8_t> spu_ram(psx::GlobalSpu().Ram(), psx::kSpuRamSize);
+    const std::span<const std::uint8_t> spu_ram(GlobalSpu().Ram(), kSpuRamSize);
 
     const VBlankDigests digests =
         ComputeVBlankDigests(frame, ram, scratchpad, vram, spu_ram, audio_pcm);
@@ -68,7 +67,7 @@ void DigestLogger::RecordVBlank(std::uint64_t frame, std::span<const std::int16_
                  "%" PRIu64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64 "\t%016" PRIx64
                  "\t%016" PRIx64 "\t%d\n",
                  digests.frame, digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
-                 digests.audio_pcm, psx::GetVideoStats().display_on ? 1 : 0);
+                 digests.audio_pcm, GetVideoStats().display_on ? 1 : 0);
 }
 
 void DigestLogger::Close()
@@ -81,4 +80,4 @@ void DigestLogger::Close()
     }
 }
 
-} // namespace engine
+} // namespace psx

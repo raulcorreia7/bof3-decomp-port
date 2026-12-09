@@ -3,7 +3,6 @@ set(_engine_sources
     worker.cpp
     cheats.cpp
     crash.cpp
-    clock.cpp
     features.cpp
     keybindings.cpp
     metrics.cpp
@@ -33,8 +32,7 @@ set(_engine_headers
 if(BOF3_HAS_SDL)
     list(
         APPEND _engine_sources
-        audio_out.cpp
-        digest_log.cpp
+        audio_recorder.cpp
         doctor.cpp
         input.cpp
         observe.cpp

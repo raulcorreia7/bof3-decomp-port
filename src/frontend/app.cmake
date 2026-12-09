@@ -5,7 +5,7 @@ endif()
 add_executable(bof3 "${PROJECT_SOURCE_DIR}/src/frontend/main.cpp")
 if(BOF3_SIM)
     target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
-    target_link_libraries(bof3 PRIVATE bof3_sim)
+    target_link_libraries(bof3 PRIVATE bof3_sim bof3_sim_glue)
 endif()
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
@@ -19,6 +19,8 @@ target_link_libraries(
     bof3
     PRIVATE
         bof3_game
+        bof3_game_save
+        bof3_game_cheats
         bof3_code
         bof3_engine
         bof3_machine

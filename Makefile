@@ -91,6 +91,7 @@ build: $(BUILD_DIR)/build.ninja
 package:
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
 	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIR)/dist
+	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIR)/dist -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME=bof3-chocolate-$$(uname -s)-$$(uname -m) -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
 
 # ------------------------------------------------------------------------------
 # Run & Test

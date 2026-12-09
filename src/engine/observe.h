@@ -16,10 +16,15 @@
 #include <string_view>
 #include <vector>
 
+namespace psx
+{
+class DigestLogger;
+}
+
 namespace engine
 {
 class AudioRecorder;
-class DigestLogger;
+using psx::DigestLogger;
 
 inline constexpr int kObserveReached = 0;
 inline constexpr int kObserveTimeout = 2;

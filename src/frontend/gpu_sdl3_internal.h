@@ -154,6 +154,15 @@ inline constexpr std::uint32_t kWidth512 = 512;
 inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
 inline constexpr int kPresentShaderMax = 3;
+inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+
+struct VramUploadEntry
+{
+    SDL_Rect rect{0, 0, 0, 0};
+    std::uint64_t hash = 0U;
+    std::uint64_t last_used = 0U;
+    bool valid = false;
+};
 
 struct GpuVertex
 {
@@ -363,6 +372,10 @@ struct GpuContext
     std::uint32_t last_triangles = 0;
     std::uint32_t last_hazard_flushes = 0;
     std::vector<std::uint8_t> vram_rgba_scratch;
+    std::array<gpu_detail::VramUploadEntry, gpu_detail::kVramUploadCacheSlots> upload_cache{};
+    std::uint64_t upload_cache_clock = 0U;
+    std::uint64_t upload_total = 0U;
+    std::uint64_t upload_skips = 0U;
 
     psx::IOverlayHooks* overlay_hooks = nullptr;
 };
@@ -451,6 +464,7 @@ void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);
+void ClearUploadCache();
 bool CreateBuffersAndTextures();
 bool EnsureDstNx();
 void ReleaseScaledTargets();

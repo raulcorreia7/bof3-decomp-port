@@ -457,6 +457,9 @@ void ShutdownGpuDevice()
     ActiveGpu().init_ok = false;
     ActiveGpu().swapchain_acquire_warned = false;
     ActiveGpu().applied_present_mode = -1;
+    ClearUploadCache();
+    ActiveGpu().upload_total = 0U;
+    ActiveGpu().upload_skips = 0U;
 }
 
 void ResetGpuState()
@@ -464,6 +467,7 @@ void ResetGpuState()
     ActiveGpu().cur_tpage = 0;
     ActiveGpu().internal_res = 1U;
     ActiveGpu().pending_internal_res = 1U;
+    ClearUploadCache();
 }
 
 void GpuNotifyWindowResized(int width, int height)
@@ -747,6 +751,8 @@ VideoStats GetVideoStats()
     out.gpu_triangles = gpu.last_triangles;
     out.gpu_hazard_flushes = gpu.last_hazard_flushes;
     out.vram_used_bytes = ComputeGpuMemoryBytes();
+    out.vram_upload_total = gpu.upload_total;
+    out.vram_upload_skips = gpu.upload_skips;
     out.driver_vsync = gpu.stats.using_driver_vsync;
     out.display_on = gpu.disp_on;
     return out;
@@ -755,6 +761,7 @@ VideoStats GetVideoStats()
 void ResetGpuForSoftReset()
 {
     Draw_Reset();
+    ClearUploadCache();
     ActiveGpu().disp_on = false;
     ActiveGpu().display_rgb24 = false;
     ActiveGpu().rgb24_dirty = true;

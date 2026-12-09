@@ -1,6 +1,5 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
-#include "psx/console.h"
 #include "psx/disc.h"
 #include "psx/host.h"
 #include "psx/kernel.h"
@@ -200,7 +199,6 @@ private:
 
 struct Session
 {
-    psx::Console console;
     CAsyncCardStore async_card_store;
     const Game* game = nullptr;
     const Machine* machine = nullptr;
@@ -1430,7 +1428,6 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     app.save_dir = psx::ResolveSaveDir(
         settings_dir, app.options.vanilla || !Windowed(app.options) || app.options.offscreen);
     app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
-    psx::ConfigureMemCards(app.save_dir);
     const auto disc = OpenDisc(app, settings_dir);
     if (!disc)
     {
@@ -1446,6 +1443,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
                           app.game->config_name));
         return 1;
     }
+    psx::ConfigureMemCards(app.save_dir);
     ReportMissingBodies(machine->Images(), app.options.list_missing);
     if (app.options.load_only || app.options.list_missing)
     {
@@ -1475,23 +1473,12 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 class ScopedSessionGuard
 {
 public:
-    explicit ScopedSessionGuard(Session& session)
-        : m_prev_console(psx::SetActiveConsole(&session.console))
-    {
-        s_session = &session;
-    }
+    explicit ScopedSessionGuard(Session& session) { s_session = &session; }
 
-    ~ScopedSessionGuard()
-    {
-        s_session = nullptr;
-        psx::SetActiveConsole(m_prev_console);
-    }
+    ~ScopedSessionGuard() { s_session = nullptr; }
 
     ScopedSessionGuard(const ScopedSessionGuard&) = delete;
     ScopedSessionGuard& operator=(const ScopedSessionGuard&) = delete;
-
-private:
-    psx::Console* m_prev_console = nullptr;
 };
 
 int RunDecodeCrashCli(const std::filesystem::path& path)

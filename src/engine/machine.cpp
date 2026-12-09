@@ -53,8 +53,7 @@ constexpr std::uint32_t kMaxThumbHeight = 480U;
 constexpr std::size_t kRgbBytesPerPixel = 3U;
 constexpr int kMainLoopYieldMode = 2;
 
-const Game* s_game = nullptr;
-OverlayRegistry* s_overlays = nullptr;
+Machine* s_active_machine = nullptr;
 std::uint64_t s_frame_boundaries = 0;
 
 class ScopedExecGuard
@@ -76,14 +75,19 @@ private:
 
 std::int32_t RunProgram(const psx::ExecHeader& header)
 {
-    if (s_overlays == nullptr || s_game == nullptr || s_game->logo_movie_path.empty() ||
-        psx::AttachedDisc() == nullptr)
+    if (s_active_machine == nullptr || psx::AttachedDisc() == nullptr)
     {
         std::fprintf(stderr, "engine: Exec of 0x%08X: no native replacement for that program\n",
                      header.pc0);
         return 0;
     }
-    return Machine::PlayLogoMovie() ? 1 : 0;
+    if (!Machine::PlayLogoMovie())
+    {
+        std::fprintf(stderr, "engine: Exec of 0x%08X: no native replacement for that program\n",
+                     header.pc0);
+        return 0;
+    }
+    return 1;
 }
 
 std::vector<std::uint8_t> EncodeSnapshotMeta(std::uint32_t image_count, std::uint32_t frame,
@@ -438,7 +442,8 @@ psx::SnapshotError AddIfCaptured(Sink& sink, bool captured, const psx::ChunkId& 
     return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::Ok;
 }
 
-template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
+template <typename Sink>
+psx::SnapshotError AppendHardwareChunksTo(Sink& sink, psx::Console& console)
 {
     if (psx::CaptureVramAndGpuSnapshot(s_snap_scratch.vram, s_snap_scratch.gpu))
     {
@@ -471,9 +476,8 @@ template <typename Sink> psx::SnapshotError AppendHardwareChunksTo(Sink& sink)
     {
         return err_cd;
     }
-    const auto err_mc =
-        AddIfCaptured(sink, psx::ActiveConsole()->CaptureMemCardSnapshot(s_snap_scratch.memcard),
-                      psx::kChunkMemCard, s_snap_scratch.memcard);
+    const auto err_mc = AddIfCaptured(sink, console.CaptureMemCardSnapshot(s_snap_scratch.memcard),
+                                      psx::kChunkMemCard, s_snap_scratch.memcard);
     if (err_mc != psx::SnapshotError::Ok)
     {
         return err_mc;
@@ -521,7 +525,7 @@ bool ValidateHardwareChunks(const psx::SnapshotArchive& archive) noexcept
     return true;
 }
 
-void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
+void RestoreHardwareChunks(const psx::SnapshotArchive& archive, psx::Console& console)
 {
     const psx::SnapshotChunk* vram = archive.FindChunk(psx::kChunkVram);
     const psx::SnapshotChunk* gpu = archive.FindChunk(psx::kChunkGpu);
@@ -544,7 +548,7 @@ void RestoreHardwareChunks(const psx::SnapshotArchive& archive)
     }
     if (const psx::SnapshotChunk* mcrd = archive.FindChunk(psx::kChunkMemCard); mcrd != nullptr)
     {
-        (void)psx::ActiveConsole()->RestoreMemCardSnapshot(mcrd->data);
+        (void)console.RestoreMemCardSnapshot(mcrd->data);
     }
     if (const psx::SnapshotChunk* krnl = archive.FindChunk(psx::kChunkKernel); krnl != nullptr)
     {
@@ -568,12 +572,6 @@ void SetPads(const Pads& pads)
     psx::SetPadBuffer(1, disconnected);
 }
 
-void RunGame()
-{
-    psx::SeedKernelRam();
-    s_game->main();
-}
-
 std::uint8_t* HostAddress(std::uint32_t address, std::size_t size)
 {
     if (address - psx::kRamBase < psx::kRamSize && size <= psx::kRamBase + psx::kRamSize - address)
@@ -590,29 +588,47 @@ std::uint8_t* HostAddress(std::uint32_t address, std::size_t size)
 
 } // namespace
 
-Machine::Machine(std::span<const ProgramImage> overlays) : m_overlays{overlays}
+Machine::Machine(const Game& game)
+    : m_prev_console(psx::SetActiveConsole(&m_console)), m_game(game), m_overlays{game.overlays}
 {
-    s_overlays = &m_overlays;
+    s_active_machine = this;
 }
 
 Machine::~Machine()
 {
-    if (s_overlays == &m_overlays)
+    psx::ShutdownKernel();
+    psx::SetProgramRunner(nullptr);
+    m_console.Shutdown();
+    if (s_active_machine == this)
     {
-        s_overlays = nullptr;
+        s_active_machine = nullptr;
+    }
+    psx::SetActiveConsole(m_prev_console);
+}
+
+void Machine::RunGameTrampoline()
+{
+    if (s_active_machine != nullptr)
+    {
+        psx::SeedKernelRam();
+        s_active_machine->m_game.main();
     }
 }
 
 std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& game)
 {
+    if (s_active_machine != nullptr)
+    {
+        core::Log::Error("game", "cannot create a second live Machine in the same process");
+        return nullptr;
+    }
     if (game.main == nullptr)
     {
         core::Log::Error("game", "game descriptor has no entry point");
         return nullptr;
     }
-    s_game = &game;
-    psx::ActiveArenas()->Reset();
-    std::unique_ptr<Machine> machine{new Machine(game.overlays)};
+    std::unique_ptr<Machine> machine{new Machine(game)};
+    machine->m_console.arenas.Reset();
     machine->m_overlays.SetOnChange(&ObserveImagesChanged);
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
@@ -623,7 +639,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     {
         return nullptr;
     }
-    if (!psx::StartGame(RunGame))
+    if (!psx::StartGame(RunGameTrampoline))
     {
         core::Log::Error("game",
                          "cannot create the game's stack; free some memory and start again");
@@ -674,21 +690,16 @@ VBlankStep Machine::RunVBlank(const Pads& pads, bool present_display, unsigned f
 
 bool Machine::SoftReset(psx::IDiscSource& disc)
 {
-    if (s_game == nullptr)
-    {
-        return false;
-    }
     psx::ShutdownKernel();
     m_overlays.ForgetAll();
     m_overlays.SetActiveExecImage(std::nullopt);
     m_overlays.SetPendingTransferImage(std::nullopt);
-    psx::ActiveConsole()->SoftReset();
-    psx::ActiveArenas()->Reset();
+    m_console.SoftReset();
     psx::ResetGpuForSoftReset();
     psx::FlushSpuCdRing();
     psx::ArmAudioSmoothRamp();
-    if ((s_game->on_boot != nullptr && !s_game->on_boot(disc, m_overlays)) ||
-        !psx::AttachDisc(disc) || !psx::StartGame(RunGame))
+    if ((m_game.on_boot != nullptr && !m_game.on_boot(disc, m_overlays)) ||
+        !psx::AttachDisc(disc) || !psx::StartGame(RunGameTrampoline))
     {
         return false;
     }
@@ -709,7 +720,8 @@ bool Machine::CanSnapshot() const
 }
 
 template <typename Sink>
-psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overlays,
+psx::SnapshotError PopulateSnapshotSink(Sink& sink, const Game& game,
+                                        const OverlayRegistry& overlays, psx::Console& console,
                                         std::int64_t frame, const SnapshotSlotMeta* extra_meta)
 {
     const auto meta = EncodeSnapshotMeta(static_cast<std::uint32_t>(overlays.All().size()),
@@ -725,15 +737,15 @@ psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overl
     {
         return err;
     }
-    (void)psx::ActiveArenas()->CaptureSnapshot(s_snap_scratch.arenas);
+    (void)console.arenas.CaptureSnapshot(s_snap_scratch.arenas);
     if (const psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, s_snap_scratch.arenas);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    if (s_game != nullptr && !s_game->resident_state.empty())
+    if (!game.resident_state.empty())
     {
-        CaptureResidentStateInto(s_game->resident_state, s_game->resident_pointers, overlays,
+        CaptureResidentStateInto(game.resident_state, game.resident_pointers, overlays,
                                  s_snap_scratch.resident);
         if (const psx::SnapshotError err =
                 sink.AddChunk(psx::kChunkResident, s_snap_scratch.resident);
@@ -742,7 +754,7 @@ psx::SnapshotError PopulateSnapshotSink(Sink& sink, const OverlayRegistry& overl
             return err;
         }
     }
-    return AppendHardwareChunksTo(sink);
+    return AppendHardwareChunksTo(sink, console);
 }
 
 psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
@@ -754,7 +766,7 @@ psx::SnapshotError Machine::CaptureSnapshot(psx::SnapshotArchive& out,
     }
     psx::SnapshotArchive archive(m_vsync);
     if (const psx::SnapshotError err =
-            PopulateSnapshotSink(archive, m_overlays, m_frame, extra_meta);
+            PopulateSnapshotSink(archive, m_game, m_overlays, m_console, m_frame, extra_meta);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -770,8 +782,8 @@ psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
         return psx::SnapshotError::NotAtBoundary;
     }
     s_snap_scratch.writer.Reset(m_vsync);
-    if (const psx::SnapshotError err =
-            PopulateSnapshotSink(s_snap_scratch.writer, m_overlays, m_frame, nullptr);
+    if (const psx::SnapshotError err = PopulateSnapshotSink(
+            s_snap_scratch.writer, m_game, m_overlays, m_console, m_frame, nullptr);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -816,11 +828,11 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
         return psx::SnapshotError::InvalidPayload;
     }
     const psx::SnapshotChunk* res = nullptr;
-    if (s_game != nullptr && !s_game->resident_state.empty())
+    if (!m_game.resident_state.empty())
     {
         res = archive.FindChunk(psx::kChunkResident);
-        if (res == nullptr || !ValidateResidentStateFrom(s_game->resident_state,
-                                                         s_game->resident_pointers, res->data))
+        if (res == nullptr ||
+            !ValidateResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data))
         {
             return psx::SnapshotError::InvalidPayload;
         }
@@ -828,13 +840,12 @@ psx::SnapshotError Machine::RestoreSnapshot(const psx::SnapshotArchive& archive)
 
     if (res != nullptr)
     {
-        (void)RestoreResidentStateFrom(s_game->resident_state, s_game->resident_pointers,
-                                       res->data);
+        (void)RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data);
     }
     m_overlays.ForgetAll();
-    (void)psx::ActiveArenas()->RestoreSnapshot(arenas->data);
+    (void)m_console.arenas.RestoreSnapshot(arenas->data);
     m_overlays.RestoreInstalledImages(records);
-    RestoreHardwareChunks(archive);
+    RestoreHardwareChunks(archive, m_console);
     m_vsync = archive.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);
     ObserveImagesChanged(m_overlays);
@@ -874,20 +885,24 @@ bool Machine::Write(std::uint32_t address, std::span<const std::uint8_t> in)
     return true;
 }
 
-bool Machine::PlayLogoMovie()
+bool Machine::PlayLogoMovieImpl()
 {
-    if (s_overlays == nullptr || s_game == nullptr || s_game->logo_movie_path.empty() ||
-        psx::AttachedDisc() == nullptr)
+    if (m_game.logo_movie_path.empty() || psx::AttachedDisc() == nullptr)
     {
         return false;
     }
-    const ScopedExecGuard exec_guard(*s_overlays, OverlayRegistry::kNoExecImage);
+    const ScopedExecGuard exec_guard(m_overlays, OverlayRegistry::kNoExecImage);
     const psx::LogoMovieSpec spec{
-        .path = s_game->logo_movie_path,
-        .sectors = s_game->logo_movie_sectors,
-        .is_pal = s_game->is_pal,
+        .path = m_game.logo_movie_path,
+        .sectors = m_game.logo_movie_sectors,
+        .is_pal = m_game.is_pal,
     };
     return psx::PlayLogoMovie(*psx::AttachedDisc(), spec);
+}
+
+bool Machine::PlayLogoMovie()
+{
+    return s_active_machine != nullptr && s_active_machine->PlayLogoMovieImpl();
 }
 
 void Machine::OnFrameBoundary()

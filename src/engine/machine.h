@@ -1,5 +1,6 @@
 #pragma once
 
+#include "psx/console.h"
 #include "psx/snapshot.h"
 
 #include "engine/game.h"
@@ -76,8 +77,13 @@ public:
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
 
 private:
-    explicit Machine(std::span<const ProgramImage> overlays);
+    explicit Machine(const Game& game);
+    [[nodiscard]] bool PlayLogoMovieImpl();
+    static void RunGameTrampoline();
 
+    mutable psx::Console m_console;
+    psx::Console* m_prev_console = nullptr;
+    const Game& m_game;
     OverlayRegistry m_overlays;
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;

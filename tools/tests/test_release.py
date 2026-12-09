@@ -69,7 +69,12 @@ class ReleasePackagingTest(unittest.TestCase):
                 notices.find_forbidden_disc_entries(names), [], f"{archive} contains disc files"
             )
             leaves = {Path(name).name for name in names}
-            self.assertTrue({"bof3", "README.md", "NOTICE"}.issubset(leaves))
+            expected = (
+                {"bof3-chocolate", "chocolate.md"}
+                if archive.name.startswith("bof3-chocolate")
+                else {"bof3", "README.md", "NOTICE"}
+            )
+            self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
 
     def test_verify_release_script_flags_forbidden_disc_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

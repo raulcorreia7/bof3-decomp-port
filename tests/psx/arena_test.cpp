@@ -178,18 +178,19 @@ void TestCAbiAndAddressSpace()
 }
 
 } // namespace
-} // namespace psx::test
 
-int main()
+int RunArenaTest()
 {
-    psx::test::TestSixteenArenas();
-    psx::test::TestScratchpadAndSnapshot();
-    psx::test::TestExternalScratchpadBinding();
-    psx::test::TestCAbiAndAddressSpace();
-    if (psx::test::g_failures != 0)
+    TestSixteenArenas();
+    TestScratchpadAndSnapshot();
+    TestExternalScratchpadBinding();
+    TestCAbiAndAddressSpace();
+    if (g_failures != 0)
     {
-        std::fprintf(stderr, "arena_test: %d failure(s)\n", psx::test::g_failures);
+        std::fprintf(stderr, "arena_test: %d failure(s)\n", g_failures);
         return 1;
     }
     return 0;
 }
+
+} // namespace psx::test

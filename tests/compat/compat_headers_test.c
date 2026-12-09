@@ -98,7 +98,7 @@ A_SZ(VagAtr, 32);
 A_SZ(DECDCTENV, 256);
 A_SZ(struct EXEC, 60);
 
-int main(void) {
+int RunCompatHeadersCTest(void) {
     POLY_FT4 p;
     uint64_t tag = 0;
     memset(&p, 0, sizeof(p));

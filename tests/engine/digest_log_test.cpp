@@ -209,17 +209,17 @@ void TestCanonicalScratchpadNormalizesHostPointers()
     psx::BindDefaultArenas(nullptr, nullptr);
     psx::SetActiveArenas(prev);
 }
-
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunDigestLogTest()
 {
-    engine::test::TestFnv1a64Vectors();
-    engine::test::TestComputeAndEmptyDigests();
-    engine::test::TestMutationSensitivity();
-    engine::test::TestFormatDigestLine();
-    engine::test::TestParseDigestLogOption();
-    engine::test::TestCanonicalScratchpadNormalizesHostPointers();
-    return engine::test::g_failures == 0 ? 0 : 1;
+    TestFnv1a64Vectors();
+    TestComputeAndEmptyDigests();
+    TestMutationSensitivity();
+    TestFormatDigestLine();
+    TestParseDigestLogOption();
+    TestCanonicalScratchpadNormalizesHostPointers();
+    return g_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

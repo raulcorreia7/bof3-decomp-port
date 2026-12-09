@@ -15,9 +15,11 @@
 
 namespace engine::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {
@@ -26,8 +28,6 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-namespace
-{
 namespace fs = std::filesystem;
 
 fs::path MakeTempDir()
@@ -95,8 +95,6 @@ void TestWatchedFileChange(const fs::path& dir)
     worker.Shutdown();
 }
 
-} // namespace
-
 void RunDiskWorkerTests()
 {
     const fs::path dir = MakeTempDir();
@@ -105,16 +103,17 @@ void RunDiskWorkerTests()
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
+} // namespace
 
-} // namespace engine::test
-
-int main()
+int RunDiskWorkerTest()
 {
-    engine::test::RunDiskWorkerTests();
-    if (engine::test::g_failures != 0)
+    RunDiskWorkerTests();
+    if (g_failures != 0)
     {
         return 1;
     }
     std::printf("disk_worker tests: all passed\n");
     return 0;
 }
+
+} // namespace engine::test

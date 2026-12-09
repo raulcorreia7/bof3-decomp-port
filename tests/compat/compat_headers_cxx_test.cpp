@@ -56,7 +56,7 @@ static_assert(sizeof(SpuVolume) == 4 && sizeof(SpuVoiceAttr) == 64 &&
 static_assert(sizeof(VabHdr) == 32 && sizeof(ProgAtr) == 16 && sizeof(VagAtr) == 32);
 static_assert(sizeof(DECDCTENV) == 256 && sizeof(EXEC) == 60);
 
-int main()
+int RunCompatHeadersCxxTest()
 {
     POLY_FT4 quad{};
     setPolyFT4(&quad);

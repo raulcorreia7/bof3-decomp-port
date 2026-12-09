@@ -111,11 +111,12 @@ void TestSpeedPauseClampAndReset()
           overflow_safe.alpha == 0.0);
 }
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunFrameClockTest()
 {
-    engine::test::TestCadenceAndZeroDrift();
-    engine::test::TestSpeedPauseClampAndReset();
-    return engine::test::g_failures == 0 ? 0 : 1;
+    TestCadenceAndZeroDrift();
+    TestSpeedPauseClampAndReset();
+    return g_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

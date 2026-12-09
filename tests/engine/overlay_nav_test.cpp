@@ -413,22 +413,25 @@ void CheckCImGuiNavTableAndTabs()
     CHECK(CImGuiNav::TabStepDelta(true, true, false) == 0);
     CHECK(CImGuiNav::TabStepDelta(true, false, true) == 0);
 }
-}
-}
+} // namespace
+} // namespace engine::overlay_test
 
-int main()
+namespace engine::test
 {
-    engine::overlay_test::CheckVideoMenuNavParity();
-    engine::overlay_test::CheckSaveStatesNavParity();
-    engine::overlay_test::CheckRailAndToggleParity();
-    engine::overlay_test::CheckRadialNavParity();
-    engine::overlay_test::CheckOppositesAndFaceButtons();
-    engine::overlay_test::CheckCImGuiNavTableAndTabs();
+int RunOverlayNavTest()
+{
+    overlay_test::CheckVideoMenuNavParity();
+    overlay_test::CheckSaveStatesNavParity();
+    overlay_test::CheckRailAndToggleParity();
+    overlay_test::CheckRadialNavParity();
+    overlay_test::CheckOppositesAndFaceButtons();
+    overlay_test::CheckCImGuiNavTableAndTabs();
 
-    if (engine::overlay_test::g_failures != 0)
+    if (overlay_test::g_failures != 0)
     {
         return 1;
     }
     std::printf("overlay nav tests: all passed\n");
     return 0;
 }
+} // namespace engine::test

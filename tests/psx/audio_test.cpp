@@ -449,24 +449,25 @@ void TestAudioRingResamplerFastForward()
     }
 }
 
-}
-}
+} // namespace
 
-int main()
+int RunAudioTest()
 {
-    psx::test::TestSpuAdpcmGoldenAndFullBlock();
-    psx::test::TestSpuGaussAndPitchClamp();
-    psx::test::TestSpuAdsrCurve();
-    psx::test::TestSpuNoisePmonSweep();
-    psx::test::TestSpuReverbWrapAndSnapshot();
-    psx::test::TestSpuMusicSfxBusSeparation();
-    psx::test::TestXaPolyphaseSineSnr();
-    psx::test::TestAudioRingResamplerSteadyState();
-    psx::test::TestAudioRingResamplerFastForward();
-    if (psx::test::s_failures != 0)
+    TestSpuAdpcmGoldenAndFullBlock();
+    TestSpuGaussAndPitchClamp();
+    TestSpuAdsrCurve();
+    TestSpuNoisePmonSweep();
+    TestSpuReverbWrapAndSnapshot();
+    TestSpuMusicSfxBusSeparation();
+    TestXaPolyphaseSineSnr();
+    TestAudioRingResamplerSteadyState();
+    TestAudioRingResamplerFastForward();
+    if (s_failures != 0)
     {
         return 1;
     }
     std::printf("audio unit tests: all passed\n");
     return 0;
 }
+
+} // namespace psx::test

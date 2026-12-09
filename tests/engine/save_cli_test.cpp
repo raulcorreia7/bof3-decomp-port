@@ -19,9 +19,11 @@
 
 namespace engine::test
 {
-inline int g_failures = 0;
+namespace
+{
+int g_failures = 0;
 
-inline void Check(bool ok, const char* what, const char* file, int line)
+void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {
@@ -30,8 +32,6 @@ inline void Check(bool ok, const char* what, const char* file, int line)
     }
 }
 
-namespace
-{
 namespace fs = std::filesystem;
 
 constexpr std::uint32_t kInitialZenny = 12345U;
@@ -199,11 +199,12 @@ void TestJsonRoundTrip()
 }
 
 } // namespace
-} // namespace engine::test
 
-int main()
+int RunSaveCliTest()
 {
-    engine::test::TestTomlRoundTripAndChecksum();
-    engine::test::TestJsonRoundTrip();
-    return engine::test::g_failures == 0 ? 0 : 1;
+    TestTomlRoundTripAndChecksum();
+    TestJsonRoundTrip();
+    return g_failures == 0 ? 0 : 1;
 }
+
+} // namespace engine::test

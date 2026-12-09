@@ -29,92 +29,102 @@ target_link_libraries(core_test PRIVATE bof3_core bof3_warnings)
 add_test(NAME core_test COMMAND core_test)
 set_tests_properties(core_test PROPERTIES LABELS small)
 
-add_executable(frame_clock_test engine/frame_clock_test.cpp)
-target_link_libraries(frame_clock_test PRIVATE bof3_engine bof3_warnings)
-add_test(NAME frame_clock_test COMMAND frame_clock_test)
-set_tests_properties(frame_clock_test PROPERTIES LABELS small)
-
-add_executable(flight_recorder_test engine/flight_recorder_test.cpp)
-target_link_libraries(flight_recorder_test PRIVATE bof3_engine bof3_warnings)
-add_test(NAME flight_recorder_test COMMAND flight_recorder_test)
-set_tests_properties(flight_recorder_test PROPERTIES LABELS small)
-
-add_executable(metrics_test engine/metrics_test.cpp)
-target_link_libraries(metrics_test PRIVATE bof3_engine bof3_warnings)
-add_test(NAME metrics_test COMMAND metrics_test)
-set_tests_properties(metrics_test PROPERTIES LABELS small)
-
-add_executable(console_test psx/console_test.cpp)
-target_link_libraries(console_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME console_test COMMAND console_test)
-set_tests_properties(console_test PROPERTIES LABELS small)
-
-add_executable(arena_test psx/arena_test.cpp)
-target_link_libraries(arena_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME arena_test COMMAND arena_test)
-set_tests_properties(arena_test PROPERTIES LABELS small)
-
-add_executable(disk_worker_test engine/disk_worker_test.cpp)
-target_link_libraries(disk_worker_test PRIVATE bof3_engine bof3_warnings)
-add_test(NAME disk_worker_test COMMAND disk_worker_test)
-set_tests_properties(disk_worker_test PROPERTIES LABELS small)
-
-add_executable(save_cli_test engine/save_cli_test.cpp)
-target_link_libraries(save_cli_test PRIVATE bof3_engine bof3_warnings)
-add_test(NAME save_cli_test COMMAND save_cli_test)
-set_tests_properties(save_cli_test PROPERTIES LABELS small)
-
-add_executable(snapshot_test psx/snapshot_test.cpp)
-target_link_libraries(snapshot_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME snapshot_test COMMAND snapshot_test)
-set_tests_properties(snapshot_test PROPERTIES LABELS small)
-
-add_executable(audio_test psx/audio_test.cpp)
-target_link_libraries(audio_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME audio_test COMMAND audio_test)
-set_tests_properties(audio_test PROPERTIES LABELS small)
-
-add_executable(psyq_compat_c_test compat/compat_headers_test.c)
+add_executable(
+    compat_tests
+    compat/compat_tests_main.cpp
+    compat/compat_headers_test.c
+    compat/compat_headers_cxx_test.cpp
+)
 set_target_properties(
-    psyq_compat_c_test
+    compat_tests
     PROPERTIES
         C_STANDARD 11
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
 )
-target_link_libraries(psyq_compat_c_test PRIVATE bof3_psyq_compat)
+target_include_directories(compat_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(compat_tests PRIVATE bof3_psyq_compat)
 if(MSVC)
-    target_compile_options(psyq_compat_c_test PRIVATE /W4 /WX)
-else()
-    target_compile_options(psyq_compat_c_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-add_test(NAME psyq_compat_c_test COMMAND psyq_compat_c_test)
-set_tests_properties(psyq_compat_c_test PROPERTIES LABELS small)
-
-add_executable(psyq_compat_cpp_test compat/compat_headers_cxx_test.cpp)
-target_link_libraries(psyq_compat_cpp_test PRIVATE bof3_psyq_compat)
-if(MSVC)
-    target_compile_options(psyq_compat_cpp_test PRIVATE /W4 /WX /permissive- /EHs-c- /GR-)
+    target_compile_options(
+        compat_tests
+        PRIVATE
+            $<$<COMPILE_LANGUAGE:C>:/W4 /WX>
+            $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /permissive- /EHs-c- /GR->
+    )
 else()
     target_compile_options(
-        psyq_compat_cpp_test
-        PRIVATE -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti
+        compat_tests
+        PRIVATE
+            $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wpedantic -Werror>
+            $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti>
     )
 endif()
-add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
-set_tests_properties(psyq_compat_cpp_test PROPERTIES LABELS small)
+foreach(_compat_suite IN ITEMS psyq_compat_c_test psyq_compat_cpp_test)
+    add_test(NAME "${_compat_suite}" COMMAND compat_tests "${_compat_suite}")
+    set_tests_properties("${_compat_suite}" PROPERTIES LABELS small)
+endforeach()
 
-add_executable(disc_test psx/disc_test.cpp)
-target_link_libraries(disc_test PRIVATE bof3_psx bof3_warnings)
-add_test(NAME disc_test COMMAND disc_test)
-set_tests_properties(disc_test PROPERTIES LABELS small)
+add_executable(
+    psx_tests
+    psx/psx_tests_main.cpp
+    psx/console_test.cpp
+    psx/arena_test.cpp
+    psx/snapshot_test.cpp
+    psx/audio_test.cpp
+    psx/disc_test.cpp
+    psx/audio_cd_vsync_test.cpp
+)
+target_include_directories(psx_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(psx_tests PRIVATE bof3_psx bof3_warnings)
+foreach(
+    _psx_suite
+    IN
+    ITEMS
+        console_test
+        arena_test
+        snapshot_test
+        audio_test
+        disc_test
+        audio_cd_vsync_test
+)
+    add_test(NAME "${_psx_suite}" COMMAND psx_tests "${_psx_suite}")
+    set_tests_properties("${_psx_suite}" PROPERTIES LABELS small)
+endforeach()
+
+add_executable(memcard_test psx/memcard_test.cpp)
+target_link_libraries(memcard_test PRIVATE bof3_psx bof3_warnings)
+if(BOF3_HAS_SDL)
+    target_link_libraries(memcard_test PRIVATE bof3_psx_backend_headers)
+endif()
+add_test(NAME memcard_test COMMAND memcard_test)
+set_tests_properties(memcard_test PROPERTIES LABELS small)
+
+add_executable(
+    engine_tests
+    engine/engine_tests_main.cpp
+    engine/frame_clock_test.cpp
+    engine/flight_recorder_test.cpp
+    engine/metrics_test.cpp
+    engine/disk_worker_test.cpp
+    engine/save_cli_test.cpp
+)
+target_include_directories(engine_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(engine_tests PRIVATE bof3_engine bof3_warnings)
+foreach(
+    _engine_suite
+    IN
+    ITEMS
+        frame_clock_test
+        flight_recorder_test
+        metrics_test
+        disk_worker_test
+        save_cli_test
+)
+    add_test(NAME "${_engine_suite}" COMMAND engine_tests "${_engine_suite}")
+    set_tests_properties("${_engine_suite}" PROPERTIES LABELS small)
+endforeach()
 
 if(BOF3_HAS_SDL)
-    add_executable(digest_log_test engine/digest_log_test.cpp)
-    target_link_libraries(digest_log_test PRIVATE bof3_engine bof3_warnings)
-    add_test(NAME digest_log_test COMMAND digest_log_test)
-    set_tests_properties(digest_log_test PROPERTIES LABELS small)
-
     add_executable(game_test game/game_test.cpp)
     target_link_libraries(game_test PRIVATE bof3_game bof3_warnings)
     add_test(NAME game_test COMMAND game_test)
@@ -130,46 +140,44 @@ if(BOF3_HAS_SDL)
         set(_engine_psx_link bof3_psx bof3_psx_backend)
     endif()
 
-    add_executable(engine_test engine/engine_test.cpp)
-    target_link_libraries(engine_test PRIVATE bof3_engine ${_engine_psx_link} bof3_warnings)
-    if(BOF3_SIM)
-        target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
-        target_link_libraries(engine_test PRIVATE bof3_sim)
-    endif()
-    add_test(NAME engine_test COMMAND engine_test)
-    set_tests_properties(engine_test PROPERTIES LABELS small)
-
-    add_executable(input_hotplug_test engine/input_hotplug_test.cpp)
-    target_link_libraries(input_hotplug_test PRIVATE bof3_engine ${_engine_psx_link} bof3_warnings)
-    add_test(NAME input_hotplug_test COMMAND input_hotplug_test)
-    set_tests_properties(input_hotplug_test PROPERTIES LABELS small)
-
-    add_executable(overlay_nav_test engine/overlay_nav_test.cpp)
-    target_link_libraries(overlay_nav_test PRIVATE bof3_engine bof3_imgui bof3_warnings)
-    add_test(NAME overlay_nav_test COMMAND overlay_nav_test)
-    set_tests_properties(overlay_nav_test PROPERTIES LABELS small)
-
-    add_executable(memcard_test psx/memcard_test.cpp)
-    target_link_libraries(
-        memcard_test
-        PRIVATE bof3_psx bof3_psx_backend_headers bof3_warnings
+    target_sources(
+        engine_tests
+        PRIVATE
+            engine/digest_log_test.cpp
+            engine/overlay_nav_test.cpp
+            engine/engine_test.cpp
+            engine/input_hotplug_test.cpp
     )
-    add_test(NAME memcard_test COMMAND memcard_test)
-    set_tests_properties(memcard_test PROPERTIES LABELS small)
+    target_compile_definitions(engine_tests PRIVATE BOF3_TEST_HAS_SDL=1)
+    target_link_libraries(engine_tests PRIVATE bof3_imgui ${_engine_psx_link})
+    if(BOF3_SIM)
+        target_compile_definitions(engine_tests PRIVATE BOF3_WITH_SIM=1)
+        target_link_libraries(engine_tests PRIVATE bof3_sim)
+    endif()
+    foreach(
+        _engine_sdl_suite
+        IN
+        ITEMS
+            digest_log_test
+            overlay_nav_test
+            engine_test
+            input_hotplug_test
+    )
+        add_test(NAME "${_engine_sdl_suite}" COMMAND engine_tests "${_engine_sdl_suite}")
+        set_tests_properties("${_engine_sdl_suite}" PROPERTIES LABELS small)
+    endforeach()
 
-    add_executable(audio_cd_vsync_test psx/audio_cd_vsync_test.cpp)
-    target_link_libraries(audio_cd_vsync_test PRIVATE bof3_psx bof3_warnings)
-    add_test(NAME audio_cd_vsync_test COMMAND audio_cd_vsync_test)
-    set_tests_properties(audio_cd_vsync_test PROPERTIES LABELS small)
-
-    add_executable(ot_abi_test psx/ot_abi_test.cpp)
-    target_link_libraries(ot_abi_test PRIVATE ${_engine_psx_link} bof3_warnings)
-    add_test(NAME ot_abi_test COMMAND ot_abi_test)
+    add_executable(
+        psx_backend_tests
+        psx/psx_backend_tests_main.cpp
+        psx/ot_abi_test.cpp
+        psx/gpu_conformance_test.cpp
+    )
+    target_include_directories(psx_backend_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(psx_backend_tests PRIVATE ${_engine_psx_link} bof3_warnings)
+    add_test(NAME ot_abi_test COMMAND psx_backend_tests ot_abi_test)
     set_tests_properties(ot_abi_test PROPERTIES LABELS small)
-
-    add_executable(gpu_conformance_test psx/gpu_conformance_test.cpp)
-    target_link_libraries(gpu_conformance_test PRIVATE ${_engine_psx_link} bof3_warnings)
-    add_test(NAME gpu_conformance_test COMMAND gpu_conformance_test)
+    add_test(NAME gpu_conformance_test COMMAND psx_backend_tests gpu_conformance_test)
     set_tests_properties(
         gpu_conformance_test
         PROPERTIES

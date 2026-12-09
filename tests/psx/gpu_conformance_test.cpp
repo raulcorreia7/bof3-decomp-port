@@ -676,9 +676,8 @@ void TestMoveImageOverlapAndSetDrawEnv()
 }
 
 }
-}
 
-int main()
+int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     psx::SetHeadlessMode(true);
@@ -690,20 +689,21 @@ int main()
 
     ResetGraph(0);
 
-    psx::test::TestPolygonCornerSampling();
-    psx::test::TestBof3SpriteAndWindowWrap();
-    psx::test::TestPolygonRoundsUvToNearest();
-    psx::test::TestTextureWindowTilingAndOffset();
-    psx::test::TestSemiTransparencyModes();
-    psx::test::TestMaskBitControl();
-    psx::test::TestDitheringRules();
-    psx::test::TestMoveImageOverlapAndSetDrawEnv();
-    psx::ShutdownPlatform();
+    TestPolygonCornerSampling();
+    TestBof3SpriteAndWindowWrap();
+    TestPolygonRoundsUvToNearest();
+    TestTextureWindowTilingAndOffset();
+    TestSemiTransparencyModes();
+    TestMaskBitControl();
+    TestDitheringRules();
+    TestMoveImageOverlapAndSetDrawEnv();
+    ShutdownPlatform();
 
-    if (psx::test::s_failures != 0)
+    if (s_failures != 0)
     {
-        std::fprintf(stderr, "gpu_conformance_test: %d failure(s)\n", psx::test::s_failures);
+        std::fprintf(stderr, "gpu_conformance_test: %d failure(s)\n", s_failures);
         return 1;
     }
     return 0;
+}
 }

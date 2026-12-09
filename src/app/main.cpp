@@ -2,9 +2,7 @@
 #include "game/save_codec.h"
 #include "psx/audio.h"
 
-#include "engine/cheats.h"
 #include "engine/run.h"
-#include "engine/save_cli.h"
 #include "machine/game.h"
 #ifdef BOF3_WITH_SIM
 #include "sim/game_setup.h"
@@ -61,7 +59,6 @@ int main(int argc, char** argv)
                              &Psx_SndRestoreSnapshot);
     engine::Game game = bof3::GameDescriptor();
     game.save_codec = &bof3::Bof3SaveSlotCodec();
-    engine::SetSaveSlotCodec(game.save_codec);
 #ifdef BOF3_WITH_SIM
     game.sim_setup = sim::Bof3SimSetup();
 #endif

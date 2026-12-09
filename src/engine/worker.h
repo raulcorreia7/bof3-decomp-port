@@ -14,40 +14,27 @@
 namespace engine
 {
 
-class IFileWorker
-{
-public:
-    virtual ~IFileWorker() = default;
-
-    virtual bool EnqueueAtomicWrite(std::filesystem::path path,
-                                    std::vector<std::uint8_t> bytes) = 0;
-    virtual bool EnqueueTask(std::function<void()> task) = 0;
-    virtual void WatchFile(std::filesystem::path path) = 0;
-    virtual void SyncWatchedFile() = 0;
-    [[nodiscard]] virtual bool ConsumeWatchedFileChanged() noexcept = 0;
-};
-
-class CDiskWorker final : public IFileWorker
+class DiskWorker final
 {
 public:
     static constexpr std::size_t kMaxQueuedJobs = 32U;
 
-    CDiskWorker() = default;
-    ~CDiskWorker() override;
+    DiskWorker() = default;
+    ~DiskWorker();
 
-    CDiskWorker(const CDiskWorker&) = delete;
-    CDiskWorker& operator=(const CDiskWorker&) = delete;
+    DiskWorker(const DiskWorker&) = delete;
+    DiskWorker& operator=(const DiskWorker&) = delete;
 
     void Start();
     void Shutdown();
     void Flush();
 
-    bool EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes) override;
-    bool EnqueueTask(std::function<void()> task) override;
+    bool EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes);
+    bool EnqueueTask(std::function<void()> task);
 
-    void WatchFile(std::filesystem::path path) override;
-    void SyncWatchedFile() override;
-    [[nodiscard]] bool ConsumeWatchedFileChanged() noexcept override;
+    void WatchFile(std::filesystem::path path);
+    void SyncWatchedFile();
+    [[nodiscard]] bool ConsumeWatchedFileChanged() noexcept;
 
     [[nodiscard]] bool IsRunning() const noexcept;
 
@@ -80,6 +67,6 @@ private:
     std::thread m_thread;
 };
 
-[[nodiscard]] CDiskWorker& SharedDiskWorker();
+[[nodiscard]] DiskWorker& SharedDiskWorker();
 
 } // namespace engine

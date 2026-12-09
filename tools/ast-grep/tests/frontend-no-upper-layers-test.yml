@@ -1,0 +1,12 @@
+id: frontend-no-upper-layers
+valid:
+  - '#include "psx/video.h"'
+  - '#include "core/hash.h"'
+  - '#include "frontend/host.h"'
+  - '#include <SDL3/SDL.h>'
+invalid:
+  - '#include "engine/run.h"'
+  - '#include "game/game.h"'
+  - '#include "sim/game_setup.h"'
+  - '#include "machine/machine.h"'
+  - '#include "app/main.h"'

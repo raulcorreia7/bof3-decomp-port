@@ -9,6 +9,7 @@
 namespace psx
 {
 
+inline constexpr std::uint32_t kAudioSampleRate = 44100U;
 inline constexpr std::size_t kAdpcmBlockBytes = 16U;
 inline constexpr std::size_t kAdpcmBlockSamples = 28U;
 

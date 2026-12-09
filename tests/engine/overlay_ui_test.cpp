@@ -561,9 +561,9 @@ void TakeScreenshots(const std::string& dir)
     controller.Close();
 }
 
-BakedUiSkin MakeTestBakedSkin()
+machine::BakedUiSkin MakeTestBakedSkin()
 {
-    BakedUiSkin s;
+    machine::BakedUiSkin s;
     s.width = 64;
     s.height = 64;
     s.source_hash = 0x123456789ABCDEF0ULL;
@@ -573,7 +573,7 @@ BakedUiSkin MakeTestBakedSkin()
     s.frame = {0.0F,   0.0F,   0.625F, 0.625F, 0.25F, 0.25F,
                0.375F, 0.375F, 16.0F,  16.0F,  16.0F, 16.0F};
     s.cursor = {0.625F, 0.0F, 1.0F, 0.2F, 24, 12};
-    for (SkinUvRect& b : s.ps_buttons)
+    for (machine::SkinUvRect& b : s.ps_buttons)
     {
         b = {0.0F, 0.75F, 0.125F, 0.9375F, 8, 12};
     }
@@ -590,7 +590,7 @@ public:
     [[nodiscard]] std::string Describe() const override { return "dummy"; }
 };
 
-class CFakeSkinProvider final : public IUiSkinProvider
+class CFakeSkinProvider final : public machine::IUiSkinProvider
 {
 public:
     mutable int bake_calls = 0;
@@ -600,7 +600,7 @@ public:
         return 0x123456789ABCDEF0ULL;
     }
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& /*disc*/, BakedUiSkin& out) const override
+    [[nodiscard]] bool Bake(psx::IDiscSource& /*disc*/, machine::BakedUiSkin& out) const override
     {
         ++bake_calls;
         out = MakeTestBakedSkin();
@@ -615,7 +615,7 @@ void TestLazySkinAtlas()
     settings.ui_theme = 0;
     CDummyDisc disc;
     CFakeSkinProvider provider;
-    Game game{};
+    machine::Game game{};
     game.ui_skin = &provider;
     CFakeInput input;
     input.Install({});
@@ -691,7 +691,7 @@ void StepMenuPad(const ui::Canvas& canvas, OverlayState& ov, ui::NavMask keys)
 void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     constexpr ui::NavMask kTabNext = ui::Bit(ui::NavKey::TabNext);
-    // Game tab: Choice change (Fast-Forward Speed is row 2).
+    // machine::Game tab: Choice change (Fast-Forward Speed is row 2).
     const unsigned ff_before = settings.fast_forward_speed;
     StepMenuPad(canvas, ov, kD);
     StepMenuPad(canvas, ov, kD);

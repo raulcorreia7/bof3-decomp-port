@@ -11,7 +11,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace engine
+namespace machine
 {
 
 inline constexpr std::size_t kSkinPsButtonCount = 4U;
@@ -76,4 +76,4 @@ public:
     [[nodiscard]] virtual bool Bake(psx::IDiscSource& disc, BakedUiSkin& out) const = 0;
 };
 
-} // namespace engine
+} // namespace machine

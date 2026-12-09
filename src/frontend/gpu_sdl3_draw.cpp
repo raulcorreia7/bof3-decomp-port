@@ -12,7 +12,7 @@
 #include <cstring>
 #include <utility>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 namespace
 {
@@ -287,7 +287,7 @@ SDL_Rect VerticesBounds(const GpuVertex* verts, std::size_t count)
 
 SDL_Rect WideVerticesBounds(const GpuVertex* verts, std::size_t count)
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || !IsMainDisplayScissor(ActiveGpu().scissor))
     {
         return {0, 0, 0, 0};
@@ -297,7 +297,7 @@ SDL_Rect WideVerticesBounds(const GpuVertex* verts, std::size_t count)
 
 SDL_Rect ActiveLineClipRect() noexcept
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra > 0 && IsFullWidthMainDisplayScissor(ActiveGpu().scissor))
     {
         return {-extra, ActiveGpu().scissor.y, WideLogicalWidth(), ActiveGpu().scissor.h};
@@ -312,10 +312,10 @@ void FlushForHazard(bool is_textured, bool is_semi, std::uint16_t tpage, std::ui
     const bool overflow = ActiveGpu().vertex_count + need_verts > kMaxVertices ||
                           ActiveGpu().index_count + need_indices > kMaxIndices;
     const bool tex_hazard = is_textured && PrimSamplesRect(tpage, clut, ActiveGpu().pending_box);
-    const bool blend_hazard =
-        (is_semi || ActiveGpu().check_mask) &&
-        (RectsIntersect(box, ActiveGpu().pending_box) ||
-         (WidescreenHostExtraCols() > 0 && RectsIntersect(wide_box, ActiveGpu().wide_pending_box)));
+    const bool blend_hazard = (is_semi || ActiveGpu().check_mask) &&
+                              (RectsIntersect(box, ActiveGpu().pending_box) ||
+                               (psx::WidescreenHostExtraCols() > 0 &&
+                                RectsIntersect(wide_box, ActiveGpu().wide_pending_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
@@ -441,7 +441,7 @@ bool FindAlignedFullscreenCorners(const GpuVertex* verts, int& min_x, int& max_x
 void MaybeAppendWideFadeWings(const GpuVertex* verts, std::size_t n_verts, bool is_textured,
                               bool is_semi)
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || is_textured || n_verts != kQuadVertices || ActiveGpu().draw_offset_x != 0 ||
         !IsFullWidthMainDisplayScissor(ActiveGpu().scissor))
     {
@@ -799,7 +799,7 @@ void EmitGouraudLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t
 
 SDL_Rect ClipLineBoxToWide(const SDL_Rect& raw) noexcept
 {
-    const int extra = WidescreenHostExtraCols();
+    const int extra = psx::WidescreenHostExtraCols();
     if (extra <= 0 || !IsMainDisplayScissor(ActiveGpu().scissor))
     {
         return {0, 0, 0, 0};
@@ -1122,7 +1122,7 @@ bool HasEmptyScissor()
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     void Draw_Reset(void)
     {

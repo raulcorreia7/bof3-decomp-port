@@ -48,7 +48,7 @@ struct CheatSettings
 class CCheats final : public IFeature
 {
 public:
-    explicit CCheats(const GameCheats* hooks = nullptr) noexcept;
+    explicit CCheats(const machine::GameCheats* hooks = nullptr) noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
 
@@ -65,7 +65,7 @@ public:
         m_max_zenny_pending = false;
     }
 
-    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+    void BindHooks(const machine::GameCheats* hooks) noexcept { m_hooks = hooks; }
 
     void SetSettings(const CheatSettings& settings) noexcept;
 
@@ -82,7 +82,7 @@ public:
     void OnSettings(const engine::Settings& settings) override;
 
 private:
-    const GameCheats* m_hooks = nullptr;
+    const machine::GameCheats* m_hooks = nullptr;
     CheatSettings m_settings{};
     bool m_enabled = false;
     bool m_restore_party_pending = false;

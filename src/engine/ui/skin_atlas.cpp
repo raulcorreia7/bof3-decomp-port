@@ -48,7 +48,7 @@ void AppendF32(std::vector<std::uint8_t>& buf, float v)
     AppendU32(buf, std::bit_cast<std::uint32_t>(v));
 }
 
-void AppendUvRect(std::vector<std::uint8_t>& buf, const SkinUvRect& r)
+void AppendUvRect(std::vector<std::uint8_t>& buf, const machine::SkinUvRect& r)
 {
     AppendF32(buf, r.u0);
     AppendF32(buf, r.v0);
@@ -58,7 +58,7 @@ void AppendUvRect(std::vector<std::uint8_t>& buf, const SkinUvRect& r)
     AppendU32(buf, static_cast<std::uint32_t>(r.height));
 }
 
-void AppendNineSlice(std::vector<std::uint8_t>& buf, const SkinNineSlice& ns)
+void AppendNineSlice(std::vector<std::uint8_t>& buf, const machine::SkinNineSlice& ns)
 {
     AppendF32(buf, ns.u0);
     AppendF32(buf, ns.v0);
@@ -105,7 +105,7 @@ struct Reader
         return true;
     }
 
-    bool ReadUvRect(SkinUvRect& r) noexcept
+    bool ReadUvRect(machine::SkinUvRect& r) noexcept
     {
         std::uint32_t w = 0U;
         std::uint32_t h = 0U;
@@ -116,7 +116,7 @@ struct Reader
         return ok;
     }
 
-    bool ReadNineSlice(SkinNineSlice& ns) noexcept
+    bool ReadNineSlice(machine::SkinNineSlice& ns) noexcept
     {
         return ReadF32(ns.u0) && ReadF32(ns.v0) && ReadF32(ns.u1) && ReadF32(ns.v1) &&
                ReadF32(ns.inner_u0) && ReadF32(ns.inner_v0) && ReadF32(ns.inner_u1) &&
@@ -133,7 +133,7 @@ std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,
     return cache_dir / std::format("ui-atlas-{:016x}.raw", source_hash);
 }
 
-bool SaveSkinCache(const std::filesystem::path& path, const BakedUiSkin& skin)
+bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUiSkin& skin)
 {
     if (!skin.Valid())
     {
@@ -150,11 +150,11 @@ bool SaveSkinCache(const std::filesystem::path& path, const BakedUiSkin& skin)
     AppendUvRect(buf, skin.panel_tile);
     AppendNineSlice(buf, skin.frame);
     AppendUvRect(buf, skin.cursor);
-    for (const SkinUvRect& b : skin.ps_buttons)
+    for (const machine::SkinUvRect& b : skin.ps_buttons)
     {
         AppendUvRect(buf, b);
     }
-    for (const SkinUvRect& g : skin.font_ascii)
+    for (const machine::SkinUvRect& g : skin.font_ascii)
     {
         AppendUvRect(buf, g);
     }
@@ -162,7 +162,8 @@ bool SaveSkinCache(const std::filesystem::path& path, const BakedUiSkin& skin)
     return core::WriteFileAtomic(path, buf);
 }
 
-bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash, BakedUiSkin& out)
+bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash,
+                   machine::BakedUiSkin& out)
 {
     const auto bytes = core::ReadFileBytes(path);
     if (!bytes)
@@ -181,17 +182,17 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     {
         return false;
     }
-    BakedUiSkin tmp;
+    machine::BakedUiSkin tmp;
     tmp.width = static_cast<int>(w);
     tmp.height = static_cast<int>(h);
     tmp.source_hash = hash;
     bool ok =
         rd.ReadUvRect(tmp.panel_tile) && rd.ReadNineSlice(tmp.frame) && rd.ReadUvRect(tmp.cursor);
-    for (SkinUvRect& b : tmp.ps_buttons)
+    for (machine::SkinUvRect& b : tmp.ps_buttons)
     {
         ok = ok && rd.ReadUvRect(b);
     }
-    for (SkinUvRect& g : tmp.font_ascii)
+    for (machine::SkinUvRect& g : tmp.font_ascii)
     {
         ok = ok && rd.ReadUvRect(g);
     }
@@ -210,7 +211,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     return true;
 }
 
-bool SkinAtlas::LoadFromBaked(Backend* backend, const BakedUiSkin& baked)
+bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUiSkin& baked)
 {
     Release(backend);
     m_attempted = true;
@@ -233,7 +234,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const BakedUiSkin& baked)
 }
 
 bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                             const IUiSkinProvider* provider,
+                             const machine::IUiSkinProvider* provider,
                              const std::filesystem::path& cache_dir)
 {
     if (m_texture != kInvalidTexture)
@@ -250,7 +251,7 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     {
         return false;
     }
-    BakedUiSkin baked;
+    machine::BakedUiSkin baked;
     const std::filesystem::path cache_file =
         !cache_dir.empty() ? SkinCachePath(cache_dir, *hash) : std::filesystem::path{};
     if (!cache_file.empty() && LoadSkinCache(cache_file, *hash, baked))
@@ -312,7 +313,7 @@ UiTheme MakeGameTheme(const ui::SkinAtlas* skin) noexcept
     t.text_muted = kGameTextMuted;
     t.danger = kDanger;
     t.skin_tex = skin->Texture();
-    const SkinNineSlice& f = skin->Frame();
+    const machine::SkinNineSlice& f = skin->Frame();
     t.frame = ui::NineSlice{
         .uv_min = {f.u0, f.v0},
         .uv_max = {f.u1, f.v1},

@@ -52,7 +52,7 @@ public:
 
     [[nodiscard]] bool Save(const std::string& path) const
     {
-        return psx::SaveRgba32Png(path, m_px, m_w, m_h);
+        return frontend::SaveRgba32Png(path, m_px, m_w, m_h);
     }
 
     [[nodiscard]] int Width() const noexcept { return m_w; }
@@ -64,7 +64,7 @@ public:
     [[nodiscard]] static bool SaveRgba(const std::string& path, int w, int h,
                                        std::span<const std::uint8_t> rgba)
     {
-        return psx::SaveRgba32Png(path, rgba, w, h);
+        return frontend::SaveRgba32Png(path, rgba, w, h);
     }
 
 private:

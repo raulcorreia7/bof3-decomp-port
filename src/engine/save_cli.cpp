@@ -25,7 +25,7 @@ namespace
 {
 
 int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
-                      const ISaveSlotCodec& codec)
+                      const machine::ISaveSlotCodec& codec)
 {
     if (requested_slot >= 1 && std::cmp_less_equal(requested_slot, psx::kMemCardSlotCount))
     {
@@ -50,19 +50,19 @@ int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
     return first_occupied;
 }
 
-SaveFormat ResolveFormat(const Options& options)
+machine::SaveFormat ResolveFormat(const Options& options)
 {
     const std::string explicit_fmt = core::LowerAscii(options.save_format);
     if (explicit_fmt == "json")
     {
-        return SaveFormat::Json;
+        return machine::SaveFormat::Json;
     }
     if (explicit_fmt == "toml")
     {
-        return SaveFormat::Toml;
+        return machine::SaveFormat::Toml;
     }
     const std::string ext = core::LowerAscii(options.save_io.extension().string());
-    return ext == ".json" ? SaveFormat::Json : SaveFormat::Toml;
+    return ext == ".json" ? machine::SaveFormat::Json : machine::SaveFormat::Toml;
 }
 
 bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::uint8_t>& card,
@@ -89,8 +89,8 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
 
 }
 
-bool ExportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
-                   const std::filesystem::path& out_path, int slot, SaveFormat format,
+bool ExportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& out_path, int slot, machine::SaveFormat format,
                    std::string& error_out)
 {
     const auto card = core::ReadFileBytes(mcr_path, &error_out);
@@ -117,8 +117,8 @@ bool ExportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr
     return core::WriteFileAtomic(out_path, bytes, &error_out);
 }
 
-bool ImportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
-                   const std::filesystem::path& in_path, int slot, SaveFormat format,
+bool ImportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& in_path, int slot, machine::SaveFormat format,
                    std::string& error_out)
 {
     const auto in_bytes = core::ReadFileBytes(in_path, &error_out);
@@ -152,7 +152,7 @@ bool ImportMcrSlot(const ISaveSlotCodec& codec, const std::filesystem::path& mcr
     return core::WriteFileAtomic(mcr_path, card, &error_out);
 }
 
-int RunSaveCli(const Options& options, const ISaveSlotCodec* codec)
+int RunSaveCli(const Options& options, const machine::ISaveSlotCodec* codec)
 {
     const std::string cmd = core::LowerAscii(options.save_cmd);
     if ((cmd != "export" && cmd != "import") || options.save_mcr.empty() || options.save_io.empty())
@@ -166,7 +166,7 @@ int RunSaveCli(const Options& options, const ISaveSlotCodec* codec)
         std::fprintf(stderr, "save %s failed: no save slot codec registered\n", cmd.c_str());
         return 1;
     }
-    const SaveFormat format = ResolveFormat(options);
+    const machine::SaveFormat format = ResolveFormat(options);
     std::string error;
     const bool ok = (cmd == "export") ? ExportMcrSlot(*codec, options.save_mcr, options.save_io,
                                                       options.save_slot, format, error)

@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -460,7 +460,7 @@ void ReleaseScaledTargets()
 
 int WideLogicalWidth() noexcept
 {
-    return kWideBaseWidth + (2 * WidescreenHostExtraCols());
+    return kWideBaseWidth + (2 * psx::WidescreenHostExtraCols());
 }
 
 bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept
@@ -499,7 +499,7 @@ SDL_Rect ClampToWide(const SDL_Rect& r) noexcept
 
 void SyncVramDisplayBuffersToWide()
 {
-    if (!ActiveGpu().wide_target || !ActiveGpu().vram_1x || WidescreenHostExtraCols() <= 0)
+    if (!ActiveGpu().wide_target || !ActiveGpu().vram_1x || psx::WidescreenHostExtraCols() <= 0)
     {
         return;
     }
@@ -512,14 +512,14 @@ void SyncVramDisplayBuffersToWide()
                    0, 0, 0);
     const SDL_Rect src{0, 0, kWideBaseWidth, kWideBaseHeight};
     const SDL_Rect dst =
-        ScaleRect({WidescreenHostExtraCols(), 0, kWideBaseWidth, kWideBaseHeight}, scale);
+        ScaleRect({psx::WidescreenHostExtraCols(), 0, kWideBaseWidth, kWideBaseHeight}, scale);
     BlitTexture(ActiveGpu().vram_1x.Get(), src, ActiveGpu().wide_target.Get(), dst, false);
     ActiveGpu().wide_msaa_dirty = true;
 }
 
 bool EnsureWideTarget()
 {
-    if (WidescreenHostExtraCols() <= 0 || !ActiveGpu().device || !ActiveGpu().init_ok)
+    if (psx::WidescreenHostExtraCols() <= 0 || !ActiveGpu().device || !ActiveGpu().init_ok)
     {
         return false;
     }
@@ -1092,7 +1092,7 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     void Draw_ClearImage(RECT* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
     {

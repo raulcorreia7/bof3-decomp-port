@@ -43,7 +43,7 @@ bool ReadPartyPosBridge(std::int32_t& x, std::int32_t& y)
     return Bof3ReadPartyPos(&x, &y) != 0;
 }
 
-constexpr engine::GameCheats kBof3Cheats{
+constexpr machine::GameCheats kBof3Cheats{
     .set_no_encounters = &SetNoEncountersBridge,
     .restore_party_hp_ap = &Bof3CheatRestorePartyHpAp,
     .grant_max_zenny = &Bof3CheatGrantMaxZenny,
@@ -57,7 +57,7 @@ int main(int argc, char** argv)
 {
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndRestoreSnapshot);
-    engine::Game game = bof3::GameDescriptor();
+    machine::Game game = bof3::GameDescriptor();
     game.save_codec = &bof3::Bof3SaveSlotCodec();
 #ifdef BOF3_WITH_SIM
     game.sim_setup = sim::Bof3SimSetup();

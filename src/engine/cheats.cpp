@@ -44,7 +44,7 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
     return port1;
 }
 
-CCheats::CCheats(const GameCheats* hooks) noexcept : m_hooks(hooks) {}
+CCheats::CCheats(const machine::GameCheats* hooks) noexcept : m_hooks(hooks) {}
 
 void CCheats::SetSettings(const CheatSettings& settings) noexcept
 {

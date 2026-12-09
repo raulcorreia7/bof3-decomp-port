@@ -38,26 +38,28 @@ flowchart TD
 
 Every C++ `#include` edge between layers (measured across `src/` and `tools/`):
 
-| Layer       | Public `FILE_SET HEADERS` (count)                                                                                                | Outgoing `#include` edges                                                                                |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `platform`  | `platform/platform.h` (1)                                                                                                        | OS/STL only (0 internal edges)                                                                           |
-| `core`      | `arena,bits,clock,endian,fs,hash,log,profile,raii,rewind,strings,sys_stats` (12)                                                 | `platform` (3)                                                                                           |
-| `psyq`      | clean-room C ABI headers under `src/psx/psyq/`                                                                                   | C stdlib only (0 internal edges)                                                                         |
-| `psx`       | `address_space,arena,audio,cd,cd_xa,console,disc,kernel,memcard,movie,pad_bits,psyq_ext,resampler,snapshot,spu,video,vsync` (17) | `core` (25), `psyq` (22), `platform` (3), `third_party` (1)                                              |
-| `machine`   | `game,images,machine,overlay_registry,save_codec,ui_skin` (6)                                                                    | `psx` (16), `core` (5)                                                                                   |
-| `frontend`  | `audio_out,digest_log,host,pad_input,ui2d_sdl3,video_sdl3` (6)                                                                   | `core` (26), `psx` (22), `SDL3` (21), `psyq` (3), `platform` (2)                                         |
-| `sim`       | `sim/game_setup.h` (1)                                                                                                           | `core` (1), `machine` (1), `third_party` (1)                                                             |
-| `game`      | `game/game.h`, `game/save_codec.h`, `game/emi.h` (3)                                                                             | `machine` (9), `core` (5), `psx` (5), `third_party` (1)                                                  |
-| `engine`    | `engine/run.h` (1)                                                                                                               | `core` (41), `machine` (20), `psx` (19), `SDL3` (12), `frontend` (11), `platform` (5), `third_party` (3) |
-| `engine/ui` | private to `bof3_engine` (0)                                                                                                     | `engine` (44), `SDL3` (38), `core` (18), `frontend` (11), `machine` (9), `psx` (7), `platform` (2)       |
-| `app`       | executable `bof3` (`src/app/main.cpp`)                                                                                           | `game` (2), `engine` (1), `machine` (1), `psx` (1), `sim` (1)                                            |
-| `chocolate` | `chocolate/config.h` (1); executable `bof3-chocolate`                                                                            | `frontend` (6), `core` (4), `psx` (3), `machine` (2), `game` (1), `platform` (1)                         |
-| `tools`     | Python build, lint, simulation, and reference runners                                                                            | no C++ edges into `src/` (invokes `bof3` and `bof3-chocolate` out-of-process)                            |
+| Layer       | Public `FILE_SET HEADERS` (count)                                                                                                | Outgoing `#include` edges                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `platform`  | `platform/platform.h` (1)                                                                                                        | OS/STL only (0 internal edges)                                                                                        |
+| `core`      | `arena,bits,clock,endian,fs,hash,log,profile,raii,rewind,strings,sys_stats` (12)                                                 | `platform` (3)                                                                                                        |
+| `psyq`      | clean-room C ABI headers under `src/psx/psyq/`                                                                                   | C stdlib only (0 internal edges)                                                                                      |
+| `psx`       | `address_space,arena,audio,cd,cd_xa,console,disc,kernel,memcard,movie,pad_bits,psyq_ext,resampler,snapshot,spu,video,vsync` (17) | `core` (25), `psyq` (22), `platform` (3), `third_party` (1)                                                           |
+| `machine`   | `game,images,machine,overlay_registry,save_codec,ui_skin` (6)                                                                    | `psx` (16), `core` (5)                                                                                                |
+| `frontend`  | `audio_out,digest_log,host,pad_input,ui2d_sdl3,video_sdl3` (6)                                                                   | `core` (26), `psx` (22), `SDL3` (21), `psyq` (3), `platform` (2)                                                      |
+| `sim`       | `sim/game_setup.h` (1)                                                                                                           | `core` (1), `machine` (1), `third_party` (1)                                                                          |
+| `game`      | `game/game.h`, `game/save_codec.h`, `game/emi.h` (3)                                                                             | `machine` (9), `core` (5), `psx` (5), `third_party` (1)                                                               |
+| `engine`    | `engine/run.h` (1)                                                                                                               | `core` (47), `machine` (26), `psx` (24), `frontend` (17), `SDL3` (12), `platform` (6), `third_party` (3)              |
+| `engine/ui` | private to `bof3_engine` (0)                                                                                                     | `engine` (44), `SDL3` (38), `core` (18), `frontend` (11), `machine` (9), `psx` (7), `third_party` (4), `platform` (2) |
+| `app`       | executable `bof3` (`src/app/main.cpp`)                                                                                           | `game` (2), `engine` (1), `machine` (1), `psx` (1), `sim` (1)                                                         |
+| `chocolate` | `chocolate/config.h` (1); executable `bof3-chocolate`                                                                            | `frontend` (6), `core` (4), `psx` (3), `machine` (2), `game` (1), `platform` (1)                                      |
+| `tools`     | Python build, lint, simulation, and reference runners                                                                            | no C++ edges into `src/` (invokes `bof3` and `bof3-chocolate` out-of-process)                                         |
 
-**Game code rules:** `third_party/bof3-decomp` is read-only and compiles unmodified with
-`-DTARGET_PSX=0` against `src/psx/psyq/` (`bof3_psyq_compat`). Optional features register in one
-table (`src/engine/features.*`) backed by one settings table (`src/engine/settings_table.cpp`), stay
-off by default and under `--vanilla`, and allocate nothing while disabled.
+**Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
+with `-DTARGET_PSX=0` against `src/psx/psyq/` (`bof3_psyq_compat`). Directories map to matching C++
+namespaces (`core::`, `psx::`, `frontend::`, `machine::`, `bof3::`, `sim::`, `engine::`,
+`chocolate::`), enforced by `ast-grep`. Optional features register in one table
+(`src/engine/features.*`) backed by one settings table (`src/engine/settings_table.cpp`), stay off
+by default and under `--vanilla`, and allocate nothing while disabled.
 
 ## Five journeys
 
@@ -66,58 +68,60 @@ off by default and under `--vanilla`, and allocate nothing while disabled.
 ```mermaid
 sequenceDiagram
     participant App as app/main.cpp
-    participant Run as engine/run.cpp
-    participant Mach as machine/Machine
+    participant Run as engine/run.cpp + session_boot.cpp
+    participant Mach as machine::Machine
     participant Game as game/game.cpp
     participant Kernel as psx/kernel.cpp
-    App->>Run: engine::Run(argc, argv, Game)
+    App->>Run: engine::Run(argc, argv, machine::Game)
     Run->>Run: ParseOptions -> OpenDisc(IDiscSource)
-    Run->>Mach: Machine::Create(disc, game, CSDL3Video)
+    Run->>Mach: machine::Machine::Create(disc, game, frontend::CSDL3Video)
     Mach->>Game: game.on_boot(disc, overlays) -> InstallEmiLoader
     Mach->>Kernel: psx::AttachDisc + StartGame(RunGameTrampoline)
     Run->>Run: PrepareToRun -> InitHostPlatform + RegisterAndEnableFeatures
-    Run->>Mach: CApp::Tick -> RunVBlank (loops until first presented VBlank)
+    Run->>Mach: CApp::Tick (session_loop.cpp) -> RunVBlank
 ```
 
 - **Functions crossed:** `main` -> `bof3::GameDescriptor` -> `engine::Run` -> `RunSession` ->
-  `OpenDisc` (`psx::LocateDisc`, `psx::VerifyDisc`) -> `CreateOrResetMachine` -> `Machine::Create`
-  -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`, `RegisterResidentRegion`,
-  `InstallEmiLoader`) -> `psx::AttachDisc` -> `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun`
-  (`psx::InitHostPlatform`, `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGame` ->
-  `CApp::Run` (`bof3-chocolate` takes the shorter `chocolate::RunApp` -> `Machine::Create` ->
+  `OpenDisc` (`psx::LocateDisc`, `psx::VerifyDisc`) -> `CreateOrResetMachine` ->
+  `machine::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
+  `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
+  `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`frontend::InitHostPlatform`,
+  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGame` -> `CApp::Run`
+  (`bof3-chocolate` takes the shorter `chocolate::RunApp` -> `machine::Machine::Create` ->
   `RunPaced` path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (`CCueImage` or `CExtractedTree`), `psx::IVideo`
-  (`CSDL3Video`), `engine::ISaveSlotCodec`, `engine::IUiSkinProvider`, `engine::ISimSetup`,
-  `engine::IFeature`.
+  (`frontend::CSDL3Video`), `machine::ISaveSlotCodec`, `machine::IUiSkinProvider`,
+  `machine::ISimSetup`, `engine::IFeature`.
 - **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `bof3::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
 - **Ownership:** `RunSession` owns `std::unique_ptr<psx::IDiscSource>` and `Session` (which owns
-  `std::unique_ptr<Machine>`); `Machine` owns `psx::Console`, `OverlayRegistry`, and the `minicoro`
-  game coroutine, and binds itself as active `Console`/`IVideo` for its lifetime.
+  `std::unique_ptr<machine::Machine>`, `SessionObserver`, `SpuLogger`, and
+  `frontend::DigestLogger`); `machine::Machine` owns `psx::Console`, `machine::OverlayRegistry`, and
+  the `minicoro` game coroutine, and binds itself as active `Console`/`IVideo` for its lifetime.
 
 ### 2. One VBlank (`input -> machine step -> audio -> present`)
 
 ```mermaid
 flowchart LR
     Poll["IInput::PollRouter / DefaultPadHost"] --> FeatIn["CFeatureRegistry::OnInputAll"]
-    FeatIn --> Step["Machine::RunVBlank(Pads)"]
+    FeatIn --> Step["machine::Machine::RunVBlank(Pads)"]
     Step --> Fiber["psx::ResumeGame (minicoro)"]
     Fiber --> Hw["DeliverCdSectors -> RunKernelVBlank -> PumpAudioVBlank"]
-    Hw --> Audio["AudioOut::PushVBlank (ring -> SDL pull thread)"]
-    Audio --> Pres["PacedLoop::EndTick -> CSDL3Video::Present"]
+    Hw --> Audio["frontend::AudioOut::PushVBlank (ring -> SDL pull thread)"]
+    Audio --> Pres["frontend::PacedLoop::EndTick -> frontend::CSDL3Video::Present"]
 ```
 
-- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`psx::PollHostEvents`,
-  `CSDLInput::PollRouter`, `PacedLoop::BeginTick`) -> `CApp::StepVBlanks` -> `IHost::PollInput` ->
-  `features.OnInputAll` -> `features.OnVBlankAll(before)` -> `StepBatch` -> `Machine::RunVBlank`
-  (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C runs to `VSync` ->
-  `psx::YieldAtVSync`, `psx::DeliverCdSectors`, `psx::RunKernelVBlank`, `psx::PumpAudioVBlank`,
-  `psx::ConsumeOneVBlank`) -> `AudioOut::PushVBlank` -> `ObserveVBlank` ->
-  `features.OnVBlankAll(after)` -> `IHost::Present` (`PacedLoop::EndTick` -> GPU submit,
-  `IOverlayHooks::OnPrepare`/`OnRender`, swapchain present) -> `IHost::AfterTick`
-  (`OverlayController::AfterVBlank`).
+- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`frontend::PollHostEvents`,
+  `CSDLInput::PollRouter`, `frontend::PacedLoop::BeginTick`) -> `CApp::StepVBlanks` ->
+  `IHost::PollInput` -> `features.OnInputAll` -> `features.OnVBlankAll(before)` ->
+  `machine::Machine::RunVBlank` (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C
+  runs to `VSync` -> `psx::YieldAtVSync`, `psx::DeliverCdSectors`, `psx::RunKernelVBlank`,
+  `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`) -> `frontend::AudioOut::PushVBlank` ->
+  `ObserveVBlank` -> `features.OnVBlankAll(after)` -> `IHost::Present`
+  (`frontend::PacedLoop::EndTick` -> GPU submit, `frontend::IOverlayHooks::OnPrepare`/`OnRender`,
+  swapchain present) -> `IHost::AfterTick` (`OverlayController::AfterVBlank`).
 - **Interfaces crossed:** `IHost` (`CWindowHost`/`CHeadlessHost`), `IInput`, `IFeature`, `IVideo`,
-  `IOverlayHooks`, `IEventListener`.
+  `frontend::IOverlayHooks`, `frontend::IEventListener`.
 - **Copies:** `PumpAudioVBlank` fills `Machine::m_audio` (`std::vector<int16_t>`, 735 stereo
   frames/VBlank); `AudioOut::PushVBlank` copies into `AudioRingResampler`'s lock-free ring, which
   the SDL audio pull thread resamples into the SDL3 audio stream.

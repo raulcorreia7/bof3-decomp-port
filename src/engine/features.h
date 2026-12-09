@@ -13,14 +13,18 @@
 #include <string_view>
 #include <vector>
 
+namespace machine
+{
+struct GameCheats;
+class Machine;
+class OverlayRegistry;
+}
+
 namespace engine
 {
 
-struct GameCheats;
 struct Settings;
 class DiskWorker;
-class Machine;
-class OverlayRegistry;
 
 struct FeatureInputContext
 {
@@ -445,11 +449,13 @@ private:
 class CFastStoryFeature final : public CFlagFeature
 {
 public:
-    explicit CFastStoryFeature(const GameCheats* hooks = nullptr) noexcept : m_hooks(hooks) {}
+    explicit CFastStoryFeature(const machine::GameCheats* hooks = nullptr) noexcept : m_hooks(hooks)
+    {
+    }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_story"; }
 
-    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+    void BindHooks(const machine::GameCheats* hooks) noexcept { m_hooks = hooks; }
 
     void Disable() override;
 
@@ -458,7 +464,7 @@ public:
     void OnSettings(const Settings& settings) override;
 
 private:
-    const GameCheats* m_hooks = nullptr;
+    const machine::GameCheats* m_hooks = nullptr;
 };
 
 class CBattleFastForwardFeature final : public CFlagFeature
@@ -472,7 +478,7 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
 
     [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
 
@@ -492,7 +498,7 @@ class CLogoSkipFeature final : public CFlagFeature
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
 
-    void BindMachine(Machine* machine) noexcept;
+    void BindMachine(machine::Machine* machine) noexcept;
 
     void Enable() override;
 
@@ -501,7 +507,7 @@ public:
     void OnSettings(const Settings& settings) override;
 
 private:
-    Machine* m_machine = nullptr;
+    machine::Machine* m_machine = nullptr;
 };
 
 class CAutoSaveAreaFeature final : public CFlagFeature
@@ -519,7 +525,7 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
-    void OnImagesChanged(const OverlayRegistry& registry);
+    void OnImagesChanged(const machine::OverlayRegistry& registry);
 
     [[nodiscard]] const std::filesystem::path& SavePath() const noexcept { return m_save_path; }
 

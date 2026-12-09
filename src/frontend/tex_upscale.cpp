@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace
 {

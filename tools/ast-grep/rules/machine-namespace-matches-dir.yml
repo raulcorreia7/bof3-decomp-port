@@ -1,0 +1,11 @@
+id: machine-namespace-matches-dir
+language: cpp
+severity: error
+message: Code in src/machine/ must define symbols in namespace machine, not namespace engine.
+files:
+  - "src/machine/**"
+rule:
+  kind: namespace_definition
+  has:
+    field: name
+    regex: '^engine(::|$)'

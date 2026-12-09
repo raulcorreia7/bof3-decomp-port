@@ -11,14 +11,14 @@
 
 struct SDL_Gamepad;
 
-namespace psx
+namespace frontend
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
 [[nodiscard]] std::uint16_t TouchPointToPadBit(float x, float y) noexcept;
-void MergeGamepadState(SDL_Gamepad* pad, PadDeviceState& out);
-[[nodiscard]] PadDeviceState SampleAnyGamepad();
-[[nodiscard]] std::uint16_t PadStateToDigital(const PadDeviceState& state) noexcept;
+void MergeGamepadState(SDL_Gamepad* pad, psx::PadDeviceState& out);
+[[nodiscard]] psx::PadDeviceState SampleAnyGamepad();
+[[nodiscard]] std::uint16_t PadStateToDigital(const psx::PadDeviceState& state) noexcept;
 
 class GamepadPool
 {
@@ -41,8 +41,8 @@ public:
     [[nodiscard]] std::size_t Size() const noexcept { return m_count; }
 
     [[nodiscard]] int ConnectedCount() const noexcept;
-    [[nodiscard]] PadKind ActiveKind() const noexcept;
-    int Sample(PadDeviceState& out) const;
+    [[nodiscard]] psx::PadKind ActiveKind() const noexcept;
+    int Sample(psx::PadDeviceState& out) const;
 
 private:
     struct Deleter
@@ -91,4 +91,4 @@ private:
     std::size_t m_finger_count = 0U;
 };
 
-} // namespace psx
+} // namespace frontend

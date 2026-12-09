@@ -19,7 +19,7 @@
 #include <span>
 #include <vector>
 
-namespace psx
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -146,14 +146,14 @@ GpuPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
 
 bool CreatePipelines()
 {
-    const GpuShaderHandle psx_vs =
-        CreateSpvShader({psx::kPsxVertSpv, psx::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const GpuShaderHandle psx_vs = CreateSpvShader(
+        {frontend::kPsxVertSpv, frontend::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const GpuShaderHandle psx_fs = CreateSpvShader(
-        {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
+        {frontend::kPsxFragSpv, frontend::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
     const GpuShaderHandle clr_vs = CreateSpvShader(
-        {psx::kClearVertSpv, psx::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        {frontend::kClearVertSpv, frontend::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const GpuShaderHandle clr_fs = CreateSpvShader(
-        {psx::kClearFragSpv, psx::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+        {frontend::kClearFragSpv, frontend::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (psx_vs && psx_fs && clr_vs && clr_fs)
     {
         ActiveGpu().psx_pipe = CreatePsxPipeline(psx_vs.Get(), psx_fs.Get());
@@ -375,8 +375,9 @@ EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe, SDL_GPUTextureFormat& ca
     {
         return pipe.Get();
     }
-    const GpuShaderHandle vs = CreateSpvShader(
-        {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle vs =
+        CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GpuShaderHandle fs =
         CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1});
     pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GpuPipelineHandle{};
@@ -425,8 +426,8 @@ PostPassResource& PostPass(PostSlot slot) noexcept
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
     return EnsureCachedFullscreenPipeline(ActiveGpu().present_pipe, ActiveGpu().present_pipe_format,
-                                          nullptr, psx::kPresentFragSpv, psx::kPresentFragSpvLen,
-                                          format, 1U);
+                                          nullptr, frontend::kPresentFragSpv,
+                                          frontend::kPresentFragSpvLen, format, 1U);
 }
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
@@ -549,14 +550,16 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
     {
         return true;
     }
-    const GpuShaderHandle psx_vs =
-        CreateSpvShader({psx::kPsxVertSpv, psx::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const GpuShaderHandle psx_vs = CreateSpvShader(
+        {frontend::kPsxVertSpv, frontend::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
     const GpuShaderHandle psx_fs = CreateSpvShader(
-        {psx::kPsxFragSpv, psx::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
-    const GpuShaderHandle seed_vs = CreateSpvShader(
-        {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
-    const GpuShaderHandle seed_fs = CreateSpvShader(
-        {psx::kPresentFragSpv, psx::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+        {frontend::kPsxFragSpv, frontend::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
+    const GpuShaderHandle seed_vs =
+        CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle seed_fs =
+        CreateSpvShader({frontend::kPresentFragSpv, frontend::kPresentFragSpvLen,
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
     if (!psx_vs || !psx_fs || !seed_vs || !seed_fs)
     {
         return false;
@@ -809,8 +812,8 @@ void SetAspectMode(int mode)
 
 void SetWidescreenExtraCols(int extra_cols)
 {
-    const int clamped = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
-    if (WidescreenHostExtraCols() == clamped)
+    const int clamped = std::clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
+    if (psx::WidescreenHostExtraCols() == clamped)
     {
         return;
     }
@@ -821,12 +824,12 @@ void SetWidescreenExtraCols(int extra_cols)
         SDL_WaitForGPUIdle(ActiveGpu().device.get());
         ReleaseWideTargets();
     }
-    SetWidescreenHostExtraCols(clamped);
+    psx::SetWidescreenHostExtraCols(clamped);
 }
 
 int GetWidescreenExtraCols()
 {
-    return WidescreenHostExtraCols();
+    return psx::WidescreenHostExtraCols();
 }
 
 void SetPresentLinearFilter(bool linear)
@@ -1029,10 +1032,10 @@ DisplayViewport GetDisplayViewport()
     };
 }
 
-FrameInfo GetFrameInfo()
+psx::FrameInfo GetFrameInfo()
 {
     const GpuContext& gpu = ActiveGpu();
-    return FrameInfo{
+    return psx::FrameInfo{
         .display_x = gpu.disp_x,
         .display_y = gpu.disp_y,
         .display_w = gpu.disp_w,
@@ -1125,7 +1128,7 @@ std::uint64_t ComputeGpuMemoryBytes() noexcept
                    : 0ULL;
     };
     const auto& gpu = ActiveGpu();
-    std::uint64_t bytes = kCanonicalVramBytes;
+    std::uint64_t bytes = psx::kCanonicalVramBytes;
     bytes += add_tex(gpu.vram_1x, kVramWidth, kVramHeight);
     bytes += add_tex(gpu.vram_sample, kVramWidth, kVramHeight);
     const unsigned disp_w = static_cast<unsigned>(kVramWidth) * gpu.display_nx_scale;
@@ -1268,12 +1271,12 @@ void CSDL3Video::DisplayVerticalRange(unsigned int start, unsigned int end)
     Draw_DisplayVerticalRange(start, end);
 }
 
-void CSDL3Video::SetDisplayMode(const VideoDisplayMode& mode)
+void CSDL3Video::SetDisplayMode(const psx::VideoDisplayMode& mode)
 {
     Draw_SetDisplayMode(&mode);
 }
 
-void CSDL3Video::SetTexpageMode(const VideoTexpageMode& mode)
+void CSDL3Video::SetTexpageMode(const psx::VideoTexpageMode& mode)
 {
     Draw_SetTexpageMode(&mode);
 }
@@ -1304,25 +1307,26 @@ void CSDL3Video::SetMask(int set_mask, int check_mask)
     Draw_SetMask(set_mask, check_mask);
 }
 
-void CSDL3Video::ClearImage(const VideoRect& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
+void CSDL3Video::ClearImage(const psx::VideoRect& rect, std::uint8_t r, std::uint8_t g,
+                            std::uint8_t b)
 {
     RECT raw{rect.x, rect.y, rect.w, rect.h};
     Draw_ClearImage(&raw, r, g, b);
 }
 
-void CSDL3Video::LoadImage(const VideoRect& rect, const std::uint32_t* pixels)
+void CSDL3Video::LoadImage(const psx::VideoRect& rect, const std::uint32_t* pixels)
 {
     RECT raw{rect.x, rect.y, rect.w, rect.h};
     Draw_LoadImage(&raw, pixels);
 }
 
-void CSDL3Video::StoreImage(const VideoRect& rect, std::uint32_t* pixels)
+void CSDL3Video::StoreImage(const psx::VideoRect& rect, std::uint32_t* pixels)
 {
     RECT raw{rect.x, rect.y, rect.w, rect.h};
     Draw_StoreImage(&raw, pixels);
 }
 
-void CSDL3Video::MoveImage(const VideoRect& rect, unsigned int dst_x, unsigned int dst_y)
+void CSDL3Video::MoveImage(const psx::VideoRect& rect, unsigned int dst_x, unsigned int dst_y)
 {
     RECT raw{rect.x, rect.y, rect.w, rect.h};
     Draw_MoveImage(&raw, dst_x, dst_y);
@@ -1343,9 +1347,9 @@ int CSDL3Video::ExequeSync()
     return Draw_ExequeSync();
 }
 
-FrameInfo CSDL3Video::GetFrameInfo() const
+psx::FrameInfo CSDL3Video::GetFrameInfo() const
 {
-    return psx::GetFrameInfo();
+    return frontend::GetFrameInfo();
 }
 
 bool CSDL3Video::CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
@@ -1366,12 +1370,12 @@ CSDL3Video& DefaultVideo() noexcept
     return s_video;
 }
 
-} // namespace psx
+} // namespace frontend
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace psx::gpu_detail;
+    using namespace frontend::gpu_detail;
 
     int PsxBackend_VideoVSync(int mode)
     {

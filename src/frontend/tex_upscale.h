@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace psx
+namespace frontend
 {
 
 struct TexWindowParams

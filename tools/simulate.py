@@ -877,7 +877,7 @@ def _run_standard_case(
     if mcr_path is not None and mcr_path.suffix == ".toml":
         gen_mcr = case_dir / "card1.mcr"
         subprocess.run(
-            [str(binary), "save", "import", str(gen_mcr), str(mcr_path), "--slot", "1"],
+            [str(binary), "--save-import", str(gen_mcr), str(mcr_path), "--slot", "1"],
             check=True,
             capture_output=True,
         )

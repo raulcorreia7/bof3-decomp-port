@@ -83,6 +83,7 @@ struct OverlayState
     bool gpu_ready = false;
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
+    SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::unique_ptr<ui::IBackend> backend;
     ui::IBackend* active_backend = nullptr;
 

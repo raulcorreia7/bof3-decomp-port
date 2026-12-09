@@ -289,6 +289,8 @@ public:
 
     [[nodiscard]] std::vector<std::uint8_t>& ScratchBuffer();
 
+    void DiscardScratch() noexcept;
+
     bool CommitCapture(IFileWorker* worker, std::uint64_t vsync, std::size_t image_count);
 
 private:

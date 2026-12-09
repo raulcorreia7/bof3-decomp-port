@@ -23,7 +23,7 @@ constexpr float kBaseFontPx = 17.0F;
 constexpr float kPromptGlyphOffsetY = 1.0F;
 constexpr float kOversampleMaxPx = 36.0F;
 constexpr int kInitialAtlasW = 1024;
-constexpr int kInitialAtlasH = 1024;
+constexpr int kInitialAtlasH = 256;
 constexpr int kMaxAtlasH = 4096;
 constexpr int kGlyphPadding = 1;
 constexpr int kWhiteBlockPx = 2;
@@ -329,6 +329,22 @@ bool FontAtlas::Init()
     m_dirty = true;
     m_ready = true;
     return true;
+}
+
+void FontAtlas::Reset() noexcept
+{
+    std::vector<std::uint8_t>().swap(m_regular_ttf);
+    std::vector<std::uint8_t>().swap(m_semibold_ttf);
+    std::vector<std::uint8_t>().swap(m_icons_ttf);
+    std::vector<std::uint8_t>().swap(m_pixels);
+    std::vector<stbrp_node>().swap(m_pack_nodes);
+    m_faces.clear();
+    m_width = 0;
+    m_height = 0;
+    m_band_y = 0;
+    m_generation = 0U;
+    m_dirty = false;
+    m_ready = false;
 }
 
 void FontAtlas::InitWhiteBlock()

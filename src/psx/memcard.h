@@ -193,6 +193,12 @@ std::span<const std::uint8_t> MemCardData(int port);
 
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 
+[[nodiscard]] bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept;
+void FormatBlankMemCard(std::vector<std::uint8_t>& card);
+[[nodiscard]] bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept;
+[[nodiscard]] std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot);
+void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename);
+
 [[nodiscard]] bool CaptureMemCardSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool RestoreMemCardSnapshot(std::span<const std::uint8_t> data);
 

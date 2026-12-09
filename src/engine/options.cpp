@@ -683,6 +683,19 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
                               });
 }
 
+bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
+                         std::string_view section_toml)
+{
+    toml::parse_result parsed_section = toml::parse(section_toml);
+    if (!parsed_section)
+    {
+        return false;
+    }
+    toml::table section_table = std::move(parsed_section).table();
+    return UpdateSettingsFile(file, [&](toml::table& table)
+                              { table.insert_or_assign(section, std::move(section_table)); });
+}
+
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
 {
     if (options.internal_res_given)

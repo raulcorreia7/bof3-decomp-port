@@ -1039,6 +1039,67 @@ std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSiz
     return core::XorChecksum(frame.first(kMemCardFrameSize - 1));
 }
 
+bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept
+{
+    return card.size() == kMemCardSize && card[0] == 'M' && card[1] == 'C';
+}
+
+void FormatBlankMemCard(std::vector<std::uint8_t>& card)
+{
+    std::array<std::uint8_t, kMemCardSize> formatted{};
+    FormatCardData(formatted);
+    card.assign(formatted.begin(), formatted.end());
+}
+
+bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept
+{
+    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
+    {
+        return false;
+    }
+    const std::size_t off = static_cast<std::size_t>(slot) * kMemCardFrameSize;
+    return card[off] == kBlockStateInUseFirst;
+}
+
+std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot)
+{
+    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
+    {
+        return {};
+    }
+    const std::size_t off = (static_cast<std::size_t>(slot) * kMemCardFrameSize) + kDirNameOffset;
+    std::string name;
+    for (std::size_t i = 0; i < kDirNameCapacity; ++i)
+    {
+        const char ch = static_cast<char>(card[off + i]);
+        if (ch == '\0')
+        {
+            break;
+        }
+        name.push_back(ch);
+    }
+    return name;
+}
+
+void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename)
+{
+    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
+    {
+        return;
+    }
+    std::uint8_t* frame = card.data() + (static_cast<std::size_t>(slot) * kMemCardFrameSize);
+    std::memset(frame, 0, kMemCardFrameSize);
+    core::WriteLe32(frame, kBlockStateInUseFirst);
+    core::WriteLe32(frame + kDirSizeOffset, static_cast<std::uint32_t>(kMemCardBlockSize));
+    core::WriteLe16(frame + kDirNextOffset, kNextBlockEnd);
+    const std::size_t len = std::min(filename.size(), kDirNameCapacity);
+    if (len > 0U)
+    {
+        std::memcpy(frame + kDirNameOffset, filename.data(), len);
+    }
+    UpdateFrameChecksum(frame);
+}
+
 bool CaptureMemCardSnapshot(std::vector<std::uint8_t>& out)
 {
     return ActiveConsole()->memcards.CaptureSnapshot(out);

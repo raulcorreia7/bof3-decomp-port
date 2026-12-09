@@ -1,3 +1,4 @@
+#include "game/save_codec.h"
 #include "psx/memcard.h"
 
 #include "../test_util.h"
@@ -8,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -42,40 +42,12 @@ constexpr std::uint32_t kInitialExp = 2500U;
 constexpr std::size_t kZennyOffset = 0x878U;
 constexpr std::size_t kLevelOffset = 0xEA8U;
 constexpr std::size_t kExpOffset = 0xEB0U;
-constexpr std::size_t kDirNameOffset = 0x0AU;
-constexpr std::size_t kDirSizeOffset = 0x04U;
-constexpr std::size_t kDirNextOffset = 0x08U;
-constexpr std::size_t kDirChecksumOffset = 0x7FU;
-constexpr std::uint8_t kSlotInUse = 0x51U;
-constexpr std::uint8_t kSlotFree = 0xA0U;
-constexpr std::uint16_t kNextBlockNone = 0xFFFFU;
 
 std::vector<std::uint8_t> BuildSampleCard()
 {
-    std::vector<std::uint8_t> card(psx::kMemCardSize, 0U);
-    card[0] = 'M';
-    card[1] = 'C';
-    card[kDirChecksumOffset] = psx::MemCardFrameChecksum(
-        std::span<const std::uint8_t, psx::kMemCardFrameSize>(card.data(), psx::kMemCardFrameSize));
-    for (std::size_t s = 1U; s <= psx::kMemCardSlotCount; ++s)
-    {
-        std::uint8_t* frame = card.data() + (s * psx::kMemCardFrameSize);
-        frame[0] = kSlotFree;
-        core::WriteLe16(frame + kDirNextOffset, kNextBlockNone);
-        frame[kDirChecksumOffset] = psx::MemCardFrameChecksum(
-            std::span<const std::uint8_t, psx::kMemCardFrameSize>(frame, psx::kMemCardFrameSize));
-    }
-
-    // Populate slot 2 with a valid BOF3 save block.
-    std::uint8_t* dir = card.data() + (2U * psx::kMemCardFrameSize);
-    std::memset(dir, 0, psx::kMemCardFrameSize);
-    dir[0] = kSlotInUse;
-    core::WriteLe32(dir + kDirSizeOffset, static_cast<std::uint32_t>(psx::kMemCardBlockSize));
-    core::WriteLe16(dir + kDirNextOffset, kNextBlockNone);
-    constexpr char kName[] = "BASLUS-00422BOF30001";
-    std::memcpy(dir + kDirNameOffset, kName, sizeof(kName) - 1U);
-    dir[kDirChecksumOffset] = psx::MemCardFrameChecksum(
-        std::span<const std::uint8_t, psx::kMemCardFrameSize>(dir, psx::kMemCardFrameSize));
+    std::vector<std::uint8_t> card;
+    psx::FormatBlankMemCard(card);
+    psx::WriteMemCardSlotEntry(card, 2, "BASLUS-00422BOF30001");
 
     auto block = std::span(card).subspan(2U * psx::kMemCardBlockSize, psx::kMemCardBlockSize);
     block[0] = 'S';
@@ -83,7 +55,7 @@ std::vector<std::uint8_t> BuildSampleCard()
     core::WriteLe32(block.data() + kZennyOffset, kInitialZenny);
     block[kLevelOffset] = kInitialLevel;
     core::WriteLe32(block.data() + kExpOffset, kInitialExp);
-    UpdateBof3SaveChecksum(block);
+    bof3::UpdateBof3SaveChecksum(block);
     return card;
 }
 
@@ -157,7 +129,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
             CHECK(block[kLevelOffset] == kEditedLevel);
             CHECK(core::ReadLe32(block.data() + kExpOffset) == kInitialExp);
         }
-        CHECK(VerifyBof3SaveChecksum(block));
+        CHECK(bof3::VerifyBof3SaveChecksum(block));
     }
     fs::remove_all(dir);
 }
@@ -200,6 +172,7 @@ void TestJsonRoundTrip()
 
 int RunSaveCliTest()
 {
+    SetSaveSlotCodec(&bof3::Bof3SaveSlotCodec());
     TestTomlRoundTripAndChecksum();
     TestJsonRoundTrip();
     return g_failures == 0 ? 0 : 1;

@@ -128,6 +128,9 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
 
 bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
 
+bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
+                         std::string_view section_toml);
+
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings);
 
 [[nodiscard]] bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept;

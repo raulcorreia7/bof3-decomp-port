@@ -1,11 +1,13 @@
 #include "game/game.h"
 
 #include "game/emi.h"
+#include "game/save_codec.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
 #include "engine/game.h"
 #include "engine/images.h"
+#include "engine/save_cli.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +92,7 @@ void RunMain()
 
 const engine::Game& GameDescriptor()
 {
+    engine::SetSaveSlotCodec(&Bof3SaveSlotCodec());
     // NOLINTNEXTLINE(readability-identifier-naming)
     static const engine::Game kGame{
         .title = "Breath of Fire III",

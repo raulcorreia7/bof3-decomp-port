@@ -1,4 +1,23 @@
 # Breath of Fire III game layer: game descriptor, EMI loader, and native 64-bit decomp code target.
+add_library(
+    bof3_game_save
+    STATIC
+    save_codec.cpp
+)
+target_sources(
+    bof3_game_save
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            save_codec.h
+)
+target_link_libraries(
+    bof3_game_save
+    PUBLIC bof3_engine
+    PRIVATE bof3_toml bof3_warnings
+)
+
 if(BOF3_HAS_SDL)
     add_library(
         bof3_game
@@ -17,7 +36,7 @@ if(BOF3_HAS_SDL)
     )
     target_link_libraries(
         bof3_game
-        PUBLIC bof3_engine
+        PUBLIC bof3_engine bof3_game_save
         PRIVATE bof3_warnings
     )
 endif()

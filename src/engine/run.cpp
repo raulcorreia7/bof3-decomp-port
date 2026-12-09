@@ -19,7 +19,6 @@
 #include "engine/build_info.h"
 #include "engine/cheats.h"
 #include "engine/crash.h"
-#include "engine/digest_log.h"
 #include "engine/doctor.h"
 #include "engine/features.h"
 #include "engine/input_sdl.h"
@@ -31,6 +30,7 @@
 #include "engine/saves.h"
 #include "engine/settings_table.h"
 #include "engine/worker.h"
+#include "frontend/digest_log.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
@@ -229,7 +229,7 @@ public:
         }
         if (!m_logger)
         {
-            m_logger = std::make_unique<DigestLogger>();
+            m_logger = std::make_unique<psx::DigestLogger>();
         }
         if (!m_logger->IsOpen() && !m_logger->Open(m_path))
         {
@@ -248,14 +248,14 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override
     {
-        return m_logger ? sizeof(DigestLogger) : 0U;
+        return m_logger ? sizeof(psx::DigestLogger) : 0U;
     }
 
-    [[nodiscard]] DigestLogger* Logger() noexcept { return m_logger.get(); }
+    [[nodiscard]] psx::DigestLogger* Logger() noexcept { return m_logger.get(); }
 
 private:
     std::filesystem::path m_path;
-    std::unique_ptr<DigestLogger> m_logger;
+    std::unique_ptr<psx::DigestLogger> m_logger;
 };
 
 struct Session
@@ -1157,7 +1157,7 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
 {
     const auto vblank = static_cast<std::int64_t>(step.vsync);
     app.spu_log.Advance();
-    if (DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
+    if (psx::DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
     {
         digest->RecordVBlank(step.vsync, machine.Audio());
     }

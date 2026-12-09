@@ -168,11 +168,10 @@ int RunSaveCli(const Options& options, const ISaveSlotCodec* codec)
     }
     const SaveFormat format = ResolveFormat(options);
     std::string error;
-    const bool ok = (cmd == "export")
-                        ? ExportMcrSlot(*codec, options.save_mcr, options.save_io,
-                                        options.save_slot, format, error)
-                        : ImportMcrSlot(*codec, options.save_mcr, options.save_io,
-                                        options.save_slot, format, error);
+    const bool ok = (cmd == "export") ? ExportMcrSlot(*codec, options.save_mcr, options.save_io,
+                                                      options.save_slot, format, error)
+                                      : ImportMcrSlot(*codec, options.save_mcr, options.save_io,
+                                                      options.save_slot, format, error);
     if (!ok)
     {
         std::fprintf(stderr, "save %s failed: %s\n", cmd.c_str(), error.c_str());

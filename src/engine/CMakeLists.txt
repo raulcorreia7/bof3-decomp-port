@@ -18,7 +18,6 @@ set(_engine_headers
     cheats.h
     crash.h
     features.h
-    clock.h
     input.h
     keybindings.h
     metrics.h
@@ -58,7 +57,6 @@ if(BOF3_HAS_SDL)
     )
     list(
         APPEND _engine_headers
-        digest_log.h
         doctor.h
         overlay.h
         ui/fonts.h

@@ -49,6 +49,7 @@ struct Options
     bool mute_audio = false;
     bool unthrottled = false;
     bool fast_cd_load = false;
+    bool fast_story = false;
     bool vanilla = false;
     unsigned turbo = 0;
     int hud_mode = -1;

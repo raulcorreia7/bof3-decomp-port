@@ -79,6 +79,7 @@ constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
     {"--no-audio-output", 0, SetFlag<&Options::mute_audio>},
     {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
     {"--fast-cd-load", 0, SetFlag<&Options::fast_cd_load>},
+    {"--fast-story", 0, SetFlag<&Options::fast_story>},
     {"--vanilla", 0, SetFlag<&Options::vanilla>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},

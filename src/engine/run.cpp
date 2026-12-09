@@ -440,7 +440,10 @@ Pads SoakInput(Session& app)
 
 Pads ScriptInput(const Session& app)
 {
-    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank)};
+    const PartyPosFn pos_fn = (app.game != nullptr && app.game->cheats != nullptr)
+                                  ? app.game->cheats->read_party_pos
+                                  : nullptr;
+    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank, pos_fn)};
 }
 
 bool Windowed(const Options& options)
@@ -886,6 +889,10 @@ void RegisterAndEnableFeatures(Session& app)
     if (!app.options.shots.empty() || app.options.vram_dump)
     {
         app.screenshot.Enable();
+    }
+    if (app.options.fast_story && !app.options.vanilla)
+    {
+        app.settings.fast_story = true;
     }
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
     if (app.crash_backup.IsEnabled())

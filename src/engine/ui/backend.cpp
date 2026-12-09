@@ -520,38 +520,37 @@ struct NativeDrawList
         }
     }
 
-    void RescaleAtlasV(float factor)
+    template <typename Pred, typename Fn> void ForEachCmdVertex(Pred&& skip, Fn&& fn)
     {
         for (const NativeCmd& cmd : cmds)
         {
-            if (cmd.custom_tex != nullptr || cmd.managed_tex != kInvalidTexture)
+            if (skip(cmd))
             {
                 continue;
             }
             for (std::uint32_t i = 0U; i < cmd.elem_count; ++i)
             {
-                const std::uint32_t idx = indices[cmd.idx_offset + i];
-                vertices[idx].v *= factor;
+                fn(vertices[indices[cmd.idx_offset + i]]);
             }
         }
+    }
+
+    void RescaleAtlasV(float factor)
+    {
+        ForEachCmdVertex([](const NativeCmd& c)
+                         { return c.custom_tex != nullptr || c.managed_tex != kInvalidTexture; },
+                         [factor](DrawVertex& v) { v.v *= factor; });
         white_uv.y *= factor;
     }
 
     void SetWhiteUv(Vec2 uv)
     {
-        for (const NativeCmd& cmd : cmds)
-        {
-            if (cmd.custom_tex != nullptr || cmd.uses_atlas)
-            {
-                continue;
-            }
-            for (std::uint32_t i = 0U; i < cmd.elem_count; ++i)
-            {
-                const std::uint32_t idx = indices[cmd.idx_offset + i];
-                vertices[idx].u = uv.x;
-                vertices[idx].v = uv.y;
-            }
-        }
+        ForEachCmdVertex([](const NativeCmd& c) { return c.custom_tex != nullptr || c.uses_atlas; },
+                         [uv](DrawVertex& v)
+                         {
+                             v.u = uv.x;
+                             v.v = uv.y;
+                         });
         white_uv = uv;
     }
 };
@@ -1032,23 +1031,25 @@ struct Backend::Impl
         }
     }
 
-    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
+    void PushTexturedQuad(const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint, SDL_GPUTexture* custom,
+                          TextureHandle managed)
     {
-        if (texture == nullptr || IsTransparent(tint) || dst.Empty())
+        if ((custom == nullptr && managed == kInvalidTexture) || IsTransparent(tint) || dst.Empty())
         {
             return;
         }
-        ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, texture);
+        ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, custom,
+                              managed);
+    }
+
+    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
+    {
+        PushTexturedQuad(dst, uv0, uv1, tint, texture, kInvalidTexture);
     }
 
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
     {
-        if (handle == kInvalidTexture || IsTransparent(tint) || dst.Empty())
-        {
-            return;
-        }
-        ActiveList().PushQuad(dst.Min(), dst.Max(), uv0, uv1, tint, tint, tint, tint, nullptr,
-                              handle);
+        PushTexturedQuad(dst, uv0, uv1, tint, nullptr, handle);
     }
 
     void PushClipRect(const Rect& r, bool intersect)

@@ -1,8 +1,7 @@
 #pragma once
 
 #include "engine/ui/backend.h"
-#include <SDL3/SDL_pixels.h>
-#include <SDL3/SDL_surface.h>
+#include "frontend/host.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,11 +52,7 @@ public:
 
     [[nodiscard]] bool Save(const std::string& path) const
     {
-        SDL_Surface* surf = SDL_CreateSurfaceFrom(m_w, m_h, SDL_PIXELFORMAT_RGBA32,
-                                                  const_cast<std::uint8_t*>(m_px.data()), m_w * 4);
-        const bool ok = surf != nullptr && SDL_SavePNG(surf, path.c_str());
-        SDL_DestroySurface(surf);
-        return ok;
+        return psx::SaveRgba32Png(path, m_px, m_w, m_h);
     }
 
     [[nodiscard]] int Width() const noexcept { return m_w; }
@@ -69,11 +64,7 @@ public:
     [[nodiscard]] static bool SaveRgba(const std::string& path, int w, int h,
                                        std::span<const std::uint8_t> rgba)
     {
-        SDL_Surface* surf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32,
-                                                  const_cast<std::uint8_t*>(rgba.data()), w * 4);
-        const bool ok = surf != nullptr && SDL_SavePNG(surf, path.c_str());
-        SDL_DestroySurface(surf);
-        return ok;
+        return psx::SaveRgba32Png(path, rgba, w, h);
     }
 
 private:

@@ -1,6 +1,4 @@
-#include "psx/audio.h"
-#include "psx/pad_bits.h"
-
+#include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/ui/backend.h"
@@ -14,7 +12,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <format>
 #include <span>
 #include <string>
@@ -173,7 +170,7 @@ Group BuildVideoGroup(const RuntimeMetrics& m)
 
 Group BuildAudioGroup(const RuntimeMetrics& m)
 {
-    const psx::AudioStats& a = m.audio;
+    const auto& a = m.audio;
     return {
         "Audio",
         {
@@ -533,31 +530,6 @@ void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const Toa
     }
 }
 
-struct InputChip
-{
-    std::uint16_t bit = 0;
-    const char* label = nullptr;
-};
-
-constexpr std::array<InputChip, 14> kInputChips = {
-    {
-        {psx::PadBit::kUp, "U"},
-        {psx::PadBit::kDown, "D"},
-        {psx::PadBit::kLeft, "L"},
-        {psx::PadBit::kRight, "R"},
-        {psx::PadBit::kCross, "X"},
-        {psx::PadBit::kCircle, "O"},
-        {psx::PadBit::kSquare, "[]"},
-        {psx::PadBit::kTriangle, "/\\"},
-        {psx::PadBit::kL1, "L1"},
-        {psx::PadBit::kR1, "R1"},
-        {psx::PadBit::kL2, "L2"},
-        {psx::PadBit::kR2, "R2"},
-        {psx::PadBit::kSelect, "SL"},
-        {psx::PadBit::kStart, "ST"},
-    },
-};
-
 void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
                      bool click, ui::Vec2 mouse)
 {
@@ -756,7 +728,8 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     const float fs = f * kInputFontEm;
     const float gap = fs * kHalf;
     float w = pad * kDouble;
-    for (const InputChip& chip : kInputChips)
+    const auto chips = PadInputChips();
+    for (const PadChipSpec& chip : chips)
     {
         w += c.Measure(chip.label, fs).x + gap;
     }
@@ -771,7 +744,7 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     ui::DrawThemedPanel(c, r, ui_theme, kInputBgAlpha, fs * kHalf);
     c.Note(ui::ProbeKind::Region, "input", r);
     float x = r.x0 + pad;
-    for (const InputChip& chip : kInputChips)
+    for (const PadChipSpec& chip : chips)
     {
         const float cw = c.Measure(chip.label, fs).x;
         const bool on = (s.pad_mask & chip.bit) != 0U;

@@ -6,6 +6,7 @@
 #include "engine/crash.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/saves.h"
 #include "engine/worker.h"
 
 #include <algorithm>
@@ -22,6 +23,22 @@
 
 namespace engine
 {
+namespace
+{
+template <typename Fn>
+void ForEachAllowed(const std::vector<IFeature*>& features, bool vanilla, Fn&& fn)
+{
+    for (IFeature* feature : features)
+    {
+        if (vanilla && feature->VanillaDisabled())
+        {
+            feature->Disable();
+            continue;
+        }
+        fn(*feature);
+    }
+}
+} // namespace
 
 void CFeatureRegistry::Register(IFeature& feature)
 {
@@ -33,15 +50,7 @@ void CFeatureRegistry::Register(IFeature& feature)
 
 void CFeatureRegistry::EnableAll(bool vanilla)
 {
-    for (IFeature* feature : m_features)
-    {
-        if (vanilla && feature->VanillaDisabled())
-        {
-            feature->Disable();
-            continue;
-        }
-        feature->Enable();
-    }
+    ForEachAllowed(m_features, vanilla, [](IFeature& feature) { feature.Enable(); });
 }
 
 void CFeatureRegistry::DisableAll()
@@ -87,15 +96,8 @@ void CFeatureRegistry::OnDrawAll()
 
 void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
 {
-    for (IFeature* feature : m_features)
-    {
-        if (vanilla && feature->VanillaDisabled())
-        {
-            feature->Disable();
-            continue;
-        }
-        feature->OnSettings(settings);
-    }
+    ForEachAllowed(m_features, vanilla,
+                   [&settings](IFeature& feature) { feature.OnSettings(settings); });
 }
 
 IFeature* CFeatureRegistry::Find(std::string_view name) const noexcept
@@ -148,14 +150,7 @@ void CRewindFeature::Disable()
 
 void CRewindFeature::OnSettings(const Settings& settings)
 {
-    if (settings.rewind_enabled)
-    {
-        Enable();
-    }
-    else
-    {
-        Disable();
-    }
+    SetEnabled(settings.rewind_enabled);
 }
 
 std::size_t CRewindFeature::HeapBytes() const noexcept
@@ -205,14 +200,7 @@ void CHudFeature::Disable()
 
 void CHudFeature::OnSettings(const Settings& settings)
 {
-    if (settings.metrics_hud_mode > 0 || settings.show_fps)
-    {
-        Enable();
-    }
-    else
-    {
-        Disable();
-    }
+    SetEnabled(settings.metrics_hud_mode > 0 || settings.show_fps);
 }
 
 std::size_t CHudFeature::HeapBytes() const noexcept
@@ -230,14 +218,7 @@ void CFastForwardFeature::OnSettings(const Settings& settings)
 
 void CInputDisplayFeature::OnSettings(const Settings& settings)
 {
-    if (settings.input_display)
-    {
-        Enable();
-    }
-    else
-    {
-        Disable();
-    }
+    SetEnabled(settings.input_display);
 }
 
 void CWidescreenFeature::OnSettings(const Settings& settings)
@@ -254,7 +235,7 @@ void CCrashBackupFeature::Configure(std::filesystem::path dir)
 
 void CCrashBackupFeature::Disable()
 {
-    m_enabled = false;
+    CFlagFeature::Disable();
     m_pending_prompt = false;
     m_scratch.reset();
 }
@@ -262,14 +243,7 @@ void CCrashBackupFeature::Disable()
 void CCrashBackupFeature::OnSettings(const Settings& settings)
 {
     m_interval_minutes = std::max(0, settings.crash_backup_minutes);
-    if (m_interval_minutes > 0)
-    {
-        m_enabled = true;
-    }
-    else
-    {
-        Disable();
-    }
+    SetEnabled(m_interval_minutes > 0);
 }
 
 std::size_t CCrashBackupFeature::HeapBytes() const noexcept
@@ -284,7 +258,7 @@ std::size_t CCrashBackupFeature::HeapBytes() const noexcept
 void CCrashBackupFeature::BeginSession(bool windowed, bool vanilla)
 {
     m_pending_prompt = false;
-    if (vanilla || !m_enabled || m_marker_path.empty())
+    if (vanilla || !IsEnabled() || m_marker_path.empty())
     {
         return;
     }
@@ -312,7 +286,7 @@ void CCrashBackupFeature::EndSession()
 
 bool CCrashBackupFeature::ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept
 {
-    if (!m_enabled || m_interval_minutes <= 0 || m_backup_path.empty())
+    if (!IsEnabled() || m_interval_minutes <= 0 || m_backup_path.empty())
     {
         return false;
     }
@@ -356,19 +330,11 @@ void CCrashBackupFeature::DiscardScratch() noexcept
 bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync,
                                         std::size_t image_count)
 {
-    if (!m_enabled || !m_scratch || m_scratch->empty() || m_backup_path.empty())
+    if (!IsEnabled() || !m_scratch || m_scratch->empty() || m_backup_path.empty())
     {
         return false;
     }
-    bool ok = false;
-    if (worker != nullptr)
-    {
-        ok = worker->EnqueueAtomicWrite(m_backup_path, std::move(*m_scratch));
-    }
-    else
-    {
-        ok = core::WriteFileAtomic(m_backup_path, *m_scratch);
-    }
+    const bool ok = WriteSnapshotBytes(m_backup_path, std::move(*m_scratch), worker);
     DiscardScratch();
     if (ok)
     {
@@ -383,8 +349,8 @@ bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync
 
 void CFastStoryFeature::Disable()
 {
-    const bool was_enabled = m_enabled;
-    m_enabled = false;
+    const bool was_enabled = IsEnabled();
+    CFlagFeature::Disable();
     if (was_enabled && m_hooks != nullptr && m_hooks->apply_fast_story != nullptr)
     {
         m_hooks->apply_fast_story(false);
@@ -393,7 +359,7 @@ void CFastStoryFeature::Disable()
 
 void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
 {
-    if (!m_enabled || !ctx.before_step || m_hooks == nullptr ||
+    if (!IsEnabled() || !ctx.before_step || m_hooks == nullptr ||
         m_hooks->apply_fast_story == nullptr)
     {
         return;
@@ -403,14 +369,7 @@ void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
 
 void CFastStoryFeature::OnSettings(const Settings& settings)
 {
-    if (settings.fast_story)
-    {
-        Enable();
-    }
-    else
-    {
-        Disable();
-    }
+    SetEnabled(settings.fast_story);
 }
 
 }

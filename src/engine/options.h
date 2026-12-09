@@ -52,6 +52,7 @@ struct Options
     bool vanilla = false;
     unsigned turbo = 0;
     int hud_mode = -1;
+    int ui_backend = -1;
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<VBlankAnchor> shots;
@@ -97,6 +98,7 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
+    int ui_backend = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

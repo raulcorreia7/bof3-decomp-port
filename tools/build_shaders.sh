@@ -20,7 +20,9 @@ trap 'rm -rf "$tmp"' EXIT
         "clear.vert:kClearVertSpv" \
         "clear.frag:kClearFragSpv" \
         "present.vert:kPresentVertSpv" \
-        "present.frag:kPresentFragSpv"; do
+        "present.frag:kPresentFragSpv" \
+        "ui2d.vert:kUi2dVertSpv" \
+        "ui2d.frag:kUi2dFragSpv"; do
         shader=${entry%%:*}
         sym=${entry##*:}
         stage=${shader##*.}

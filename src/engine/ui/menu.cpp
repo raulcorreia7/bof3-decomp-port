@@ -1,6 +1,7 @@
 #include "engine/ui/menu.h"
 
 #include "engine/keybindings.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
@@ -366,7 +367,7 @@ Result ClickSlider(Row& row, const Rect& track, float x)
     return Result::Changed;
 }
 
-Result ClickRow(Row& row, const RowBox& b, MenuState& st, ImVec2 pos)
+Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos)
 {
     if (row.kind == Row::Kind::Value)
     {
@@ -531,7 +532,7 @@ void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay)
     lay.dialog_lines = Wrap(c, st.dialog_text, f, dw - (f * kDialogPadXFrac));
     const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * kDialogLineHeightFrac) +
                      (f * kDialogChromeHeightFrac);
-    const ImVec2 mid((lay.panel.x0 + lay.panel.x1) * kHalf, (lay.panel.y0 + lay.panel.y1) * kHalf);
+    const Vec2 mid((lay.panel.x0 + lay.panel.x1) * kHalf, (lay.panel.y0 + lay.panel.y1) * kHalf);
     lay.dialog = {mid.x - (dw * kHalf), mid.y - (dh * kHalf), mid.x + (dw * kHalf),
                   mid.y + (dh * kHalf)};
     const float bw = (dw - (f * kDialogBtnGapFrac)) * kHalf;
@@ -548,7 +549,7 @@ struct DrawCtx
     float radius;
     float alpha;
 
-    [[nodiscard]] ImU32 Col(ImVec4 v) const { return Color(v, alpha); }
+    [[nodiscard]] Color32 Col(Color4 v) const { return Color(v, alpha); }
 
     [[nodiscard]] float CenterTextY(float cy, std::string_view s) const
     {
@@ -561,7 +562,7 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
 {
     const float f = ctx.font;
     ctx.canvas.Text(
-        ImVec2(lay.rail.x0 + (f * kTitleOffsetXFrac), lay.rail.y0 + (f * kTitleOffsetYFrac)), f,
+        Vec2(lay.rail.x0 + (f * kTitleOffsetXFrac), lay.rail.y0 + (f * kTitleOffsetYFrac)), f,
         ctx.Col(theme::kTextSecondary), ctx.canvas.Fit(title, f, lay.rail.W()), true);
     const float text_off = f * kTabTextOffsetXFrac;
     for (std::size_t i = 0; i < kMenuTabCount; ++i)
@@ -574,8 +575,8 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
             ctx.canvas.Border(r, ctx.Col(st.in_tabs ? theme::kAccent : theme::kBorder),
                               st.in_tabs ? ctx.canvas.Px(kFocusBorderPx) : 1.0F, ctx.radius);
         }
-        const ImVec2 t = ctx.canvas.Measure(model[i].name, f, true);
-        ctx.canvas.Text(ImVec2(r.x0 + text_off, r.y0 + ((r.H() - t.y) * kHalf)), f,
+        const Vec2 t = ctx.canvas.Measure(model[i].name, f, true);
+        ctx.canvas.Text(Vec2(r.x0 + text_off, r.y0 + ((r.H() - t.y) * kHalf)), f,
                         ctx.Col(active ? theme::kTextPrimary : theme::kTextSecondary),
                         model[i].name, true);
         ctx.canvas.Note(ProbeKind::Label, "tab",
@@ -588,13 +589,13 @@ void DrawHeaderRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy)
     const float f = ctx.font;
     const float text_x = b.row.x0 + (f * kRowInnerPadFrac);
     const float header_font = f * kHeaderFontScale;
-    ctx.canvas.Text(ImVec2(text_x, ctx.CenterTextY(cy, r.label)), header_font,
+    ctx.canvas.Text(Vec2(text_x, ctx.CenterTextY(cy, r.label)), header_font,
                     ctx.Col(theme::kAccent), r.label, true);
     ctx.canvas.Note(
         ProbeKind::Label, "header",
         Rect{text_x, b.row.y0, text_x + ctx.canvas.Measure(r.label, header_font).x, b.row.y1});
-    ctx.canvas.Dl()->AddLine(ImVec2(b.row.x0, b.row.y1 - 1.0F), ImVec2(b.row.x1, b.row.y1 - 1.0F),
-                             ctx.Col(theme::kBorder));
+    ctx.canvas.Line(Vec2(b.row.x0, b.row.y1 - 1.0F), Vec2(b.row.x1, b.row.y1 - 1.0F),
+                    ctx.Col(theme::kBorder));
 }
 
 void DrawValueArrow(const DrawCtx& ctx, const Rect& area, float dir, NavKey key, bool at_edge,
@@ -609,16 +610,16 @@ void DrawValueArrow(const DrawCtx& ctx, const Rect& area, float dir, NavKey key,
         if (cw <= area.W())
         {
             DrawChips(ctx.canvas,
-                      ImVec2(area.x0 + ((area.W() - cw) * kHalf), cy - (f * kChipOffsetYFrac)),
+                      Vec2(area.x0 + ((area.W() - cw) * kHalf), cy - (f * kChipOffsetYFrac)),
                       chip_font, chips);
             return;
         }
     }
-    const ImU32 ac = ctx.Col(at_edge ? theme::kTextMuted : theme::kAccent);
+    const Color32 ac = ctx.Col(at_edge ? theme::kTextMuted : theme::kAccent);
     const float cx = (area.x0 + area.x1) * kHalf;
     const float s = f * kArrowSizeFrac;
-    ctx.canvas.Dl()->AddTriangleFilled(ImVec2(cx + (dir * s), cy), ImVec2(cx - (dir * s), cy - s),
-                                       ImVec2(cx - (dir * s), cy + s), ac);
+    ctx.canvas.TriangleFilled(Vec2(cx + (dir * s), cy), Vec2(cx - (dir * s), cy - s),
+                              Vec2(cx - (dir * s), cy + s), ac);
 }
 
 void DrawValueArrows(const DrawCtx& ctx, const RowBox& b, const Row& r, int value, bool focused,
@@ -645,7 +646,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
     const std::string vt = r.ValueText(v);
     const float tw = ctx.canvas.Measure(vt, ctx.font).x;
     const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * kHalf;
-    ctx.canvas.Text(ImVec2(mid - (tw * kHalf), ctx.CenterTextY(cy, vt)), ctx.font,
+    ctx.canvas.Text(Vec2(mid - (tw * kHalf), ctx.CenterTextY(cy, vt)), ctx.font,
                     ctx.Col(theme::kTextPrimary), vt, true);
     ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     DrawValueArrows(ctx, b, r, v, focused, device, cy);
@@ -658,7 +659,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
 void DrawRows(const DrawCtx& ctx, const Layout& lay, const Tab& tab, const MenuState& st,
               Device device)
 {
-    ctx.canvas.Dl()->PushClipRect(lay.list.Min(), lay.list.Max(), true);
+    ctx.canvas.PushClipRect(lay.list, true);
     const int focused_index = st.focus[static_cast<std::size_t>(st.tab)];
     for (const RowBox& b : lay.rows)
     {
@@ -677,7 +678,7 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Tab& tab, const MenuS
                               ctx.canvas.Px(kFocusBorderPx), ctx.radius);
         }
         const std::string label = ctx.canvas.Fit(r.label, ctx.font, b.label.W());
-        ctx.canvas.Text(ImVec2(b.label.x0, ctx.CenterTextY(cy, label)), ctx.font,
+        ctx.canvas.Text(Vec2(b.label.x0, ctx.CenterTextY(cy, label)), ctx.font,
                         ctx.Col(theme::kTextPrimary), label);
         ctx.canvas.Note(ProbeKind::Label, r.label, b.label);
         if (r.kind == Row::Kind::Action)
@@ -685,7 +686,7 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Tab& tab, const MenuS
             if (r.detail)
             {
                 const std::string d = r.detail();
-                ctx.canvas.Text(ImVec2(b.value.x0, ctx.CenterTextY(cy, d)), ctx.font,
+                ctx.canvas.Text(Vec2(b.value.x0, ctx.CenterTextY(cy, d)), ctx.font,
                                 ctx.Col(theme::kTextSecondary), d);
                 ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
             }
@@ -693,20 +694,20 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Tab& tab, const MenuS
         }
         DrawValueRow(ctx, b, r, focused, device, cy);
     }
-    ctx.canvas.Dl()->PopClipRect();
+    ctx.canvas.PopClipRect();
 }
 
 void DrawDialog(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
 {
     const float f = ctx.font;
-    ctx.canvas.Fill(lay.panel, ctx.Col(ImVec4(0.0F, 0.0F, 0.0F, kDialogScrimAlpha)), ctx.radius);
+    ctx.canvas.Fill(lay.panel, ctx.Col(Color4(0.0F, 0.0F, 0.0F, kDialogScrimAlpha)), ctx.radius);
     ctx.canvas.Fill(lay.dialog, ctx.Col(theme::kRail), ctx.radius);
     ctx.canvas.Border(lay.dialog, ctx.Col(theme::kAccent), 1.0F, ctx.radius);
     ctx.canvas.Note(ProbeKind::Region, "dialog", lay.dialog);
     float y = lay.dialog.y0 + f;
     for (const std::string& line : lay.dialog_lines)
     {
-        ctx.canvas.Text(ImVec2(lay.dialog.x0 + f, y), f, ctx.Col(theme::kTextPrimary), line);
+        ctx.canvas.Text(Vec2(lay.dialog.x0 + f, y), f, ctx.Col(theme::kTextPrimary), line);
         y += f * kDialogLineHeightFrac;
     }
     static constexpr std::array<const char*, 2> kButtons = {"Cancel", "Confirm"};
@@ -717,8 +718,8 @@ void DrawDialog(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
         ctx.canvas.Fill(r, ctx.Col(sel ? theme::kCardActive : theme::kCard), ctx.radius);
         ctx.canvas.Border(r, ctx.Col(sel ? theme::kAccent : theme::kBorder),
                           sel ? ctx.canvas.Px(kFocusBorderPx) : 1.0F, ctx.radius);
-        const ImVec2 t = ctx.canvas.Measure(kButtons[static_cast<std::size_t>(i)], f, true);
-        ctx.canvas.Text(ImVec2(r.x0 + ((r.W() - t.x) * kHalf), r.y0 + ((r.H() - t.y) * kHalf)), f,
+        const Vec2 t = ctx.canvas.Measure(kButtons[static_cast<std::size_t>(i)], f, true);
+        ctx.canvas.Text(Vec2(r.x0 + ((r.W() - t.x) * kHalf), r.y0 + ((r.H() - t.y) * kHalf)), f,
                         ctx.Col(i == 1 ? theme::kDanger : theme::kTextPrimary),
                         kButtons[static_cast<std::size_t>(i)], true);
     }
@@ -772,7 +773,7 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
 {
     const Layout lay = ComputeLayout(c, model, st);
     const DrawCtx ctx{c, lay.font, lay.font * kRadiusFrac, alpha};
-    c.Fill(c.Frame().Window(), ctx.Col(ImVec4(0.0F, 0.0F, 0.0F, kScrimAlpha)));
+    c.Fill(c.Frame().Window(), ctx.Col(Color4(0.0F, 0.0F, 0.0F, kScrimAlpha)));
     c.Fill(lay.panel, ctx.Col(theme::kBackdrop), ctx.radius);
     c.Border(lay.panel, ctx.Col(theme::kBorder), 1.0F, ctx.radius);
     c.Note(ProbeKind::Region, "menu", lay.panel);

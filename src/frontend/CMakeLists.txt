@@ -10,6 +10,7 @@ add_library(
     gpu_sdl3_draw.cpp
     gpu_sdl3_present.cpp
     gpu_sdl3_vram.cpp
+    ui2d_sdl3.cpp
 )
 target_sources(
     bof3_frontend
@@ -18,6 +19,7 @@ target_sources(
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             host.h
+            ui2d_sdl3.h
             video_sdl3.h
 )
 target_link_libraries(

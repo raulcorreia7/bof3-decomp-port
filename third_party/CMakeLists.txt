@@ -239,3 +239,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
     endif()
     target_include_directories(bof3_lz4 SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4")
 endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
+    add_library(bof3_stb STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
+    set_target_properties(
+        bof3_stb
+        PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        target_compile_options(bof3_stb PRIVATE /W0)
+    else()
+        target_compile_options(bof3_stb PRIVATE -w)
+    endif()
+    target_include_directories(bof3_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/stb")
+endif()

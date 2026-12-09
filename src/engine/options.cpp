@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -82,6 +82,8 @@ constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
     {"--vanilla", 0, SetFlag<&Options::vanilla>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+    {"--ui-backend", 1, [](Options& o, std::span<const char* const> a)
+     { o.ui_backend = core::LowerAscii(a[0]) == "native" ? 1 : 0; }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
     {"--load-only", 0, SetFlag<&Options::load_only>},
     {"--list-missing", 0, SetFlag<&Options::list_missing>},

@@ -434,7 +434,7 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     ActiveGpu().vsync_dirty = false;
     UpdateTargetFramerate(kNtscFps);
     ActiveGpu().init_ok = true;
-    if (ActiveGpu().overlay_hooks != nullptr && ActiveGpu().window != nullptr)
+    if (ActiveGpu().overlay_hooks != nullptr)
     {
         ActiveGpu().overlay_hooks->OnInit(ActiveGpu().window, ActiveGpu().device.get());
     }
@@ -537,7 +537,7 @@ using namespace gpu_detail;
 void SetOverlayHooks(IOverlayHooks* hooks)
 {
     ActiveGpu().overlay_hooks = hooks;
-    if (hooks != nullptr && ActiveGpu().device && ActiveGpu().window != nullptr)
+    if (hooks != nullptr && ActiveGpu().device)
     {
         hooks->OnInit(ActiveGpu().window, ActiveGpu().device.get());
     }

@@ -37,6 +37,7 @@ hud_opacity = 60  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
 debug_vram = false  # Show the full 1024x512 PS1 VRAM
+ui_backend = "imgui"  # Overlay draw backend (imgui or native)
 
 [gameplay]
 input_display = false  # On-screen controller input overlay

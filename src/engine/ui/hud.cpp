@@ -3,12 +3,12 @@
 
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/video_sdl3.h"
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -83,14 +83,14 @@ constexpr float kGameAvoidTopFrac = 0.62F;
 constexpr float kDetailedMaxWidthFrac = 0.6F;
 constexpr float kInputFontEm = 0.9F;
 constexpr float kInputBgAlpha = 0.9F;
-constexpr ImVec4 kWarn{0.96F, 0.66F, 0.26F, 1.0F};
-constexpr ImVec4 kLine{0.92F, 0.95F, 1.0F, 1.0F};
-constexpr ImVec4 kHudLabel{0.84F, 0.87F, 0.92F, 1.0F};
-constexpr ImVec4 kGraphOutline{0.0F, 0.0F, 0.0F, 0.85F};
-constexpr ImVec4 kGraphBg{0.0F, 0.0F, 0.0F, 0.45F};
-constexpr ImVec4 kHudBg{0.04F, 0.045F, 0.055F, 1.0F};
+constexpr ui::Color4 kWarn{0.96F, 0.66F, 0.26F, 1.0F};
+constexpr ui::Color4 kLine{0.92F, 0.95F, 1.0F, 1.0F};
+constexpr ui::Color4 kHudLabel{0.84F, 0.87F, 0.92F, 1.0F};
+constexpr ui::Color4 kGraphOutline{0.0F, 0.0F, 0.0F, 0.85F};
+constexpr ui::Color4 kGraphBg{0.0F, 0.0F, 0.0F, 0.45F};
+constexpr ui::Color4 kHudBg{0.04F, 0.045F, 0.055F, 1.0F};
 
-void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float alpha)
+void DrawScanlinesPass(const ui::Canvas& c, ui::Vec2 p0, ui::Vec2 p1, int disp_h, float alpha)
 {
     if (disp_h <= 0 || p1.y <= p0.y)
     {
@@ -102,7 +102,7 @@ void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float a
         return;
     }
     constexpr float kScanlineThickFrac = 0.35F;
-    const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha));
+    const ui::Color32 col = ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, alpha));
     const float thick = std::max(1.0F, step * kScanlineThickFrac);
     const float start_y = p0.y + (step * kHalf);
     const int rows = static_cast<int>((p1.y - start_y) / step) + 1;
@@ -113,15 +113,15 @@ void DrawScanlinesPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_h, float a
         {
             break;
         }
-        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), col, thick);
+        c.Line(ui::Vec2(p0.x, y), ui::Vec2(p1.x, y), col, thick);
     }
 }
 
-void DrawCrtVignetteAndMask(ImDrawList* dl, ImVec2 p0, ImVec2 p1)
+void DrawCrtVignetteAndMask(const ui::Canvas& c, ui::Vec2 p0, ui::Vec2 p1)
 {
     constexpr float kMaskStep = 3.0F;
     constexpr float kMaskAlpha = 0.08F;
-    const ImU32 mask_col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kMaskAlpha));
+    const ui::Color32 mask_col = ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, kMaskAlpha));
     const int cols = static_cast<int>((p1.x - p0.x) / kMaskStep) + 1;
     for (int i = 0; i < cols; ++i)
     {
@@ -130,23 +130,23 @@ void DrawCrtVignetteAndMask(ImDrawList* dl, ImVec2 p0, ImVec2 p1)
         {
             break;
         }
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), mask_col, 1.0F);
+        c.Line(ui::Vec2(x, p0.y), ui::Vec2(x, p1.y), mask_col, 1.0F);
     }
     constexpr float kVignetteFrac = 0.06F;
     constexpr float kVignetteAlpha = 0.32F;
     const float edge = std::min(p1.x - p0.x, p1.y - p0.y) * kVignetteFrac;
-    const ImU32 dark = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kVignetteAlpha));
-    const ImU32 clear = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-    dl->AddRectFilledMultiColor(p0, ImVec2(p1.x, p0.y + edge), dark, dark, clear, clear);
-    dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - edge), p1, clear, clear, dark, dark);
-    dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + edge, p1.y), dark, clear, clear, dark);
-    dl->AddRectFilledMultiColor(ImVec2(p1.x - edge, p0.y), p1, clear, dark, dark, clear);
+    const ui::Color32 dark = ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, kVignetteAlpha));
+    const ui::Color32 clear = ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, 0.0F));
+    c.FillMultiColor(Rect{p0.x, p0.y, p1.x, p0.y + edge}, dark, dark, clear, clear);
+    c.FillMultiColor(Rect{p0.x, p1.y - edge, p1.x, p1.y}, clear, clear, dark, dark);
+    c.FillMultiColor(Rect{p0.x, p0.y, p0.x + edge, p1.y}, dark, clear, clear, dark);
+    c.FillMultiColor(Rect{p1.x - edge, p0.y, p1.x, p1.y}, clear, dark, dark, clear);
 }
 
-void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_h)
+void DrawLcdGridPass(const ui::Canvas& c, ui::Vec2 p0, ui::Vec2 p1, int disp_w, int disp_h)
 {
     constexpr float kLcdAlpha = 0.16F;
-    DrawScanlinesPass(dl, p0, p1, disp_h, kLcdAlpha);
+    DrawScanlinesPass(c, p0, p1, disp_h, kLcdAlpha);
     if (disp_w <= 0 || p1.x <= p0.x)
     {
         return;
@@ -156,7 +156,7 @@ void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_
     {
         return;
     }
-    const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, kLcdAlpha));
+    const ui::Color32 col = ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, kLcdAlpha));
     for (int i = 1; i < disp_w; ++i)
     {
         const float x = p0.x + (static_cast<float>(i) * step_x);
@@ -164,7 +164,7 @@ void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_
         {
             break;
         }
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), col, 1.0F);
+        c.Line(ui::Vec2(x, p0.y), ui::Vec2(x, p1.y), col, 1.0F);
     }
 }
 
@@ -359,10 +359,10 @@ Detailed MeasureDetailed(const ui::Canvas& c, const RuntimeMetrics& m, const Hud
 void DrawCell(const ui::Canvas& c, const Hud& h, float x, float w_label, float w_total, float y,
               const Cell& cell)
 {
-    const ImU32 val = ui::Color(cell.bad ? kWarn : theme::kTextPrimary);
-    c.Text(ImVec2(x, y), h.fh, ui::Color(kHudLabel), cell.label, false, true);
+    const ui::Color32 val = ui::Color(cell.bad ? kWarn : theme::kTextPrimary);
+    c.Text(ui::Vec2(x, y), h.fh, ui::Color(kHudLabel), cell.label, false, true);
     const float vw = c.Measure(cell.value, h.fh).x;
-    c.Text(ImVec2(x + w_total - vw, y), h.fh, val, cell.value, false, true);
+    c.Text(ui::Vec2(x + w_total - vw, y), h.fh, val, cell.value, false, true);
     c.Note(ui::ProbeKind::Label, cell.label,
            Rect{x, y, x + c.Measure(cell.label, h.fh).x, y + h.fh});
     c.Note(ui::ProbeKind::Value, cell.label, Rect{x + w_total - vw, y, x + w_total, y + h.fh});
@@ -388,13 +388,12 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
     const auto y_of = [&](float ms)
     { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - kDouble)) - 1.0F; };
     const float ty = y_of(kTargetMs);
-    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(kGraphOutline),
-                    1.0F + kGraphOutlinePadPx);
-    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(kHudLabel, kTargetLineAlpha),
-                    1.0F);
+    c.Line(ui::Vec2(r.x0, ty), ui::Vec2(r.x1, ty), ui::Color(kGraphOutline),
+           1.0F + kGraphOutlinePadPx);
+    c.Line(ui::Vec2(r.x0, ty), ui::Vec2(r.x1, ty), ui::Color(kHudLabel, kTargetLineAlpha), 1.0F);
     const std::string tl = "16.7 ms";
-    const ImVec2 tsz = c.Measure(tl, h.fh * kTargetLabelEm);
-    c.Text(ImVec2(r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F), h.fh * kTargetLabelEm,
+    const ui::Vec2 tsz = c.Measure(tl, h.fh * kTargetLabelEm);
+    c.Text(ui::Vec2(r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F), h.fh * kTargetLabelEm,
            ui::Color(kHudLabel), tl, false, true);
     c.Note(ui::ProbeKind::Label, "target",
            Rect{r.x1 - tsz.x - kDouble, ty - tsz.y - 1.0F, r.x1 - kDouble, ty - 1.0F});
@@ -406,10 +405,10 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
         const float b = m.tracker->SampleAt(first + i).total_ms;
         const float x1 = r.x1 - (static_cast<float>(n - 1 - i) * dx);
         const bool bad = std::max(a, b) > kTargetMs * kSpikeFactor;
-        const ImVec2 p0(x1 - dx, y_of(a));
-        const ImVec2 p1(x1, y_of(b));
-        c.Dl()->AddLine(p0, p1, ui::Color(kGraphOutline), thick + kGraphOutlinePadPx);
-        c.Dl()->AddLine(p0, p1, ui::Color(bad ? kWarn : kLine), thick);
+        const ui::Vec2 p0(x1 - dx, y_of(a));
+        const ui::Vec2 p1(x1, y_of(b));
+        c.Line(p0, p1, ui::Color(kGraphOutline), thick + kGraphOutlinePadPx);
+        c.Line(p0, p1, ui::Color(bad ? kWarn : kLine), thick);
     }
 }
 
@@ -445,7 +444,7 @@ void DrawDetailed(const ui::Canvas& c, const Hud& h, const Detailed& d, const Re
         float cy = y;
         for (const Group* g : col.groups)
         {
-            c.Text(ImVec2(cx, cy), h.fh, ui::Color(theme::kAccent), g->name, true, true);
+            c.Text(ui::Vec2(cx, cy), h.fh, ui::Color(theme::kAccent), g->name, true, true);
             c.Note(ui::ProbeKind::Label, g->name,
                    Rect{cx, cy, cx + c.Measure(g->name, h.fh, true).x, cy + h.fh});
             cy += d.line * kGroupHeaderLines;
@@ -517,7 +516,7 @@ void DrawSimple(const ui::Canvas& c, const Hud& h, const Simple& s, const Rect& 
     for (const Cell& p : s.parts)
     {
         const float w = c.Measure(p.value, h.fh, true).x;
-        c.Text(ImVec2(x, r.y0 + h.pad), h.fh, ui::Color(p.bad ? kWarn : theme::kTextPrimary),
+        c.Text(ui::Vec2(x, r.y0 + h.pad), h.fh, ui::Color(p.bad ? kWarn : theme::kTextPrimary),
                p.value, true, true);
         c.Note(ui::ProbeKind::Value, p.value,
                Rect{x, r.y0 + h.pad, x + w, r.y0 + h.pad + (h.fh * kLineBoxEm)});
@@ -580,7 +579,7 @@ void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const Toa
         c.Fill(box, ui::Color(theme::kRail, b.alphas[line] * kToastBgAlpha), f * kSmallRadiusEm);
         c.Fill(Rect{box.x0, box.y0, box.x0 + c.Px(kToastAccentBarPx), box.y1},
                ui::Color(t.accent, b.alphas[line]), f * kSmallRadiusEm);
-        c.Text(ImVec2(box.x0 + pad, box.y0 + pad), f,
+        c.Text(ui::Vec2(box.x0 + pad, box.y0 + pad), f,
                ui::Color(theme::kTextPrimary, b.alphas[line]), b.lines[line]);
         c.Note(ui::ProbeKind::Label, "toast",
                Rect{box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad});
@@ -614,7 +613,7 @@ constexpr std::array<InputChip, 14> kInputChips = {
 };
 
 void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
-                     bool click, ImVec2 mouse)
+                     bool click, ui::Vec2 mouse)
 {
     c.Fill(track, ui::Color(theme::kBorder), track.H() * kHalf);
     const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
@@ -622,8 +621,8 @@ void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& trac
         max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
     const float tx = track.x0 + (track.W() * t);
     c.Fill(Rect{track.x0, track.y0, tx, track.y1}, ui::Color(theme::kAccent), track.H() * kHalf);
-    c.Dl()->AddCircleFilled(ImVec2(tx, (track.y0 + track.y1) * kHalf),
-                            track.H() * kRewindThumbScale, ui::Color(theme::kTextPrimary));
+    c.CircleFilled(ui::Vec2(tx, (track.y0 + track.y1) * kHalf), track.H() * kRewindThumbScale,
+                   ui::Color(theme::kTextPrimary));
     if (click && Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(mouse) &&
         max_idx > 0U)
     {
@@ -634,7 +633,7 @@ void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& trac
 }
 
 float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, float y0, float f,
-                        bool click, ImVec2 mouse)
+                        bool click, ui::Vec2 mouse)
 {
     static constexpr std::array<const char*, 2> kLabels = {"Resume here", "Cancel"};
     float bx = x0;
@@ -647,7 +646,7 @@ float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, flo
         c.Border(b, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * kSmallRadiusEm);
         const float px = f * kRewindBtnPadXEm;
         const float py = f * kHalf;
-        c.Text(ImVec2(b.x0 + px, b.y0 + py), f, ui::Color(theme::kTextPrimary), kLabels[i], true);
+        c.Text(ui::Vec2(b.x0 + px, b.y0 + py), f, ui::Color(theme::kTextPrimary), kLabels[i], true);
         c.Note(ui::ProbeKind::Label, kLabels[i], Rect{b.x0 + px, b.y0 + py, b.x1 - px, b.y1 - py});
         if (click && hot)
         {
@@ -665,22 +664,22 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
     c.Border(r, ui::Color(theme::kAccent), 1.0F, f * kCardRadiusEm);
     c.Note(ui::ProbeKind::Region, "rewind", r);
     const std::string title = "Rewind";
-    c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kAccent), title, true);
+    c.Text(ui::Vec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kAccent), title, true);
     c.Note(ui::ProbeKind::Label, "rewind-title",
            Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure(title, f, true).x, r.y0 + pad + f});
     const std::string meta =
         std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
     const float mw = c.Measure(meta, f).x;
-    c.Text(ImVec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(theme::kTextPrimary), meta);
+    c.Text(ui::Vec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(theme::kTextPrimary), meta);
     c.Note(ui::ProbeKind::Value, "rewind-meta",
            Rect{r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
     const float ty = r.y0 + pad + (f * kRewindTrackYEm);
     const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * kRewindTrackHEm)};
-    const ImGuiIO& io = ImGui::GetIO();
-    const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    DrawRewindTrack(c, d, track, f, click, io.MousePos);
+    const ui::InputState in = c.Input();
+    DrawRewindTrack(c, d, track, f, in.mouse_left_clicked, in.mouse_pos);
     const float by = track.y1 + f;
-    const float bx = DrawRewindButtons(c, d, r.x0 + pad, by, f, click, io.MousePos);
+    const float bx =
+        DrawRewindButtons(c, d, r.x0 + pad, by, f, in.mouse_left_clicked, in.mouse_pos);
     const Rect hints{bx + f, by, r.x1 - pad, by + (f * kDouble)};
     ui::DrawHints(c, hints, f * kHintFontEm, ui::kRewindHints, *s.bindings, s.device);
 }
@@ -711,15 +710,15 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
                       ui::kPauseHints, *s.bindings, s.device, false);
     const float hw = probe.W();
     const float w = (pad * kDouble) + lw + (hw > 0.0F ? f + hw : 0.0F);
-    const Rect r =
-        placer.Place(ui::Anchor::TopCenter, ImVec2(w, (f * kLineBoxEm) + (pad * kDouble)), margin);
+    const Rect r = placer.Place(ui::Anchor::TopCenter,
+                                ui::Vec2(w, (f * kLineBoxEm) + (pad * kDouble)), margin);
     if (r.Empty())
     {
         return;
     }
     c.Fill(r, ui::Color(theme::kRail, kBannerBgAlpha), f * kHalf);
     c.Border(r, ui::Color(theme::kAccent), 1.0F, f * kHalf);
-    c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kTextPrimary), label, true);
+    c.Text(ui::Vec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kTextPrimary), label, true);
     c.Note(ui::ProbeKind::Region, "banner", r);
     c.Note(ui::ProbeKind::Label, "paused",
            Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + lw, r.y1 - pad});
@@ -735,7 +734,7 @@ void DrawRewindSection(const ui::Canvas& c, const HudScene& s, ui::Placer& place
         fr.size.x - (margin * kDouble),
         std::clamp(fr.size.x * kRewindWidthFrac, c.Px(kRewindMinWidthPx), c.Px(kRewindMaxWidthPx)));
     const Rect r = placer.Place(ui::Anchor::BottomCenter,
-                                ImVec2(w, (pad * kDouble) + (f * kRewindHeightEm)), margin);
+                                ui::Vec2(w, (pad * kDouble) + (f * kRewindHeightEm)), margin);
     if (!r.Empty())
     {
         DrawRewindBar(c, s, r, f, pad);
@@ -762,7 +761,7 @@ void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, 
         if (d.width <= fr.size.x * kDetailedMaxWidthFrac &&
             d.height <= fr.size.y - (margin * kDouble))
         {
-            r = placer.Place(anchor, ImVec2(d.width, d.height), margin, avoid);
+            r = placer.Place(anchor, ui::Vec2(d.width, d.height), margin, avoid);
             if (!r.Empty())
             {
                 DrawDetailed(c, h, d, r, *s.metrics);
@@ -772,7 +771,7 @@ void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, 
     if (r.Empty())
     {
         const Simple sm = MeasureSimple(c, *s.metrics, h, s.fast_forward, s.ff_speed);
-        r = placer.Place(anchor, ImVec2(sm.width, sm.height), margin, avoid);
+        r = placer.Place(anchor, ui::Vec2(sm.width, sm.height), margin, avoid);
         if (!r.Empty())
         {
             DrawSimple(c, h, sm, r);
@@ -790,8 +789,9 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         w += c.Measure(chip.label, fs).x + gap;
     }
-    const Rect r = placer.Place(ui::Anchor::BottomRight,
-                                ImVec2(w - gap + pad, (fs * kLineBoxEm) + (pad * kDouble)), margin);
+    const Rect r =
+        placer.Place(ui::Anchor::BottomRight,
+                     ui::Vec2(w - gap + pad, (fs * kLineBoxEm) + (pad * kDouble)), margin);
     if (r.Empty())
     {
         return;
@@ -803,7 +803,7 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         const float cw = c.Measure(chip.label, fs).x;
         const bool on = (s.pad_mask & chip.bit) != 0U;
-        c.Text(ImVec2(x, r.y0 + pad), fs, ui::Color(on ? theme::kAccent : theme::kTextMuted),
+        c.Text(ui::Vec2(x, r.y0 + pad), fs, ui::Color(on ? theme::kAccent : theme::kTextMuted),
                chip.label);
         c.Note(ui::ProbeKind::Label, chip.label, Rect{x, r.y0 + pad, x + cw, r.y1 - pad});
         x += cw + gap;
@@ -818,7 +818,7 @@ void DrawToastSection(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         return;
     }
-    const Rect r = placer.Place(ui::Anchor::BottomLeft, ImVec2(b.w, b.h), margin);
+    const Rect r = placer.Place(ui::Anchor::BottomLeft, ui::Vec2(b.w, b.h), margin);
     if (!r.Empty())
     {
         DrawToasts(c, s.toasts, b, r, f, pad);
@@ -827,16 +827,17 @@ void DrawToastSection(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
 
 }
 
-void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, float flash_damp_alpha)
+void DrawDisplayPostEffects(const ui::Canvas& c, const psx::DisplayViewport& vp, int post_shader,
+                            float flash_damp_alpha)
 {
     if ((post_shader == 0 && flash_damp_alpha <= 0.0F) || vp.w <= 0 || vp.h <= 0)
     {
         return;
     }
-    const ImVec2 p0(static_cast<float>(vp.x), static_cast<float>(vp.y));
-    const ImVec2 p1(static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h));
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    dl->PushClipRect(p0, p1, true);
+    const ui::Vec2 p0(static_cast<float>(vp.x), static_cast<float>(vp.y));
+    const ui::Vec2 p1(static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h));
+    const Rect vp_rect{p0.x, p0.y, p1.x, p1.y};
+    c.PushClipRect(vp_rect, true);
 
     constexpr int kPostScanlines = 1;
     constexpr int kPostCrt = 2;
@@ -845,25 +846,25 @@ void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, flo
     constexpr float kCrtScanlineAlpha = 0.28F;
     if (post_shader == kPostScanlines)
     {
-        DrawScanlinesPass(dl, p0, p1, vp.disp_h, kScanlineAlpha);
+        DrawScanlinesPass(c, p0, p1, vp.disp_h, kScanlineAlpha);
     }
     else if (post_shader == kPostCrt)
     {
-        DrawScanlinesPass(dl, p0, p1, vp.disp_h, kCrtScanlineAlpha);
-        DrawCrtVignetteAndMask(dl, p0, p1);
+        DrawScanlinesPass(c, p0, p1, vp.disp_h, kCrtScanlineAlpha);
+        DrawCrtVignetteAndMask(c, p0, p1);
     }
     else if (post_shader == kPostLcd)
     {
-        DrawLcdGridPass(dl, p0, p1, vp.disp_w, vp.disp_h);
+        DrawLcdGridPass(c, p0, p1, vp.disp_w, vp.disp_h);
     }
 
     if (flash_damp_alpha > 0.0F)
     {
         constexpr float kFlashDampScale = 0.55F;
         const float damp = std::clamp(flash_damp_alpha * kFlashDampScale, 0.0F, 1.0F);
-        dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, damp)));
+        c.Fill(vp_rect, ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, damp)));
     }
-    dl->PopClipRect();
+    c.PopClipRect();
 }
 
 void DrawHudScene(const ui::Canvas& c, const HudScene& s)

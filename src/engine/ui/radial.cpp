@@ -2,13 +2,13 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/saves.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/host.h"
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -237,7 +237,7 @@ void HandleSessionHotkeys(std::uint32_t trig)
     }
 }
 
-int PickRadial(ImVec2 center, float inner_r, float outer_r, ImVec2 stick, const ImVec2& mouse,
+int PickRadial(ui::Vec2 center, float inner_r, float outer_r, ui::Vec2 stick, const ui::Vec2& mouse,
                bool mouse_moved)
 {
     float angle = 0.0F;
@@ -269,7 +269,7 @@ int PickRadial(ImVec2 center, float inner_r, float outer_r, ImVec2 stick, const 
     return static_cast<int>(shifted / sector) % kRadialCount;
 }
 
-ImVec2 RadialStick(const PadDeviceState& pad)
+ui::Vec2 RadialStick(const PadDeviceState& pad)
 {
     const auto len2 = [](float x, float y) { return (x * x) + (y * y); };
     if (len2(pad.right_x, pad.right_y) >= len2(pad.left_x, pad.left_y))
@@ -294,23 +294,23 @@ constexpr float kRadialHubWidthRatio = 1.6F;
 constexpr float kRadialHintGapPx = 6.0F;
 constexpr float kRadialHalf = 0.5F;
 
-ImVec2 ComputeRadialStick()
+ui::Vec2 ComputeRadialStick(const ui::InputState& in)
 {
-    const ImVec2 stick = RadialStick(ActivePadState());
-    const float dx = (ImGui::IsKeyDown(ImGuiKey_RightArrow) ? 1.0F : 0.0F) -
-                     (ImGui::IsKeyDown(ImGuiKey_LeftArrow) ? 1.0F : 0.0F);
-    const float dy = (ImGui::IsKeyDown(ImGuiKey_DownArrow) ? 1.0F : 0.0F) -
-                     (ImGui::IsKeyDown(ImGuiKey_UpArrow) ? 1.0F : 0.0F);
-    return (dx != 0.0F || dy != 0.0F) ? ImVec2{dx, dy} : stick;
+    const ui::Vec2 stick = RadialStick(ActivePadState());
+    const float dx = (in.arrow_down[static_cast<std::size_t>(ui::ArrowKey::Right)] ? 1.0F : 0.0F) -
+                     (in.arrow_down[static_cast<std::size_t>(ui::ArrowKey::Left)] ? 1.0F : 0.0F);
+    const float dy = (in.arrow_down[static_cast<std::size_t>(ui::ArrowKey::Down)] ? 1.0F : 0.0F) -
+                     (in.arrow_down[static_cast<std::size_t>(ui::ArrowKey::Up)] ? 1.0F : 0.0F);
+    return (dx != 0.0F || dy != 0.0F) ? ui::Vec2{dx, dy} : stick;
 }
 
-void DrawRadialSector(const ui::Canvas& c, ImVec2 center, float inner, float outer, int index,
+void DrawRadialSector(const ui::Canvas& c, ui::Vec2 center, float inner, float outer, int index,
                       bool hot, float font_px)
 {
     const float sector = kTwoPi / static_cast<float>(kRadialCount);
     const float a0 = -kHalfPi - (sector * kRadialHalf) + (static_cast<float>(index) * sector);
     constexpr std::size_t kPolyVerts = (static_cast<std::size_t>(kArcSegments) + 1U) * 2U;
-    std::array<ImVec2, kPolyVerts> poly{};
+    std::array<ui::Vec2, kPolyVerts> poly{};
     for (int s = 0; s <= kArcSegments; ++s)
     {
         const float a = a0 + (sector * static_cast<float>(s) / static_cast<float>(kArcSegments));
@@ -320,32 +320,29 @@ void DrawRadialSector(const ui::Canvas& c, ImVec2 center, float inner, float out
             (static_cast<std::size_t>(kArcSegments) * 2U) + 1U - static_cast<std::size_t>(s);
         poly[back_idx] = {center.x + (std::cos(a) * inner), center.y + (std::sin(a) * inner)};
     }
-    ImDrawList* dl = c.Dl();
-    dl->AddConcavePolyFilled(poly.data(), static_cast<int>(poly.size()),
-                             ui::Color(hot ? theme::kCardActive : theme::kCard));
-    dl->AddPolyline(poly.data(), static_cast<int>(poly.size()),
-                    ui::Color(hot ? theme::kAccent : theme::kBorder),
-                    hot ? c.Px(kRadialHotBorderPx) : 1.0F, ImDrawFlags_Closed);
+    c.ConcavePolyFilled(poly, ui::Color(hot ? theme::kCardActive : theme::kCard));
+    c.Polyline(poly, ui::Color(hot ? theme::kAccent : theme::kBorder),
+               hot ? c.Px(kRadialHotBorderPx) : 1.0F, true);
     const float mid = a0 + (sector * kRadialHalf);
     const float lr = (inner + outer) * kRadialHalf;
     const std::string label = c.Fit(kRadialLabels[static_cast<std::size_t>(index)], font_px,
                                     (outer - inner) * kRadialLabelWidthRatio, true);
-    const ImVec2 t = c.Measure(label, font_px, true);
-    const ImVec2 p(center.x + (std::cos(mid) * lr) - (t.x * kRadialHalf),
-                   center.y + (std::sin(mid) * lr) - (t.y * kRadialHalf));
+    const ui::Vec2 t = c.Measure(label, font_px, true);
+    const ui::Vec2 p(center.x + (std::cos(mid) * lr) - (t.x * kRadialHalf),
+                     center.y + (std::sin(mid) * lr) - (t.y * kRadialHalf));
     c.Text(p, font_px, ui::Color(hot ? theme::kAccent : theme::kTextPrimary), label, true);
     c.Note(ui::ProbeKind::Label, label, ui::Rect{p.x, p.y, p.x + t.x, p.y + t.y});
 }
 
-void DrawRadialHub(const ui::Canvas& c, ImVec2 center, float inner, int hovered, float font_px)
+void DrawRadialHub(const ui::Canvas& c, ui::Vec2 center, float inner, int hovered, float font_px)
 {
-    c.Dl()->AddCircleFilled(center, inner - c.Px(kRadialHubInsetPx), ui::Color(theme::kRail));
+    c.CircleFilled(center, inner - c.Px(kRadialHubInsetPx), ui::Color(theme::kRail));
     const std::string hub =
         hovered >= 0 ? kRadialLabels[static_cast<std::size_t>(hovered)] : "Quick Menu";
     const float hub_font = font_px * kRadialHubFontRatio;
     const std::string fit = c.Fit(hub, hub_font, inner * kRadialHubWidthRatio, true);
-    const ImVec2 ht = c.Measure(fit, hub_font, true);
-    c.Text(ImVec2(center.x - (ht.x * kRadialHalf), center.y - (ht.y * kRadialHalf)), hub_font,
+    const ui::Vec2 ht = c.Measure(fit, hub_font, true);
+    c.Text(ui::Vec2(center.x - (ht.x * kRadialHalf), center.y - (ht.y * kRadialHalf)), hub_font,
            ui::Color(theme::kAccent), fit, true);
 }
 
@@ -366,24 +363,29 @@ void NotifyFastForwardChange(const OverlayState& ov, bool toggle_mode)
 void DrawRadialMode()
 {
     OverlayState& ov = Ov();
+    if (ov.active_backend == nullptr)
+    {
+        return;
+    }
     const ui::UiFrame frame = CurrentFrame();
-    const ui::Canvas c(ImGui::GetForegroundDrawList(), frame, ov.fonts);
-    const ImVec2 center(frame.size.x * kRadialHalf, frame.size.y * kRadialHalf);
+    const ui::Canvas c(ov.active_backend, frame);
+    const ui::Vec2 center(frame.size.x * kRadialHalf, frame.size.y * kRadialHalf);
     const float f = c.Px(kRadialFontPx);
     const float hint_h = f * kRadialHintHeightRatio;
     const float outer =
         std::min({c.Px(kRadialOuterMaxPx), (frame.size.x * kRadialHalf) - c.Px(kRadialMarginXPx),
                   (frame.size.y * kRadialHalf) - hint_h - c.Px(kRadialMarginYPx)});
     const float inner = outer * kRadialInnerRatio;
-    const ImGuiIO& io = ImGui::GetIO();
+    const ui::InputState in = c.Input();
     if (!ov.radial.origin_set)
     {
         ov.radial.origin_set = true;
-        ov.radial.mouse_origin = io.MousePos;
+        ov.radial.mouse_origin = in.mouse_pos;
     }
     const bool moved =
-        io.MousePos.x != ov.radial.mouse_origin.x || io.MousePos.y != ov.radial.mouse_origin.y;
-    ov.radial.hovered = PickRadial(center, inner, outer, ComputeRadialStick(), io.MousePos, moved);
+        in.mouse_pos.x != ov.radial.mouse_origin.x || in.mouse_pos.y != ov.radial.mouse_origin.y;
+    ov.radial.hovered =
+        PickRadial(center, inner, outer, ComputeRadialStick(in), in.mouse_pos, moved);
 
     c.Fill(frame.Window(), ui::Color(theme::kBackdrop, kRadialBackdropAlpha));
     c.Note(ui::ProbeKind::Region, "radial",
@@ -396,7 +398,7 @@ void DrawRadialMode()
     const float hint_y = center.y + outer + c.Px(kRadialHintGapPx);
     const ui::Rect area{center.x - outer, hint_y, center.x + outer, hint_y + hint_h};
     ui::DrawHints(c, area, f * kRadialHubFontRatio, ui::kRadialHints, ov.bindings, ActiveDevice());
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ov.radial.hovered >= 0)
+    if (in.mouse_left_clicked && ov.radial.hovered >= 0)
     {
         ExecuteRadialSelection(ov.radial.hovered);
     }

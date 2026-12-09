@@ -243,6 +243,11 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_right", "Bottom Right", 3},
 }};
 
+constexpr std::array<ChoiceOption, 2> kUiBackendChoices = {{
+    {"imgui", "ImGui", 0},
+    {"native", "Native", 1},
+}};
+
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
     {"low", "Low (25 ms)", 0},
     {"balanced", "Balanced (35 ms)", 1},
@@ -591,6 +596,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::debug_vram>,
         .set_bool = &SetBoolField<&Settings::debug_vram>,
+    },
+    {
+        .id = "video.ui_backend",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "ui_backend",
+        .cli_flag = "--ui-backend",
+        .cli_usage = "--ui-backend NAME",
+        .cli_group = "Developer",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .help = "Overlay draw backend (imgui or native)",
+        .default_int = 0,
+        .choices = kUiBackendChoices,
+        .get_int = &GetIntField<&Settings::ui_backend>,
+        .set_int = &SetIntField<&Settings::ui_backend>,
     },
     {
         .id = "audio.volume",

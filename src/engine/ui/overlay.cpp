@@ -12,6 +12,7 @@
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
@@ -26,9 +27,6 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
-#include <imgui_impl_sdlgpu3.h>
 
 #include <algorithm>
 #include <array>
@@ -222,6 +220,15 @@ void InitWindowSize(SDL_Window* window, OverlayState& ov)
     }
 }
 
+ui::BackendKind SelectedBackendKind(const OverlayState& ov) noexcept
+{
+    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_backend != 0)
+    {
+        return ui::BackendKind::Native;
+    }
+    return ui::BackendKind::ImGui;
+}
+
 void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
 {
     if (s_active_ov == nullptr)
@@ -229,33 +236,35 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
         return;
     }
     OverlayState& ov = overlay_detail::Ov();
-    if (window == nullptr || device == nullptr || ov.gpu_ready)
+    const ui::BackendKind kind = SelectedBackendKind(ov);
+    if (device == nullptr || ov.gpu_ready || (kind == ui::BackendKind::ImGui && window == nullptr))
     {
         return;
     }
-    SDL_GPUTextureFormat target_format = SDL_GetGPUSwapchainTextureFormat(device, window);
+    SDL_GPUTextureFormat target_format = window != nullptr
+                                             ? SDL_GetGPUSwapchainTextureFormat(device, window)
+                                             : SDL_GPU_TEXTUREFORMAT_INVALID;
     if (target_format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
         target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     }
     ov.window = window;
     ov.device = device;
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    ov.fonts = LoadUiFonts(io);
-    InitWindowSize(window, ov);
-    ImGui_ImplSDL3_InitForSDLGPU(window);
-    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
-    ImGui_ImplSDLGPU3_InitInfo info{};
-    info.Device = device;
-    info.ColorTargetFormat = target_format;
-    info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
-    if (ImGui_ImplSDLGPU3_Init(&info))
+    if (window != nullptr)
+    {
+        InitWindowSize(window, ov);
+    }
+    ov.backend = ui::CreateBackend(kind);
+    ov.active_backend = ov.backend.get();
+    if (ov.backend && ov.backend->InitGpu(window, device, target_format))
     {
         ov.gpu_ready = true;
         overlay_detail::RefreshSlotSummaries();
+    }
+    else
+    {
+        ov.backend.reset();
+        ov.active_backend = nullptr;
     }
     ApplyOverlayRuntimeSettings();
 }
@@ -331,10 +340,10 @@ void OnSDLEvent(const SDL_Event& event)
     {
         return;
     }
-    if (ov.gpu_ready &&
+    if (ov.gpu_ready && ov.active_backend != nullptr &&
         (!IsInteractiveInputEvent(event.type) || overlay_detail::IsInteractiveMode(ov.mode)))
     {
-        ImGui_ImplSDL3_ProcessEvent(&event);
+        ov.active_backend->ProcessEvent(event);
     }
 }
 
@@ -369,7 +378,7 @@ void TickTimersAndToasts(float dt_sec)
 void DrawIntroFade()
 {
     const OverlayState& ov = overlay_detail::Ov();
-    if (!ov.intro_fade_active)
+    if (!ov.intro_fade_active || ov.active_backend == nullptr)
     {
         return;
     }
@@ -380,9 +389,8 @@ void DrawIntroFade()
             std::clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
         alpha = (1.0F - t) * (1.0F - t);
     }
-    ImGui::GetForegroundDrawList()->AddRectFilled(
-        ImVec2(0.0F, 0.0F), ImGui::GetIO().DisplaySize,
-        ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, alpha)));
+    const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame());
+    c.Fill(c.Frame().Window(), ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, alpha)));
 }
 
 HudScene BuildHudScene(const OverlayState& ov, const Settings* st, RewindBarViewData* rewind)
@@ -408,11 +416,17 @@ HudScene BuildHudScene(const OverlayState& ov, const Settings* st, RewindBarView
 void DrawGameOverlays()
 {
     OverlayState& ov = overlay_detail::Ov();
+    if (ov.active_backend == nullptr)
+    {
+        return;
+    }
+    const ui::UiFrame frame = overlay_detail::CurrentFrame();
     const Settings* st = ov.cfg.settings;
     if (st != nullptr)
     {
         const float flash_damp = st->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
-        DrawDisplayPostEffects(psx::GetDisplayViewport(), st->post_shader, flash_damp);
+        const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
+        DrawDisplayPostEffects(bg, psx::GetDisplayViewport(), st->post_shader, flash_damp);
     }
     DrawIntroFade();
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial;
@@ -421,8 +435,7 @@ void DrawGameOverlays()
         const bool in_rewind = ov.mode == OverlayMode::RewindBar;
         RewindBarViewData rewind = in_rewind ? overlay_detail::RewindView() : RewindBarViewData{};
         const HudScene scene = BuildHudScene(ov, st, in_rewind ? &rewind : nullptr);
-        const ui::Canvas canvas(ImGui::GetForegroundDrawList(), overlay_detail::CurrentFrame(),
-                                ov.fonts);
+        const ui::Canvas canvas(ov.active_backend, frame);
         DrawHudScene(canvas, scene);
         if (in_rewind)
         {
@@ -520,12 +533,14 @@ void OnOverlayFrame()
         overlay_detail::PushToast("Gamepad binding updated", theme::kAccent);
     }
 
-    ImGui_ImplSDLGPU3_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
+    if (ov.active_backend == nullptr)
+    {
+        return;
+    }
     UpdateNav(dt);
-    ImGui::NewFrame();
+    ov.active_backend->BeginFrame({});
     DrawActiveOverlayLayers();
-    ImGui::Render();
+    ov.active_backend->EndFrame();
 }
 
 void OnGpuPrepare(SDL_GPUCommandBuffer* cmd)
@@ -535,15 +550,12 @@ void OnGpuPrepare(SDL_GPUCommandBuffer* cmd)
         return;
     }
     const OverlayState& ov = overlay_detail::Ov();
-    if (!ov.gpu_ready)
+    if (!ov.gpu_ready || ov.active_backend == nullptr)
     {
         return;
     }
     overlay_detail::UploadDirtyThumbnails(cmd);
-    if (ImDrawData* dd = ImGui::GetDrawData())
-    {
-        ImGui_ImplSDLGPU3_PrepareDrawData(dd, cmd);
-    }
+    ov.active_backend->PrepareGpu(cmd);
 }
 
 void OnGpuRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
@@ -553,14 +565,11 @@ void OnGpuRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
         return;
     }
     const OverlayState& ov = overlay_detail::Ov();
-    if (!ov.gpu_ready)
+    if (!ov.gpu_ready || ov.active_backend == nullptr)
     {
         return;
     }
-    if (ImDrawData* dd = ImGui::GetDrawData())
-    {
-        ImGui_ImplSDLGPU3_RenderDrawData(dd, cmd, pass);
-    }
+    ov.active_backend->RenderGpu(cmd, pass);
 }
 
 void OnGpuDestroy()
@@ -573,9 +582,12 @@ void OnGpuDestroy()
     if (ov.gpu_ready)
     {
         overlay_detail::ReleaseSlotTextures();
-        ImGui_ImplSDLGPU3_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
+        if (ov.backend)
+        {
+            ov.backend->Shutdown();
+            ov.backend.reset();
+        }
+        ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
     ov.window = nullptr;
@@ -642,7 +654,7 @@ PadDeviceState ActivePadState()
     return ov.cfg.input != nullptr ? ov.cfg.input->GamepadState() : PadDeviceState{};
 }
 
-void PushToast(std::string text, ImVec4 accent)
+void PushToast(std::string text, ui::Color4 accent)
 {
     OverlayState& ov = Ov();
     ov.toasts.push_back(OsdToast{
@@ -809,9 +821,12 @@ void OverlayController::Close()
     if (ov.gpu_ready)
     {
         overlay_detail::ReleaseSlotTextures();
-        ImGui_ImplSDLGPU3_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
+        if (ov.backend)
+        {
+            ov.backend->Shutdown();
+            ov.backend.reset();
+        }
+        ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
     ov.installed = false;

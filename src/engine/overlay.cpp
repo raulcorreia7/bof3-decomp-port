@@ -14,6 +14,7 @@
 #include "engine/options.h"
 #include "engine/overlay_internal.h"
 #include "engine/overlay_views.h"
+#include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
@@ -396,8 +397,8 @@ void DrawGameOverlays()
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial;
     if (!covered)
     {
-        RewindBarViewData rewind = ov.mode == OverlayMode::RewindBar ? overlay_detail::RewindView()
-                                                                     : RewindBarViewData{};
+        RewindBarViewData rewind =
+            ov.mode == OverlayMode::RewindBar ? overlay_detail::RewindView() : RewindBarViewData{};
         const bool in_rewind = ov.mode == OverlayMode::RewindBar;
         HudScene scene;
         scene.metrics = &ov.metrics;

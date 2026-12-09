@@ -52,17 +52,17 @@ PlayStation, Xbox, and Switch layouts (or you can pick a style in the overlay).
 
 ### In-game overlay, radial menu, and shortcuts
 
-| Action                                                     | Keyboard                             | Gamepad                    |
-| ---------------------------------------------------------- | ------------------------------------ | -------------------------- |
-| Open in-game overlay                                       | `Escape`                             | `Guide` or `L3+R3`         |
-| Quick radial menu (with fast-forward speed wheel)          | `G`                                  | Hold `R3`                  |
-| Fast-forward (hold or toggle)                              | `Tab`                                | Rebindable                 |
-| Cycle fast-forward speed (`2x`, `3x`, `4x`, `8x`, `Max`)   | `Shift+Tab`                          | Via radial menu            |
-| Save states (10 slots: `slot_1.b3s` to `slot_10.b3s`)      | `F5` save, `F7` load, `F2`/`F3` slot | Via radial menu or overlay |
-| Rewind                                                     | Hold `F4`                            | Via radial menu            |
-| Performance and frametime HUD (`Compact`, `Graph`, `Full`) | `F8`                                 | Rebindable                 |
-| Save PNG screenshot                                        | `F12`                                | Via radial menu            |
-| Toggle borderless fullscreen                               | `F11` or `Alt+Return`                | Via overlay                |
+| Action                                                   | Keyboard                             | Gamepad                    |
+| -------------------------------------------------------- | ------------------------------------ | -------------------------- |
+| Open in-game overlay                                     | `Escape`                             | `Guide` or `L3+R3`         |
+| Quick radial menu (with fast-forward speed wheel)        | `G`                                  | Hold `R3`                  |
+| Fast-forward (hold or toggle)                            | `Tab`                                | Rebindable                 |
+| Cycle fast-forward speed (`2x`, `3x`, `4x`, `8x`, `Max`) | `Shift+Tab`                          | Via radial menu            |
+| Save states (10 slots: `slot_1.b3s` to `slot_10.b3s`)    | `F5` save, `F7` load, `F2`/`F3` slot | Via radial menu or overlay |
+| Rewind                                                   | Hold `F4`                            | Via radial menu            |
+| Performance HUD (`Off`, `Simple`, `Detailed`)            | `F8`                                 | Rebindable                 |
+| Save PNG screenshot                                      | `F12`                                | Via radial menu            |
+| Toggle borderless fullscreen                             | `F11` or `Alt+Return`                | Via overlay                |
 
 ### Visuals and audio
 

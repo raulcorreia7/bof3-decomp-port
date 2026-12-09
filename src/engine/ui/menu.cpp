@@ -1,10 +1,20 @@
 #include "engine/ui/menu.h"
 
+#include "engine/keybindings.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui/prompts.h"
+#include "engine/ui_theme.h"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <functional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace engine::ui
 {
@@ -306,7 +316,8 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
         {
             const float t = std::clamp((m.pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
             const int steps = (row.max - row.min) / row.step;
-            const int v = row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
+            const int v =
+                row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
             if (v == row.get())
             {
                 return Result::None;
@@ -324,7 +335,8 @@ std::string Row::ValueText(int v) const
 {
     if (!options.empty())
     {
-        return options[static_cast<std::size_t>(std::clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
+        return options[static_cast<std::size_t>(
+            std::clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
     }
     return fmt ? fmt(v) : std::to_string(v);
 }
@@ -403,8 +415,8 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st)
             }
             const float lim = (b.track.Empty() ? value.x0 : b.track.x0) - f;
             b.value = value;
-            b.label = {full.x0 + inner, full.y0, std::min(lim, full.x0 + inner + c.Measure(r.label, f).x),
-                       full.y1};
+            b.label = {full.x0 + inner, full.y0,
+                       std::min(lim, full.x0 + inner + c.Measure(r.label, f).x), full.y1};
         }
         lay.rows.push_back(b);
     }
@@ -413,8 +425,10 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st)
         const float dw = std::min(lay.panel.W() * 0.8F, f * 30.0F);
         lay.dialog_lines = Wrap(c, st.dialog_text, f, dw - (f * 2.0F));
         const float dh = (static_cast<float>(lay.dialog_lines.size()) * f * 1.4F) + (f * 5.6F);
-        const ImVec2 mid((lay.panel.x0 + lay.panel.x1) * 0.5F, (lay.panel.y0 + lay.panel.y1) * 0.5F);
-        lay.dialog = {mid.x - (dw * 0.5F), mid.y - (dh * 0.5F), mid.x + (dw * 0.5F), mid.y + (dh * 0.5F)};
+        const ImVec2 mid((lay.panel.x0 + lay.panel.x1) * 0.5F,
+                         (lay.panel.y0 + lay.panel.y1) * 0.5F);
+        lay.dialog = {mid.x - (dw * 0.5F), mid.y - (dh * 0.5F), mid.x + (dw * 0.5F),
+                      mid.y + (dh * 0.5F)};
         const float bw = (dw - (f * 3.0F)) * 0.5F;
         const float by = lay.dialog.y1 - (f * 3.4F);
         lay.dialog_btn[0] = {lay.dialog.x0 + f, by, lay.dialog.x0 + f + bw, by + (f * 2.4F)};
@@ -453,8 +467,8 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     c.Fill(lay.panel, col(theme::kBackdrop), rd);
     c.Border(lay.panel, col(theme::kBorder), 1.0F, rd);
     c.Note(ProbeKind::Region, "menu", lay.panel);
-    c.Text(ImVec2(lay.rail.x0 + (f * 0.4F), lay.rail.y0 + (f * 0.3F)), f, col(theme::kTextSecondary),
-           c.Fit(title, f, lay.rail.W()), true);
+    c.Text(ImVec2(lay.rail.x0 + (f * 0.4F), lay.rail.y0 + (f * 0.3F)), f,
+           col(theme::kTextSecondary), c.Fit(title, f, lay.rail.W()), true);
     for (std::size_t i = 0; i < kMenuTabCount; ++i)
     {
         const bool active = static_cast<int>(i) == st.tab;
@@ -462,12 +476,14 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
         if (active)
         {
             c.Fill(r, col(theme::kCardActive), rd);
-            c.Border(r, col(st.in_tabs ? theme::kAccent : theme::kBorder), st.in_tabs ? c.Px(2.5F) : 1.0F, rd);
+            c.Border(r, col(st.in_tabs ? theme::kAccent : theme::kBorder),
+                     st.in_tabs ? c.Px(2.5F) : 1.0F, rd);
         }
         const ImVec2 t = c.Measure(model[i].name, f, true);
         c.Text(ImVec2(r.x0 + (f * 0.8F), r.y0 + ((r.H() - t.y) * 0.5F)), f,
                col(active ? theme::kTextPrimary : theme::kTextSecondary), model[i].name, true);
-        c.Note(ProbeKind::Label, "tab", Rect{r.x0 + (f * 0.8F), r.y0, r.x0 + (f * 0.8F) + t.x, r.y1});
+        c.Note(ProbeKind::Label, "tab",
+               Rect{r.x0 + (f * 0.8F), r.y0, r.x0 + (f * 0.8F) + t.x, r.y1});
     }
     const Tab& tab = model[static_cast<std::size_t>(st.tab)];
     c.Dl()->PushClipRect(lay.list.Min(), lay.list.Max(), true);
@@ -479,8 +495,11 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
         const auto text_y = [&](std::string_view s) { return cy - (c.Measure(s, f).y * 0.5F); };
         if (r.kind == Row::Kind::Header)
         {
-            c.Text(ImVec2(b.row.x0 + (f * 0.8F), text_y(r.label)), f * 0.85F, col(theme::kAccent), r.label, true);
-            c.Note(ProbeKind::Label, "header", Rect{b.row.x0 + (f * 0.8F), b.row.y0, b.row.x0 + (f * 0.8F) + c.Measure(r.label, f * 0.85F).x, b.row.y1});
+            c.Text(ImVec2(b.row.x0 + (f * 0.8F), text_y(r.label)), f * 0.85F, col(theme::kAccent),
+                   r.label, true);
+            c.Note(ProbeKind::Label, "header",
+                   Rect{b.row.x0 + (f * 0.8F), b.row.y0,
+                        b.row.x0 + (f * 0.8F) + c.Measure(r.label, f * 0.85F).x, b.row.y1});
             c.Dl()->AddLine(ImVec2(b.row.x0, b.row.y1 - 1.0F), ImVec2(b.row.x1, b.row.y1 - 1.0F),
                             col(theme::kBorder));
             continue;
@@ -520,7 +539,8 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
                 const float cw = ChipsWidth(c, chips, f * 0.8F);
                 if (cw <= a.W())
                 {
-                    DrawChips(c, ImVec2(a.x0 + ((a.W() - cw) * 0.5F), cy - (f * 0.52F)), f * 0.8F, chips);
+                    DrawChips(c, ImVec2(a.x0 + ((a.W() - cw) * 0.5F), cy - (f * 0.52F)), f * 0.8F,
+                              chips);
                     continue;
                 }
             }
@@ -531,7 +551,8 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
         }
         if (r.slider && !b.track.Empty())
         {
-            const float t = static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
+            const float t =
+                static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
             c.Fill(b.track, col(theme::kBorder), b.track.H() * 0.5F);
             c.Fill(Rect{b.track.x0, b.track.y0, b.track.x0 + (b.track.W() * t), b.track.y1},
                    col(theme::kAccent), b.track.H() * 0.5F);
@@ -561,7 +582,8 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
             c.Border(r, col(sel ? theme::kAccent : theme::kBorder), sel ? c.Px(2.5F) : 1.0F, rd);
             const ImVec2 t = c.Measure(kButtons[static_cast<std::size_t>(i)], f, true);
             c.Text(ImVec2(r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F)), f,
-                   col(i == 1 ? theme::kDanger : theme::kTextPrimary), kButtons[static_cast<std::size_t>(i)], true);
+                   col(i == 1 ? theme::kDanger : theme::kTextPrimary),
+                   kButtons[static_cast<std::size_t>(i)], true);
         }
     }
 }
@@ -586,8 +608,8 @@ Row Choice(std::string label, std::vector<std::string> options, std::function<in
     return r;
 }
 
-Row Slider(std::string label, int min, int max, int step, std::string unit, std::function<int()> get,
-           std::function<void(int)> set)
+Row Slider(std::string label, int min, int max, int step, std::string unit,
+           std::function<int()> get, std::function<void(int)> set)
 {
     Row r;
     r.kind = Row::Kind::Value;

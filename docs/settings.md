@@ -22,8 +22,10 @@ color_24bit = false     # true = 24-bit color output instead of 15-bit PS1 RGB55
 post_shader = "off"     # off, scanlines, crt, or lcd
 flash_reduction = false # soften full-screen white flashes
 vsync = "auto"          # auto, off, or on
-metrics_hud_mode = 0    # 0 = off, 1 = compact, 2 = frametime graph, 3 = full systems (F8)
-show_fps = false        # compact top-right performance HUD pill
+metrics_hud_mode = 0    # 0 = off, 1 = simple (fps and frame time), 2 = detailed (graph and systems); F8 cycles
+show_fps = false        # legacy: true selects the simple HUD when metrics_hud_mode is 0
+hud_opacity = 60        # 0..100 HUD background opacity
+hud_corner = "top_left" # top_left, top_right, bottom_left, or bottom_right
 debug_vram = false      # show the full 1024x512 PS1 VRAM
 
 [audio]
@@ -40,7 +42,7 @@ fast_forward_speed = 4  # 2, 3, 4, 8, or 0 (uncapped)
 fast_forward_mode = "hold" # hold or toggle
 mute_fast_forward = true
 rewind_enabled = true
-glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
+glyph_style = "auto"    # auto follows the last-used device and the connected pad; or playstation, xbox, switch
 turbo_confirm = false   # rapid-fire confirm button while held
 input_display = false   # on-screen controller input overlay
 suspend_on_quit = false # save a suspend state on exit and resume on next launch

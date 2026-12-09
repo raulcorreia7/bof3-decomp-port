@@ -1,7 +1,10 @@
 #include "engine/ui/canvas.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -38,7 +41,8 @@ ImVec2 Canvas::Measure(std::string_view text, float size, bool bold) const
 
 std::string Canvas::Fit(std::string_view text, float size, float max_w, bool bold) const
 {
-    if (Measure(text, size, bold).x <= max_w)
+    constexpr float kRoundingSlack = 0.5F;
+    if (Measure(text, size, bold).x <= max_w + kRoundingSlack)
     {
         return std::string(text);
     }
@@ -89,8 +93,8 @@ void Canvas::Note(ProbeKind kind, std::string_view name, const Rect& r) const
 
 Rect Placer::Place(Anchor anchor, ImVec2 size, float margin, std::span<const Rect> avoid)
 {
-    const bool top = anchor == Anchor::TopLeft || anchor == Anchor::TopRight ||
-                     anchor == Anchor::TopCenter;
+    const bool top =
+        anchor == Anchor::TopLeft || anchor == Anchor::TopRight || anchor == Anchor::TopCenter;
     float x = m_bounds.x0 + margin;
     if (anchor == Anchor::TopRight || anchor == Anchor::BottomRight)
     {

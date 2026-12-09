@@ -232,7 +232,7 @@ constexpr std::array<std::string_view, 4> kPresentShaderNames = {"sharp_bilinear
 constexpr std::array<std::string_view, 4> kPostShaderNames = {"off", "scanlines", "crt", "lcd"};
 constexpr std::array<std::string_view, 3> kAudioLatencyNames = {"low", "balanced", "safe"};
 constexpr std::array<std::string_view, 4> kHudCornerNames = {"top_left", "top_right", "bottom_left",
-                                                              "bottom_right"};
+                                                             "bottom_right"};
 constexpr std::array<std::string_view, 4> kGlyphStyleNames = {"auto", "playstation", "xbox",
                                                               "switch"};
 
@@ -271,8 +271,8 @@ void ReadVideoSettings(const toml::table& table, Settings& out)
     }
     out.show_fps = (out.metrics_hud_mode > 0);
     out.debug_vram = table["video"]["debug_vram"].value_or(false);
-    out.hud_opacity = static_cast<int>(
-        std::clamp<std::int64_t>(table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, 100));
+    out.hud_opacity = static_cast<int>(std::clamp<std::int64_t>(
+        table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, 100));
     out.hud_corner = ParseChoice(table["video"]["hud_corner"], kHudCornerNames, 0);
 }
 
@@ -620,7 +620,8 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
     video.insert_or_assign("metrics_hud_mode", static_cast<std::int64_t>(hud_mode));
     video.insert_or_assign("show_fps", hud_mode > 0);
     video.insert_or_assign("debug_vram", settings.debug_vram);
-    video.insert_or_assign("hud_opacity", static_cast<std::int64_t>(std::clamp(settings.hud_opacity, 0, 100)));
+    video.insert_or_assign("hud_opacity",
+                           static_cast<std::int64_t>(std::clamp(settings.hud_opacity, 0, 100)));
     video.insert_or_assign("hud_corner", NameOrFirst(kHudCornerNames, settings.hud_corner));
 
     toml::table& audio = SubTable(table, "audio");

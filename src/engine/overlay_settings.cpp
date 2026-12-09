@@ -1,14 +1,17 @@
 #include "psx/host_platform.h"
 #include "psx/video.h"
 
-#include "core/strings.h"
-#include "machine.h"
-#include "platform/platform.h"
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay_internal.h"
+#include "engine/overlay_views.h"
+#include "engine/ui/canvas.h"
 #include "engine/ui/menu.h"
+#include "engine/ui/prompts.h"
+#include "engine/ui_theme.h"
+#include "machine.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>
 #include <imgui.h>
@@ -20,6 +23,7 @@
 #include <ctime>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -148,7 +152,8 @@ int PresetOf(const Settings& s)
 ui::Row PercentSlider(std::string label, float& v)
 {
     return ui::Slider(
-        std::move(label), 0, kPercent, 5, "%", [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
+        std::move(label), 0, kPercent, 5, "%",
+        [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
         [&v](int p) { v = static_cast<float>(p) / kPercentF; });
 }
 
@@ -267,9 +272,9 @@ void AddDisplayTab(Settings& st, ui::Tab& t)
                 ApplyPreset(st, p);
             }
         }));
-    t.rows.push_back(UnsignedChoice(
-        "Internal Resolution", {"Auto", "1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"},
-        st.internal_res));
+    t.rows.push_back(UnsignedChoice("Internal Resolution",
+                                    {"Auto", "1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"},
+                                    st.internal_res));
     t.rows.push_back(IntChoice("Aspect Ratio", {"4:3", "Native", "Fill"}, st.aspect_mode));
     t.rows.push_back(ui::Toggle("Fullscreen", st.fullscreen));
     t.rows.push_back(
@@ -278,8 +283,8 @@ void AddDisplayTab(Settings& st, ui::Tab& t)
     t.rows.push_back(IntChoice("Present Shader",
                                {"Sharp Bilinear", "Nearest", "CRT Scanline", "LCD Grid"},
                                st.present_shader));
-    t.rows.push_back(
-        IntChoice("3D Texture Filter", {"Nearest", "Bilinear", "Sharp Bilinear"}, st.tex_3d_filter));
+    t.rows.push_back(IntChoice("3D Texture Filter", {"Nearest", "Bilinear", "Sharp Bilinear"},
+                               st.tex_3d_filter));
     t.rows.push_back(IntChoice("Dithering", {"Auto", "Off", "On"}, st.dither_mode));
     t.rows.push_back(ui::Toggle("24-bit Color", st.color_24bit));
     t.rows.push_back(
@@ -289,9 +294,8 @@ void AddDisplayTab(Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Slider(
         "HUD Opacity", 0, kPercent, 5, "%", [&st] { return st.hud_opacity; },
         [&st](int v) { st.hud_opacity = v; }));
-    t.rows.push_back(IntChoice("HUD Position",
-                               {"Top Left", "Top Right", "Bottom Left", "Bottom Right"},
-                               st.hud_corner));
+    t.rows.push_back(IntChoice(
+        "HUD Position", {"Top Left", "Top Right", "Bottom Left", "Bottom Right"}, st.hud_corner));
     t.rows.push_back(ui::Toggle("Input Display", st.input_display));
 }
 
@@ -313,7 +317,8 @@ void AddSoundTab(Settings& st, ui::Tab& t)
 ui::Row StickSlider(OverlayState& ov, std::string label, float& v, int lo)
 {
     return ui::Slider(
-        std::move(label), lo, 95, 5, "%", [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
+        std::move(label), lo, 95, 5, "%",
+        [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
         [&v, &ov](int p)
         {
             v = static_cast<float>(p) / kPercentF;
@@ -387,7 +392,8 @@ ui::UiFrame CurrentFrame()
     return ui::MakeFrame(ImGui::GetIO().DisplaySize,
                          ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
                          ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
-                                  static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)});
+                                  static_cast<float>(vp.x + vp.w),
+                                  static_cast<float>(vp.y + vp.h)});
 }
 
 void OpenSoftResetDialog()

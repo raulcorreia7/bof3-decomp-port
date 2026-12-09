@@ -35,8 +35,7 @@ public:
             const ImDrawList* list = data->CmdLists[n];
             for (const ImDrawCmd& cmd : list->CmdBuffer)
             {
-                auto* tex = static_cast<ImTextureData*>(
-                    reinterpret_cast<void*>(cmd.GetTexID()));
+                auto* tex = static_cast<ImTextureData*>(reinterpret_cast<void*>(cmd.GetTexID()));
                 for (unsigned i = 0; i + 2U < cmd.ElemCount; i += 3U)
                 {
                     const ImDrawIdx* idx = list->IdxBuffer.Data + cmd.IdxOffset + i;
@@ -79,14 +78,18 @@ private:
         {
             return;
         }
-        const int x0 = std::max({0, static_cast<int>(clip.x),
-                                 static_cast<int>(std::floor(std::min({v0.pos.x, v1.pos.x, v2.pos.x})))});
-        const int x1 = std::min({m_w - 1, static_cast<int>(clip.z) - 1,
-                                 static_cast<int>(std::ceil(std::max({v0.pos.x, v1.pos.x, v2.pos.x})))});
-        const int y0 = std::max({0, static_cast<int>(clip.y),
-                                 static_cast<int>(std::floor(std::min({v0.pos.y, v1.pos.y, v2.pos.y})))});
-        const int y1 = std::min({m_h - 1, static_cast<int>(clip.w) - 1,
-                                 static_cast<int>(std::ceil(std::max({v0.pos.y, v1.pos.y, v2.pos.y})))});
+        const int x0 =
+            std::max({0, static_cast<int>(clip.x),
+                      static_cast<int>(std::floor(std::min({v0.pos.x, v1.pos.x, v2.pos.x})))});
+        const int x1 =
+            std::min({m_w - 1, static_cast<int>(clip.z) - 1,
+                      static_cast<int>(std::ceil(std::max({v0.pos.x, v1.pos.x, v2.pos.x})))});
+        const int y0 =
+            std::max({0, static_cast<int>(clip.y),
+                      static_cast<int>(std::floor(std::min({v0.pos.y, v1.pos.y, v2.pos.y})))});
+        const int y1 =
+            std::min({m_h - 1, static_cast<int>(clip.w) - 1,
+                      static_cast<int>(std::ceil(std::max({v0.pos.y, v1.pos.y, v2.pos.y})))});
         const ImVec4 c0 = Unpack(v0.col);
         const ImVec4 c1 = Unpack(v1.col);
         const ImVec4 c2 = Unpack(v2.col);
@@ -107,11 +110,14 @@ private:
                            c0.z * w0 + c1.z * w1 + c2.z * w2, c0.w * w0 + c1.w * w1 + c2.w * w2);
                 if (tex != nullptr && tex->Pixels != nullptr)
                 {
-                    const float u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2) * static_cast<float>(tex->Width);
-                    const float v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2) * static_cast<float>(tex->Height);
+                    const float u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2) *
+                                    static_cast<float>(tex->Width);
+                    const float v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2) *
+                                    static_cast<float>(tex->Height);
                     const int tx = std::clamp(static_cast<int>(u), 0, tex->Width - 1);
                     const int ty = std::clamp(static_cast<int>(v), 0, tex->Height - 1);
-                    const unsigned char* t = static_cast<const unsigned char*>(tex->GetPixelsAt(tx, ty));
+                    const unsigned char* t =
+                        static_cast<const unsigned char*>(tex->GetPixelsAt(tx, ty));
                     const float ta = tex->Format == ImTextureFormat_Alpha8
                                          ? static_cast<float>(t[0])
                                          : static_cast<float>(t[3]);
@@ -132,9 +138,12 @@ private:
     {
         std::uint8_t* d = &m_px[(static_cast<std::size_t>(y) * m_w + x) * 4U];
         const float a = col.w / 255.0F;
-        d[0] = static_cast<std::uint8_t>(std::clamp((col.x * a) + (d[0] * (1.0F - a)), 0.0F, 255.0F));
-        d[1] = static_cast<std::uint8_t>(std::clamp((col.y * a) + (d[1] * (1.0F - a)), 0.0F, 255.0F));
-        d[2] = static_cast<std::uint8_t>(std::clamp((col.z * a) + (d[2] * (1.0F - a)), 0.0F, 255.0F));
+        d[0] =
+            static_cast<std::uint8_t>(std::clamp((col.x * a) + (d[0] * (1.0F - a)), 0.0F, 255.0F));
+        d[1] =
+            static_cast<std::uint8_t>(std::clamp((col.y * a) + (d[1] * (1.0F - a)), 0.0F, 255.0F));
+        d[2] =
+            static_cast<std::uint8_t>(std::clamp((col.z * a) + (d[2] * (1.0F - a)), 0.0F, 255.0F));
     }
 
     int m_w;

@@ -4,6 +4,9 @@
 #include "engine/options.h"
 #include "engine/overlay_internal.h"
 #include "engine/save_states.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui/prompts.h"
+#include "engine/ui_theme.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -100,7 +103,8 @@ bool HandleMenuAndHelpHotkeys(std::uint32_t trig)
     }
     if (ActionHit(trig, InputAction::Help))
     {
-        if (ov.mode == OverlayMode::MainMenu && ov.menu.tab == static_cast<int>(OverlayTab::Controls))
+        if (ov.mode == OverlayMode::MainMenu &&
+            ov.menu.tab == static_cast<int>(OverlayTab::Controls))
         {
             CloseAllMenus();
         }
@@ -280,9 +284,12 @@ void DrawRadialMode()
         ov.radial.origin_set = true;
         ov.radial.mouse_origin = io.MousePos;
     }
-    const bool moved = io.MousePos.x != ov.radial.mouse_origin.x || io.MousePos.y != ov.radial.mouse_origin.y;
-    const float dx = (ImGui::IsKeyDown(ImGuiKey_RightArrow) ? 1.0F : 0.0F) - (ImGui::IsKeyDown(ImGuiKey_LeftArrow) ? 1.0F : 0.0F);
-    const float dy = (ImGui::IsKeyDown(ImGuiKey_DownArrow) ? 1.0F : 0.0F) - (ImGui::IsKeyDown(ImGuiKey_UpArrow) ? 1.0F : 0.0F);
+    const bool moved =
+        io.MousePos.x != ov.radial.mouse_origin.x || io.MousePos.y != ov.radial.mouse_origin.y;
+    const float dx = (ImGui::IsKeyDown(ImGuiKey_RightArrow) ? 1.0F : 0.0F) -
+                     (ImGui::IsKeyDown(ImGuiKey_LeftArrow) ? 1.0F : 0.0F);
+    const float dy = (ImGui::IsKeyDown(ImGuiKey_DownArrow) ? 1.0F : 0.0F) -
+                     (ImGui::IsKeyDown(ImGuiKey_UpArrow) ? 1.0F : 0.0F);
     if (dx != 0.0F || dy != 0.0F)
     {
         stick = {dx, dy};
@@ -301,9 +308,12 @@ void DrawRadialMode()
         std::array<ImVec2, (kArcSegments + 1) * 2> poly{};
         for (int s = 0; s <= kArcSegments; ++s)
         {
-            const float a = a0 + (sector * static_cast<float>(s) / static_cast<float>(kArcSegments));
-            poly[static_cast<std::size_t>(s)] = {center.x + (std::cos(a) * outer), center.y + (std::sin(a) * outer)};
-            poly[static_cast<std::size_t>((kArcSegments * 2) + 1 - s)] = {center.x + (std::cos(a) * inner), center.y + (std::sin(a) * inner)};
+            const float a =
+                a0 + (sector * static_cast<float>(s) / static_cast<float>(kArcSegments));
+            poly[static_cast<std::size_t>(s)] = {center.x + (std::cos(a) * outer),
+                                                 center.y + (std::sin(a) * outer)};
+            poly[static_cast<std::size_t>((kArcSegments * 2) + 1 - s)] = {
+                center.x + (std::cos(a) * inner), center.y + (std::sin(a) * inner)};
         }
         dl->AddConcavePolyFilled(poly.data(), static_cast<int>(poly.size()),
                                  ui::Color(hot ? theme::kCardActive : theme::kCard));
@@ -312,19 +322,24 @@ void DrawRadialMode()
                         ImDrawFlags_Closed);
         const float mid = a0 + (sector * 0.5F);
         const float lr = (inner + outer) * 0.5F;
-        const std::string label = c.Fit(kRadialLabels[static_cast<std::size_t>(i)], f, (outer - inner) * 1.1F, true);
+        const std::string label =
+            c.Fit(kRadialLabels[static_cast<std::size_t>(i)], f, (outer - inner) * 1.1F, true);
         const ImVec2 t = c.Measure(label, f, true);
-        const ImVec2 p(center.x + (std::cos(mid) * lr) - (t.x * 0.5F), center.y + (std::sin(mid) * lr) - (t.y * 0.5F));
+        const ImVec2 p(center.x + (std::cos(mid) * lr) - (t.x * 0.5F),
+                       center.y + (std::sin(mid) * lr) - (t.y * 0.5F));
         c.Text(p, f, ui::Color(hot ? theme::kAccent : theme::kTextPrimary), label, true);
         c.Note(ui::ProbeKind::Label, label, ui::Rect{p.x, p.y, p.x + t.x, p.y + t.y});
     }
     dl->AddCircleFilled(center, inner - c.Px(2.0F), ui::Color(theme::kRail));
     const bool hit = ov.radial.hovered >= 0;
-    const std::string hub = hit ? kRadialLabels[static_cast<std::size_t>(ov.radial.hovered)] : "Quick Menu";
+    const std::string hub =
+        hit ? kRadialLabels[static_cast<std::size_t>(ov.radial.hovered)] : "Quick Menu";
     const std::string fit = c.Fit(hub, f * 0.9F, inner * 1.6F, true);
     const ImVec2 ht = c.Measure(fit, f * 0.9F, true);
-    c.Text(ImVec2(center.x - (ht.x * 0.5F), center.y - (ht.y * 0.5F)), f * 0.9F, ui::Color(theme::kAccent), fit, true);
-    const ui::Rect area{center.x - outer, center.y + outer + c.Px(6.0F), center.x + outer, center.y + outer + c.Px(6.0F) + hint_h};
+    c.Text(ImVec2(center.x - (ht.x * 0.5F), center.y - (ht.y * 0.5F)), f * 0.9F,
+           ui::Color(theme::kAccent), fit, true);
+    const ui::Rect area{center.x - outer, center.y + outer + c.Px(6.0F), center.x + outer,
+                        center.y + outer + c.Px(6.0F) + hint_h};
     ui::DrawHints(c, area, f * 0.9F, ui::kRadialHints, ov.bindings, ActiveDevice());
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hit)
     {
@@ -364,8 +379,9 @@ void UpdateFastForward(const RouterOutput& router)
         SyncEffectiveVsync();
         if (toggle_mode)
         {
-            PushToast(ov.fast_forward_active ? FormatFastForwardLabel(ov.cfg.settings->fast_forward_speed)
-                                             : "Normal Speed");
+            PushToast(ov.fast_forward_active
+                          ? FormatFastForwardLabel(ov.cfg.settings->fast_forward_speed)
+                          : "Normal Speed");
         }
     }
 }

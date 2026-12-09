@@ -36,6 +36,7 @@ struct Row
     std::string confirm;
 
     [[nodiscard]] bool Focusable() const { return kind != Kind::Header; }
+
     [[nodiscard]] std::string ValueText(int v) const;
 };
 

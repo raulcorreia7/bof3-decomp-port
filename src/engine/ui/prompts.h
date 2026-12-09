@@ -55,8 +55,8 @@ inline constexpr std::array<NavBinding, kNavKeyCount> kNavBindings = {{
     {PadToken::RightShoulder, SDL_SCANCODE_E, SDL_SCANCODE_PAGEDOWN},
 }};
 
-inline constexpr NavMask kNavDirections = Bit(NavKey::Up) | Bit(NavKey::Down) | Bit(NavKey::Left) |
-                                          Bit(NavKey::Right);
+inline constexpr NavMask kNavDirections =
+    Bit(NavKey::Up) | Bit(NavKey::Down) | Bit(NavKey::Left) | Bit(NavKey::Right);
 
 [[nodiscard]] NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count,
                                 float deadzone);

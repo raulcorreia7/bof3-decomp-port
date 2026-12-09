@@ -1,11 +1,14 @@
 #include "engine/input_state.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
+#include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_internal.h"
 #include "engine/overlay_views.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
+#include "engine/ui_theme.h"
 #include "ui_raster.h"
 #include <imgui.h>
 
@@ -60,10 +63,7 @@ struct Gui
         ImGui::NewFrame();
     }
 
-    static void End()
-    {
-        ImGui::Render();
-    }
+    static void End() { ImGui::Render(); }
 
     UiFonts fonts;
 };
@@ -89,11 +89,11 @@ struct MenuFixture
         model[0].rows.push_back(ui::Header("Common"));
         model[0].rows.push_back(ui::Action("Run", [this] { ++ran; }));
         model[0].rows.push_back(ui::Toggle("Flag", flag));
-        model[0].rows.push_back(ui::Slider("Level", 0, 100, 10, "%", [this] { return slider; },
-                                           [this](int v) { slider = v; }));
+        model[0].rows.push_back(ui::Slider(
+            "Level", 0, 100, 10, "%", [this] { return slider; }, [this](int v) { slider = v; }));
         model[0].rows.push_back(ui::Header("Advanced"));
-        model[0].rows.push_back(
-            ui::Choice("Mode", {"A", "B", "C"}, [this] { return choice; }, [this](int v) { choice = v; }));
+        model[0].rows.push_back(ui::Choice(
+            "Mode", {"A", "B", "C"}, [this] { return choice; }, [this](int v) { choice = v; }));
         model[0].rows.push_back(ui::Action("Last", [this] { ran += 10; }));
         for (std::size_t t = 1; t < model.size(); ++t)
         {
@@ -121,7 +121,8 @@ void TestNavigation()
 {
     Gui gui;
     gui.Begin(ImVec2(1280.0F, 720.0F));
-    const ui::Canvas canvas(ImGui::GetForegroundDrawList(), ui::MakeFrame(ImVec2(1280.0F, 720.0F), 1.0F, {}), gui.fonts);
+    const ui::Canvas canvas(ImGui::GetForegroundDrawList(),
+                            ui::MakeFrame(ImVec2(1280.0F, 720.0F), 1.0F, {}), gui.fonts);
     MenuFixture fx;
     ui::MenuState st;
     st.focus.fill(0);
@@ -190,10 +191,12 @@ std::string Describe(const ui::ProbeItem& it)
            std::to_string(it.rect.x1) + "," + std::to_string(it.rect.y1) + "]";
 }
 
-void CheckProbe(const ui::Probe& probe, const ui::Rect& window, const std::string& tag, bool regions_disjoint)
+void CheckProbe(const ui::Probe& probe, const ui::Rect& window, const std::string& tag,
+                bool regions_disjoint)
 {
     constexpr float kSlack = 0.5F;
-    const ui::Rect win{window.x0 - kSlack, window.y0 - kSlack, window.x1 + kSlack, window.y1 + kSlack};
+    const ui::Rect win{window.x0 - kSlack, window.y0 - kSlack, window.x1 + kSlack,
+                       window.y1 + kSlack};
     CHECK_MSG(!probe.items.empty(), tag + " drew nothing");
     for (std::size_t i = 0; i < probe.items.size(); ++i)
     {
@@ -227,16 +230,20 @@ void TestLayoutMatrix()
     const Keybindings bindings = DefaultKeybindings();
     std::vector<OsdToast> toasts;
     toasts.push_back({"Saved to slot 1", theme::kAccent, 2.0F, 3.0F});
-    toasts.push_back({"A rather long notification text that must be shortened to fit", theme::kAccent, 2.0F, 3.0F});
+    toasts.push_back({"A rather long notification text that must be shortened to fit",
+                      theme::kAccent, 2.0F, 3.0F});
     RuntimeMetrics metrics;
     metrics.warn_audio = true;
     for (const Size& sz : sizes)
     {
         const ImVec2 win(sz.w, sz.h);
         const float pw = sz.h * 4.0F / 3.0F;
-        const ui::Rect game{std::max(0.0F, (sz.w - pw) * 0.5F), 0.0F, std::min(sz.w, (sz.w + pw) * 0.5F), sz.h};
+        const ui::Rect game{std::max(0.0F, (sz.w - pw) * 0.5F), 0.0F,
+                            std::min(sz.w, (sz.w + pw) * 0.5F), sz.h};
         const ui::UiFrame frame = ui::MakeFrame(win, sz.dpi, game);
-        const std::string size_tag = std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h)) + "@" + std::to_string(sz.dpi);
+        const std::string size_tag = std::to_string(static_cast<int>(sz.w)) + "x" +
+                                     std::to_string(static_cast<int>(sz.h)) + "@" +
+                                     std::to_string(sz.dpi);
         for (int tab = 0; tab < 4; ++tab)
         {
             for (int dialog = 0; dialog < 2; ++dialog)
@@ -251,7 +258,10 @@ void TestLayoutMatrix()
                 st.dialog = dialog != 0;
                 st.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
                 ui::Draw(canvas, fx.model, st, ui::Device::PlayStation, bindings, 1.0F, "Menu");
-                CheckProbe(probe, frame.Window(), size_tag + " menu tab " + std::to_string(tab) + (dialog != 0 ? " dialog" : ""), false);
+                CheckProbe(probe, frame.Window(),
+                           size_tag + " menu tab " + std::to_string(tab) +
+                               (dialog != 0 ? " dialog" : ""),
+                           false);
                 Gui::End();
             }
         }
@@ -277,19 +287,25 @@ void TestLayoutMatrix()
                 scene.rewind = &rewind;
                 scene.bindings = &bindings;
                 DrawHudScene(canvas, scene);
-                CheckProbe(probe, frame.Window(), size_tag + " hud level " + std::to_string(level) + " corner " + std::to_string(corner), true);
+                CheckProbe(probe, frame.Window(),
+                           size_tag + " hud level " + std::to_string(level) + " corner " +
+                               std::to_string(corner),
+                           true);
                 Gui::End();
             }
         }
     }
 }
 
-template <std::size_t N> void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings& bindings, ui::Device device, const std::string& tag)
+template <std::size_t N>
+void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings& bindings,
+                    ui::Device device, const std::string& tag)
 {
     for (const ui::HintSpec& h : table)
     {
         const std::vector<ui::Chip> chips = ui::HintChips(h, bindings, device);
-        CHECK_MSG(!chips.empty() || h.action != InputAction::Count || h.literal != nullptr, tag + " no chips for " + h.label);
+        CHECK_MSG(!chips.empty() || h.action != InputAction::Count || h.literal != nullptr,
+                  tag + " no chips for " + h.label);
         for (const ui::Chip& c : chips)
         {
             CHECK_MSG(!c.text.empty(), tag + " empty chip text for " + h.label);
@@ -300,12 +316,14 @@ template <std::size_t N> void CheckHintTable(const std::array<ui::HintSpec, N>& 
             CHECK_MSG(chips.size() == want.size(), tag + " hint not from binding: " + h.label);
             for (std::size_t i = 0; i < std::min(chips.size(), want.size()); ++i)
             {
-                CHECK_MSG(chips[i].text == want[i].text, tag + " hint text differs from binding: " + h.label);
+                CHECK_MSG(chips[i].text == want[i].text,
+                          tag + " hint text differs from binding: " + h.label);
             }
         }
         else if (h.nav[0] != ui::NavKey::Count && device != ui::Device::Keyboard)
         {
-            const ui::Chip want = ui::PadChip(device, ui::kNavBindings[static_cast<std::size_t>(h.nav[0])].pad);
+            const ui::Chip want =
+                ui::PadChip(device, ui::kNavBindings[static_cast<std::size_t>(h.nav[0])].pad);
             CHECK_MSG(chips[0].text == want.text, tag + " hint not from nav table: " + h.label);
         }
     }
@@ -318,6 +336,7 @@ void TestHintsAndGlyphs()
         ui::Device device;
         bool colored;
     };
+
     constexpr std::array<Family, 4> families = {{
         {ui::Device::Keyboard, false},
         {ui::Device::PlayStation, true},
@@ -384,9 +403,13 @@ void TestRadialSequence()
     const std::array<RadialCase, 5> cases = {{
         {"tap does not open", {on, on, off, off}, "HHHH"},
         {"hold opens once and release closes", {on, on, on, on, on, on, on, off, off}, "HHHHRRRHH"},
-        {"menu chord never flickers into radial", {on, on, chord, on, on, on, on, on, on, on, off, off}, "HHMMMMMMMMMM"},
+        {"menu chord never flickers into radial",
+         {on, on, chord, on, on, on, on, on, on, on, off, off},
+         "HHMMMMMMMMMM"},
         {"menu key alone", {off, menu, off, off}, "HMMM"},
-        {"held through menu close stays hidden until re-press", {chord, on, on, close, on, on, on, on, on, on, off, on, on, on, on, on, on}, "MMMHHHHHHHHHHHHRR"},
+        {"held through menu close stays hidden until re-press",
+         {chord, on, on, close, on, on, on, on, on, on, off, on, on, on, on, on, on},
+         "MMMHHHHHHHHHHHHRR"},
     }};
     Settings settings;
     CFakeInput input;
@@ -411,11 +434,85 @@ void TestRadialSequence()
             router.shell_active = f.held ? Act(InputAction::Radial) : 0U;
             controller.AfterVBlank(router, false, FrameSample{});
             const OverlayMode mode = overlay_detail::Ov().mode;
-            modes += mode == OverlayMode::Radial ? 'R' : (mode == OverlayMode::MainMenu ? 'M' : 'H');
+            modes +=
+                mode == OverlayMode::Radial ? 'R' : (mode == OverlayMode::MainMenu ? 'M' : 'H');
         }
-        CHECK_MSG(modes == tc.modes.substr(0, modes.size()), std::string(tc.name) + ": " + modes + " expected " + tc.modes);
+        CHECK_MSG(modes == tc.modes.substr(0, modes.size()),
+                  std::string(tc.name) + ": " + modes + " expected " + tc.modes);
         controller.Close();
     }
+}
+
+void Shot(const std::string& dir, const std::string& name, ImVec2 size)
+{
+    ImGui::Render();
+    ui_test::UploadTextures();
+    ui_test::Raster raster(static_cast<int>(size.x), static_cast<int>(size.y));
+    raster.Draw(ImGui::GetDrawData());
+    CHECK_MSG(raster.Save(dir + "/" + name + ".png"), "save " + name);
+}
+
+void TakeScreenshots(const std::string& dir)
+{
+    constexpr std::array<Size, 3> sizes = {
+        {{1280.0F, 720.0F, 1.0F}, {3840.0F, 2160.0F, 1.0F}, {640.0F, 360.0F, 1.0F}}};
+    constexpr std::array<const char*, 4> tabs = {"game", "display", "sound", "controls"};
+    Gui gui;
+    Settings settings;
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    controller.Install(config);
+    OverlayState& ov = overlay_detail::Ov();
+    ov.fonts = gui.fonts;
+    const Keybindings bindings = DefaultKeybindings();
+    RuntimeMetrics metrics;
+    metrics.summary.display_fps = 59.9F;
+    metrics.summary.avg_ms = 16.7F;
+    metrics.display_w = 320;
+    metrics.display_h = 240;
+    metrics.internal_res = 2;
+    for (const Size& sz : sizes)
+    {
+        const ImVec2 win(sz.w, sz.h);
+        const std::string tag =
+            std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h));
+        for (int t = 0; t < 4; ++t)
+        {
+            overlay_detail::OpenMenuOnTab(static_cast<OverlayTab>(t));
+            ov.menu_alpha = 1.0F;
+            gui.Begin(win);
+            overlay_detail::DrawMainMenuShell();
+            Shot(dir, tag + "_menu_" + tabs[static_cast<std::size_t>(t)], win);
+        }
+        overlay_detail::CloseAllMenus();
+        overlay_detail::SetMode(OverlayMode::Radial);
+        gui.Begin(win);
+        overlay_detail::DrawRadialMode();
+        Shot(dir, tag + "_radial", win);
+        overlay_detail::CloseAllMenus();
+        const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
+        std::vector<OsdToast> toasts = {{"Saved to slot 1", theme::kAccent, 2.0F, 3.0F}};
+        for (int level = 1; level <= 2; ++level)
+        {
+            gui.Begin(win);
+            const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, gui.fonts);
+            HudScene scene;
+            scene.metrics = &metrics;
+            scene.level = level;
+            scene.corner = 1;
+            scene.opacity = 60;
+            scene.banner = level == 2;
+            scene.toasts = toasts;
+            scene.bindings = &bindings;
+            DrawHudScene(canvas, scene);
+            Shot(dir, tag + "_hud" + std::to_string(level), win);
+        }
+    }
+    controller.Close();
 }
 
 }
@@ -427,5 +524,9 @@ int main()
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();
     engine::test::TestRadialSequence();
+    if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
+    {
+        engine::test::TakeScreenshots(dir);
+    }
     return engine::test::s_failures == 0 ? 0 : 1;
 }

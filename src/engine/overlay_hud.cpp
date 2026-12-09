@@ -7,6 +7,7 @@
 #include "engine/overlay_views.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
+#include "engine/ui_theme.h"
 #include <imgui.h>
 
 #include <algorithm>
@@ -114,8 +115,6 @@ void DrawLcdGridPass(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int disp_w, int disp_
     }
 }
 
-
-
 struct Cell
 {
     std::string label;
@@ -163,7 +162,8 @@ std::vector<Group> BuildGroups(const RuntimeMetrics& m, bool ff, unsigned ff_spe
           {"Present", f1(s.present_avg_ms, "ms")},
           {"Speed", SpeedText(ff, ff_speed)}}},
         {"Video",
-         {{"Resolution", std::format("{}x{} px", m.display_w * m.internal_res, m.display_h * m.internal_res)},
+         {{"Resolution",
+           std::format("{}x{} px", m.display_w * m.internal_res, m.display_h * m.internal_res)},
           {"Internal scale", std::format("{}x", m.internal_res)},
           {"Region", m.is_pal ? "PAL" : "NTSC"},
           {"Pacing", m.driver_vsync ? "VSync" : "Limiter"},
@@ -206,6 +206,7 @@ struct Column
     std::vector<const Group*> groups;
     float label_w = 0.0F;
     float value_w = 0.0F;
+
     float Width(float gap) const { return label_w + gap + value_w; }
 };
 
@@ -231,7 +232,7 @@ Detailed MeasureDetailed(const ui::Canvas& c, const RuntimeMetrics& m, const Hud
     d.line = h.fh * 1.4F;
     d.cols[0].groups = {&d.groups[0], &d.groups[1]};
     d.cols[1].groups = {&d.groups[2], &d.groups[3]};
-    float cols_w = h.fh * 2.0F;
+    float cols_w = h.fh * 4.0F;
     for (Column& col : d.cols)
     {
         col.label_w = MaxWidth(c, col.groups, true, h.fh);
@@ -264,7 +265,8 @@ void DrawCell(const ui::Canvas& c, const Hud& h, float x, float w_label, float w
     c.Text(ImVec2(x, y), h.fh, ui::Color(theme::kTextSecondary), cell.label, false, true);
     const float vw = c.Measure(cell.value, h.fh).x;
     c.Text(ImVec2(x + w_total - vw, y), h.fh, val, cell.value, false, true);
-    c.Note(ui::ProbeKind::Label, cell.label, Rect{x, y, x + c.Measure(cell.label, h.fh).x, y + h.fh});
+    c.Note(ui::ProbeKind::Label, cell.label,
+           Rect{x, y, x + c.Measure(cell.label, h.fh).x, y + h.fh});
     c.Note(ui::ProbeKind::Value, cell.label, Rect{x + w_total - vw, y, x + w_total, y + h.fh});
     (void)w_label;
 }
@@ -284,13 +286,17 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
         top = std::max(top, m.tracker->SampleAt(first + i).total_ms * 1.1F);
     }
     top = std::min(100.0F, std::ceil(top / 10.0F) * 10.0F);
-    const auto y_of = [&](float ms) { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - 2.0F)) - 1.0F; };
+    const auto y_of = [&](float ms)
+    { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - 2.0F)) - 1.0F; };
     const float ty = y_of(kTargetMs);
-    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(theme::kTextSecondary, 0.7F), 1.0F);
+    c.Dl()->AddLine(ImVec2(r.x0, ty), ImVec2(r.x1, ty), ui::Color(theme::kTextSecondary, 0.7F),
+                    1.0F);
     const std::string tl = "16.7 ms";
     const ImVec2 tsz = c.Measure(tl, h.fh * 0.8F);
-    c.Text(ImVec2(r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F), h.fh * 0.8F, ui::Color(theme::kTextSecondary), tl, false, true);
-    c.Note(ui::ProbeKind::Label, "target", Rect{r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F, r.x1 - 2.0F, ty - 1.0F});
+    c.Text(ImVec2(r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F), h.fh * 0.8F,
+           ui::Color(theme::kTextSecondary), tl, false, true);
+    c.Note(ui::ProbeKind::Label, "target",
+           Rect{r.x1 - tsz.x - 2.0F, ty - tsz.y - 1.0F, r.x1 - 2.0F, ty - 1.0F});
     const float dx = r.W() / static_cast<float>(kGraphSamples - 1);
     for (std::size_t i = 1; i < n; ++i)
     {
@@ -298,7 +304,8 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
         const float b = m.tracker->SampleAt(first + i).total_ms;
         const float x1 = r.x1 - (static_cast<float>(n - 1 - i) * dx);
         const bool bad = std::max(a, b) > kTargetMs * kSpikeFactor;
-        c.Dl()->AddLine(ImVec2(x1 - dx, y_of(a)), ImVec2(x1, y_of(b)), ui::Color(bad ? kWarn : kLine), std::max(1.0F, h.fh * 0.1F));
+        c.Dl()->AddLine(ImVec2(x1 - dx, y_of(a)), ImVec2(x1, y_of(b)),
+                        ui::Color(bad ? kWarn : kLine), std::max(1.0F, h.fh * 0.1F));
     }
 }
 
@@ -313,14 +320,16 @@ void DrawDetailed(const ui::Canvas& c, const Hud& h, const Detailed& d, const Re
     DrawGraph(c, h, graph, m);
     y += d.graph_h;
     const MetricsSummary& s = m.summary;
-    const std::array<Cell, 3> stats = {{{"Min", std::format("{:.1f} ms", s.min_ms)},
-                                        {"Avg", std::format("{:.1f} ms", s.avg_ms)},
-                                        {"Max", std::format("{:.1f} ms", s.max_ms), s.max_ms > kTargetMs * kSpikeFactor}}};
+    const std::array<Cell, 3> stats = {
+        {{"Min", std::format("{:.1f} ms", s.min_ms)},
+         {"Avg", std::format("{:.1f} ms", s.avg_ms)},
+         {"Max", std::format("{:.1f} ms", s.max_ms), s.max_ms > kTargetMs * kSpikeFactor}}};
     const float third = d.inner_w / 3.0F;
     for (std::size_t i = 0; i < stats.size(); ++i)
     {
         const float pad = i == 0 ? 0.0F : h.fh * 0.5F;
-        DrawCell(c, h, x0 + (static_cast<float>(i) * third) + pad, 0.0F, third - pad - (h.fh * 0.5F), y + (h.fh * 0.2F), stats[i]);
+        DrawCell(c, h, x0 + (static_cast<float>(i) * third) + pad, 0.0F,
+                 third - pad - (h.fh * 0.5F), y + (h.fh * 0.2F), stats[i]);
     }
     y += d.stats_h + (h.fh * 0.6F);
     float cx = x0 + h.fh;
@@ -330,7 +339,8 @@ void DrawDetailed(const ui::Canvas& c, const Hud& h, const Detailed& d, const Re
         for (const Group* g : col.groups)
         {
             c.Text(ImVec2(cx, cy), h.fh, ui::Color(theme::kAccent), g->name, true, true);
-            c.Note(ui::ProbeKind::Label, g->name, Rect{cx, cy, cx + c.Measure(g->name, h.fh, true).x, cy + h.fh});
+            c.Note(ui::ProbeKind::Label, g->name,
+                   Rect{cx, cy, cx + c.Measure(g->name, h.fh, true).x, cy + h.fh});
             cy += d.line * 1.2F;
             for (const Cell& cell : g->cells)
             {
@@ -350,7 +360,8 @@ struct Simple
     float gap = 0.0F;
 };
 
-Simple MeasureSimple(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h, bool ff, unsigned ff_speed)
+Simple MeasureSimple(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h, bool ff,
+                     unsigned ff_speed)
 {
     Simple s;
     s.gap = h.fh * 1.2F;
@@ -362,7 +373,11 @@ Simple MeasureSimple(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h,
     }
     if (m.warn_audio || m.warn_frames || m.warn_rewind)
     {
-        s.parts.push_back({"", std::string("! ") + (m.warn_audio ? "audio" : (m.warn_frames ? "frames" : "rewind full")), true});
+        s.parts.push_back(
+            {"",
+             std::string("! ") +
+                 (m.warn_audio ? "audio" : (m.warn_frames ? "frames" : "rewind full")),
+             true});
     }
     s.width = h.pad * kDouble;
     for (const Cell& p : s.parts)
@@ -382,8 +397,10 @@ void DrawSimple(const ui::Canvas& c, const Hud& h, const Simple& s, const Rect& 
     for (const Cell& p : s.parts)
     {
         const float w = c.Measure(p.value, h.fh, true).x;
-        c.Text(ImVec2(x, r.y0 + h.pad), h.fh, ui::Color(p.bad ? kWarn : theme::kTextPrimary), p.value, true, true);
-        c.Note(ui::ProbeKind::Value, p.value, Rect{x, r.y0 + h.pad, x + w, r.y0 + h.pad + h.fh * 1.3F});
+        c.Text(ImVec2(x, r.y0 + h.pad), h.fh, ui::Color(p.bad ? kWarn : theme::kTextPrimary),
+               p.value, true, true);
+        c.Note(ui::ProbeKind::Value, p.value,
+               Rect{x, r.y0 + h.pad, x + w, r.y0 + h.pad + h.fh * 1.3F});
         x += w + s.gap;
     }
 }
@@ -391,7 +408,8 @@ void DrawSimple(const ui::Canvas& c, const Hud& h, const Simple& s, const Rect& 
 float Fade(const OsdToast& t)
 {
     const float out = std::clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
-    const float in = std::clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
+    const float in =
+        std::clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
     return std::min(in, out);
 }
 
@@ -403,7 +421,8 @@ struct ToastBlock
     float h = 0.0F;
 };
 
-ToastBlock MeasureToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, float f, float pad, float max_w)
+ToastBlock MeasureToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, float f, float pad,
+                         float max_w)
 {
     ToastBlock b;
     for (const OsdToast& t : toasts)
@@ -422,7 +441,8 @@ ToastBlock MeasureToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, 
     return b;
 }
 
-void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const ToastBlock& b, const Rect& r, float f, float pad)
+void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const ToastBlock& b,
+                const Rect& r, float f, float pad)
 {
     c.Note(ui::ProbeKind::Region, "toasts", r);
     float y = r.y1;
@@ -438,9 +458,12 @@ void DrawToasts(const ui::Canvas& c, std::span<const OsdToast> toasts, const Toa
         const float h = (f * 1.3F) + (pad * kDouble);
         const Rect box{r.x0, y - h, r.x0 + c.Measure(b.lines[line], f).x + (pad * kDouble), y};
         c.Fill(box, ui::Color(theme::kRail, b.alphas[line] * 0.92F), f * 0.4F);
-        c.Fill(Rect{box.x0, box.y0, box.x0 + c.Px(3.0F), box.y1}, ui::Color(t.accent, b.alphas[line]), f * 0.4F);
-        c.Text(ImVec2(box.x0 + pad, box.y0 + pad), f, ui::Color(theme::kTextPrimary, b.alphas[line]), b.lines[line]);
-        c.Note(ui::ProbeKind::Label, "toast", Rect{box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad});
+        c.Fill(Rect{box.x0, box.y0, box.x0 + c.Px(3.0F), box.y1},
+               ui::Color(t.accent, b.alphas[line]), f * 0.4F);
+        c.Text(ImVec2(box.x0 + pad, box.y0 + pad), f,
+               ui::Color(theme::kTextPrimary, b.alphas[line]), b.lines[line]);
+        c.Note(ui::ProbeKind::Label, "toast",
+               Rect{box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad});
         y = box.y0 - (pad * kHalf);
     }
 }
@@ -478,22 +501,28 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
     c.Note(ui::ProbeKind::Region, "rewind", r);
     const std::string title = "Rewind";
     c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kAccent), title, true);
-    c.Note(ui::ProbeKind::Label, "rewind-title", Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure(title, f, true).x, r.y0 + pad + f});
-    const std::string meta = std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
+    c.Note(ui::ProbeKind::Label, "rewind-title",
+           Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure(title, f, true).x, r.y0 + pad + f});
+    const std::string meta =
+        std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
     const float mw = c.Measure(meta, f).x;
     c.Text(ImVec2(r.x1 - pad - mw, r.y0 + pad), f, ui::Color(theme::kTextPrimary), meta);
-    c.Note(ui::ProbeKind::Value, "rewind-meta", Rect{r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
+    c.Note(ui::ProbeKind::Value, "rewind-meta",
+           Rect{r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
     const float ty = r.y0 + pad + (f * 1.8F);
     const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * 0.7F)};
     c.Fill(track, ui::Color(theme::kBorder), track.H() * kHalf);
     const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
-    const float t = max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
+    const float t =
+        max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
     const float tx = track.x0 + (track.W() * t);
     c.Fill(Rect{track.x0, track.y0, tx, track.y1}, ui::Color(theme::kAccent), track.H() * kHalf);
-    c.Dl()->AddCircleFilled(ImVec2(tx, (track.y0 + track.y1) * kHalf), track.H() * 0.9F, ui::Color(theme::kTextPrimary));
+    c.Dl()->AddCircleFilled(ImVec2(tx, (track.y0 + track.y1) * kHalf), track.H() * 0.9F,
+                            ui::Color(theme::kTextPrimary));
     const ImGuiIO& io = ImGui::GetIO();
     const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    if (click && Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(io.MousePos) && max_idx > 0U)
+    if (click && Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(io.MousePos) &&
+        max_idx > 0U)
     {
         const float u = std::clamp((io.MousePos.x - track.x0) / track.W(), 0.0F, 1.0F);
         d.cursor = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
@@ -509,8 +538,10 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
         const bool hot = b.Contains(io.MousePos);
         c.Fill(b, ui::Color(hot ? theme::kCardActive : theme::kCard), f * 0.4F);
         c.Border(b, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * 0.4F);
-        c.Text(ImVec2(b.x0 + (f * 0.8F), b.y0 + (f * 0.5F)), f, ui::Color(theme::kTextPrimary), kLabels[i], true);
-        c.Note(ui::ProbeKind::Label, kLabels[i], Rect{b.x0 + (f * 0.8F), b.y0 + (f * 0.5F), b.x1 - (f * 0.8F), b.y1 - (f * 0.5F)});
+        c.Text(ImVec2(b.x0 + (f * 0.8F), b.y0 + (f * 0.5F)), f, ui::Color(theme::kTextPrimary),
+               kLabels[i], true);
+        c.Note(ui::ProbeKind::Label, kLabels[i],
+               Rect{b.x0 + (f * 0.8F), b.y0 + (f * 0.5F), b.x1 - (f * 0.8F), b.y1 - (f * 0.5F)});
         if (click && hot)
         {
             (i == 0 ? d.confirm : d.cancel) = true;
@@ -562,7 +593,6 @@ void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader, flo
     dl->PopClipRect();
 }
 
-
 void DrawHudScene(const ui::Canvas& c, const HudScene& s)
 {
     const ui::UiFrame& fr = c.Frame();
@@ -574,24 +604,31 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
     {
         const std::string label = "PAUSED";
         const float lw = c.Measure(label, f, true).x;
-        const ui::Rect probe = ui::DrawHints(c, ui::Rect{0.0F, 0.0F, fr.size.x, f * 2.0F}, f * 0.85F, ui::kPauseHints, *s.bindings, s.device, false);
+        const ui::Rect probe =
+            ui::DrawHints(c, ui::Rect{0.0F, 0.0F, fr.size.x, f * 2.0F}, f * 0.85F, ui::kPauseHints,
+                          *s.bindings, s.device, false);
         const float hw = probe.W();
         const float w = (pad * 2.0F) + lw + (hw > 0.0F ? f + hw : 0.0F);
-        const Rect r = placer.Place(ui::Anchor::TopCenter, ImVec2(w, (f * 1.3F) + (pad * 2.0F)), margin);
+        const Rect r =
+            placer.Place(ui::Anchor::TopCenter, ImVec2(w, (f * 1.3F) + (pad * 2.0F)), margin);
         if (!r.Empty())
         {
             c.Fill(r, ui::Color(theme::kRail, 0.94F), f * 0.5F);
             c.Border(r, ui::Color(theme::kAccent), 1.0F, f * 0.5F);
             c.Text(ImVec2(r.x0 + pad, r.y0 + pad), f, ui::Color(theme::kTextPrimary), label, true);
             c.Note(ui::ProbeKind::Region, "banner", r);
-            c.Note(ui::ProbeKind::Label, "paused", Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + lw, r.y1 - pad});
-            ui::DrawHints(c, Rect{r.x0 + pad + lw + f, r.y0, r.x1 - pad, r.y1}, f * 0.85F, ui::kPauseHints, *s.bindings, s.device);
+            c.Note(ui::ProbeKind::Label, "paused",
+                   Rect{r.x0 + pad, r.y0 + pad, r.x0 + pad + lw, r.y1 - pad});
+            ui::DrawHints(c, Rect{r.x0 + pad + lw + f, r.y0, r.x1 - pad, r.y1}, f * 0.85F,
+                          ui::kPauseHints, *s.bindings, s.device);
         }
     }
     if (s.rewind != nullptr)
     {
-        const float w = std::min(fr.size.x - (margin * 2.0F), std::clamp(fr.size.x * 0.62F, c.Px(420.0F), c.Px(860.0F)));
-        const Rect r = placer.Place(ui::Anchor::BottomCenter, ImVec2(w, (pad * 2.0F) + (f * 5.0F)), margin);
+        const float w = std::min(fr.size.x - (margin * 2.0F),
+                                 std::clamp(fr.size.x * 0.62F, c.Px(420.0F), c.Px(860.0F)));
+        const Rect r =
+            placer.Place(ui::Anchor::BottomCenter, ImVec2(w, (pad * 2.0F) + (f * 5.0F)), margin);
         if (!r.Empty())
         {
             DrawRewindBar(c, s, r, f, pad);
@@ -604,11 +641,13 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
         h.pad = h.fh * 0.6F;
         h.alpha = std::clamp(static_cast<float>(s.opacity) / 100.0F, 0.0F, 1.0F);
         const bool bottom = s.corner >= 2;
-        const ui::Anchor anchor = bottom ? (s.corner == 2 ? ui::Anchor::BottomLeft : ui::Anchor::BottomRight)
-                                         : (s.corner == 0 ? ui::Anchor::TopLeft : ui::Anchor::TopRight);
+        const ui::Anchor anchor =
+            bottom ? (s.corner == 2 ? ui::Anchor::BottomLeft : ui::Anchor::BottomRight)
+                   : (s.corner == 0 ? ui::Anchor::TopLeft : ui::Anchor::TopRight);
         const float zone_y = fr.game.y0 + (fr.game.H() * 0.62F);
         const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
-        const std::span<const Rect> avoid = bottom && !fr.game.Empty() ? std::span<const Rect>(zone) : std::span<const Rect>();
+        const std::span<const Rect> avoid =
+            bottom && !fr.game.Empty() ? std::span<const Rect>(zone) : std::span<const Rect>();
         Rect r{};
         if (s.level > kHudSimple)
         {
@@ -641,7 +680,8 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
         {
             w += c.Measure(chip.label, fs).x + gap;
         }
-        const Rect r = placer.Place(ui::Anchor::BottomRight, ImVec2(w - gap + pad, (fs * 1.3F) + (pad * 2.0F)), margin);
+        const Rect r = placer.Place(ui::Anchor::BottomRight,
+                                    ImVec2(w - gap + pad, (fs * 1.3F) + (pad * 2.0F)), margin);
         if (!r.Empty())
         {
             c.Fill(r, ui::Color(theme::kRail, 0.9F), fs * 0.5F);
@@ -651,7 +691,8 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
             {
                 const float cw = c.Measure(chip.label, fs).x;
                 const bool on = (s.pad_mask & chip.bit) != 0U;
-                c.Text(ImVec2(x, r.y0 + pad), fs, ui::Color(on ? theme::kAccent : theme::kTextMuted), chip.label);
+                c.Text(ImVec2(x, r.y0 + pad), fs,
+                       ui::Color(on ? theme::kAccent : theme::kTextMuted), chip.label);
                 c.Note(ui::ProbeKind::Label, chip.label, Rect{x, r.y0 + pad, x + cw, r.y1 - pad});
                 x += cw + gap;
             }

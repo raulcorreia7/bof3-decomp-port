@@ -1,13 +1,19 @@
 #include "engine/ui/prompts.h"
 
 #include "core/strings.h"
-#include <SDL3/SDL_keyboard.h>
+#include "engine/keybindings.h"
+#include "engine/ui/canvas.h"
+#include "engine/ui_theme.h"
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace engine::ui
@@ -22,12 +28,44 @@ constexpr float kKeycapPadFrac = 0.45F;
 
 constexpr ImU32 kNeutral = IM_COL32(232, 234, 240, 255);
 
+constexpr char32_t kUtf8Lead3 = 0xE0U;
+constexpr char32_t kUtf8Cont = 0x80U;
+constexpr char32_t kUtf8Mask = 0x3FU;
+constexpr char32_t kCross = 0x21E3;
+constexpr char32_t kCircle = 0x21E2;
+constexpr char32_t kSquare = 0x21E0;
+constexpr char32_t kTriangle = 0x21E1;
+constexpr char32_t kB = 0x21D2;
+constexpr char32_t kX = 0x21D0;
+constexpr char32_t kY = 0x21D1;
+constexpr char32_t kDpadup = 0x219F;
+constexpr char32_t kDpaddown = 0x21A1;
+constexpr char32_t kDpadleft = 0x219E;
+constexpr char32_t kDpadright = 0x21A0;
+constexpr char32_t kLeftstick = 0x21BA;
+constexpr char32_t kRightstick = 0x21BB;
+constexpr char32_t kGuide = 0x21F9;
+constexpr char32_t kLeftstickup = 0x21BE;
+constexpr char32_t kLeftstickdown = 0x21C2;
+constexpr char32_t kLeftstickleft = 0x21BC;
+constexpr char32_t kLeftstickright = 0x21C0;
+constexpr char32_t kRightstickup = 0x21BF;
+constexpr char32_t kRightstickdown = 0x21C3;
+constexpr char32_t kRightstickleft = 0x21BD;
+constexpr char32_t kRightstickright = 0x21C1;
+constexpr char32_t kGlyphDefaultFace = 0x21D3;
+constexpr char32_t kGlyphDefaultPlain = 0x21CE;
+constexpr char32_t kArrowUp = 0x2191;
+constexpr char32_t kArrowDown = 0x2193;
+constexpr char32_t kArrowLeft = 0x2190;
+constexpr char32_t kArrowRight = 0x2192;
+
 std::string Utf8(char32_t cp)
 {
     std::string out;
-    out += static_cast<char>(0xE0U | (cp >> 12U));
-    out += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
-    out += static_cast<char>(0x80U | (cp & 0x3FU));
+    out += static_cast<char>(kUtf8Lead3 | (cp >> 12U));
+    out += static_cast<char>(kUtf8Cont | ((cp >> 6U) & kUtf8Mask));
+    out += static_cast<char>(kUtf8Cont | (cp & kUtf8Mask));
     return out;
 }
 
@@ -48,21 +86,21 @@ Face FaceFor(SDL_GamepadButtonLabel label, bool xbox)
     switch (label)
     {
     case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-        return {0x21E3, kBlue};
+        return {kCross, kBlue};
     case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
-        return {0x21E2, kRed};
+        return {kCircle, kRed};
     case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
-        return {0x21E0, kPink};
+        return {kSquare, kPink};
     case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
-        return {0x21E1, kGreen};
+        return {kTriangle, kGreen};
     case SDL_GAMEPAD_BUTTON_LABEL_B:
-        return {0x21D2, xbox ? kRed : kNeutral};
+        return {kB, xbox ? kRed : kNeutral};
     case SDL_GAMEPAD_BUTTON_LABEL_X:
-        return {0x21D0, xbox ? kBlue : kNeutral};
+        return {kX, xbox ? kBlue : kNeutral};
     case SDL_GAMEPAD_BUTTON_LABEL_Y:
-        return {0x21D1, xbox ? kXYellow : kNeutral};
+        return {kY, xbox ? kXYellow : kNeutral};
     default:
-        return {0x21D3, xbox ? kXGreen : kNeutral};
+        return {kGlyphDefaultFace, xbox ? kXGreen : kNeutral};
     }
 }
 
@@ -102,37 +140,37 @@ char32_t PlainGlyph(PadToken t)
     switch (t)
     {
     case PadToken::DpadUp:
-        return 0x219F;
+        return kDpadup;
     case PadToken::DpadDown:
-        return 0x21A1;
+        return kDpaddown;
     case PadToken::DpadLeft:
-        return 0x219E;
+        return kDpadleft;
     case PadToken::DpadRight:
-        return 0x21A0;
+        return kDpadright;
     case PadToken::LeftStick:
-        return 0x21BA;
+        return kLeftstick;
     case PadToken::RightStick:
-        return 0x21BB;
+        return kRightstick;
     case PadToken::Guide:
-        return 0x21F9;
+        return kGuide;
     case PadToken::LeftStickUp:
-        return 0x21BE;
+        return kLeftstickup;
     case PadToken::LeftStickDown:
-        return 0x21C2;
+        return kLeftstickdown;
     case PadToken::LeftStickLeft:
-        return 0x21BC;
+        return kLeftstickleft;
     case PadToken::LeftStickRight:
-        return 0x21C0;
+        return kLeftstickright;
     case PadToken::RightStickUp:
-        return 0x21BF;
+        return kRightstickup;
     case PadToken::RightStickDown:
-        return 0x21C3;
+        return kRightstickdown;
     case PadToken::RightStickLeft:
-        return 0x21BD;
+        return kRightstickleft;
     case PadToken::RightStickRight:
-        return 0x21C1;
+        return kRightstickright;
     default:
-        return 0x21CE;
+        return kGlyphDefaultPlain;
     }
 }
 
@@ -151,19 +189,19 @@ std::string KeyLabel(std::string_view name)
     }
     if (lower == "up")
     {
-        return Utf8(0x2191);
+        return Utf8(kArrowUp);
     }
     if (lower == "down")
     {
-        return Utf8(0x2193);
+        return Utf8(kArrowDown);
     }
     if (lower == "left")
     {
-        return Utf8(0x2190);
+        return Utf8(kArrowLeft);
     }
     if (lower == "right")
     {
-        return Utf8(0x2192);
+        return Utf8(kArrowRight);
     }
     return std::string(name);
 }
@@ -200,7 +238,8 @@ NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count, fl
             held |= pad.left_y < 0.0F ? Bit(NavKey::Up) : Bit(NavKey::Down);
         }
     }
-    for (const auto [a, b] : {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
+    for (const auto [a, b] :
+         {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
     {
         if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)
         {
@@ -237,9 +276,9 @@ NavMask NavInput::Update(NavMask held, float dt)
             if (m_timer[i] <= 0.0F)
             {
                 fired = static_cast<NavMask>(fired | bit);
-                m_timer[i] += std::max(kRepeatMinSec,
-                                       kRepeatStartSec * std::pow(kRepeatDecay,
-                                                                  static_cast<float>(++m_repeats[i])));
+                m_timer[i] += std::max(
+                    kRepeatMinSec,
+                    kRepeatStartSec * std::pow(kRepeatDecay, static_cast<float>(++m_repeats[i])));
             }
         }
     }
@@ -275,7 +314,8 @@ Chip PadChip(Device device, PadToken token)
     case PadToken::West:
     case PadToken::North:
     {
-        const auto label = SDL_GetGamepadButtonLabelForType(RepresentativeType(device), FaceButton(token));
+        const auto label =
+            SDL_GetGamepadButtonLabelForType(RepresentativeType(device), FaceButton(token));
         const Face f = FaceFor(label, device == Device::Xbox);
         return Chip{Utf8(f.glyph), f.color, false};
     }
@@ -370,13 +410,14 @@ float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> c
             const Rect r{x, pos.y, x + w, pos.y + size * 1.3F};
             c.Fill(r, IM_COL32(60, 64, 74, 255), size * 0.25F);
             c.Border(r, IM_COL32(150, 156, 170, 255), 1.0F, size * 0.25F);
-            c.Text(ImVec2(x + ((w - t.x) * 0.5F), pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color,
-                   chip.text, true);
+            c.Text(ImVec2(x + ((w - t.x) * 0.5F), pos.y + ((size * 1.3F - t.y) * 0.5F)), size,
+                   chip.color, chip.text, true);
             x += w;
         }
         else
         {
-            c.Text(ImVec2(x, pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color, chip.text, true);
+            c.Text(ImVec2(x, pos.y + ((size * 1.3F - t.y) * 0.5F)), size, chip.color, chip.text,
+                   true);
             x += t.x;
         }
         x += size * 0.2F;

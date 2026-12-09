@@ -7,6 +7,7 @@
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/overlay_internal.h"
+#include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui_theme.h"
 #include <SDL3/SDL_clipboard.h>
@@ -29,8 +30,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <string>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -106,7 +107,8 @@ std::vector<BootButton> BootButtons(bool is_fatal)
     return out;
 }
 
-std::vector<std::string> WrapLines(const ui::Canvas& c, std::string_view text, float size, float max_w)
+std::vector<std::string> WrapLines(const ui::Canvas& c, std::string_view text, float size,
+                                   float max_w)
 {
     std::vector<std::string> lines;
     std::string line;
@@ -265,51 +267,66 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
     }
     const float btn_block = by + btn_h;
     const float head_h = (f * 1.9F) + (subtitle.empty() ? 0.0F : f * 1.3F);
-    const float avail_h = frame.size.y - hint_h - (margin * 2.0F) - (pad * 2.0F) - head_h - btn_block - f;
+    const float avail_h =
+        frame.size.y - hint_h - (margin * 2.0F) - (pad * 2.0F) - head_h - btn_block - f;
     const auto max_lines = static_cast<std::size_t>(std::max(1.0F, avail_h / (f * 1.35F)));
     if (lines.size() > max_lines)
     {
         lines.resize(max_lines);
     }
-    const float card_h = (pad * 2.0F) + head_h + (static_cast<float>(lines.size()) * f * 1.35F) + f + btn_block;
+    const float card_h =
+        (pad * 2.0F) + head_h + (static_cast<float>(lines.size()) * f * 1.35F) + f + btn_block;
     const float top = std::max(margin, (frame.size.y - hint_h - card_h) * 0.5F);
-    const ui::Rect card{(frame.size.x - card_w) * 0.5F, top, (frame.size.x + card_w) * 0.5F, top + card_h};
+    const ui::Rect card{(frame.size.x - card_w) * 0.5F, top, (frame.size.x + card_w) * 0.5F,
+                        top + card_h};
     c.Fill(card, ui::Color(theme::kCard), f * 0.6F);
-    c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(3.0F)}, ui::Color(is_fatal ? theme::kDanger : theme::kAccent));
+    c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(3.0F)},
+           ui::Color(is_fatal ? theme::kDanger : theme::kAccent));
     c.Border(card, ui::Color(theme::kBorder), 1.0F, f * 0.6F);
     c.Note(ui::ProbeKind::Region, "boot", card);
     float y = card.y0 + pad;
-    c.Text(ImVec2(card.x0 + pad, y), f * 1.5F, ui::Color(theme::kTextPrimary), c.Fit(heading, f * 1.5F, inner, true), true);
+    c.Text(ImVec2(card.x0 + pad, y), f * 1.5F, ui::Color(theme::kTextPrimary),
+           c.Fit(heading, f * 1.5F, inner, true), true);
     y += f * 1.9F;
     if (!subtitle.empty())
     {
-        c.Text(ImVec2(card.x0 + pad, y), f * 0.9F, ui::Color(theme::kTextSecondary), c.Fit(subtitle, f * 0.9F, inner));
+        c.Text(ImVec2(card.x0 + pad, y), f * 0.9F, ui::Color(theme::kTextSecondary),
+               c.Fit(subtitle, f * 0.9F, inner));
         y += f * 1.3F;
     }
     for (const std::string& l : lines)
     {
         c.Text(ImVec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
-        c.Note(ui::ProbeKind::Label, "boot-line", ui::Rect{card.x0 + pad, y, card.x0 + pad + c.Measure(l, f).x, y + f * 1.2F});
+        c.Note(ui::ProbeKind::Label, "boot-line",
+               ui::Rect{card.x0 + pad, y, card.x0 + pad + c.Measure(l, f).x, y + f * 1.2F});
         y += f * 1.35F;
     }
     y += f;
     const ImGuiIO& io = ImGui::GetIO();
     for (std::size_t i = 0; i < buttons.size(); ++i)
     {
-        const ui::Rect r{card.x0 + pad + btn_rects[i].x0, y + btn_rects[i].y0, card.x0 + pad + btn_rects[i].x1, y + btn_rects[i].y1};
+        const ui::Rect r{card.x0 + pad + btn_rects[i].x0, y + btn_rects[i].y0,
+                         card.x0 + pad + btn_rects[i].x1, y + btn_rects[i].y1};
         const bool hot = r.Contains(io.MousePos);
         c.Fill(r, ui::Color(hot ? theme::kCardActive : theme::kCardHover), f * 0.4F);
         c.Border(r, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * 0.4F);
         const ImVec2 t = c.Measure(buttons[i].label, f, true);
-        c.Text(ImVec2(r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F)), f, ui::Color(theme::kTextPrimary), buttons[i].label, true);
-        c.Note(ui::ProbeKind::Label, buttons[i].label, ui::Rect{r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F), r.x0 + ((r.W() + t.x) * 0.5F), r.y1 - ((r.H() - t.y) * 0.5F)});
+        c.Text(ImVec2(r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F)), f,
+               ui::Color(theme::kTextPrimary), buttons[i].label, true);
+        c.Note(ui::ProbeKind::Label, buttons[i].label,
+               ui::Rect{r.x0 + ((r.W() - t.x) * 0.5F), r.y0 + ((r.H() - t.y) * 0.5F),
+                        r.x0 + ((r.W() + t.x) * 0.5F), r.y1 - ((r.H() - t.y) * 0.5F)});
         if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             buttons[i].run();
         }
     }
-    const ui::Rect hints{margin, frame.size.y - margin - hint_h, frame.size.x - margin, frame.size.y - margin};
-    ui::DrawHints(c, hints, f * 0.9F, is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints) : std::span<const ui::HintSpec>(ui::kPickerHints), ov.bindings, ActiveDevice());
+    const ui::Rect hints{margin, frame.size.y - margin - hint_h, frame.size.x - margin,
+                         frame.size.y - margin};
+    ui::DrawHints(c, hints, f * 0.9F,
+                  is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints)
+                           : std::span<const ui::HintSpec>(ui::kPickerHints),
+                  ov.bindings, ActiveDevice());
     c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 

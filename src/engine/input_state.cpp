@@ -1,3 +1,5 @@
+#include "engine/input_state.h"
+
 #include "psx/host_platform.h"
 
 #include "core/log.h"

@@ -442,9 +442,13 @@ extern "C"
         return prev;
     }
 
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 5, 6)))
+#endif
     // NOLINTNEXTLINE(cert-dcl50-cpp)
-    void psyz_log(unsigned int level, const char* file, unsigned int line, const char* func,
-                  const char* fmt, ...)
+    void
+    psyz_log(unsigned int level, const char* file, unsigned int line, const char* func,
+             const char* fmt, ...)
     {
         core::LogLevel mapped = core::LogLevel::Error;
         if (level == 0U)

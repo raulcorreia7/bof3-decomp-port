@@ -59,7 +59,7 @@ jobs:
 
           doc_re = re.compile(r"^(docs/.*|.*\.md)$")
           extra_re = re.compile(
-              r"^(\.github/workflows/.*|(.*/)?CMake.*|tools/gen\.py|src/core/platform.*)$"
+              r"^(\.github/workflows/.*|(.*/)?CMake.*|tools/gen\.py|src/platform/.*)$"
           )
           docs_only = all(doc_re.match(p) for p in files)
           run_extra = (not docs_only) and any(extra_re.match(p) for p in files)
@@ -106,7 +106,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake cppcheck python3-yaml \
+          sudo apt-get install -y ninja-build ccache cmake cppcheck shellcheck python3-yaml \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
       - if: matrix.part == 'lint'

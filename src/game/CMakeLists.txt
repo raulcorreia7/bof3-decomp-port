@@ -69,6 +69,7 @@ set(_game_c_args
     -fno-strict-aliasing
     -fno-delete-null-pointer-checks
     -fdata-sections
+    -fkeep-static-consts
     -DTARGET_PSX=0
     -DBOF3_PORT=1
     "SHELL:-include \"${_prelude}\""

@@ -1866,7 +1866,9 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
     def tidy(source: str) -> tuple[int, str]:
         res = subprocess.run(
-            [*CLANG_TIDY, "-p", str(build), "--quiet", source], capture_output=True, text=True
+            [*CLANG_TIDY, "-p", str(build), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
+            capture_output=True,
+            text=True,
         )
         return res.returncode, res.stdout
 

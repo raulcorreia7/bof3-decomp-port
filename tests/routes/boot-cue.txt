@@ -1,0 +1,7 @@
+# Display and texture pages at the title match the reference renderer 1436 VBlanks after the
+# display first turns on.
+step "Compare with the reference"
+wait display 2
+wait vblanks 1436
+compare display to reference title min 0.98
+compare textures to reference title min 1.0

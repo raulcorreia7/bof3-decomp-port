@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 SIM_PATH = REPO_ROOT / "tools/simulate.py"
 SPEC = importlib.util.spec_from_file_location("simulate", SIM_PATH)
 assert SPEC is not None and SPEC.loader is not None
@@ -28,17 +29,17 @@ class SimulateSuiteTest(unittest.TestCase):
         self.assertIn("slice-title-budget", ids)
         self.assertIn("slice-boot-cue", ids)
         self.assertIn("slice-quiet-log", ids)
+        self.assertTrue(all(c.description for c in cases))
+        self.assertTrue(all(c.tier in ("quick", "long") for c in cases))
 
         title_budget = next(c for c in cases if c.case_id == "slice-title-budget")
-        self.assertEqual(title_budget.frames, 658)
-        self.assertEqual(title_budget.until_image, "emi/etc/game/01")
+        self.assertEqual(title_budget.route, "title-budget")
+        self.assertEqual(title_budget.tier, "quick")
 
         area_lead = [c for c in cases if c.case_id.startswith("extreme-area-lead__")]
         self.assertEqual(len(area_lead), 200 * 8)
         battles = [c for c in cases if c.case_id.startswith("extreme-battle-levels__")]
         self.assertEqual(len(battles), 56 * 2)
-        battle_dispatch = [c for c in cases if c.case_id.startswith("battle-dispatch__")]
-        self.assertEqual(len(battle_dispatch), 2)
         magic = [c for c in cases if c.case_id.startswith("extreme-magic-summons__")]
         self.assertEqual(len(magic), 124)
         scenarios = [c for c in cases if c.case_id.startswith("extreme-scenarios__")]
@@ -88,6 +89,21 @@ class SimulateSuiteTest(unittest.TestCase):
             )
         self.assertEqual(cmd[cmd.index("--vanilla") + 1], "--fast-cd-load")
         self.assertIn("image:emi/boss/boss004/13+1700", cmd[cmd.index("--shot") + 1])
+
+    def test_random_input_case_has_no_route(self) -> None:
+        cases = simulate.expand_suite_toml(REPO_ROOT / "tests/sim/suite.toml")
+        case = next(c for c in cases if c.case_id.startswith("soak-boot__seed-1"))
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd, _ = simulate.build_case_command(
+                case,
+                Path("/bin/bof3"),
+                Path("/d.cue"),
+                Path(tmp),
+                watch=False,
+                snapshot_override=None,
+            )
+        self.assertEqual(cmd[cmd.index("--seed") + 1], "1")
+        self.assertNotIn("--input", cmd)
 
     def test_isolated_env_never_targets_home_xdg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

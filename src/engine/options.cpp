@@ -296,52 +296,66 @@ std::optional<bool> ParseBoolText(std::string_view text)
     return std::nullopt;
 }
 
+struct SettingOptionBinding
+{
+    std::string_view id;
+    void (*sync)(Options&, std::string_view);
+};
+
+constexpr SettingOptionBinding kSettingOptionBindings[] = {
+    {"disc.path", [](Options& o, std::string_view sv) { o.disc = sv; }},
+    {"log.level", [](Options& o, std::string_view sv) { o.log_level = sv; }},
+    {"log.channels",
+     [](Options& o, std::string_view sv)
+     {
+         if (!o.log_channels.empty())
+         {
+             o.log_channels += ',';
+         }
+         o.log_channels += sv;
+     }},
+    {"video.internal_res",
+     [](Options& o, std::string_view sv)
+     {
+         unsigned res = 0U;
+         (void)std::from_chars(sv.data(), sv.data() + sv.size(), res);
+         o.internal_res = res;
+         o.internal_res_given = true;
+     }},
+    {"video.metrics_hud_mode",
+     [](Options& o, std::string_view sv)
+     {
+         int mode = 0;
+         (void)std::from_chars(sv.data(), sv.data() + sv.size(), mode);
+         o.hud_mode = mode;
+     }},
+    {"video.ui_theme", [](Options& o, std::string_view sv)
+     { o.ui_theme = core::LowerAscii(sv) == "neutral" ? 1 : 0; }},
+    {"audio.mute_output",
+     [](Options& o, std::string_view sv) { o.mute_audio = ParseBoolText(sv).value_or(true); }},
+    {"gameplay.fast_cd_load",
+     [](Options& o, std::string_view sv) { o.fast_cd_load = ParseBoolText(sv).value_or(true); }},
+    {"gameplay.fast_story",
+     [](Options& o, std::string_view sv) { o.fast_story = ParseBoolText(sv).value_or(true); }},
+    {"gameplay.developer_mode",
+     [](Options& o, std::string_view sv) { o.dev_mode = ParseBoolText(sv).value_or(true); }},
+};
+
 void SyncSettingOptionFields(Options& o, const SettingSpec& spec, const char* value)
 {
     const std::string_view sv(value);
-    if (spec.id == "disc.path")
+    for (const SettingOptionBinding& binding : kSettingOptionBindings)
     {
-        o.disc = sv;
+        if (binding.id == spec.id)
+        {
+            binding.sync(o, sv);
+            break;
+        }
     }
-    else if (spec.id == "log.level")
+    if (spec.id != "log.channels")
     {
-        o.log_level = sv;
+        o.set_overrides.push_back(std::format("{}={}", spec.id, sv));
     }
-    else if (spec.id == "log.channels")
-    {
-        o.log_channels += (o.log_channels.empty() ? "" : ",") + std::string(sv);
-        return;
-    }
-    else if (spec.id == "video.internal_res")
-    {
-        o.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, kDecimalBase));
-        o.internal_res_given = true;
-    }
-    else if (spec.id == "video.metrics_hud_mode")
-    {
-        o.hud_mode = static_cast<int>(std::strtol(value, nullptr, kDecimalBase));
-    }
-    else if (spec.id == "video.ui_theme")
-    {
-        o.ui_theme = core::LowerAscii(sv) == "neutral" ? 1 : 0;
-    }
-    else if (spec.id == "audio.mute_output")
-    {
-        o.mute_audio = ParseBoolText(sv).value_or(true);
-    }
-    else if (spec.id == "gameplay.fast_cd_load")
-    {
-        o.fast_cd_load = ParseBoolText(sv).value_or(true);
-    }
-    else if (spec.id == "gameplay.fast_story")
-    {
-        o.fast_story = ParseBoolText(sv).value_or(true);
-    }
-    else if (spec.id == "gameplay.developer_mode")
-    {
-        o.dev_mode = ParseBoolText(sv).value_or(true);
-    }
-    o.set_overrides.push_back(std::format("{}={}", spec.id, sv));
 }
 
 void ApplyDefaults(Options& options)

@@ -384,7 +384,7 @@ void DumpDueVram(Session& app, std::int64_t vblank)
     app.dumped.resize(dumps.size(), false);
     for (std::size_t i = 0; i < dumps.size(); ++i)
     {
-        const std::optional<std::int64_t> base = ObservedEventVBlank(dumps[i].event);
+        const std::optional<std::int64_t> base = app.observer.EventVBlank(dumps[i].event);
         if (!app.dumped[i] && base && vblank >= *base + dumps[i].offset)
         {
             app.dumped[i] = true;
@@ -423,12 +423,29 @@ Pads SoakInput(Session& app)
     return {.port1 = app.soak_buttons};
 }
 
+std::optional<std::int64_t> LookupObserverEventVBlank(std::string_view event, const void* user)
+{
+    const auto* observer = static_cast<const SessionObserver*>(user);
+    return observer != nullptr ? observer->EventVBlank(event) : std::nullopt;
+}
+
+[[noreturn]] void FinishOnHang(int status, const char* reason, void* user)
+{
+    if (auto* observer = static_cast<SessionObserver*>(user); observer != nullptr)
+    {
+        observer->Finish(status, reason);
+    }
+    std::fflush(nullptr);
+    std::_Exit(status);
+}
+
 Pads ScriptInput(const Session& app)
 {
     const PartyPosFn pos_fn = (app.game != nullptr && app.game->cheats != nullptr)
                                   ? app.game->cheats->read_party_pos
                                   : nullptr;
-    return {.port1 = SampleInputScript(app.script, app.vsyncs, &ObservedEventVBlank, pos_fn)};
+    return {.port1 = SampleInputScript(app.script, app.vsyncs, &LookupObserverEventVBlank,
+                                       &app.observer, pos_fn)};
 }
 
 bool Windowed(const Options& options)
@@ -758,9 +775,9 @@ void ApplyRuntimeCliHints(Session& app)
 
 void OnSessionImagesChanged(const OverlayRegistry& registry, void* user)
 {
-    ObserveImagesChanged(registry);
     if (auto* app = static_cast<Session*>(user); app != nullptr)
     {
+        app->observer.OnImagesChanged(registry);
         app->battle_ff.OnImagesChanged(registry);
         app->auto_save_area.OnImagesChanged(registry);
     }
@@ -1658,7 +1675,8 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
         .capture_snapshots = !app.options.vanilla,
-        .on_hang_exit = &ObserveFinish,
+        .on_hang_exit = &FinishOnHang,
+        .on_hang_exit_user = &app.observer,
     });
     app.flight.Enable();
 }

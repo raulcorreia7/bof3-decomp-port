@@ -53,8 +53,6 @@ constexpr std::string_view kImageEvent = "image:";
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
-SessionObserver* s_active_observer = nullptr;
-
 template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& range, Fn&& map)
 {
     toml::array out;
@@ -139,18 +137,7 @@ toml::table BuildReportArtifacts(const std::string& log, const std::string& vram
 
 SessionObserver::SessionObserver() = default;
 
-SessionObserver::~SessionObserver()
-{
-    if (s_active_observer == this)
-    {
-        s_active_observer = nullptr;
-    }
-}
-
-SessionObserver* SessionObserver::Active() noexcept
-{
-    return s_active_observer;
-}
+SessionObserver::~SessionObserver() = default;
 
 void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
@@ -203,7 +190,6 @@ void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
 void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
                             AudioRecorder* audio_out, psx::DigestLogger* digest_log)
 {
-    s_active_observer = this;
     m_options = &options;
     m_images = images;
     m_audio_out = audio_out;
@@ -418,30 +404,6 @@ void SessionObserver::Finish(int status, const char* reason)
     if (m_digest_log != nullptr)
     {
         m_digest_log->Close();
-    }
-    std::fflush(nullptr);
-    std::_Exit(status);
-}
-
-void ObserveImagesChanged(const OverlayRegistry& registry)
-{
-    if (SessionObserver* observer = SessionObserver::Active())
-    {
-        observer->OnImagesChanged(registry);
-    }
-}
-
-std::optional<std::int64_t> ObservedEventVBlank(std::string_view event)
-{
-    const SessionObserver* observer = SessionObserver::Active();
-    return observer != nullptr ? observer->EventVBlank(event) : std::nullopt;
-}
-
-void ObserveFinish(int status, const char* reason)
-{
-    if (SessionObserver* observer = SessionObserver::Active())
-    {
-        observer->Finish(status, reason);
     }
     std::fflush(nullptr);
     std::_Exit(status);

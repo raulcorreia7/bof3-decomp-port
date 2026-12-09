@@ -1078,7 +1078,7 @@ void CheckChordsAndLayers()
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
 }
 
-std::optional<std::int64_t> TitleAt500(std::string_view event)
+std::optional<std::int64_t> TitleAt500(std::string_view event, [[maybe_unused]] const void* user)
 {
     return event == "image:etc/title" ? std::optional<std::int64_t>(500) : std::nullopt;
 }
@@ -1162,11 +1162,11 @@ void CheckWalkRouteHelper()
     CHECK(ParseInputScript("walk up left until image etc/title timeout 600\n", walk_script,
                            walk_err));
     const auto up_left = static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft);
-    CHECK(SampleInputScript(walk_script, 0, TitleAt500, fake_pos) == up_left);
-    CHECK(SampleInputScript(walk_script, 24, TitleAt500, fake_pos) == psx::PadBit::kUp);
+    CHECK(SampleInputScript(walk_script, 0, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 24, TitleAt500, nullptr, fake_pos) == psx::PadBit::kUp);
     s_walk_x = 0x10000;
-    CHECK(SampleInputScript(walk_script, 60, TitleAt500, fake_pos) == up_left);
-    CHECK(SampleInputScript(walk_script, 500, TitleAt500, fake_pos) == 0U);
+    CHECK(SampleInputScript(walk_script, 60, TitleAt500, nullptr, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 500, TitleAt500, nullptr, fake_pos) == 0U);
 }
 
 void CheckControlsDocMatchesRegistry()

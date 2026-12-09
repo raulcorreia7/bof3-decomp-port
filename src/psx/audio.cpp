@@ -175,9 +175,9 @@ bool RestoreSndSnapshot(std::span<const std::uint8_t> in)
     return true;
 }
 
-void SetSpuWriteObserver(SpuWriteObserverFn observer)
+void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user)
 {
-    SetGlobalSpuWriteObserver(observer);
+    SetGlobalSpuWriteObserver(observer, user);
 }
 
 } // namespace psx

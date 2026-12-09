@@ -48,8 +48,6 @@ public:
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
 
-    static SessionObserver* Active() noexcept;
-
 private:
     struct LoadedImage
     {
@@ -86,9 +84,5 @@ private:
     std::vector<std::uintptr_t> m_hang_stack;
     std::atomic<bool> m_finishing{false};
 };
-
-void ObserveImagesChanged(const OverlayRegistry& registry);
-[[nodiscard]] std::optional<std::int64_t> ObservedEventVBlank(std::string_view event);
-[[noreturn]] void ObserveFinish(int status, const char* reason);
 
 } // namespace engine

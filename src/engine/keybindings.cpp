@@ -1181,12 +1181,13 @@ void StepWalk(const InputScript& script, RouteCursor& cursor, const RouteStateme
 }
 
 void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
-          std::int64_t vblank, EventVBlankFn event_vblank, PartyPosFn party_pos)
+          std::int64_t vblank, EventVBlankFn event_vblank, const void* event_user,
+          PartyPosFn party_pos)
 {
     std::optional<std::int64_t> at;
-    if (s.event != 0)
+    if (s.event != 0 && event_vblank != nullptr)
     {
-        at = event_vblank(script.events[s.event - 1]);
+        at = event_vblank(script.events[s.event - 1], event_user);
     }
     switch (s.op)
     {
@@ -1226,7 +1227,8 @@ void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& 
 }
 
 std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
-                                EventVBlankFn event_vblank, PartyPosFn party_pos)
+                                EventVBlankFn event_vblank, const void* event_user,
+                                PartyPosFn party_pos)
 {
     RouteCursor cursor;
     for (const RouteStatement& s : script.statements)
@@ -1235,7 +1237,7 @@ std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
         {
             break;
         }
-        Step(script, cursor, s, vblank, event_vblank, party_pos);
+        Step(script, cursor, s, vblank, event_vblank, event_user, party_pos);
         if (cursor.result)
         {
             return *cursor.result;

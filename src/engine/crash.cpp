@@ -511,6 +511,7 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     m_hang_timeout_seconds = config.hang_timeout_seconds;
     m_capture_snapshots = config.capture_snapshots;
     m_on_hang_exit = config.on_hang_exit;
+    m_on_hang_exit_user = config.on_hang_exit_user;
     SetRuntimeSettings(config.settings);
     InitBinaryIdentity();
     if (!config.crash_root.empty() && m_build_id[0] != '\0')
@@ -726,7 +727,7 @@ void CCrashReporter::WatchdogLoop()
             (void)DumpFault("hang", stack);
             if (m_on_hang_exit != nullptr)
             {
-                m_on_hang_exit(kHangExitStatus, "hang: no VBlank progress");
+                m_on_hang_exit(kHangExitStatus, "hang: no VBlank progress", m_on_hang_exit_user);
                 return;
             }
             std::_Exit(kHangExitStatus);

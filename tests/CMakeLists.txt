@@ -26,6 +26,7 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test core/core_test.cpp LIBS bof3_core)
+bof3_add_test(chocolate_test chocolate/chocolate_test.cpp LIBS bof3_chocolate_config bof3_psx)
 bof3_add_test(frame_clock_test engine/frame_clock_test.cpp LIBS bof3_engine)
 bof3_add_test(flight_recorder_test engine/flight_recorder_test.cpp LIBS bof3_engine)
 bof3_add_test(metrics_test engine/metrics_test.cpp LIBS bof3_engine)
@@ -110,6 +111,16 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
                 --nm "${_bof3_nm}"
         )
         set_tests_properties(symbol_check PROPERTIES LABELS medium)
+
+        add_test(
+            NAME chocolate_symbol_check
+            COMMAND
+                "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/check_chocolate_symbols.py"
+                --binary "$<TARGET_FILE:bof3-chocolate>"
+                --nm "${_bof3_nm}"
+        )
+        set_tests_properties(chocolate_symbol_check PROPERTIES LABELS medium)
     endif()
 endif()
 

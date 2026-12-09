@@ -21,12 +21,12 @@ extern "C"
     std::size_t PsxBackend_SpuSnapshotSize(void);
     int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size);
     int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size);
-    void psyz_SpuSetVoiceAttr(SpuVoiceAttr* arg);
-    void psyz_SpuGetVoiceAttr(SpuVoiceAttr* arg);
-    void psyz_SpuSetCommonAttr(SpuCommonAttr* attr);
-    long psyz_SpuSetReverbModeParam(SpuReverbAttr* attr);
-    void psyz_SpuGetReverbModeParam(SpuReverbAttr* attr);
-    long psyz_SpuSetReverbDepth(SpuReverbAttr* attr);
+    void PsxBackend_SpuSetVoiceAttr(SpuVoiceAttr* arg);
+    void PsxBackend_SpuGetVoiceAttr(SpuVoiceAttr* arg);
+    void PsxBackend_SpuSetCommonAttr(SpuCommonAttr* attr);
+    long PsxBackend_SpuSetReverbModeParam(SpuReverbAttr* attr);
+    void PsxBackend_SpuGetReverbModeParam(SpuReverbAttr* attr);
+    long PsxBackend_SpuSetReverbDepth(SpuReverbAttr* attr);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -339,7 +339,7 @@ extern "C"
             return;
         }
         SpuVoiceAttr native = ToPsyzVoiceAttr(*arg);
-        psyz_SpuSetVoiceAttr(&native);
+        PsxBackend_SpuSetVoiceAttr(&native);
     }
 
     void SpuGetVoiceAttr(PsyqSpuVoiceAttr* arg)
@@ -349,7 +349,7 @@ extern "C"
             return;
         }
         SpuVoiceAttr native = ToPsyzVoiceAttr(*arg);
-        psyz_SpuGetVoiceAttr(&native);
+        PsxBackend_SpuGetVoiceAttr(&native);
         FromPsyzVoiceAttr(native, *arg);
     }
 
@@ -360,7 +360,7 @@ extern "C"
             return;
         }
         SpuCommonAttr native = ToPsyzCommonAttr(*attr);
-        psyz_SpuSetCommonAttr(&native);
+        PsxBackend_SpuSetCommonAttr(&native);
     }
 
     std::int32_t SpuSetReverbModeParam(PsyqSpuReverbAttr* attr)
@@ -370,7 +370,7 @@ extern "C"
             return -1;
         }
         SpuReverbAttr native = ToPsyzReverbAttr(*attr);
-        return static_cast<std::int32_t>(psyz_SpuSetReverbModeParam(&native));
+        return static_cast<std::int32_t>(PsxBackend_SpuSetReverbModeParam(&native));
     }
 
     void SpuGetReverbModeParam(PsyqSpuReverbAttr* attr)
@@ -380,7 +380,7 @@ extern "C"
             return;
         }
         SpuReverbAttr native = ToPsyzReverbAttr(*attr);
-        psyz_SpuGetReverbModeParam(&native);
+        PsxBackend_SpuGetReverbModeParam(&native);
         FromPsyzReverbAttr(native, *attr);
     }
 
@@ -391,7 +391,7 @@ extern "C"
             return -1;
         }
         SpuReverbAttr native = ToPsyzReverbAttr(*attr);
-        return static_cast<std::int32_t>(psyz_SpuSetReverbDepth(&native));
+        return static_cast<std::int32_t>(PsxBackend_SpuSetReverbDepth(&native));
     }
 }
 // NOLINTEND(readability-identifier-naming)

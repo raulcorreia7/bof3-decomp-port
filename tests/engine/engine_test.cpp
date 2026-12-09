@@ -423,6 +423,8 @@ void CheckBasicOptions()
     CHECK(plain.starts_with("Usage: bof3 [options] [DISC]") &&
           plain.find("--headless") == std::string::npos);
     CHECK(HelpText(true, test_game).find("--headless") != std::string::npos);
+    CHECK(HelpText(true, test_game).find("--decode-crash") != std::string::npos);
+    CHECK(Parse({"bof3", "--decode-crash", "/tmp/c"}).decode_crash == "/tmp/c");
     CHECK(Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all);
     const std::string temp_dir = fs::temp_directory_path().string();
     CHECK(Parse({"bof3", temp_dir}).disc == temp_dir);

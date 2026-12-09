@@ -1,4 +1,5 @@
 set(_engine_sources
+    build_info.cpp
     disk_worker.cpp
     cheats.cpp
     crash_reporter.cpp
@@ -12,6 +13,7 @@ set(_engine_sources
 )
 
 set(_engine_headers
+    build_info.h
     disk_worker.h
     cheats.h
     crash_reporter.h
@@ -74,6 +76,12 @@ target_link_libraries(
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
+set_source_files_properties(
+    build_info.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS
+            "BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
+)
 if(BOF3_HAS_SDL)
     target_link_libraries(bof3_engine PRIVATE SDL3::SDL3-static bof3_imgui)
 endif()

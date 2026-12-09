@@ -14,6 +14,47 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_link_options("-Wl,--build-id")
+endif()
+
+set(BOF3_GIT_COMMIT "unknown")
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse --short HEAD
+        RESULT_VARIABLE _bof3_git_rc
+        OUTPUT_VARIABLE _bof3_git_out
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(_bof3_git_rc EQUAL 0 AND NOT _bof3_git_out STREQUAL "")
+        set(BOF3_GIT_COMMIT "${_bof3_git_out}")
+    endif()
+    foreach(_bof3_git_item IN ITEMS "HEAD" "logs/HEAD")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse --git-path "${_bof3_git_item}"
+            RESULT_VARIABLE _bof3_git_path_rc
+            OUTPUT_VARIABLE _bof3_git_path_out
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if(_bof3_git_path_rc EQUAL 0 AND NOT _bof3_git_path_out STREQUAL "")
+            get_filename_component(
+                _bof3_abs_git_path
+                "${_bof3_git_path_out}"
+                ABSOLUTE
+                BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+            )
+            if(EXISTS "${_bof3_abs_git_path}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_abs_git_path}")
+            endif()
+        endif()
+    endforeach()
+endif()
+set(BOF3_COMPILER_STRING "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+set(BOF3_BUILD_TYPE_EXPR "$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,${CMAKE_BUILD_TYPE}>")
+
 option(BOF3_CCACHE "Use ccache compiler launcher when available" ON)
 if(
     BOF3_CCACHE

@@ -9,10 +9,10 @@
 namespace bof3
 {
 
-[[nodiscard]] std::span<const engine::ProgramImage> NativeProgramImages();
-[[nodiscard]] std::span<const engine::StateRegion> NativeStateRegions();
-[[nodiscard]] std::span<const engine::StatePointerSpan> NativePointerSpans();
-[[nodiscard]] engine::OverlayRegistry::SlotHooks NativeSlotHooks();
+[[nodiscard]] std::span<const machine::ProgramImage> NativeProgramImages();
+[[nodiscard]] std::span<const machine::StateRegion> NativeStateRegions();
+[[nodiscard]] std::span<const machine::StatePointerSpan> NativePointerSpans();
+[[nodiscard]] machine::OverlayRegistry::SlotHooks NativeSlotHooks();
 [[nodiscard]] std::uint32_t* NativeEmiStepPtr();
 void NativeResetAll();
 

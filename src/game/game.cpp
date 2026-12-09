@@ -40,7 +40,7 @@ constexpr std::size_t kScratchpadBackingBytes = psx::kArenaScratchpadBytes + kSc
 alignas(psx::kArenaAlign) std::array<std::uint8_t, psx::kArenaTotalBytes> s_psx_arenas{};
 alignas(psx::kArenaAlign) std::array<std::uint8_t, kScratchpadBackingBytes> s_psx_scratchpad{};
 
-bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
+bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     s_psx_scratchpad.fill(0U);
     psx::BindDefaultArenas(s_psx_arenas.data(), s_psx_scratchpad.data());
@@ -64,10 +64,10 @@ void RunMain()
 
 } // namespace
 
-const engine::Game& GameDescriptor()
+const machine::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
-    static const engine::Game kGame{
+    static const machine::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
         .serial = "SLUS-00422",

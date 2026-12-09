@@ -16,6 +16,6 @@ inline constexpr std::uint32_t kBof3ChecksumOffset = 0x270U;
 [[nodiscard]] bool VerifyBof3SaveChecksum(std::span<const std::uint8_t> block);
 void UpdateBof3SaveChecksum(std::span<std::uint8_t> block);
 
-[[nodiscard]] const engine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept;
+[[nodiscard]] const machine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept;
 
 }

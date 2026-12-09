@@ -168,7 +168,7 @@ void CSDLInput::LoadOrReload(bool log_reload)
 
 void CSDLInput::MaybeReloadFile()
 {
-    IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+    DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
     if (m_file.empty() || !worker.ConsumeWatchedFileChanged())
     {
         return;
@@ -258,7 +258,7 @@ void CSDLInput::AddGamepad(std::uint32_t id)
     if (SDL_Gamepad* pad = m_pads.Add(id, true))
     {
         PadDeviceState initial{};
-        psx::MergeGamepadState(pad, initial);
+        frontend::MergeGamepadState(pad, initial);
         m_router.SuppressCurrentHeld(0U, initial);
         m_connected_pad_count = m_pads.ConnectedCount();
     }
@@ -363,12 +363,12 @@ void CSDLInput::Install(std::filesystem::path file)
     m_connected_pad_count = m_pads.Sample(initial);
     m_router.SuppressCurrentHeld(0U, initial);
     m_registered_listener = true;
-    psx::SetHostEventListener(psx::HostEventPriority::Input, this);
+    frontend::SetHostEventListener(frontend::HostEventPriority::Input, this);
 
     if (!m_file.empty())
     {
         LoadOrReload(false);
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.WatchFile(m_file);
         m_watching_file = true;
     }
@@ -378,12 +378,12 @@ void CSDLInput::Close()
 {
     if (m_registered_listener)
     {
-        psx::RemoveHostEventListener(psx::HostEventPriority::Input, this);
+        frontend::RemoveHostEventListener(frontend::HostEventPriority::Input, this);
         m_registered_listener = false;
     }
     if (m_watching_file)
     {
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.WatchFile({});
         m_watching_file = false;
     }
@@ -410,7 +410,7 @@ void CSDLInput::ApplyBindings(const Keybindings& bindings)
     CompileBindings(bindings);
     if (m_watching_file)
     {
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.SyncWatchedFile();
     }
 }
@@ -438,7 +438,7 @@ RouterOutput CSDLInput::PollRouter()
     }
     DrainHotplug(true);
     MaybeReloadFile();
-    if (!psx::IsWindowFocused())
+    if (!frontend::IsWindowFocused())
     {
         m_last_pad_state = PadDeviceState{};
         return m_router.Update(0U, m_last_pad_state);

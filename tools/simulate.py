@@ -263,7 +263,7 @@ def build_isolated_env(
         env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
     if not watch:
         env["SDL_VIDEO_DRIVER"] = "offscreen"
-        env.pop("SDL_AUDIO_DRIVER", None)
+        env["SDL_AUDIO_DRIVER"] = "dummy"
     if mcr_path is not None:
         save_dir = case_dir / "saves"
         save_dir.mkdir(parents=True, exist_ok=True)
@@ -338,6 +338,7 @@ def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
     ]
     if not watch:
         prefix.append("SDL_VIDEO_DRIVER=offscreen")
+        prefix.append("SDL_AUDIO_DRIVER=dummy")
     return " ".join(prefix + [shlex.quote(c) for c in cmd])
 
 
@@ -573,6 +574,7 @@ def _run_turbo_paced_case(case: SimCase, binary: Path, disc: Path, case_dir: Pat
         cmd = [
             str(binary),
             "--offscreen",
+            "--mute-audio",
             "--frames",
             str(case.frames),
             "--out",

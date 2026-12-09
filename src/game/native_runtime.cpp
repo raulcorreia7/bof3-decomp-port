@@ -29,12 +29,12 @@ struct RegionIndexEntry
 
 struct NativeTables
 {
-    std::vector<engine::ProgramImage> images;
-    std::vector<engine::StateRegion> regions;
-    std::vector<engine::StatePointerSpan> pointers;
+    std::vector<machine::ProgramImage> images;
+    std::vector<machine::StateRegion> regions;
+    std::vector<machine::StatePointerSpan> pointers;
 };
 
-void AppendImageRegions(const NativeImage& img, std::vector<engine::StateRegion>& regions,
+void AppendImageRegions(const NativeImage& img, std::vector<machine::StateRegion>& regions,
                         std::vector<RegionIndexEntry>& index)
 {
     for (int c = 0; c < img.state_chunk_count; ++c)
@@ -49,7 +49,7 @@ void AppendImageRegions(const NativeImage& img, std::vector<engine::StateRegion>
             }
             const auto reg_idx = static_cast<std::uint32_t>(regions.size());
             const auto size = static_cast<std::size_t>(reg.size);
-            regions.push_back(engine::StateRegion{.ptr = reg.ptr, .size = size});
+            regions.push_back(machine::StateRegion{.ptr = reg.ptr, .size = size});
             const auto begin = reinterpret_cast<std::uintptr_t>(reg.ptr);
             index.push_back({.begin = begin, .end = begin + size, .region_index = reg_idx});
         }
@@ -57,7 +57,7 @@ void AppendImageRegions(const NativeImage& img, std::vector<engine::StateRegion>
 }
 
 void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionIndexEntry> index,
-                       std::vector<engine::StatePointerSpan>& out)
+                       std::vector<machine::StatePointerSpan>& out)
 {
     if (span.base == nullptr || span.count == 0UL)
     {
@@ -76,7 +76,7 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
     }
     const auto base_offset = static_cast<std::size_t>(base_addr - entry.begin) +
                              static_cast<std::size_t>(span.field_offset);
-    out.push_back(engine::StatePointerSpan{
+    out.push_back(machine::StatePointerSpan{
         .region_index = entry.region_index,
         .base_offset = static_cast<std::uint32_t>(base_offset),
         .stride = static_cast<std::uint32_t>(span.stride),
@@ -85,7 +85,7 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
 }
 
 void AppendImagePointers(const NativeImage& img, std::span<const RegionIndexEntry> index,
-                         std::vector<engine::StatePointerSpan>& out)
+                         std::vector<machine::StatePointerSpan>& out)
 {
     for (int c = 0; c < img.pointer_chunk_count; ++c)
     {
@@ -107,7 +107,7 @@ NativeTables BuildNativeTables()
     for (int i = 0; i < native_image_count; ++i)
     {
         const NativeImage& img = native_images[i];
-        tables.images.push_back(engine::ProgramImage{
+        tables.images.push_back(machine::ProgramImage{
             .name = img.id,
             .disc_id = img.disc_id,
             .destination = static_cast<std::uint32_t>(img.lo),
@@ -159,22 +159,22 @@ void OnSlotForgetAll()
 
 } // namespace
 
-std::span<const engine::ProgramImage> NativeProgramImages()
+std::span<const machine::ProgramImage> NativeProgramImages()
 {
     return Tables().images;
 }
 
-std::span<const engine::StateRegion> NativeStateRegions()
+std::span<const machine::StateRegion> NativeStateRegions()
 {
     return Tables().regions;
 }
 
-std::span<const engine::StatePointerSpan> NativePointerSpans()
+std::span<const machine::StatePointerSpan> NativePointerSpans()
 {
     return Tables().pointers;
 }
 
-engine::OverlayRegistry::SlotHooks NativeSlotHooks()
+machine::OverlayRegistry::SlotHooks NativeSlotHooks()
 {
     return {
         .on_activate = &OnSlotActivate,

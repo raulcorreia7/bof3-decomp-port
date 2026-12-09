@@ -1,11 +1,15 @@
 #pragma once
 
+namespace machine
+{
+struct Game;
+}
+
 namespace engine
 {
 
-struct Game;
 struct Options;
 
-[[nodiscard]] int RunDoctor(const Options& options, const Game& game);
+[[nodiscard]] int RunDoctor(const Options& options, const machine::Game& game);
 
-} // namespace engine
+}

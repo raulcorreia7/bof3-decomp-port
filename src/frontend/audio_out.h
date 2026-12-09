@@ -15,7 +15,7 @@
 
 struct SDL_AudioStream;
 
-namespace psx
+namespace frontend
 {
 
 struct AudioStreamDeleter
@@ -55,7 +55,7 @@ public:
     [[nodiscard]] static std::vector<std::string> PlaybackDevices();
     void ArmSmoothRamp();
     void SetStepStats(float step_us, std::uint32_t active_voices);
-    [[nodiscard]] AudioStats Stats() const;
+    [[nodiscard]] psx::AudioStats Stats() const;
 
     static bool OnAppEventWatch(void* userdata, void* event_ptr);
 
@@ -87,7 +87,7 @@ private:
     std::atomic<float> m_last_step_us{0.0F};
     std::atomic<std::uint32_t> m_active_voices{0U};
 
-    AudioRingResampler m_resampler;
+    psx::AudioRingResampler m_resampler;
 };
 
 [[nodiscard]] float LowPassAlphaForRate(std::uint32_t sample_rate) noexcept;
@@ -96,4 +96,4 @@ void ApplyAudioLowPassFloat(std::span<float> stereo, float alpha,
 void ApplyAudioLowPassS16(std::span<std::int16_t> stereo, float alpha,
                           std::array<float, 2>& state) noexcept;
 
-} // namespace psx
+} // namespace frontend

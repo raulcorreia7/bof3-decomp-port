@@ -21,12 +21,12 @@ namespace
 constexpr auto kWatchPollInterval = std::chrono::milliseconds(500);
 }
 
-CDiskWorker::~CDiskWorker()
+DiskWorker::~DiskWorker()
 {
     Shutdown();
 }
 
-void CDiskWorker::Start()
+void DiskWorker::Start()
 {
     std::scoped_lock lock(m_mutex);
     if (m_running)
@@ -38,7 +38,7 @@ void CDiskWorker::Start()
     m_thread = std::thread([this]() { WorkerLoop(); });
 }
 
-void CDiskWorker::Shutdown()
+void DiskWorker::Shutdown()
 {
     Flush();
     {
@@ -57,13 +57,13 @@ void CDiskWorker::Shutdown()
     }
 }
 
-void CDiskWorker::Flush()
+void DiskWorker::Flush()
 {
     std::unique_lock lock(m_mutex);
     m_idle_cv.wait(lock, [this]() { return m_queue.empty() && !m_in_flight; });
 }
 
-bool CDiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes)
+bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes)
 {
     if (path.empty())
     {
@@ -101,7 +101,7 @@ bool CDiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std
     return true;
 }
 
-bool CDiskWorker::EnqueueTask(std::function<void()> task)
+bool DiskWorker::EnqueueTask(std::function<void()> task)
 {
     if (!task)
     {
@@ -125,7 +125,7 @@ bool CDiskWorker::EnqueueTask(std::function<void()> task)
     return true;
 }
 
-void CDiskWorker::WatchFile(std::filesystem::path path)
+void DiskWorker::WatchFile(std::filesystem::path path)
 {
     std::scoped_lock lock(m_mutex);
     m_watch_path = std::move(path);
@@ -141,25 +141,25 @@ void CDiskWorker::WatchFile(std::filesystem::path path)
     m_cv.notify_one();
 }
 
-void CDiskWorker::SyncWatchedFile()
+void DiskWorker::SyncWatchedFile()
 {
     std::scoped_lock lock(m_mutex);
     PollWatchedFileLocked();
     m_watch_changed.store(false, std::memory_order_release);
 }
 
-bool CDiskWorker::ConsumeWatchedFileChanged() noexcept
+bool DiskWorker::ConsumeWatchedFileChanged() noexcept
 {
     return m_watch_changed.exchange(false, std::memory_order_acq_rel);
 }
 
-bool CDiskWorker::IsRunning() const noexcept
+bool DiskWorker::IsRunning() const noexcept
 {
     std::scoped_lock lock(m_mutex);
     return m_running;
 }
 
-void CDiskWorker::PollWatchedFileLocked()
+void DiskWorker::PollWatchedFileLocked()
 {
     if (m_watch_path.empty())
     {
@@ -175,7 +175,7 @@ void CDiskWorker::PollWatchedFileLocked()
     }
 }
 
-void CDiskWorker::ExecuteJob(const Job& job)
+void DiskWorker::ExecuteJob(const Job& job)
 {
     if (!job.atomic_path.empty())
     {
@@ -191,7 +191,7 @@ void CDiskWorker::ExecuteJob(const Job& job)
     }
 }
 
-bool CDiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
+bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
 {
     while (m_queue.empty())
     {
@@ -217,7 +217,7 @@ bool CDiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
     return true;
 }
 
-void CDiskWorker::WorkerLoop()
+void DiskWorker::WorkerLoop()
 {
     std::unique_lock lock(m_mutex);
     while (WaitForJobLocked(lock))
@@ -236,9 +236,9 @@ void CDiskWorker::WorkerLoop()
     }
 }
 
-CDiskWorker& SharedDiskWorker()
+DiskWorker& SharedDiskWorker()
 {
-    static CDiskWorker s_worker;
+    static DiskWorker s_worker;
     return s_worker;
 }
 

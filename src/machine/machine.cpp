@@ -32,7 +32,7 @@
 #include <span>
 #include <vector>
 
-namespace engine
+namespace machine
 {
 namespace
 {
@@ -510,10 +510,9 @@ Machine::~Machine()
     psx::SetActiveConsole(m_prev_console);
 }
 
-void Machine::SetOnImagesChanged(OverlayRegistry::OnChangeFn fn)
+void Machine::SetOnImagesChanged(OverlayRegistry::OnChangeFn fn, void* user)
 {
-    m_on_images_changed = fn;
-    m_overlays.SetOnChange(fn);
+    m_overlays.SetOnChange(fn, user);
 }
 
 void Machine::RunGameTrampoline()
@@ -768,10 +767,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     psx::ClearGpuTagHostFallback();
     m_vsync = reader.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);
-    if (m_on_images_changed != nullptr)
-    {
-        m_on_images_changed(m_overlays);
-    }
+    m_overlays.NotifyChanged();
     return psx::SnapshotError::Ok;
 }
 
@@ -802,19 +798,19 @@ bool Machine::PlayLogoMovie()
 
 void Machine::OnFrameBoundary() {}
 
-} // namespace engine
+} // namespace machine
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     int Port_PlayLogoMovie(void)
     {
-        return engine::Machine::PlayLogoMovie() ? 1 : 0;
+        return machine::Machine::PlayLogoMovie() ? 1 : 0;
     }
 
     void Port_OnFrameBoundary(void)
     {
-        engine::Machine::OnFrameBoundary();
+        machine::Machine::OnFrameBoundary();
     }
 }
 // NOLINTEND(readability-identifier-naming)

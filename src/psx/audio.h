@@ -8,6 +8,8 @@
 namespace psx
 {
 
+inline constexpr std::uint32_t kAudioSampleRate = 44100U;
+
 struct AudioStats
 {
     float ring_fill_ms = 0.0F;
@@ -22,7 +24,7 @@ struct AudioStats
     std::uint32_t active_voices = 0;
 };
 
-using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value);
+using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
 using SndSnapshotSizeFn = std::size_t (*)();
 using SndCaptureSnapshotFn = int (*)(void* dst, std::size_t size);
 using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
@@ -42,6 +44,6 @@ void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture
 [[nodiscard]] bool CaptureSndSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept;
 [[nodiscard]] bool RestoreSndSnapshot(std::span<const std::uint8_t> in);
-void SetSpuWriteObserver(SpuWriteObserverFn observer);
+void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user = nullptr);
 
 } // namespace psx

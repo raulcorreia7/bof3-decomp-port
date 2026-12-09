@@ -15,12 +15,12 @@ union SDL_Event;
 
 namespace engine
 {
-class IFileWorker;
+class DiskWorker;
 
-class CSDLInput final : public IInput, public psx::IEventListener
+class CSDLInput final : public IInput, public frontend::IEventListener
 {
 public:
-    explicit CSDLInput(IFileWorker* worker = nullptr) noexcept : m_worker(worker) {}
+    explicit CSDLInput(DiskWorker* worker = nullptr) noexcept : m_worker(worker) {}
 
     ~CSDLInput() override;
 
@@ -76,14 +76,14 @@ private:
     std::uint32_t ReadKeyboardActions() const;
     PadDeviceState ReadGamepadState();
 
-    IFileWorker* m_worker = nullptr;
+    DiskWorker* m_worker = nullptr;
     std::filesystem::path m_file;
     bool m_active = false;
     bool m_registered_listener = false;
     bool m_watching_file = false;
     Keybindings m_current_bindings = DefaultKeybindings();
     std::array<std::vector<Chord<int>>, kInputActionCount> m_key_chords{};
-    psx::GamepadPool m_pads;
+    frontend::GamepadPool m_pads;
     int m_connected_pad_count = 0;
     std::array<PendingHotplug, kPendingHotplugCap> m_pending_hotplug{};
     std::size_t m_pending_hotplug_count = 0U;

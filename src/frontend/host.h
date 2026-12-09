@@ -11,7 +11,7 @@
 struct SDL_Window;
 union SDL_Event;
 
-namespace psx
+namespace frontend
 {
 
 class CSDL3Video;
@@ -110,4 +110,4 @@ private:
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
 };
 
-} // namespace psx
+} // namespace frontend

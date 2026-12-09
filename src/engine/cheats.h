@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/features.h"
+#include "machine/game.h"
 
 #include <cstdint>
 
@@ -42,22 +43,12 @@ struct CheatSettings
     }
 };
 
-struct GameCheats
-{
-    void (*set_no_encounters)(bool enabled) = nullptr;
-    void (*restore_party_hp_ap)() = nullptr;
-    void (*grant_max_zenny)() = nullptr;
-    void (*apply_multipliers)(int exp_mult, int zenny_mult, int drop_mult) = nullptr;
-    void (*apply_fast_story)(bool enabled) = nullptr;
-    bool (*read_party_pos)(std::int32_t& x, std::int32_t& y) = nullptr;
-};
-
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
 
 class CCheats final : public IFeature
 {
 public:
-    explicit CCheats(const GameCheats* hooks = nullptr) noexcept;
+    explicit CCheats(const machine::GameCheats* hooks = nullptr) noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
 
@@ -74,7 +65,7 @@ public:
         m_max_zenny_pending = false;
     }
 
-    void BindHooks(const GameCheats* hooks) noexcept { m_hooks = hooks; }
+    void BindHooks(const machine::GameCheats* hooks) noexcept { m_hooks = hooks; }
 
     void SetSettings(const CheatSettings& settings) noexcept;
 
@@ -91,7 +82,7 @@ public:
     void OnSettings(const engine::Settings& settings) override;
 
 private:
-    const GameCheats* m_hooks = nullptr;
+    const machine::GameCheats* m_hooks = nullptr;
     CheatSettings m_settings{};
     bool m_enabled = false;
     bool m_restore_party_pending = false;

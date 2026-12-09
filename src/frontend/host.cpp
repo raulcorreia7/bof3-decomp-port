@@ -27,7 +27,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace psx::gpu_detail
+namespace frontend::gpu_detail
 {
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
@@ -37,7 +37,7 @@ void GpuNotifyDisplayChanged();
 void GpuPrepareForSurfaceChange();
 }
 
-namespace psx
+namespace frontend
 {
 namespace
 {
@@ -262,9 +262,9 @@ bool InitHostVideo(bool headless)
 
 bool InitHostPlatform()
 {
-    if (ActiveVideo() == nullptr)
+    if (psx::ActiveVideo() == nullptr)
     {
-        SetActiveVideo(&DefaultVideo());
+        psx::SetActiveVideo(&DefaultVideo());
     }
     if (s_host.initialized)
     {
@@ -551,8 +551,8 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
     {
         ResetClock();
     }
-    m_clock.SetVideoStandard(IsPalVideoMode() ? core::VideoStandard::Pal
-                                              : core::VideoStandard::Ntsc);
+    m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
+                                                   : core::VideoStandard::Ntsc);
     out.sim_start = std::chrono::steady_clock::now();
     const std::int64_t dt_ns =
         m_first_frame
@@ -628,25 +628,25 @@ void SetWindowTitle(const char* title)
     }
 }
 
-} // namespace psx
+} // namespace frontend
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     bool InitPlatform(void)
     {
-        return psx::InitHostPlatform();
+        return frontend::InitHostPlatform();
     }
 
     void ResetPlatform(void)
     {
-        psx::gpu_detail::ResetGpuState();
-        psx::ShutdownHostPlatform();
+        frontend::gpu_detail::ResetGpuState();
+        frontend::ShutdownHostPlatform();
     }
 
     void PsxBackend_SetTitle(const char* str)
     {
-        psx::SetWindowTitle(str);
+        frontend::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

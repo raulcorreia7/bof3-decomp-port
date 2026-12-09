@@ -14,7 +14,7 @@ namespace sim
 {
 #ifdef NDEBUG
 
-engine::ISimSetup* Bof3SimSetup()
+machine::ISimSetup* Bof3SimSetup()
 {
     return nullptr;
 }
@@ -138,7 +138,7 @@ void ApplyRequests(const SimSetup& setup)
     }
 }
 
-class CBof3SimSetup final : public engine::ISimSetup
+class CBof3SimSetup final : public machine::ISimSetup
 {
 public:
     bool Load(const std::filesystem::path& path, std::string& error) override
@@ -161,7 +161,7 @@ private:
 
 }
 
-engine::ISimSetup* Bof3SimSetup()
+machine::ISimSetup* Bof3SimSetup()
 {
     static CBof3SimSetup s_setup;
     return &s_setup;

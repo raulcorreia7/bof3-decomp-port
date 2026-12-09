@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace engine
+namespace machine
 {
 
 struct ImageFunction
@@ -91,4 +91,4 @@ struct ProgramImage
     [[nodiscard]] bool IsActivatable() const { return HasCodeRange() || !data_bindings.empty(); }
 };
 
-} // namespace engine
+} // namespace machine

@@ -11,12 +11,12 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace machine
 {
 class OverlayRegistry
 {
 public:
-    using OnChangeFn = void (*)(const OverlayRegistry&);
+    using OnChangeFn = void (*)(const OverlayRegistry&, void*);
     using AfterRestoreFn = void (*)();
 
     struct SlotHooks
@@ -91,13 +91,17 @@ public:
                                            std::vector<InstalledImageRecord>& out_records) const;
     void RestoreInstalledImages(std::span<const InstalledImageRecord> records);
 
-    void SetOnChange(OnChangeFn on_change) { m_on_change = on_change; }
+    void SetOnChange(OnChangeFn on_change, void* user = nullptr)
+    {
+        m_on_change = on_change;
+        m_on_change_user = user;
+    }
 
     void NotifyChanged() const
     {
         if (m_on_change != nullptr)
         {
-            m_on_change(*this);
+            m_on_change(*this, m_on_change_user);
         }
     }
 
@@ -129,6 +133,7 @@ private:
     std::optional<std::uint32_t> m_active_exec_image;
     std::optional<std::uint32_t> m_pending_transfer_image;
     OnChangeFn m_on_change = nullptr;
+    void* m_on_change_user = nullptr;
     AfterRestoreFn m_after_restore = nullptr;
     SlotHooks m_slot_hooks{};
     const OverlayRegistry* m_prev_active = nullptr;
@@ -137,4 +142,4 @@ private:
 [[nodiscard]] std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
                                             const char* name);
 
-} // namespace engine
+} // namespace machine

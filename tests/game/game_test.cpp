@@ -29,22 +29,22 @@ extern "C"
 
 namespace bof3
 {
-std::span<const engine::ProgramImage> NativeProgramImages()
+std::span<const machine::ProgramImage> NativeProgramImages()
 {
     return {};
 }
 
-std::span<const engine::StateRegion> NativeStateRegions()
+std::span<const machine::StateRegion> NativeStateRegions()
 {
     return {};
 }
 
-std::span<const engine::StatePointerSpan> NativePointerSpans()
+std::span<const machine::StatePointerSpan> NativePointerSpans()
 {
     return {};
 }
 
-engine::OverlayRegistry::SlotHooks NativeSlotHooks()
+machine::OverlayRegistry::SlotHooks NativeSlotHooks()
 {
     return {};
 }
@@ -108,7 +108,7 @@ void TestEmiSkinBaker()
     std::vector<bof3::EmiTocEntry> entries;
     CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK(entries.size() == 4U);
-    engine::BakedUiSkin skin;
+    machine::BakedUiSkin skin;
     CHECK(bof3::BakeFirstEmiSkin(emi, skin));
     CHECK(skin.Valid());
     CHECK(skin.panel_tile.Valid());
@@ -120,7 +120,7 @@ void TestEmiSkinBaker()
     if (bad.size() > 8U)
     {
         bad[8] = 'X';
-        engine::BakedUiSkin bad_skin;
+        machine::BakedUiSkin bad_skin;
         CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
     }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
@@ -129,7 +129,7 @@ void TestEmiSkinBaker()
         CHECK(disc != nullptr);
         if (disc != nullptr)
         {
-            engine::BakedUiSkin real_skin;
+            machine::BakedUiSkin real_skin;
             CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
             CHECK(real_skin.Valid());
             const std::size_t border_px =

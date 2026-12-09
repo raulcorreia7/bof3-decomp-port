@@ -14,8 +14,6 @@ namespace engine
 namespace
 {
 constexpr unsigned kSpuFifoReg = 0x1A8U;
-
-SpuLogger* s_active_logger = nullptr;
 }
 
 SpuLogger::~SpuLogger()
@@ -23,13 +21,13 @@ SpuLogger::~SpuLogger()
     Close();
 }
 
-void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value)
+void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value, void* user)
 {
-    SpuLogger* self = s_active_logger;
+    auto* self = static_cast<SpuLogger*>(user);
     if (self != nullptr && self->m_log && reg_offset != kSpuFifoReg)
     {
         std::fprintf(self->m_log.get(), "%llu %03x %04x\n",
-                     static_cast<unsigned long long>(self->m_frame), reg_offset,
+                     static_cast<unsigned long long>(self->m_vblank), reg_offset,
                      static_cast<unsigned>(value));
     }
 }
@@ -43,20 +41,18 @@ bool SpuLogger::Open(const std::filesystem::path& file)
         core::Log::Error("audio", "cannot write the SPU log \"{}\"", file.string());
         return false;
     }
-    m_frame = 0;
-    s_active_logger = this;
-    psx::SetSpuWriteObserver(&SpuLogger::OnSpuWrite);
+    m_vblank = 0;
+    psx::SetSpuWriteObserver(&SpuLogger::OnSpuWrite, this);
     return true;
 }
 
 void SpuLogger::Close()
 {
-    if (s_active_logger == this)
+    if (m_log)
     {
-        psx::SetSpuWriteObserver(nullptr);
-        s_active_logger = nullptr;
+        psx::SetSpuWriteObserver(nullptr, nullptr);
+        m_log.reset();
     }
-    m_log.reset();
 }
 
 }

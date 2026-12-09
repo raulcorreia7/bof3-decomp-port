@@ -3,31 +3,19 @@ set(_engine_sources
     worker.cpp
     cheats.cpp
     crash.cpp
+    crash_symbolize.cpp
     features.cpp
+    input_script.cpp
     keybindings.cpp
     metrics.cpp
     options.cpp
     save_cli.cpp
     saves.cpp
+    settings_io.cpp
     settings_table.cpp
 )
 
-set(_engine_headers
-    build_info.h
-    worker.h
-    cheats.h
-    crash.h
-    features.h
-    clock.h
-    input.h
-    keybindings.h
-    metrics.h
-    options.h
-    run.h
-    save_cli.h
-    saves.h
-    settings_table.h
-)
+set(_engine_headers run.h)
 
 if(BOF3_HAS_SDL)
     list(
@@ -37,6 +25,8 @@ if(BOF3_HAS_SDL)
         input.cpp
         observe.cpp
         run.cpp
+        session_boot.cpp
+        session_loop.cpp
         spu_log.cpp
         ui/backend.cpp
         ui/boot.cpp
@@ -55,13 +45,6 @@ if(BOF3_HAS_SDL)
         ui/skin_atlas.cpp
         ui/views.cpp
         ui/widgets.cpp
-    )
-    list(
-        APPEND _engine_headers
-        digest_log.h
-        doctor.h
-        overlay.h
-        ui/fonts.h
     )
 endif()
 

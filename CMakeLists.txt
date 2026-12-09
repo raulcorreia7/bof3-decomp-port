@@ -91,7 +91,7 @@ if(BOF3_SIM)
     add_subdirectory(src/sim)
 endif()
 add_subdirectory(src/game)
-include(src/frontend/app.cmake)
+add_subdirectory(src/app)
 add_subdirectory(src/chocolate)
 
 if(BUILD_TESTING)

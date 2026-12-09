@@ -57,9 +57,9 @@ struct UiTheme
 
     ui::TextureHandle skin_tex = ui::kInvalidTexture;
     ui::NineSlice frame{};
-    SkinUvRect panel_tile{};
-    SkinUvRect cursor{};
-    std::array<SkinUvRect, kSkinPsButtonCount> ps_buttons{};
+    machine::SkinUvRect panel_tile{};
+    machine::SkinUvRect cursor{};
+    std::array<machine::SkinUvRect, machine::kSkinPsButtonCount> ps_buttons{};
 
     [[nodiscard]] bool HasSkin() const noexcept
     {

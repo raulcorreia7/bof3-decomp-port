@@ -2,6 +2,7 @@
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/fs.h"
+#include "core/hash.h"
 #include "core/log.h"
 #include "core/raii.h"
 #include "core/spsc_ring.h"
@@ -347,6 +348,29 @@ void TestSharedScratchLease()
     CHECK(u::SharedScratchUserCount() == 0U);
     CHECK(u::SharedScratchCapacity() == 0U);
 }
+
+void TestFastHash()
+{
+    const std::uint64_t empty = u::FastHash64({});
+    CHECK(empty == u::FastHash64({}));
+    CHECK(empty != u::FastHash64({}, 1ULL));
+    std::vector<std::uint8_t> buf(256U);
+    for (std::size_t i = 0U; i < buf.size(); ++i)
+    {
+        buf[i] = static_cast<std::uint8_t>(i * 37U + 11U);
+    }
+    for (const std::size_t len :
+         {std::size_t{1U}, std::size_t{3U}, std::size_t{4U}, std::size_t{8U}, std::size_t{16U},
+          std::size_t{17U}, std::size_t{48U}, std::size_t{49U}, std::size_t{256U}})
+    {
+        const std::span<const std::uint8_t> slice(buf.data(), len);
+        const std::uint64_t h0 = u::FastHash64(slice);
+        CHECK(h0 == u::FastHash64(slice));
+        buf[len - 1U] ^= 1U;
+        CHECK(u::FastHash64(slice) != h0);
+        buf[len - 1U] ^= 1U;
+    }
+}
 }
 }
 
@@ -360,5 +384,6 @@ int main()
     core::test::TestLogRingAndRotation();
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
+    core::test::TestFastHash();
     return core::test::g_failures == 0 ? 0 : 1;
 }

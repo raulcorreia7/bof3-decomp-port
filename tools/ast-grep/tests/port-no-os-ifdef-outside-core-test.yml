@@ -1,0 +1,23 @@
+id: port-no-os-ifdef-outside-core
+valid:
+  - |
+    #ifdef NDEBUG
+    int x = 1;
+    #endif
+  - |
+    #if defined(BOF3_ENABLE_TRACE)
+    int y = 2;
+    #endif
+invalid:
+  - |
+    #ifdef _WIN32
+    int x = 1;
+    #endif
+  - |
+    #if defined(__linux__)
+    int y = 2;
+    #endif
+  - |
+    #if defined(FOO) && defined(__APPLE__)
+    int z = 3;
+    #endif

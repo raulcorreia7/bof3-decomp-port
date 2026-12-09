@@ -1,0 +1,18 @@
+id: psyq-no-bare-long
+language: cpp
+severity: error
+message: Use fixed-width int32_t/uint32_t instead of bare long/unsigned long in PS1 PsyQ headers (LP64 vs ILP32 mismatch).
+files:
+  - "src/psx/psyq/*.h"
+rule:
+  kind: sized_type_specifier
+  regex: '^((un)?signed\s+)?long(\s+(int|unsigned|signed))?$'
+  not:
+    inside:
+      kind: declaration
+      has:
+        kind: function_declarator
+        has:
+          kind: identifier
+          regex: '^psyz_'
+      stopBy: end

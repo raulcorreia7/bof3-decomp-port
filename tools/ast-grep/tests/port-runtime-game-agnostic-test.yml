@@ -1,0 +1,25 @@
+id: port-runtime-game-agnostic
+valid:
+  - |
+    void TickFrame(int frame) {
+        (void)frame;
+    }
+  - |
+    const char* kName = "psx_runtime";
+invalid:
+  - |
+    void Tick() {
+        Game_Update();
+    }
+  - |
+    void Tick() {
+        Battle_Step();
+    }
+  - |
+    void Tick() {
+        Area_Load();
+    }
+  - |
+    extern int D_80123456;
+  - |
+    const char* kDisc = "SLUS_004.22";

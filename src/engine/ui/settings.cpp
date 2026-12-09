@@ -237,6 +237,22 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
 }
 
+/// A choice the player cannot change is noise: show choice rows only when there is more than one
+/// option. Dynamic lists (audio devices, radial commands) are re-read every frame, so the row
+/// appears or disappears as options come and go.
+bool HasRealChoice(const SettingSpec& spec, const Settings& st)
+{
+    if (spec.type == SettingType::Choice)
+    {
+        return spec.choices.size() > 1U;
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return EffectiveDynamicChoices(spec, st).size() > 1U;
+    }
+    return true;
+}
+
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
     const SettingSpec* const p = &spec;
@@ -276,7 +292,7 @@ void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage pag
         {
             continue;
         }
-        if (skip_cheats && spec.section == "cheats")
+        if ((skip_cheats && spec.section == "cheats") || !HasRealChoice(spec, st))
         {
             continue;
         }
@@ -550,7 +566,7 @@ void BuildBoostersSubView(Settings& st, ui::Model& m)
     m.sub_title = "Boosters & Cheats";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "cheats")
+        if (spec.section == "cheats" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }
@@ -798,7 +814,7 @@ void BuildRadialSlotsSubView(Settings& st, ui::Model& m)
     m.sub_title = "Radial Menu Slots";
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == "radial")
+        if (spec.section == "radial" && HasRealChoice(spec, st))
         {
             m.sub_rows.push_back(RowForSetting(spec, st));
         }
@@ -856,14 +872,6 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void EnsureSkinAtlasLoaded()
 {
     OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        if (ov.skin_atlas.Loaded())
-        {
-            ov.skin_atlas.Release(ov.active_backend);
-        }
-        return;
-    }
     ov.skin_idle_sec = 0.0F;
     if (ov.skin_atlas.Loaded() || ov.skin_atlas.Attempted())
     {
@@ -894,12 +902,6 @@ void TickSkinIdleEviction(float dt_sec)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && st->ui_style != 0)
-    {
-        ov.skin_atlas.Release(ov.active_backend);
-        ov.skin_idle_sec = 0.0F;
-        return;
-    }
     const bool hud_needs_skin = st != nullptr && (st->metrics_hud_mode > 0 || st->input_display);
     const bool overlay_busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
                               !ov.cfg.initial_surface.empty() || hud_needs_skin;
@@ -924,7 +926,7 @@ void PlayUiSfx(machine::SkinSfxId id)
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output))
+    if (st != nullptr && (st->muted || st->mute_output))
     {
         return;
     }
@@ -935,10 +937,6 @@ void PlayUiSfx(machine::SkinSfxId id)
 theme::UiTheme ActiveTheme()
 {
     const OverlayState& ov = Ov();
-    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
-    {
-        return theme::MakeNeutralTheme();
-    }
     return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 
@@ -1012,9 +1010,13 @@ void ExecuteSoftReset()
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
-        ov.rewind.Clear();
+        if (core::RewindBuffer* rewind = ActiveRewind(); rewind != nullptr)
+        {
+            rewind->Clear();
+        }
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
         CloseAllMenus();
         PushToast("Game Soft Reset", ActiveTheme().accent);
     }

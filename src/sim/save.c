@@ -1,5 +1,6 @@
 #include "menu/save_data.h"
 #include "scenario/state.h"
+#include "sys/sched.h"
 
 #include <string.h>
 
@@ -161,4 +162,9 @@ void Bof3SimSetScenario(int scenario)
     g_ScenarioState.scenario_id = (s8)scenario;
     g_ScenarioState.flags_01 = 0U;
     g_ScenarioState.mode = 0U;
+}
+
+void Bof3SimSetGameRequest(u8 request)
+{
+    g_GameRequest = request;
 }

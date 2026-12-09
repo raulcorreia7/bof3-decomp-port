@@ -301,3 +301,29 @@ def wav_rms(path: Path) -> float:
         return 0.0
     samples = struct.unpack(f"<{count}h", data[: count * 2])
     return math.sqrt(sum(v * v for v in samples) / count)
+
+
+def compare_vram_ppm(a_path: Path, b_path: Path, rect: str = "0,0,1024,512") -> tuple[float, str]:
+    """Return the 5-bit-per-channel pixel match share and summary for two 1024x512 PPM dumps."""
+    hdr = b"P6\n1024 512\n255\n"
+
+    def load_ppm(path: Path) -> bytes:
+        data = path.read_bytes()
+        if not data.startswith(hdr):
+            raise ValueError(f"{path}: not a 1024x512 VRAM dump")
+        return data[len(hdr) :]
+
+    a, b = load_ppm(a_path), load_ppm(b_path)
+    x0, y0, w, h = map(int, rect.split(","))
+    same = 0
+    for y in range(y0, y0 + h):
+        row = (y * 1024 + x0) * 3
+        for i in range(row, row + w * 3, 3):
+            if (
+                (a[i] >> 3) == (b[i] >> 3)
+                and (a[i + 1] >> 3) == (b[i + 1] >> 3)
+                and (a[i + 2] >> 3) == (b[i + 2] >> 3)
+            ):
+                same += 1
+    share = same / (w * h)
+    return share, f"{share:.4f} of {w}x{h} at ({x0},{y0}) match"

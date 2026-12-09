@@ -628,7 +628,11 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
+    const std::uint64_t acquire_start = SDL_GetPerformanceCounter();
+    const bool acquired =
+        SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h);
+    ActiveGpu().acquire_wait_ticks = SDL_GetPerformanceCounter() - acquire_start;
+    if (!acquired)
     {
         if (!ActiveGpu().swapchain_acquire_warned)
         {
@@ -650,6 +654,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 
 void PresentFrame(bool flush_pending)
 {
+    ActiveGpu().acquire_wait_ticks = 0;
     if (!ActiveGpu().device && !InitPlatform())
     {
         return;
@@ -700,7 +705,7 @@ using namespace gpu_detail;
 void PresentDisplay(bool flush_pending)
 {
     BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
-    if (ConsumeHostTimingReset())
+    if (ConsumeHostTimingReset(TimingResetConsumer::Gpu))
     {
         ActiveGpu().last_frame_time = SDL_GetPerformanceCounter();
         ActiveGpu().finish_time = ActiveGpu().last_frame_time;
@@ -722,7 +727,11 @@ void PresentDisplay(bool flush_pending)
                static_cast<double>(ActiveGpu().perf_freq);
     };
     ActiveGpu().stats.last_frame_time_us = to_us(ActiveGpu().last_frame_time, end);
-    ActiveGpu().stats.last_draw_time_us = to_us(draw_start, ActiveGpu().finish_time);
+    // finish_time stays stale when PresentFrame bails early; count that frame as zero.
+    const std::uint64_t finish = std::max(draw_start, ActiveGpu().finish_time);
+    const std::uint64_t draw_ticks = finish - draw_start;
+    ActiveGpu().stats.last_draw_time_us =
+        to_us(0U, draw_ticks - std::min(draw_ticks, ActiveGpu().acquire_wait_ticks));
     ActiveGpu().stats.target_frame_time_us = ActiveGpu().target_frame_us;
     ++ActiveGpu().stats.total_frames;
     ActiveGpu().stats.using_driver_vsync = ActiveGpu().use_driver_vsync;

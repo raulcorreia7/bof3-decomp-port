@@ -4,12 +4,18 @@
 #include <_backend.h>
 #include <stdint.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define BOF3_OT_ALIGN4 __attribute__((__aligned__(4)))
+#else
+#define BOF3_OT_ALIGN4
+#endif
+
 #ifndef OT_TYPE
 typedef uint64_t OT_TYPE;
 #define OT_TYPE OT_TYPE
 #endif
 #ifndef O_TAG
-typedef uint64_t O_TAG;
+typedef uint64_t BOF3_OT_ALIGN4 O_TAG;
 #define O_TAG O_TAG
 #endif
 

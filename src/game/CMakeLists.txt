@@ -49,19 +49,13 @@ endif()
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 
 set(_native_game_opts
-    -fwrapv
     -fno-strict-aliasing
 )
-if(CMAKE_C_FLAGS MATCHES "sanitize")
-    # 64-bit O_TAG / u8* accesses in 4-byte-aligned PS1 arenas (area_cell_tiles.c:359,
-    # scena00/00/scene_frame.c:1010, ui_message_run_script.c:68).
-    list(APPEND _native_game_opts -fno-sanitize=alignment)
-endif()
 
 set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(REBOF3_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(REBOF3_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
-set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
+set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "")
 
 if(NOT REBOF3_PYTHON)
     find_package(Python3 QUIET COMPONENTS Interpreter)

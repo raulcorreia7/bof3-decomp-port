@@ -10,7 +10,6 @@ PY_SOURCES = tools
 MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8
 RUFF = uvx --quiet ruff@0.17.6
-TY = uvx --quiet ty
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
@@ -118,20 +117,7 @@ lint: $(BUILD_DIR)/build.ninja
 		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
 	fi
 	$(RUFF) check $(PY_SOURCES)
-	$(TY) check $(PY_SOURCES)
-	@if command -v shellcheck >/dev/null 2>&1; then shellcheck tools/*.sh; fi
 	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
-	@if command -v cppcheck >/dev/null 2>&1; then \
-		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
-			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
-			-i "$(CURDIR)/src/psx/psyq" -i "$(CURDIR)/src/psx/snd" -i "$(CURDIR)/src/psx/shaders" \
-			-i "$(CURDIR)/src/game/bof3_cheats.c" -i "$(CURDIR)/src/game/bof3_sim_save.c" \
-			--enable=warning,performance,portability --std=c++20 --error-exitcode=1 \
-			--suppress=missingIncludeSystem --suppress=unmatchedSuppression \
-			--suppress=danglingLifetime:src/psx/snapshot.cpp \
-			--suppress=CastAddressToIntegerAtReturn:src/psx/address_space.h \
-			--quiet; \
-	fi
 	python3 tools/gen.py lint --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
 check:

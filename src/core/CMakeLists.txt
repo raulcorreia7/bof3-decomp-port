@@ -2,6 +2,7 @@ add_library(
     bof3_core
     STATIC
     arena.cpp
+    clock.cpp
     codec.cpp
     fs.cpp
     log.cpp
@@ -17,6 +18,7 @@ target_sources(
         FILES
             arena.h
             bits.h
+            clock.h
             codec.h
             endian.h
             fs.h

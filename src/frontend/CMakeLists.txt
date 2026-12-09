@@ -5,6 +5,8 @@ endif()
 add_library(
     bof3_frontend
     STATIC
+    audio_out.cpp
+    digest_log.cpp
     host.cpp
     gpu_sdl3_device.cpp
     gpu_sdl3_draw.cpp
@@ -18,6 +20,8 @@ target_sources(
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
+            audio_out.h
+            digest_log.h
             host.h
             ui2d_sdl3.h
             video_sdl3.h

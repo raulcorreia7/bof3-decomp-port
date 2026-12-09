@@ -15,12 +15,13 @@
 
 namespace psx
 {
+class AudioOut;
 class IDiscSource;
 }
 
 namespace engine
 {
-class AudioOut;
+using psx::AudioOut;
 class CCheats;
 class IInput;
 class Machine;

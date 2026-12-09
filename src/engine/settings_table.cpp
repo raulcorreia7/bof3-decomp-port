@@ -215,36 +215,105 @@ constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
     {"bilinear", "Bilinear", 1},
 }};
 
-constexpr std::array<ChoiceOption, 4> kOutputFilterChoices = {{
+constexpr std::array<ChoiceOption, 6> kLookPresetChoices = {{
+    {"faithful", "Faithful", 0},
+    {"crisp", "Crisp", 1},
+    {"smooth", "Smooth", 2},
+    {"crt", "CRT", 3},
+    {"modern_hd", "Modern HD", 4},
+    {"custom", "Custom", 5},
+}};
+
+struct LookPresetSpec
+{
+    unsigned internal_res = 1U;
+    int aspect_mode = 0;
+    int aa_mode = 0;
+    int texture_scale = 0;
+    int texture_scale_algo = 0;
+    int tex_3d_filter = 0;
+    int present_shader = 0;
+    int post_filter = 0;
+    int dither_mode = 0;
+    bool color_24bit = false;
+    bool chroma_smooth = false;
+    bool linear_filter = false;
+};
+
+constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
+    {1U, 0, 0, 0, 0, 0, 0, 0, 0, false, false, false},
+    {4U, 0, 1, 0, 0, 3, 4, 0, 1, true, true, false},
+    {4U, 0, 0, 2, 2, 2, 5, 4, 3, true, true, true},
+    {2U, 0, 0, 0, 0, 0, 0, 5, 0, false, true, true},
+    {4U, 0, 2, 2, 1, 3, 7, 4, 3, true, true, true},
+}};
+
+int GetLookPresetField(const Settings& s)
+{
+    return DetectLookPreset(s);
+}
+
+void SetLookPresetField(Settings& s, int v)
+{
+    ApplyLookPreset(s, v);
+}
+
+constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 0},
     {"nearest", "Nearest", 1},
     {"bilinear", "Bilinear", 2},
     {"bicubic", "Bicubic", 3},
+    {"pixel_art_aa", "Pixel-Art AA", 4},
+    {"lanczos", "Lanczos", 5},
+    {"cas", "CAS", 6},
+    {"fsr1", "FSR1 (EASU+RCAS)", 7},
 }};
 
-constexpr std::array<ChoiceOption, 3> kTexFilterChoices = {{
+constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
     {"nearest", "Nearest", 0},
     {"bilinear", "Bilinear", 1},
     {"sharp_bilinear", "Sharp Bilinear", 2},
+    {"pixel_art_aa", "Pixel-Art AA", 3},
 }};
 
 constexpr std::array<ChoiceOption, 3> kTexScaleChoices = {{
     {"off", "Off", 0},
-    {"2x", "2x (xBRZ)", 2},
-    {"4x", "4x (xBRZ)", 4},
+    {"2x", "2x", 2},
+    {"4x", "4x", 4},
 }};
 
-constexpr std::array<ChoiceOption, 4> kPostFilterChoices = {{
+constexpr std::array<ChoiceOption, 4> kTexScaleAlgoChoices = {{
+    {"xbrz", "xBRZ", 0},
+    {"mmpx", "MMPX", 1},
+    {"scalefx", "ScaleFX", 2},
+    {"hqx", "hqx", 3},
+}};
+
+constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
+    {"off", "Off", 0},
+    {"msaa_2x", "MSAA 2x", 1},
+    {"msaa_4x", "MSAA 4x", 2},
+    {"ssaa_2x", "SSAA 2x", 3},
+}};
+
+constexpr std::array<ChoiceOption, 10> kPostFilterChoices = {{
     {"none", "None", 0},
     {"fxaa", "FXAA", 1},
-    {"crt", "CRT Scanlines", 2},
-    {"fxaa_crt", "FXAA + CRT", 3},
+    {"crt", "CRT Light", 2},
+    {"fxaa_crt", "FXAA + CRT Light", 3},
+    {"smaa", "SMAA", 4},
+    {"crt_heavy", "CRT Heavy", 5},
+    {"ntsc", "NTSC Composite", 6},
+    {"lcd", "LCD Grid", 7},
+    {"smaa_crt", "SMAA + CRT Light", 8},
+    {"smaa_crt_heavy", "SMAA + CRT Heavy", 9},
 }};
 
-constexpr std::array<ChoiceOption, 3> kDitherChoices = {{
+constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
     {"auto", "Auto", 0},
     {"off", "Off", 1},
     {"on", "On", 2},
+    {"deband", "Deband", 3},
 }};
 
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
@@ -264,11 +333,6 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"top_right", "Top Right", 1},
     {"bottom_left", "Bottom Left", 2},
     {"bottom_right", "Bottom Right", 3},
-}};
-
-constexpr std::array<ChoiceOption, 2> kUiThemeChoices = {{
-    {"game", "Game", 0},
-    {"neutral", "Neutral", 1},
 }};
 
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
@@ -375,6 +439,23 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .help = "Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)",
         .get_string = &GetStrField<&Settings::log_channels>,
         .set_string = &SetStrField<&Settings::log_channels>,
+    },
+    {
+        .id = "video.look_preset",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "look_preset",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Look Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "Curated visual preset (faithful, crisp, smooth, crt, modern_hd, or custom)",
+        .default_int = 0,
+        .choices = kLookPresetChoices,
+        .get_int = &GetLookPresetField,
+        .set_int = &SetLookPresetField,
     },
     {
         .id = "video.internal_res",
@@ -485,7 +566,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Output Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, or bicubic)",
+        .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
+                "lanczos, cas, or fsr1)",
         .default_int = 0,
         .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
@@ -501,8 +583,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Texture Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, or "
-                "sharp_bilinear)",
+        .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, "
+                "sharp_bilinear, or pixel_art_aa)",
         .default_int = 0,
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
@@ -518,11 +600,43 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Texture Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Upscale sprites and textures with xBRZ-style filter (off, 2x, or 4x)",
+        .help = "Upscale sprites and textures using the selected scaler (off, 2x, or 4x)",
         .default_int = 0,
         .choices = kTexScaleChoices,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
+    },
+    {
+        .id = "video.texture_scale_algo",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "texture_scale_algo",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Texture Scaler",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, or hqx)",
+        .default_int = 0,
+        .choices = kTexScaleAlgoChoices,
+        .get_int = &GetIntField<&Settings::texture_scale_algo>,
+        .set_int = &SetIntField<&Settings::texture_scale_algo>,
+    },
+    {
+        .id = "video.aa_mode",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "aa_mode",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Anti-Aliasing",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)",
+        .default_int = 0,
+        .choices = kAaModeChoices,
+        .get_int = &GetIntField<&Settings::aa_mode>,
+        .set_int = &SetIntField<&Settings::aa_mode>,
     },
     {
         .id = "video.post_filter",
@@ -534,7 +648,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Post Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Post-processing pass chain (none, fxaa, crt, or fxaa_crt)",
+        .help = "Post-processing pass chain (none, fxaa, crt, fxaa_crt, smaa, crt_heavy, ntsc, "
+                "lcd, smaa_crt, or smaa_crt_heavy)",
         .default_int = 0,
         .choices = kPostFilterChoices,
         .get_int = &GetIntField<&Settings::post_filter>,
@@ -549,7 +664,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Advanced,
         .label = "Dithering",
         .apply_mode = ApplyMode::Immediate,
-        .help = "PS1 15-bit dithering mode",
+        .vanilla_off = true,
+        .help = "PS1 15-bit dithering mode (auto, off, on, or deband)",
         .default_int = 0,
         .choices = kDitherChoices,
         .get_int = &GetIntField<&Settings::dither_mode>,
@@ -564,10 +680,26 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Advanced,
         .label = "24-bit Color",
         .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
         .help = "24-bit color output instead of 15-bit PS1 RGB555",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::color_24bit>,
         .set_bool = &SetBoolField<&Settings::color_24bit>,
+    },
+    {
+        .id = "video.chroma_smooth",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "chroma_smooth",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "FMV Chroma Smoothing",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::chroma_smooth>,
+        .set_bool = &SetBoolField<&Settings::chroma_smooth>,
     },
     {
         .id = "video.flash_reduction",
@@ -671,24 +803,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::debug_vram>,
         .set_bool = &SetBoolField<&Settings::debug_vram>,
-    },
-    {
-        .id = "video.ui_theme",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "ui_theme",
-        .cli_flag = "--ui-theme",
-        .cli_usage = "--ui-theme NAME",
-        .cli_group = "Settings",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Overlay Theme",
-        .apply_mode = ApplyMode::Immediate,
-        .help = "Overlay visual theme (game or neutral)",
-        .default_int = 0,
-        .choices = kUiThemeChoices,
-        .get_int = &GetIntField<&Settings::ui_theme>,
-        .set_int = &SetIntField<&Settings::ui_theme>,
     },
     {
         .id = "audio.volume",
@@ -1336,6 +1450,53 @@ void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
         spec.set_float(settings, spec.default_float);
     }
 }
+}
+
+namespace
+{
+bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
+{
+    const bool scale_ok = s.texture_scale == p.texture_scale &&
+                          (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
+    return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
+           s.aa_mode == p.aa_mode && scale_ok && s.tex_3d_filter == p.tex_3d_filter &&
+           s.present_shader == p.present_shader && s.post_filter == p.post_filter &&
+           s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
+           s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
+}
+}
+
+void ApplyLookPreset(Settings& settings, int preset) noexcept
+{
+    if (preset < 0 || static_cast<std::size_t>(preset) >= kLookPresets.size())
+    {
+        return;
+    }
+    const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(preset)];
+    settings.internal_res = p.internal_res;
+    settings.aspect_mode = p.aspect_mode;
+    settings.aa_mode = p.aa_mode;
+    settings.texture_scale = p.texture_scale;
+    settings.texture_scale_algo = p.texture_scale_algo;
+    settings.tex_3d_filter = p.tex_3d_filter;
+    settings.present_shader = p.present_shader;
+    settings.post_filter = p.post_filter;
+    settings.dither_mode = p.dither_mode;
+    settings.color_24bit = p.color_24bit;
+    settings.chroma_smooth = p.chroma_smooth;
+    settings.linear_filter = p.linear_filter;
+}
+
+int DetectLookPreset(const Settings& settings) noexcept
+{
+    for (std::size_t i = 0; i < kLookPresets.size(); ++i)
+    {
+        if (MatchesLookPreset(settings, kLookPresets[i]))
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return static_cast<int>(LookPreset::Custom);
 }
 
 void ApplyVanillaSettings(Settings& settings) noexcept

@@ -121,6 +121,17 @@ typedef struct
 
 typedef void (*SsMarkCallbackProc)(int16_t seq_access_num, int16_t seq_num, int16_t data);
 
+#if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L)
+typedef struct
+{
+    void (*noteon)();
+    void (*programchange)();
+    void (*pitchbend)();
+    void (*metaevent)();
+    void (*control[13])();
+    void (*ccentry[20])();
+} _SsFCALL;
+#else
 typedef struct
 {
     void (*noteon)(int16_t seq_access_num, int16_t seq_num, uint8_t note, uint8_t voll);
@@ -130,6 +141,7 @@ typedef struct
     void (*control[13])(int16_t seq_access_num, int16_t seq_num, uint8_t val);
     void (*ccentry[20])(int16_t seq_access_num, int16_t seq_num, uint8_t val);
 } _SsFCALL;
+#endif
 
 PSYQ_ASSERT_SIZE(VabHdr, VabHdr, 32);
 PSYQ_ASSERT_SIZE(ProgAtr, ProgAtr, 16);

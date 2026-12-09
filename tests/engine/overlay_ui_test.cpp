@@ -1,5 +1,6 @@
 #include "psx/disc.h"
 
+#include "core/rewind.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -561,6 +563,23 @@ void TakeScreenshots(const std::string& dir)
     controller.Close();
 }
 
+void PopulateTestSkinAssets(machine::BakedUiSkin& s)
+{
+    s.ps_buttons.fill({0.0F, 0.75F, 0.125F, 0.9375F, 8, 12});
+    for (machine::SkinGlyph& g : s.font_ascii)
+    {
+        g = {{0.0F, 0.5F, 0.125F, 0.6875F, 8, 12}, 0, 6U, 5U};
+    }
+    s.font_symbols.fill({0.0F, 0.5F, 0.125F, 0.6875F, 8, 12});
+    s.icons8.fill({0.0F, 0.0F, 0.125F, 0.125F, 8, 8});
+    s.icons16.fill({0.0F, 0.0F, 0.25F, 0.25F, 16, 16});
+    for (machine::SkinSfxClip& clip : s.sfx)
+    {
+        clip.sample_rate = machine::kSkinSfxSampleRate;
+        clip.pcm.assign(64U, 1024);
+    }
+}
+
 machine::BakedUiSkin MakeTestBakedSkin()
 {
     machine::BakedUiSkin s;
@@ -570,13 +589,16 @@ machine::BakedUiSkin MakeTestBakedSkin()
     s.rgba.assign(static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * 4U,
                   255U);
     s.panel_tile = {0.0F, 0.0F, 0.25F, 0.25F, 16, 16};
+    s.panel_tiles.fill(s.panel_tile);
     s.frame = {0.0F,   0.0F,   0.625F, 0.625F, 0.25F, 0.25F,
                0.375F, 0.375F, 16.0F,  16.0F,  16.0F, 16.0F};
+    const machine::SkinUvRect corner{0.0F, 0.0F, 0.25F, 0.25F, 16, 16};
+    const machine::SkinUvRect edge{0.0F, 0.0F, 0.125F, 0.125F, 8, 8};
+    s.window_frame = {corner, edge, corner, edge, edge, edge, corner, edge, corner};
+    s.scrollbar_thumb = edge;
     s.cursor = {0.625F, 0.0F, 1.0F, 0.2F, 24, 12};
-    for (machine::SkinUvRect& b : s.ps_buttons)
-    {
-        b = {0.0F, 0.75F, 0.125F, 0.9375F, 8, 12};
-    }
+    s.cursor_alt = s.cursor;
+    PopulateTestSkinAssets(s);
     return s;
 }
 
@@ -608,11 +630,28 @@ public:
     }
 };
 
+void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& disc,
+                            CFakeSkinProvider& provider, const std::filesystem::path& cache_dir)
+{
+    CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded() && provider.bake_calls == 0);
+    CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.Loaded() && ov.skin_atlas.AtlasBytes() > 0U &&
+          ov.skin_atlas.SfxBytes() > 0U);
+    CHECK(ov.skin_atlas.TotalBytes() == ov.skin_atlas.AtlasBytes() + ov.skin_atlas.SfxBytes());
+    CHECK(provider.bake_calls == 1);
+
+    ov.mode = OverlayMode::Hidden;
+    overlay_detail::TickSkinIdleEviction(31.0F);
+    CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded());
+
+    CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
+    CHECK(ov.skin_atlas.Loaded() && ov.skin_atlas.SfxBytes() > 0U && provider.bake_calls == 1);
+}
+
 void TestLazySkinAtlas()
 {
     Gui native;
     Settings settings;
-    settings.ui_theme = 0;
     CDummyDisc disc;
     CFakeSkinProvider provider;
     machine::Game game{};
@@ -630,30 +669,11 @@ void TestLazySkinAtlas()
     cfg.settings = &settings;
     cfg.input = &input;
     cfg.data_dir = tmp_dir;
+    cfg.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = overlay_detail::Ov();
     ov.active_backend = native.backend.get();
-
-    // Closed overlay must hold zero atlas bytes until first open.
-    CHECK(ov.skin_atlas.AtlasBytes() == 0U);
-    CHECK(!ov.skin_atlas.Loaded());
-    CHECK(provider.bake_calls == 0);
-
-    // First open loads lazily and caches to disk.
-    const std::filesystem::path cache_dir = tmp_dir / "cache";
-    CHECK(ov.skin_atlas.EnsureLoaded(native.backend.get(), &disc, &provider, cache_dir));
-    CHECK(ov.skin_atlas.Loaded());
-    CHECK(ov.skin_atlas.AtlasBytes() > 0U);
-    CHECK(provider.bake_calls == 1);
-
-    // Releasing frees atlas bytes back to zero; second load hits disk cache without re-baking.
-    ov.skin_atlas.Release(native.backend.get());
-    CHECK(ov.skin_atlas.AtlasBytes() == 0U);
-    CHECK(!ov.skin_atlas.Loaded());
-    CHECK(ov.skin_atlas.EnsureLoaded(native.backend.get(), &disc, &provider, cache_dir));
-    CHECK(ov.skin_atlas.Loaded());
-    CHECK(provider.bake_calls == 1);
-
+    CheckSkinEvictionCycle(ov, native.backend.get(), disc, provider, tmp_dir / "cache");
     ov.skin_atlas.Release(native.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
@@ -677,7 +697,8 @@ void StepMenuPad(const ui::Canvas& canvas, OverlayState& ov, ui::NavMask keys)
 {
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
-    const ui::Result res = ui::Update(canvas, model, ov.menu, keys, ui::Mouse{});
+    const ui::Result res =
+        ui::Update(canvas, model, ov.menu, keys, ui::Mouse{}, overlay_detail::ActiveTheme());
     if (res == ui::Result::Changed)
     {
         overlay_detail::ApplyMenuChanges(ov);
@@ -858,6 +879,11 @@ std::vector<DynamicChoice> MockAudioDevices()
     };
 }
 
+std::vector<DynamicChoice> MockDefaultAudioDeviceOnly()
+{
+    return {{"", "Default"}};
+}
+
 void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     ov.menu.advanced_open[1] = true;
@@ -870,6 +896,13 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[1], "Post Filter"));
     ov.menu.advanced_open[1] = false;
 
+    // Choice rows track their live options: a lone default device hides the picker, and it
+    // returns as soon as a second device appears.
+    ov.menu.advanced_open[2] = true;
+    RegisterDynamicChoices("audio.device", &MockDefaultAudioDeviceOnly);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(!HasRowLabel(model[2], "Output Device"));
+    CHECK(HasRowLabel(model[2], "Low-Pass Filter"));
     RegisterDynamicChoices("audio.device", &MockAudioDevices);
     ov.menu.advanced_open[2] = true;
     overlay_detail::BuildMenuModel(ov, model);
@@ -996,7 +1029,7 @@ void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CheckCheatMultiplierCommands(ov, settings);
 }
 
-void TestPadOnlySimulation()
+void RunPadOnlySimulation()
 {
     Gui native;
     Settings settings;
@@ -1006,11 +1039,13 @@ void TestPadOnlySimulation()
     OverlayConfig cfg;
     cfg.settings = &settings;
     cfg.input = &input;
+    cfg.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = overlay_detail::Ov();
     ov.active_backend = native.backend.get();
     ov.last_input_gamepad = true;
     ov.pad_device = ui::Device::PlayStation;
+    CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
 
     const ui::Vec2 win(1280.0F, 720.0F);
     native.Begin(win);
@@ -1038,8 +1073,14 @@ void TestPadOnlySimulation()
     CheckRadialAndVanillaPad(ov, settings);
     native.End();
 
+    ov.skin_atlas.Release(native.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
+}
+
+void TestPadOnlySimulation()
+{
+    RunPadOnlySimulation();
 }
 
 void VerifyStructuralProbe(ui::Backend* backend, int w, int h, const ui::Probe& probe,
@@ -1220,11 +1261,53 @@ void TestStructuralThemes()
     controller.Close();
 }
 
+void TestFrameTargetFollowsRegion()
+{
+    RuntimeMetrics metrics;
+    CHECK(std::fabs(metrics.TargetFrameMs() - (1000.0F / 59.94F)) < 0.01F);
+    metrics.is_pal = true;
+    CHECK(std::fabs(metrics.TargetFrameMs() - 20.0F) < 0.01F);
+    CHECK(metrics.VBlankHz() == 50.0F);
+}
+
+// Rewind seconds come straight from the buffer, so the rewind bar and radial badge are right even
+// when the metrics HUD (which used to be the only thing refreshing them) is hidden.
+void TestRewindSecondsReadLiveBuffer()
+{
+    Settings settings;
+    settings.metrics_hud_mode = 0;
+    std::unique_ptr<core::RewindBuffer> buffer;
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    controller.Install(config);
+    // Rewind off: the feature holds no buffer and every reader copes with that.
+    CHECK(overlay_detail::ActiveRewind() == nullptr);
+    CHECK(overlay_detail::RewindFrameCount() == 0U);
+    CHECK(overlay_detail::RewindBufferedSeconds() == 0.0F);
+    buffer = std::make_unique<core::RewindBuffer>();
+    CHECK(overlay_detail::ActiveRewind() == buffer.get());
+    const std::vector<std::uint8_t> snap(4096U, 0x5AU);
+    for (std::uint64_t vsync : {600U, 780U, 960U})
+    {
+        CHECK(buffer->Push(vsync, snap));
+    }
+    CHECK(overlay_detail::RewindFrameCount() == 3U);
+    CHECK(std::fabs(overlay_detail::RewindBufferedSeconds() - (360.0F / 59.94F)) < 0.01F);
+    CHECK(overlay_detail::VBlankSpanSeconds(960U, 600U) == 0.0F);
+    CHECK(std::fabs(overlay_detail::VBlankSpanSeconds(0U, 5994U) - 100.0F) < 0.01F);
+    controller.Close();
+    buffer.reset();
+}
+
 }
 }
 
 int main()
 {
+    engine::test::TestFrameTargetFollowsRegion();
+    engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();

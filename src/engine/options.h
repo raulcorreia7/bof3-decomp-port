@@ -59,7 +59,6 @@ struct Options
     bool dev_mode = false;
     unsigned turbo = 0;
     int hud_mode = -1;
-    int ui_theme = -1;
     std::string ui_open;
     std::int64_t frames = 0;
     std::string until_image;
@@ -104,8 +103,11 @@ struct Settings
     int present_shader = 0;
     int tex_3d_filter = 0;
     int texture_scale = 0;
+    int texture_scale_algo = 0;
+    int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
+    bool chroma_smooth = false;
     int post_filter = 0;
     bool flash_reduction = false;
     int vsync_mode = 0;
@@ -114,7 +116,6 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    int ui_theme = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

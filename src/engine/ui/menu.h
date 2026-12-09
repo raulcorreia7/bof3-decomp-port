@@ -152,6 +152,8 @@ struct Layout
     Rect panel;
     Rect rail;
     Rect list;
+    Rect list_frame;
+    Rect scrollbar;
     Rect help_bar;
     Rect footer;
     std::array<Rect, kMaxMenuTabs> tabs{};
@@ -173,8 +175,11 @@ enum class Result : std::uint8_t
     Close,
 };
 
-[[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st);
-Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse);
+[[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
+                                   const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
+Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
+              const theme::UiTheme& ui_theme = theme::MakeNeutralTheme(),
+              machine::SkinSfxId* sfx_out = nullptr);
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
           const Keybindings& bindings, float alpha, std::string_view title,
           const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());

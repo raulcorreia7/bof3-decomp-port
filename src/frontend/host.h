@@ -46,7 +46,14 @@ void ShutdownHostPlatform();
 [[nodiscard]] SDL_Window* HostWindow() noexcept;
 [[nodiscard]] bool IsHostWindowVisible() noexcept;
 [[nodiscard]] bool IsHostInBackground() noexcept;
-[[nodiscard]] bool ConsumeHostTimingReset() noexcept;
+/// Who reacts to a timing reset (return from background). Each consumer clears only its own bit,
+/// so the frame pacer and the GPU presenter both see every reset.
+enum class TimingResetConsumer : int
+{
+    Pacer = 1,
+    Gpu = 2,
+};
+[[nodiscard]] bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept;
 void ApplyPendingHostFullscreen();
 void SetHostWindowSizeInPixels(int width, int height);
 

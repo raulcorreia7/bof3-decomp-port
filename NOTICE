@@ -314,3 +314,28 @@ PromptFont (embedded in src/engine/ui/fonts_data.cpp) [CC0-1.0]
 ---------------------------------------------------------------
 Created by Yukari Hafner (Shinmera, https://github.com/Shinmera/promptfont)
 Dedicated to the public domain under CC0 1.0 Universal (CC0-1.0).
+
+MMPX Pixel-Art Magnification (clean-room implementation in src/frontend/tex_upscale.cpp) [MIT]
+----------------------------------------------------------------------------------------------
+Based on Morgan McGuire and Mara Gagiu, 'MMPX Style-Preserving Pixel-Art Magnification' (JCGT 2021).
+Reference specification published under the MIT License.
+
+ScaleFX Pixel-Art Scaling (clean-room implementation in src/frontend/tex_upscale.cpp) [MIT]
+-------------------------------------------------------------------------------------------
+Based on Sp00kyFox, ScaleFX corner-strength edge-directed scaling formulation.
+Original shader published under the MIT License.
+
+AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS (clean-room GLSL shaders in src/frontend/shaders/) [MIT]
+---------------------------------------------------------------------------------------------------
+Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.
+Original FidelityFX SDK published under the MIT License.
+
+SMAA (Subpixel Morphological Anti-Aliasing) (clean-room GLSL shaders in src/frontend/shaders/post_smaa_*.frag.glsl) [MIT]
+-------------------------------------------------------------------------------------------------------------------------
+Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,
+'SMAA: Enhanced Subpixel Morphological Antialiasing' (Eurographics 2012).
+Original reference implementation published under the MIT License.
+
+CRT-Lottes Beam & Shadow-Mask Formulation (clean-room GLSL shader in src/frontend/shaders/post_crt_heavy.frag.glsl) [Public Domain]
+-----------------------------------------------------------------------------------------------------------------------------------
+Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask shader formulation.

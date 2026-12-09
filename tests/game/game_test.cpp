@@ -1,10 +1,10 @@
 #include "game/emi.h"
-#include "psx/address_space.h"
+#include "game/native_runtime.h"
 #include "psx/disc.h"
 
 #include "core/endian.h"
-#include "machine/game.h"
 #include "machine/images.h"
+#include "machine/overlay_registry.h"
 #include "machine/ui_skin.h"
 
 #include <cstddef>
@@ -21,35 +21,42 @@
 extern "C"
 {
     extern const std::uint32_t g_EmiSlotLbas[2] = {10, 20};
-    std::uint32_t g_EmiStep = 0;
-    std::uint8_t bof3_psx_arenas[1]{};
-    std::uint8_t bof3_psx_scratchpad[1]{};
-    std::uint8_t bof3_slus_bss_1[0x9C00]{};
-    std::uint8_t bof3_slus_bss_2[0x11C88]{};
-    std::uint8_t bof3_game_bss[0x38C00]{};
-    std::uint8_t bof3_overlay_bss[0x30C00]{};
-    extern const machine::StateRegion bof3_resident_bss_regions[1] = {
-        {bof3_slus_bss_1, sizeof(bof3_slus_bss_1)},
-    };
-    extern const std::size_t bof3_resident_bss_region_count = 1;
-    extern const machine::StatePointerSpan bof3_resident_pointer_spans[1] = {
-        {0U, 0U, 0U, 0U},
-    };
-    extern const std::size_t bof3_resident_pointer_span_count = 0;
-
-    void bof3_zero_resident_bss(void) {}
-
-    void bof3_fixup_overlay_entries(void) {}
 
     void SYS_Main(void) {}
 }
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3::generated
+namespace bof3
 {
-extern const std::span<const machine::ProgramImage> kProgramImages{};
+std::span<const machine::ProgramImage> NativeProgramImages()
+{
+    return {};
 }
+
+std::span<const machine::StateRegion> NativeStateRegions()
+{
+    return {};
+}
+
+std::span<const machine::StatePointerSpan> NativePointerSpans()
+{
+    return {};
+}
+
+machine::OverlayRegistry::SlotHooks NativeSlotHooks()
+{
+    return {};
+}
+
+std::uint32_t* NativeEmiStepPtr()
+{
+    static std::uint32_t s_step = 0U;
+    return &s_step;
+}
+
+void NativeResetAll() {}
+} // namespace bof3
 
 namespace bof3::test
 {
@@ -95,6 +102,38 @@ std::vector<std::uint8_t> MakeSyntheticFirstEmi()
     return buf;
 }
 
+void CheckRealDiscSkin(const char* disc_env)
+{
+    auto disc = psx::OpenCueImage(disc_env);
+    CHECK(disc != nullptr);
+    if (disc == nullptr)
+    {
+        return;
+    }
+    machine::BakedUiSkin real_skin;
+    CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
+    CHECK(real_skin.Valid());
+    CHECK(real_skin.window_frame.Valid());
+    CHECK(real_skin.scrollbar_thumb.Valid());
+    CHECK(real_skin.cursor_alt.Valid());
+    CHECK(real_skin.icons8[0].Valid());
+    CHECK(real_skin.icons16[0].Valid());
+    CHECK(real_skin.font_symbols[0].Valid());
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - machine::kSkinAsciiStart].ink_w >
+          0U);
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - machine::kSkinAsciiStart].ink_w >
+          0U);
+    CHECK(real_skin.SfxBytes() > 0U);
+    for (const machine::SkinSfxClip& clip : real_skin.sfx)
+    {
+        CHECK(clip.Valid());
+    }
+    const std::size_t border_px = ((3U * static_cast<std::size_t>(real_skin.width)) + 6U) * 4U;
+    CHECK(real_skin.rgba[border_px + 3U] == 255U);
+    const std::size_t center_px = ((12U * static_cast<std::size_t>(real_skin.width)) + 14U) * 4U;
+    CHECK(real_skin.rgba[center_px + 3U] == 0U);
+}
+
 void TestEmiSkinBaker()
 {
     const std::vector<std::uint8_t> emi = MakeSyntheticFirstEmi();
@@ -118,37 +157,14 @@ void TestEmiSkinBaker()
     }
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')
     {
-        auto disc = psx::OpenCueImage(disc_env);
-        CHECK(disc != nullptr);
-        if (disc != nullptr)
-        {
-            machine::BakedUiSkin real_skin;
-            CHECK(bof3::Bof3UiSkinProvider().Bake(*disc, real_skin));
-            CHECK(real_skin.Valid());
-            const std::size_t border_px =
-                ((3U * static_cast<std::size_t>(real_skin.width)) + 6U) * 4U;
-            CHECK(real_skin.rgba[border_px + 3U] == 255U);
-            const std::size_t center_px =
-                ((12U * static_cast<std::size_t>(real_skin.width)) + 14U) * 4U;
-            CHECK(real_skin.rgba[center_px + 3U] == 0U);
-        }
+        CheckRealDiscSkin(disc_env);
     }
-}
-
-void TestBssSlabHostPointerMapping()
-{
-    psx::ClearBssSlabs();
-    psx::RegisterBssSlab(0x80140000U, bof3_slus_bss_1, sizeof(bof3_slus_bss_1));
-    CHECK(psx::HostPointer(0x80144F5AU) == bof3_slus_bss_1 + 0x4F5AU);
-    CHECK(psx::GuestAddress(bof3_slus_bss_1 + 0x4F5AU) == 0x80144F5AU);
-    psx::ClearBssSlabs();
 }
 
 } // namespace bof3::test
 
 int main()
 {
-    bof3::test::TestBssSlabHostPointerMapping();
     bof3::test::TestEmiSkinBaker();
     if (bof3::test::g_failures != 0)
     {

@@ -18,6 +18,11 @@ namespace frontend
 class AudioOut;
 }
 
+namespace core
+{
+class RewindBuffer;
+}
+
 namespace psx
 {
 class IDiscSource;
@@ -53,6 +58,9 @@ struct OverlayConfig
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
     std::function<machine::Machine*()> reset_machine;
+    /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
+    /// enable, freed on disable), so callers must not cache the pointer across settings changes.
+    std::function<core::RewindBuffer*()> rewind_buffer;
     std::function<void()> on_settings_changed;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;

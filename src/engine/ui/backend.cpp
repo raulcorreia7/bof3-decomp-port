@@ -301,6 +301,7 @@ struct ManagedNativeTexture
     std::vector<std::uint8_t> rgba;
     SDL_GPUTexture* gpu_tex = nullptr;
     bool uploaded = false;
+    bool nearest = false;
 };
 
 struct NativeDrawList
@@ -560,6 +561,14 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
     for (const NativeCmd& c : list.cmds)
     {
+        bool is_nearest = false;
+        if (c.managed_tex != kInvalidTexture)
+        {
+            if (const auto it = textures.find(c.managed_tex); it != textures.end())
+            {
+                is_nearest = it->second.nearest;
+            }
+        }
         cmds.push_back(frontend::Ui2dDrawCmd{
             .clip_x0 = c.clip.x0,
             .clip_y0 = c.clip.y0,
@@ -569,6 +578,7 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
             .texture = ResolveNativeGpuTexture(c, atlas_tex, textures),
+            .nearest = is_nearest,
         });
     }
 }
@@ -854,7 +864,7 @@ struct Backend::Impl
     }
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
-                                                   std::span<const std::uint8_t> rgba)
+                                                   std::span<const std::uint8_t> rgba, bool nearest)
     {
         constexpr std::size_t kRgbaBytes = 4U;
         const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
@@ -867,6 +877,7 @@ struct Backend::Impl
         ManagedNativeTexture tex;
         tex.width = width;
         tex.height = height;
+        tex.nearest = nearest;
         tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
         m_textures.emplace(handle, std::move(tex));
         return handle;
@@ -1256,9 +1267,10 @@ DrawFrameData Backend::CaptureDrawData()
     return m_impl->CaptureDrawData();
 }
 
-TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba)
+TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba,
+                                          bool nearest)
 {
-    return m_impl->CreateTextureRgba8(width, height, rgba);
+    return m_impl->CreateTextureRgba8(width, height, rgba, nearest);
 }
 
 void Backend::DestroyTexture(TextureHandle handle)

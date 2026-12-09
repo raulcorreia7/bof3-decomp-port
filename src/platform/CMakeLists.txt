@@ -1,4 +1,4 @@
-add_library(bof3_platform STATIC platform.cpp)
+add_library(bof3_platform STATIC platform.cpp symbolize.cpp)
 target_sources(
     bof3_platform
     PUBLIC

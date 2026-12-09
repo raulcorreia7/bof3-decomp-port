@@ -881,27 +881,27 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
                     app.crash_backup.BackupPath().string());
 }
 
-void SyncPresentationFeatures(Session& app)
+void ApplyWidescreenFeature(int aspect_mode, int extra_cols)
 {
-    if (app.options.vanilla)
+    psx::SetAspectMode(aspect_mode);
+    psx::SetWidescreenExtraCols(extra_cols);
+}
+
+void ApplyVideoFiltersFeature(int texture_filter, int output_filter, int post_filter, bool linear)
+{
+    psx::SetTextureFilter(texture_filter);
+    psx::SetOutputFilter(output_filter);
+    psx::SetPostFilter(post_filter);
+    psx::SetPresentLinearFilter(linear);
+}
+
+void ApplyAudioFiltersFeature(void* user, bool low_pass, const std::string& device)
+{
+    if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
     {
-        app.widescreen.Disable();
-        app.video_filters.Disable();
-        app.audio_filters.Disable();
+        audio->SetLowPassEnabled(low_pass);
+        audio->SetDeviceName(device);
     }
-    else
-    {
-        app.widescreen.OnSettings(app.settings);
-        app.video_filters.OnSettings(app.settings);
-        app.audio_filters.OnSettings(app.settings);
-    }
-    psx::SetAspectMode(app.widescreen.AspectMode());
-    psx::SetWidescreenExtraCols(app.widescreen.ExtraCols());
-    psx::SetTextureFilter(app.video_filters.TextureFilter());
-    psx::SetOutputFilter(app.video_filters.OutputFilter());
-    psx::SetPostFilter(app.video_filters.PostFilter());
-    app.live_audio.SetLowPassEnabled(app.audio_filters.LowPass());
-    app.live_audio.SetDeviceName(app.settings.audio_device);
 }
 
 void RegisterAndEnableFeatures(Session& app)
@@ -910,6 +910,9 @@ void RegisterAndEnableFeatures(Session& app)
         app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
     app.cheats.BindHooks(hooks);
     app.fast_story.BindHooks(hooks);
+    app.widescreen.BindApply(&ApplyWidescreenFeature);
+    app.video_filters.BindApply(&ApplyVideoFiltersFeature);
+    app.audio_filters.BindApply(&ApplyAudioFiltersFeature, &app.live_audio);
     for (IFeature* f : std::array<IFeature*, 13>{
              &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
              &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
@@ -965,7 +968,6 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
-    SyncPresentationFeatures(app);
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -1374,7 +1376,6 @@ public:
         }
         StepPausedPacedFrame(app, m_state.clock, m_state.latched_port1, m_state.prev_clock_tp,
                              m_state.prev_frame_tp);
-        SyncPresentationFeatures(app);
         return true;
     }
 
@@ -1426,7 +1427,6 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const VBlankStep& step) override
     {
-        SyncPresentationFeatures(app);
         return PresentPacedFrame(app, m_video, m_state.clock, m_plan, m_uncapped_ff, vblanks,
                                  step.presented, m_sim_start, m_state.prev_frame_tp);
     }

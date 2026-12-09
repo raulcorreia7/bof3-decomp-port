@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -237,7 +238,11 @@ public:
     static constexpr int kExtraCols16x9 = 54;
     static constexpr int kExtraCols21x9 = 120;
 
+    using ApplyFn = void (*)(int aspect_mode, int extra_cols);
+
     [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
+
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
@@ -246,11 +251,7 @@ public:
         return m_aspect_mode != 0 || m_widescreen_mode != 0;
     }
 
-    void Disable() override
-    {
-        m_aspect_mode = 0;
-        m_widescreen_mode = 0;
-    }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
@@ -261,6 +262,7 @@ public:
     [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
 
 private:
+    ApplyFn m_apply = nullptr;
     int m_aspect_mode = 0;
     int m_widescreen_mode = 0;
 };
@@ -268,23 +270,18 @@ private:
 class CVideoFiltersFeature final : public IFeature
 {
 public:
-    [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
+    using ApplyFn = void (*)(int texture_filter, int output_filter, int post_filter, bool linear);
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
         return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
     }
 
-    void Enable() override {}
-
-    void Disable() override
-    {
-        m_texture_filter = 0;
-        m_output_filter = 0;
-        m_post_filter = 0;
-    }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
@@ -295,30 +292,39 @@ public:
     [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
 
 private:
+    ApplyFn m_apply = nullptr;
     int m_texture_filter = 0;
     int m_output_filter = 0;
     int m_post_filter = 0;
+    bool m_linear_filter = false;
 };
 
 class CAudioFiltersFeature final : public IFeature
 {
 public:
-    [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
+    using ApplyFn = void (*)(void* user, bool low_pass, const std::string& device);
 
-    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+    void BindApply(ApplyFn fn, void* user) noexcept
+    {
+        m_apply = fn;
+        m_apply_user = user;
+    }
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
 
     [[nodiscard]] bool IsEnabled() const noexcept override { return m_low_pass; }
 
-    void Enable() override {}
-
-    void Disable() override { m_low_pass = false; }
+    void Disable() override;
 
     void OnSettings(const Settings& settings) override;
 
     [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
 
 private:
+    ApplyFn m_apply = nullptr;
+    void* m_apply_user = nullptr;
     bool m_low_pass = false;
+    std::string m_device;
 };
 
 class CCrashBackupFeature final : public CFlagFeature

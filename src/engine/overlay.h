@@ -23,6 +23,8 @@ namespace engine
 {
 using psx::AudioOut;
 class CCheats;
+class COverlayBridge;
+class CRewindFeature;
 class IInput;
 class Machine;
 struct OverlayState;
@@ -41,6 +43,7 @@ struct OverlayConfig
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
+    CRewindFeature* rewind = nullptr;
     MetricsTracker* metrics = nullptr;
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
@@ -75,8 +78,13 @@ public:
     void PollFastForward(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
+    [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
+
+    [[nodiscard]] const OverlayState& State() const noexcept { return *m_state; }
+
 private:
     std::unique_ptr<OverlayState> m_state;
+    std::unique_ptr<COverlayBridge> m_bridge;
 };
 
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);

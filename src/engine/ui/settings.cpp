@@ -2,6 +2,7 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/rewind.h"
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
 #include "engine/keybindings.h"
@@ -46,43 +47,65 @@ constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
 constexpr int kTriggerMinPercent = 5;
-constexpr int kPresetFaithful = 0;
-constexpr int kPresetSharp = 1;
-constexpr int kPresetSmooth = 2;
-constexpr int kPresetCrt = 3;
 constexpr int kPresetCount = 4;
-constexpr unsigned kScale1x = 1U;
-constexpr unsigned kScale2x = 2U;
-constexpr unsigned kScale4x = 4U;
-constexpr int kPresentSharp = 0;
-constexpr int kPresentBilinear = 2;
-constexpr int kPostNone = 0;
-constexpr int kPostFxaa = 1;
-constexpr int kPostCrt = 2;
 
-void OpenConfigFolder()
+struct LookPresetSpec
 {
-    const OverlayState& ov = Ov();
-    const std::filesystem::path dir =
-        !ov.cfg.settings_file.empty() ? ov.cfg.settings_file.parent_path() : ov.cfg.save_dir;
-    if (!dir.empty() && !SDL_OpenURL(("file://" + dir.string()).c_str()))
-    {
-        PushToast("Could not open config folder", theme::kDanger);
-    }
+    unsigned internal_res;
+    bool linear_filter;
+    int present_shader;
+    int post_filter;
+    int tex_3d_filter;
+    int dither_mode;
+    bool color_24bit;
+};
+
+constexpr std::array<LookPresetSpec, kPresetCount> kLookPresets = {{
+    {1U, false, 0, 0, 0, 0, false},
+    {4U, false, 0, 0, 0, 1, true},
+    {4U, true, 2, 1, 1, 1, true},
+    {2U, true, 0, 2, 0, 0, false},
+}};
+
+void ApplyPreset(Settings& s, int preset) noexcept
+{
+    const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(preset)];
+    s.aspect_mode = 0;
+    s.internal_res = p.internal_res;
+    s.linear_filter = p.linear_filter;
+    s.present_shader = p.present_shader;
+    s.post_filter = p.post_filter;
+    s.tex_3d_filter = p.tex_3d_filter;
+    s.dither_mode = p.dither_mode;
+    s.color_24bit = p.color_24bit;
 }
 
-void ResetBindings()
+int PresetOf(const Settings& s) noexcept
 {
-    OverlayState& ov = Ov();
+    for (int i = 0; i < kPresetCount; ++i)
+    {
+        const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(i)];
+        if (s.aspect_mode == 0 && s.internal_res == p.internal_res &&
+            s.linear_filter == p.linear_filter && s.present_shader == p.present_shader &&
+            s.post_filter == p.post_filter && s.tex_3d_filter == p.tex_3d_filter &&
+            s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit)
+        {
+            return i;
+        }
+    }
+    return kPresetCount;
+}
+
+void ResetBindings(OverlayState& ov)
+{
     ov.bindings = DefaultKeybindings();
     ov.rebind.Cancel();
-    SaveCurrentKeybindings();
-    PushToast("Controls reset to defaults", ActiveTheme().accent);
+    SaveCurrentKeybindings(ov);
+    PushToast(ov, "Controls reset to defaults", ActiveTheme(ov).accent);
 }
 
-void ResetAllSettings()
+void ResetAllSettings(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.settings != nullptr)
     {
         const std::filesystem::path saved_disc = ov.cfg.settings->disc;
@@ -92,83 +115,19 @@ void ResetAllSettings()
         {
             ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
         }
-        SaveCurrentSettings();
+        SaveCurrentSettings(ov);
     }
-    ResetBindings();
+    ResetBindings(ov);
 }
 
-std::string SlotDetail(int slot)
+std::string SlotDetail(const OverlayState& ov, int slot)
 {
-    const SaveSlotSummary& s = Ov().slots[static_cast<std::size_t>(slot - 1)].summary;
+    const SaveSlotSummary& s = ov.slots[static_cast<std::size_t>(slot - 1)].summary;
     if (s.corrupted)
     {
         return "unreadable";
     }
-    if (!s.occupied)
-    {
-        return "empty";
-    }
-    return FormatSlotTimestamp(s.timestamp_sec);
-}
-
-unsigned PresetInternalRes(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kScale2x;
-    }
-    if (preset == kPresetFaithful)
-    {
-        return kScale1x;
-    }
-    return kScale4x;
-}
-
-int PresetPresentShader(int preset)
-{
-    return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
-}
-
-int PresetPostFilter(int preset)
-{
-    if (preset == kPresetCrt)
-    {
-        return kPostCrt;
-    }
-    if (preset == kPresetSmooth)
-    {
-        return kPostFxaa;
-    }
-    return kPostNone;
-}
-
-void ApplyPreset(Settings& s, int preset)
-{
-    s.aspect_mode = 0;
-    s.internal_res = PresetInternalRes(preset);
-    s.linear_filter = preset == kPresetSmooth || preset == kPresetCrt;
-    s.present_shader = PresetPresentShader(preset);
-    s.post_filter = PresetPostFilter(preset);
-    s.tex_3d_filter = preset == kPresetSmooth ? 1 : 0;
-    s.dither_mode = (preset == kPresetSharp || preset == kPresetSmooth) ? 1 : 0;
-    s.color_24bit = preset == kPresetSharp || preset == kPresetSmooth;
-}
-
-int PresetOf(const Settings& s)
-{
-    for (int p = 0; p < kPresetCount; ++p)
-    {
-        Settings t = s;
-        ApplyPreset(t, p);
-        if (t.internal_res == s.internal_res && t.linear_filter == s.linear_filter &&
-            t.present_shader == s.present_shader && t.post_filter == s.post_filter &&
-            t.tex_3d_filter == s.tex_3d_filter && t.dither_mode == s.dither_mode &&
-            t.color_24bit == s.color_24bit && t.aspect_mode == s.aspect_mode)
-        {
-            return p;
-        }
-    }
-    return kPresetCount;
+    return s.occupied ? FormatSlotTimestamp(s.timestamp_sec) : std::string("empty");
 }
 
 std::string BadgeForApplyMode(ApplyMode mode)
@@ -177,115 +136,22 @@ std::string BadgeForApplyMode(ApplyMode mode)
     {
         return "Restart";
     }
-    if (mode == ApplyMode::OnQuit)
-    {
-        return "On quit";
-    }
-    return {};
+    return mode == ApplyMode::OnQuit ? std::string("On quit") : std::string{};
 }
 
-ui::Row ChoiceRowForSetting(const SettingSpec* p, Settings& st)
+ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st)
 {
-    std::vector<std::string> opts;
-    opts.reserve(p->choices.size());
-    for (const ChoiceOption& c : p->choices)
-    {
-        opts.emplace_back(c.label);
-    }
-    return ui::Choice(
-        std::string(p->label), std::move(opts),
-        [&st, p]
-        {
-            return ChoiceIndexForValue(*p, p->get_int != nullptr ? p->get_int(st) : p->default_int);
-        },
-        [&st, p](int idx)
-        {
-            if (p->set_int != nullptr)
-            {
-                p->set_int(st, ChoiceValueForIndex(*p, idx));
-            }
-        },
-        std::string(p->help), BadgeForApplyMode(p->apply_mode));
-}
-
-ui::Row FloatRowForSetting(const SettingSpec* p, Settings& st)
-{
-    return ui::Slider(
-        std::string(p->label), static_cast<int>(std::lround(p->float_min * kPercentF)),
-        static_cast<int>(std::lround(p->float_max * kPercentF)),
-        static_cast<int>(std::lround(p->float_step * kPercentF)), std::string(p->unit),
-        [&st, p]
-        {
-            const float v = p->get_float != nullptr ? p->get_float(st) : p->default_float;
-            return static_cast<int>(std::lround(v * kPercentF));
-        },
-        [&st, p](int v)
-        {
-            if (p->set_float != nullptr)
-            {
-                p->set_float(st, static_cast<float>(v) / kPercentF);
-            }
-        },
-        std::string(p->help), BadgeForApplyMode(p->apply_mode));
-}
-
-ui::Row BoolRowForSetting(const SettingSpec* p, Settings& st)
-{
-    return ui::Choice(
-        std::string(p->label), {"Off", "On"},
-        [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
-        [&st, p](int v)
-        {
-            if (p->set_bool != nullptr)
-            {
-                p->set_bool(st, v != 0);
-            }
-        },
-        std::string(p->help), BadgeForApplyMode(p->apply_mode));
-}
-
-ui::Row IntRowForSetting(const SettingSpec* p, Settings& st)
-{
-    return ui::Slider(
-        std::string(p->label), p->int_min, p->int_max, p->int_step, std::string(p->unit),
-        [&st, p] { return p->get_int != nullptr ? p->get_int(st) : p->default_int; },
-        [&st, p](int v)
-        {
-            if (p->set_int != nullptr)
-            {
-                p->set_int(st, v);
-            }
-        },
-        std::string(p->help), BadgeForApplyMode(p->apply_mode));
-}
-
-std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st)
-{
-    std::vector<DynamicChoice> choices = ResolveDynamicChoices(spec);
+    std::vector<DynamicChoice> choices = ResolveDynamicChoices(*p);
     if (choices.empty())
     {
         choices.push_back({"", "Default"});
     }
-    const std::string cur = spec.get_string != nullptr ? spec.get_string(st) : std::string{};
-    const bool known =
-        std::ranges::any_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; });
-    if (!cur.empty() && !known)
+    const std::string cur = p->get_string != nullptr ? p->get_string(st) : std::string{};
+    if (!cur.empty() &&
+        std::ranges::none_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; }))
     {
         choices.push_back({cur, cur + " (unavailable)"});
     }
-    return choices;
-}
-
-int DynamicChoiceIndex(const std::vector<DynamicChoice>& choices, std::string_view val)
-{
-    const auto it =
-        std::ranges::find_if(choices, [&](const DynamicChoice& c) { return c.config_name == val; });
-    return it == choices.end() ? 0 : static_cast<int>(it - choices.begin());
-}
-
-ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
-{
-    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st);
     std::vector<std::string> labels;
     labels.reserve(choices.size());
     for (const DynamicChoice& c : choices)
@@ -297,12 +163,13 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
         [&st, p, choices]()
         {
             const std::string val = p->get_string != nullptr ? p->get_string(st) : std::string{};
-            return DynamicChoiceIndex(choices, val);
+            const auto it = std::ranges::find_if(choices, [&](const DynamicChoice& c)
+                                                 { return c.config_name == val; });
+            return it == choices.end() ? 0 : static_cast<int>(it - choices.begin());
         },
         [&st, p, choices](int idx)
         {
-            if (p->set_string != nullptr && idx >= 0 &&
-                static_cast<std::size_t>(idx) < choices.size())
+            if (p->set_string != nullptr && idx >= 0 && std::cmp_less(idx, choices.size()))
             {
                 p->set_string(st, choices[static_cast<std::size_t>(idx)].config_name);
             }
@@ -312,26 +179,83 @@ ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
 
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
-    const SettingSpec* const p = &spec;
+    const SettingSpec* p = &spec;
+    std::string badge = BadgeForApplyMode(spec.apply_mode);
     if (spec.type == SettingType::Bool)
     {
-        return BoolRowForSetting(p, st);
+        return ui::Choice(
+            std::string(p->label), {"Off", "On"},
+            [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
+            [&st, p](int v)
+            {
+                if (p->set_bool != nullptr)
+                {
+                    p->set_bool(st, v != 0);
+                }
+            },
+            std::string(p->help), std::move(badge));
     }
     if (spec.type == SettingType::Choice)
     {
-        return ChoiceRowForSetting(p, st);
+        std::vector<std::string> opts;
+        opts.reserve(p->choices.size());
+        for (const ChoiceOption& c : p->choices)
+        {
+            opts.emplace_back(c.label);
+        }
+        return ui::Choice(
+            std::string(p->label), std::move(opts),
+            [&st, p]
+            {
+                return ChoiceIndexForValue(*p,
+                                           p->get_int != nullptr ? p->get_int(st) : p->default_int);
+            },
+            [&st, p](int idx)
+            {
+                if (p->set_int != nullptr)
+                {
+                    p->set_int(st, ChoiceValueForIndex(*p, idx));
+                }
+            },
+            std::string(p->help), std::move(badge));
     }
     if (spec.type == SettingType::String && spec.has_dynamic_choices)
     {
-        return DynamicChoiceRowForSetting(p, st);
+        return DynamicChoiceRow(p, st);
     }
     if (spec.type == SettingType::IntRange)
     {
-        return IntRowForSetting(p, st);
+        return ui::Slider(
+            std::string(p->label), p->int_min, p->int_max, p->int_step, std::string(p->unit),
+            [&st, p] { return p->get_int != nullptr ? p->get_int(st) : p->default_int; },
+            [&st, p](int v)
+            {
+                if (p->set_int != nullptr)
+                {
+                    p->set_int(st, v);
+                }
+            },
+            std::string(p->help), std::move(badge));
     }
     if (spec.type == SettingType::FloatRange)
     {
-        return FloatRowForSetting(p, st);
+        return ui::Slider(
+            std::string(p->label), static_cast<int>(std::lround(p->float_min * kPercentF)),
+            static_cast<int>(std::lround(p->float_max * kPercentF)),
+            static_cast<int>(std::lround(p->float_step * kPercentF)), std::string(p->unit),
+            [&st, p]
+            {
+                const float v = p->get_float != nullptr ? p->get_float(st) : p->default_float;
+                return static_cast<int>(std::lround(v * kPercentF));
+            },
+            [&st, p](int v)
+            {
+                if (p->set_float != nullptr)
+                {
+                    p->set_float(st, static_cast<float>(v) / kPercentF);
+                }
+            },
+            std::string(p->help), std::move(badge));
     }
     return ui::Header(std::string(spec.label));
 }
@@ -341,55 +265,26 @@ void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage pag
 {
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.menu_page != page || spec.menu_tier != tier)
+        if (spec.menu_page == page && spec.menu_tier == tier && !(vanilla && spec.vanilla_off) &&
+            !(skip_cheats && spec.section == "cheats"))
         {
-            continue;
+            rows.push_back(RowForSetting(spec, st));
         }
-        if (vanilla && spec.vanilla_off)
+    }
+}
+
+void AppendSectionRows(std::vector<ui::Row>& rows, Settings& st, std::string_view section)
+{
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.section == section)
         {
-            continue;
+            rows.push_back(RowForSetting(spec, st));
         }
-        if (skip_cheats && spec.section == "cheats")
-        {
-            continue;
-        }
-        rows.push_back(RowForSetting(spec, st));
     }
 }
 
-std::string Humanize(std::string_view name)
-{
-    std::string out(name);
-    std::ranges::replace(out, '_', ' ');
-    if (!out.empty())
-    {
-        out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
-    }
-    return out;
-}
-
-std::string BindingText(const Keybindings& b, std::size_t i, bool pad)
-{
-    std::string out;
-    for (const std::string& spec : pad ? b.pad[i] : b.keys[i])
-    {
-        out += out.empty() ? "" : ", ";
-        out += spec;
-    }
-    return out.empty() ? "Unbound" : out;
-}
-
-std::string BoostersDetail(const CheatSettings& c)
-{
-    if (c.no_random_encounters || c.exp_multiplier > 1 || c.zenny_multiplier > 1 ||
-        c.drop_rate_multiplier > 1)
-    {
-        return "Active";
-    }
-    return "Off";
-}
-
-void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
+void OpenSubView(OverlayState& ov, ui::SubViewKind kind) noexcept
 {
     ov.menu.sub_view = kind;
     ov.menu.sub_focus = 0;
@@ -397,78 +292,100 @@ void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
     ov.menu.in_tabs = false;
 }
 
-void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanilla)
+struct CmdRowSpec
 {
-    if (!vanilla)
-    {
-        t.rows.push_back(ui::Action(
-            "Rewind Timeline", [] { DispatchCommand(OverlayCommand::OpenRewind); }, {}, {},
-            "Scrub backward through recent gameplay frames."));
-        t.rows.push_back(ui::SubViewRow(
-            "Memory Cards", [&ov] { OpenSubView(ov, ui::SubViewKind::MemoryCards); }, [&st]
-            { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
-            "Manage PS1 memory card images, slot assignment, copies, and deletion."));
-    }
-    AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, vanilla, true);
-    t.rows.push_back(ui::Action(
-        "Screenshot", [] { DispatchCommand(OverlayCommand::TakeScreenshot); }, {}, {},
-        "Capture a clean screenshot of the game viewport."));
-    t.rows.push_back(ui::Action(
-        "Soft Reset", [] { DispatchCommand(OverlayCommand::SoftReset); }, {},
-        "Restart the game from the beginning? Unsaved progress is lost.",
-        "Restart the emulated console from boot."));
-    t.rows.push_back(ui::Action("Reset All Settings", ResetAllSettings, {},
-                                "Reset every setting and binding to the defaults?",
-                                "Restore all port settings and bindings to defaults."));
+    const char* label;
+    OverlayCommand cmd;
+    const char* confirm;
+    const char* help;
+};
+
+ui::Row MakeCommandRow(OverlayState& ov, const CmdRowSpec& s)
+{
+    return ui::Action(
+        s.label, [&ov, cmd = s.cmd] { DispatchCommand(ov, cmd); }, {}, s.confirm, s.help);
+}
+
+ui::Row MakeExpanderRow(OverlayState& ov, OverlayTab tab, const char* help)
+{
+    const auto idx = static_cast<std::size_t>(tab);
+    return ui::Expander(
+        "Advanced", ov.menu.advanced_open[idx],
+        [&ov, idx] { ov.menu.advanced_open[idx] = !ov.menu.advanced_open[idx]; }, help);
+}
+
+ui::Row MakeSubRow(OverlayState& ov, const char* label, ui::SubViewKind kind,
+                   std::function<std::string()> detail, const char* help)
+{
+    return ui::SubViewRow(label, [&ov, kind] { OpenSubView(ov, kind); }, std::move(detail), help);
 }
 
 void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
+    static constexpr CmdRowSpec kResume{"Resume", OverlayCommand::Resume, "",
+                                        "Return immediately to the game."};
+    static constexpr CmdRowSpec kRewind{"Rewind Timeline", OverlayCommand::OpenRewind, "",
+                                        "Scrub backward through recent gameplay frames."};
+    static constexpr std::array<CmdRowSpec, 2> kAdvCmds = {{
+        {"Screenshot", OverlayCommand::TakeScreenshot, "",
+         "Capture a clean screenshot of the game viewport."},
+        {"Soft Reset", OverlayCommand::SoftReset,
+         "Restart the game from the beginning? Unsaved progress is lost.",
+         "Restart the emulated console from boot."},
+    }};
+    static constexpr CmdRowSpec kExit{"Exit Game", OverlayCommand::ExitGame, "Exit the game?",
+                                      "Close the port and return to the desktop."};
     const bool vanilla = ov.cfg.vanilla;
-    const auto tab_idx = static_cast<std::size_t>(OverlayTab::Game);
-    t.name = "Game";
-    t.help = "Resume play, save states, boosters, and session actions.";
-    t.rows.clear();
-    t.rows.push_back(ui::Action(
-        "Resume", [] { DispatchCommand(OverlayCommand::Resume); }, {}, {},
-        "Return immediately to the game."));
+    t.rows.push_back(MakeCommandRow(ov, kResume));
     if (!vanilla)
     {
-        t.rows.push_back(ui::SubViewRow(
-            "Save States", [&ov] { OpenSubView(ov, ui::SubViewKind::SaveStates); }, [&ov]
-            { return std::format("Slot {} · {}", ov.active_slot, SlotDetail(ov.active_slot)); },
+        t.rows.push_back(MakeSubRow(
+            ov, "Save States", ui::SubViewKind::SaveStates, [&ov]
+            { return std::format("Slot {}: {}", ov.active_slot, SlotDetail(ov, ov.active_slot)); },
             "Open the 2x5 save-state grid to load, save, or delete slots."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Basic, vanilla, true);
     if (!vanilla)
     {
-        t.rows.push_back(ui::SubViewRow(
-            "Boosters & Cheats", [&ov] { OpenSubView(ov, ui::SubViewKind::Boosters); },
-            [&st] { return BoostersDetail(st.cheats); },
+        t.rows.push_back(MakeSubRow(
+            ov, "Boosters & Cheats", ui::SubViewKind::Boosters,
+            [&st]
+            {
+                const CheatSettings& c = st.cheats;
+                const bool on = c.no_random_encounters || c.exp_multiplier > 1 ||
+                                c.zenny_multiplier > 1 || c.drop_rate_multiplier > 1;
+                return on ? std::string("Active") : std::string("Off");
+            },
             "Optional gameplay multipliers, encounter toggle, and party recovery."));
     }
-    const bool open = ov.menu.advanced_open[tab_idx];
-    t.rows.push_back(ui::Expander(
-        "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Reveal rewind, CD speed, reset, and developer options."));
-    if (open)
+    t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Game,
+                                     "Reveal rewind, CD speed, reset, and developer options."));
+    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Game)])
     {
-        AddGameAdvancedRows(ov, st, t, vanilla);
+        if (!vanilla)
+        {
+            t.rows.push_back(MakeCommandRow(ov, kRewind));
+            t.rows.push_back(MakeSubRow(
+                ov, "Memory Cards", ui::SubViewKind::MemoryCards, [&st]
+                { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
+                "Manage PS1 memory card images, slot assignment, copies, and deletion."));
+        }
+        AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, vanilla, true);
+        for (const CmdRowSpec& c : kAdvCmds)
+        {
+            t.rows.push_back(MakeCommandRow(ov, c));
+        }
+        t.rows.push_back(ui::Action(
+            "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
+            "Reset every setting and binding to the defaults?",
+            "Restore all port settings and bindings to defaults."));
     }
-    t.rows.push_back(ui::Action(
-        "Exit Game", [] { DispatchCommand(OverlayCommand::ExitGame); }, {}, "Exit the game?",
-        "Close the port and return to the desktop."));
+    t.rows.push_back(MakeCommandRow(ov, kExit));
 }
 
 void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    const bool vanilla = ov.cfg.vanilla;
-    const auto tab_idx = static_cast<std::size_t>(OverlayTab::Display);
-    t.name = "Display";
-    t.help = "Resolution, aspect ratio, presentation look, and HUD.";
-    t.rows.clear();
-    if (!vanilla)
+    if (!ov.cfg.vanilla)
     {
         t.rows.push_back(ui::Choice(
             "Look Preset", {"Faithful", "Sharp", "Smooth", "CRT", "Custom"},
@@ -482,102 +399,91 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
             },
             "Choose a curated visual preset or customize under Advanced."));
     }
-    AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, vanilla);
-    const bool open = ov.menu.advanced_open[tab_idx];
-    t.rows.push_back(ui::Expander(
-        "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Fine-tune shaders, filtering, dithering, VSync, theme, and HUD."));
-    if (open)
+    AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, ov.cfg.vanilla);
+    t.rows.push_back(
+        MakeExpanderRow(ov, OverlayTab::Display,
+                        "Fine-tune shaders, filtering, dithering, VSync, style, and HUD."));
+    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Display)])
     {
-        AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, vanilla);
+        AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, ov.cfg.vanilla);
     }
 }
 
 void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    const bool vanilla = ov.cfg.vanilla;
-    const auto tab_idx = static_cast<std::size_t>(OverlayTab::Sound);
-    t.name = "Sound";
-    t.help = "Volume sliders, mute toggle, latency, and focus audio behavior.";
-    t.rows.clear();
-    AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Basic, vanilla);
-    const bool open = ov.menu.advanced_open[tab_idx];
-    t.rows.push_back(ui::Expander(
-        "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Adjust audio latency, fast-forward mute, and focus behavior."));
-    if (open)
+    AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Basic, ov.cfg.vanilla);
+    t.rows.push_back(MakeExpanderRow(
+        ov, OverlayTab::Sound, "Adjust audio latency, fast-forward mute, and focus behavior."));
+    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Sound)])
     {
-        AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, vanilla);
+        AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, ov.cfg.vanilla);
     }
-}
-
-ui::Row StickSlider(OverlayState& ov, std::string label, float& v, int lo, std::string help)
-{
-    return ui::Slider(
-        std::move(label), lo, kStickMaxPercent, kPercentStep, "%",
-        [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
-        [&v, &ov](int p)
-        {
-            v = static_cast<float>(p) / kPercentF;
-            ov.bindings_dirty = true;
-        },
-        std::move(help));
 }
 
 void AddControlsTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    const bool vanilla = ov.cfg.vanilla;
-    const auto tab_idx = static_cast<std::size_t>(OverlayTab::Controls);
-    t.name = "Controls";
-    t.help = "Button prompt style, pad/keyboard bindings, and stick tuning.";
-    t.rows.clear();
-    Keybindings& kb = ov.bindings;
-    AppendSettingRows(t.rows, st, SettingPage::Controls, SettingTier::Basic, vanilla);
-    t.rows.push_back(ui::SubViewRow(
-        "Gamepad Bindings", [&ov] { OpenSubView(ov, ui::SubViewKind::GamepadBindings); },
-        [] { return std::string("Customize"); }, "Remap gamepad buttons and chords."));
-    t.rows.push_back(ui::SubViewRow(
-        "Keyboard Bindings", [&ov] { OpenSubView(ov, ui::SubViewKind::KeyboardBindings); },
-        [] { return std::string("Customize"); }, "Remap keyboard keys and shortcuts."));
-    t.rows.push_back(ui::Action("Reset Controls", ResetBindings, {},
-                                "Reset all key and button bindings to their defaults?",
-                                "Restore default gamepad and keyboard bindings."));
-    const bool open = ov.menu.advanced_open[tab_idx];
-    t.rows.push_back(ui::Expander(
-        "Advanced", open,
-        [&ov, tab_idx] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Tune analog stick dead zones, diagonals, and trigger thresholds."));
-    if (open)
+    struct StickSliderSpec
     {
-        if (!vanilla)
-        {
-            t.rows.push_back(ui::SubViewRow(
-                "Radial Menu Slots", [&ov] { OpenSubView(ov, ui::SubViewKind::RadialSlots); },
-                [] { return std::string("Customize"); },
-                "Assign quick commands and cheats to the 6 radial menu wedges."));
-        }
-        t.rows.push_back(StickSlider(ov, "Left Stick Dead Zone", kb.sticks.left_deadzone, 0,
-                                     "Inner dead zone for movement stick input."));
-        t.rows.push_back(StickSlider(ov, "Diagonal Threshold", kb.sticks.left_diagonal, 0,
-                                     "Off-axis threshold for 8-way diagonal detection."));
-        t.rows.push_back(StickSlider(ov, "Camera Stick Dead Zone", kb.sticks.right_deadzone, 0,
-                                     "Inner dead zone for right-stick L1/R1 camera turn."));
-        t.rows.push_back(StickSlider(ov, "Trigger Threshold", kb.sticks.trigger_threshold,
-                                     kTriggerMinPercent, "Press depth required to trigger L2/R2."));
+        const char* label;
+        float StickConfig::* field;
+        int lo;
+        const char* help;
+    };
+
+    static constexpr std::array<StickSliderSpec, 4> kStickSliders = {{
+        {"Left Stick Dead Zone", &StickConfig::left_deadzone, 0,
+         "Inner dead zone for movement stick input."},
+        {"Diagonal Threshold", &StickConfig::left_diagonal, 0,
+         "Off-axis threshold for 8-way diagonal detection."},
+        {"Camera Stick Dead Zone", &StickConfig::right_deadzone, 0,
+         "Inner dead zone for right-stick L1/R1 camera turn."},
+        {"Trigger Threshold", &StickConfig::trigger_threshold, kTriggerMinPercent,
+         "Press depth required to trigger L2/R2."},
+    }};
+    const auto customize = [] { return std::string("Customize"); };
+    AppendSettingRows(t.rows, st, SettingPage::Controls, SettingTier::Basic, ov.cfg.vanilla);
+    t.rows.push_back(MakeSubRow(ov, "Gamepad Bindings", ui::SubViewKind::GamepadBindings, customize,
+                                "Remap gamepad buttons and chords."));
+    t.rows.push_back(MakeSubRow(ov, "Keyboard Bindings", ui::SubViewKind::KeyboardBindings,
+                                customize, "Remap keyboard keys and shortcuts."));
+    t.rows.push_back(ui::Action(
+        "Reset Controls", [&ov] { ResetBindings(ov); }, {},
+        "Reset all key and button bindings to their defaults?",
+        "Restore default gamepad and keyboard bindings."));
+    t.rows.push_back(
+        MakeExpanderRow(ov, OverlayTab::Controls,
+                        "Tune analog stick dead zones, diagonals, and trigger thresholds."));
+    if (!ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Controls)])
+    {
+        return;
+    }
+    if (!ov.cfg.vanilla)
+    {
+        t.rows.push_back(
+            MakeSubRow(ov, "Radial Menu Slots", ui::SubViewKind::RadialSlots, customize,
+                       "Assign quick commands and cheats to the 6 radial menu wedges."));
+    }
+    for (const StickSliderSpec& s : kStickSliders)
+    {
+        float& val = ov.bindings.sticks.*(s.field);
+        t.rows.push_back(ui::Slider(
+            s.label, s.lo, kStickMaxPercent, kPercentStep, "%",
+            [&val] { return static_cast<int>(std::lround(val * kPercentF)); },
+            [&val, &ov](int p)
+            {
+                val = static_cast<float>(p) / kPercentF;
+                ov.bindings_dirty = true;
+            },
+            s.help));
     }
 }
 
 void AddDeveloperTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    t.name = "Developer";
-    t.help = "Debug console, log verbosity, VRAM inspection, and diagnostics.";
-    t.rows.clear();
-    t.rows.push_back(ui::Action(
-        "Open Console (~)", [] { DispatchCommand(OverlayCommand::OpenConsole); }, {}, {},
-        "Open the live log and command console."));
     static constexpr std::array<const char*, 4> kLogNames = {"error", "warn", "info", "debug"};
+    static constexpr CmdRowSpec kConsole{"Open Console (~)", OverlayCommand::OpenConsole, "",
+                                         "Open the live log and command console."};
+    t.rows.push_back(MakeCommandRow(ov, kConsole));
     t.rows.push_back(ui::Choice(
         "Log Level", {"Error", "Warn", "Info", "Debug"},
         [] { return static_cast<int>(core::Log::GetLevel()); },
@@ -589,65 +495,27 @@ void AddDeveloperTab(OverlayState& ov, Settings& st, ui::Tab& t)
         },
         "Set runtime log verbosity immediately."));
     AppendSettingRows(t.rows, st, SettingPage::Developer, SettingTier::Basic, false);
-    t.rows.push_back(ui::Action("Open Config Folder", OpenConfigFolder, {}, {},
-                                "Open the folder containing bof3.toml and saves."));
+    t.rows.push_back(ui::Action(
+        "Open Config Folder",
+        [&ov]
+        {
+            const std::filesystem::path dir = !ov.cfg.settings_file.empty()
+                                                  ? ov.cfg.settings_file.parent_path()
+                                                  : ov.cfg.save_dir;
+            if (!dir.empty() && !SDL_OpenURL(("file://" + dir.string()).c_str()))
+            {
+                PushToast(ov, "Could not open config folder", theme::kDanger);
+            }
+        },
+        {}, {}, "Open the folder containing bof3.toml and saves."));
     t.rows.push_back(ui::Action(
         "Run Diagnostics",
         [&ov]
         {
-            OpenConsole();
+            OpenConsole(ov);
             ui::ExecuteConsoleCommand(ov.console, "status", ov);
         },
         {}, {}, "Open console and print current runtime diagnostic status."));
-}
-
-void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
-{
-    for (std::size_t i = 0U; i < ui::kSaveGridSlots; ++i)
-    {
-        const SaveSlotCard& card = ov.slots[i];
-        m.save_grid[i] = ui::SaveGridSlot{
-            .slot = static_cast<int>(i) + 1,
-            .occupied = card.summary.occupied,
-            .corrupted = card.summary.corrupted,
-            .timestamp = SlotDetail(static_cast<int>(i) + 1),
-            .thumbnail = card.texture,
-        };
-    }
-    m.save_grid_run = [&ov](int slot, int action)
-    {
-        ov.active_slot = slot;
-        if (action == 0)
-        {
-            DoLoadSlot(slot);
-        }
-        else if (action == 1)
-        {
-            DoSaveSlot(slot);
-        }
-        else
-        {
-            DoDeleteSlot(slot);
-        }
-    };
-}
-
-void BuildBoostersSubView(Settings& st, ui::Model& m)
-{
-    m.sub_title = "Boosters & Cheats";
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (spec.section == "cheats")
-        {
-            m.sub_rows.push_back(RowForSetting(spec, st));
-        }
-    }
-    m.sub_rows.push_back(ui::Action(
-        "Restore Party HP / AP", [] { DispatchCommand(OverlayCommand::RestoreParty); }, {}, {},
-        "Refill active party members' HP and AP immediately."));
-    m.sub_rows.push_back(ui::Action(
-        "Grant Max Zenny", [] { DispatchCommand(OverlayCommand::GrantMaxZenny); }, {}, {},
-        "Set party Zenny to the maximum value."));
 }
 
 struct MemCardEntry
@@ -667,46 +535,35 @@ int CountUsedCardBlocks(const std::filesystem::path& path)
     int used = 0;
     for (int slot = 1; std::cmp_less_equal(slot, psx::kMemCardSlotCount); ++slot)
     {
-        if (psx::IsMemCardSlotOccupied(*bytes, slot))
-        {
-            ++used;
-        }
+        used += psx::IsMemCardSlotOccupied(*bytes, slot) ? 1 : 0;
     }
     return used;
-}
-
-void AppendUniqueName(std::vector<std::string>& names, std::string name)
-{
-    if (!name.empty() && std::ranges::find(names, name) == names.end())
-    {
-        names.push_back(std::move(name));
-    }
-}
-
-void CollectDiskCardNames(const std::filesystem::path& dir, std::vector<std::string>& names)
-{
-    std::error_code ec;
-    if (dir.empty() || !std::filesystem::is_directory(dir, ec))
-    {
-        return;
-    }
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
-    {
-        if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
-        {
-            AppendUniqueName(names, entry.path().filename().generic_string());
-        }
-    }
 }
 
 std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir, const Settings& st)
 {
     std::vector<std::string> names;
-    AppendUniqueName(names, st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
-    AppendUniqueName(names, st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
-    CollectDiskCardNames(dir, names);
-    std::ranges::sort(names);
+    const auto add_unique = [&names](std::string n)
+    {
+        if (!n.empty() && std::ranges::find(names, n) == names.end())
+        {
+            names.push_back(std::move(n));
+        }
+    };
+    add_unique(st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
+    add_unique(st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
     std::error_code ec;
+    if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+    {
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        {
+            if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
+            {
+                add_unique(entry.path().filename().generic_string());
+            }
+        }
+    }
+    std::ranges::sort(names);
     std::vector<MemCardEntry> out;
     out.reserve(names.size());
     for (std::string& name : names)
@@ -725,51 +582,44 @@ std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view 
     constexpr int kMaxCards = 99;
     for (int i = 1; i <= kMaxCards; ++i)
     {
-        const std::string candidate = std::format("{}{}.mcr", stem, i);
-        if (candidate == slot1 || candidate == slot2)
+        const std::string cand = std::format("{}{}.mcr", stem, i);
+        if (cand != slot1 && cand != slot2 &&
+            (dir.empty() || !std::filesystem::exists(dir / cand, ec)))
         {
-            continue;
-        }
-        if (dir.empty() || !std::filesystem::exists(dir / candidate, ec))
-        {
-            return candidate;
+            return cand;
         }
     }
     return std::format("{}_new.mcr", stem);
 }
 
-void WriteCardImage(const std::filesystem::path& dir, const std::string& name,
+void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const std::string& name,
                     std::span<const std::uint8_t> data, const std::string& ok_msg,
                     const std::string& fail_msg)
 {
     const bool ok = core::WriteFileAtomic(dir / name, data);
-    PushToast(ok ? ok_msg : fail_msg, ok ? ActiveTheme().accent : theme::kDanger);
+    PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : theme::kDanger);
 }
 
-void CreateBlankCardImage(const std::filesystem::path& dir, const Settings& st)
+void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const Settings& st,
+                      const std::string& src_name)
 {
     if (dir.empty())
     {
-        PushToast("Memory card directory unavailable", theme::kDanger);
+        PushToast(ov, "Memory card directory unavailable", theme::kDanger);
         return;
     }
-    const std::string name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
-    std::vector<std::uint8_t> blank;
-    psx::FormatBlankMemCard(blank);
-    WriteCardImage(dir, name, blank, std::format("Created {}", name),
-                   std::format("Failed to create {}", name));
-}
-
-void CopyCardImage(const std::filesystem::path& dir, const std::string& src_name)
-{
-    if (dir.empty())
-    {
-        PushToast("Memory card directory unavailable", theme::kDanger);
-        return;
-    }
-    const std::string stem = std::filesystem::path(src_name).stem().generic_string();
-    const std::string dst_name = NextFreeCardName(dir, stem + "_copy");
     std::vector<std::uint8_t> data;
+    std::string dst_name;
+    if (src_name.empty())
+    {
+        dst_name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
+        psx::FormatBlankMemCard(data);
+        WriteCardImage(ov, dir, dst_name, data, std::format("Created {}", dst_name),
+                       std::format("Failed to create {}", dst_name));
+        return;
+    }
+    dst_name =
+        NextFreeCardName(dir, std::filesystem::path(src_name).stem().generic_string() + "_copy");
     if (const auto bytes = core::ReadFileBytes(dir / src_name))
     {
         data = *bytes;
@@ -778,32 +628,26 @@ void CopyCardImage(const std::filesystem::path& dir, const std::string& src_name
     {
         psx::FormatBlankMemCard(data);
     }
-    WriteCardImage(dir, dst_name, data, std::format("Copied {} -> {}", src_name, dst_name),
+    WriteCardImage(ov, dir, dst_name, data, std::format("Copied {} -> {}", src_name, dst_name),
                    std::format("Failed to copy {}", src_name));
 }
 
-void DeleteCardImage(const std::filesystem::path& dir, Settings& st, const std::string& name)
+void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
+                     const std::string& name)
 {
-    if (dir.empty())
-    {
-        return;
-    }
     std::error_code ec;
-    if (!std::filesystem::remove(dir / name, ec))
+    if (dir.empty() || !std::filesystem::remove(dir / name, ec))
     {
-        PushToast(std::format("Could not delete {}", name), theme::kDanger);
+        if (!dir.empty())
+        {
+            PushToast(ov, std::format("Could not delete {}", name), theme::kDanger);
+        }
         return;
     }
-    if (st.memcard_slot1 == name)
-    {
-        st.memcard_slot1 = "card1.mcr";
-    }
-    if (st.memcard_slot2 == name)
-    {
-        st.memcard_slot2 = "card2.mcr";
-    }
-    SaveCurrentSettings();
-    PushToast(std::format("Deleted {}", name), ActiveTheme().accent);
+    st.memcard_slot1 = st.memcard_slot1 == name ? "card1.mcr" : st.memcard_slot1;
+    st.memcard_slot2 = st.memcard_slot2 == name ? "card2.mcr" : st.memcard_slot2;
+    SaveCurrentSettings(ov);
+    PushToast(ov, std::format("Deleted {}", name), ActiveTheme(ov).accent);
 }
 
 ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
@@ -822,18 +666,12 @@ ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
         std::move(label), std::move(labels),
         [&slot_field, names]()
         {
-            for (std::size_t i = 0U; i < names.size(); ++i)
-            {
-                if (names[i] == slot_field)
-                {
-                    return static_cast<int>(i);
-                }
-            }
-            return 0;
+            const auto it = std::ranges::find(names, slot_field);
+            return it == names.end() ? 0 : static_cast<int>(it - names.begin());
         },
         [&slot_field, names](int idx)
         {
-            if (idx >= 0 && static_cast<std::size_t>(idx) < names.size())
+            if (idx >= 0 && std::cmp_less(idx, names.size()))
             {
                 slot_field = names[static_cast<std::size_t>(idx)];
             }
@@ -844,25 +682,27 @@ ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
 void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     m.sub_title = "Memory Cards";
-    const std::filesystem::path dir = !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir();
+    const std::filesystem::path dir =
+        !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir(ov);
     const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
     m.sub_rows.push_back(CardSlotPickerRow("Slot 1 Card", st.memcard_slot1, cards,
                                            "Active PS1 memory card image in Slot 1."));
     m.sub_rows.push_back(CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
                                            "Active PS1 memory card image in Slot 2."));
     m.sub_rows.push_back(ui::Action(
-        "Create New Card", [dir, &st] { CreateBlankCardImage(dir, st); }, {}, {},
+        "Create New Card", [&ov, dir, &st] { CreateOrCopyCard(ov, dir, st, {}); }, {}, {},
         "Create a new formatted 128 KB PS1 memory card image."));
-    std::string slot1 = st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1;
-    std::string slot2 = st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2;
-    m.sub_rows.push_back(ui::Action(
-        "Copy Slot 1 Card", [dir, slot1] { CopyCardImage(dir, slot1); },
-        [slot1]() { return std::string(slot1); }, std::format("Create a backup copy of {}?", slot1),
-        "Duplicate the Slot 1 memory card image."));
-    m.sub_rows.push_back(ui::Action(
-        "Copy Slot 2 Card", [dir, slot2] { CopyCardImage(dir, slot2); },
-        [slot2]() { return std::string(slot2); }, std::format("Create a backup copy of {}?", slot2),
-        "Duplicate the Slot 2 memory card image."));
+    const std::array<std::pair<const char*, std::string>, 2> copy_slots = {{
+        {"Copy Slot 1 Card", st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1},
+        {"Copy Slot 2 Card", st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2},
+    }};
+    for (const auto& [label, slot] : copy_slots)
+    {
+        m.sub_rows.push_back(ui::Action(
+            label, [&ov, dir, &st, slot] { CreateOrCopyCard(ov, dir, st, slot); },
+            [slot] { return slot; }, std::format("Create a backup copy of {}?", slot),
+            "Duplicate this memory card image."));
+    }
     m.sub_rows.push_back(ui::Header("Card Images"));
     for (const MemCardEntry& card : cards)
     {
@@ -870,26 +710,30 @@ void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
         {
             continue;
         }
-        const std::string name = card.name;
-        std::string detail = std::format("{}/15 blocks", card.used_blocks);
+        const std::string detail = std::format("{}/15 blocks", card.used_blocks);
         m.sub_rows.push_back(ui::Action(
-            std::format("Delete {}", name), [dir, &st, name] { DeleteCardImage(dir, st, name); },
-            [detail]() { return std::string(detail); },
-            std::format("Delete memory card '{}'? All saves on it will be lost.", name),
+            std::format("Delete {}", card.name), [&ov, dir, &st, name = card.name]
+            { DeleteCardImage(ov, dir, st, name); }, [detail] { return detail; },
+            std::format("Delete memory card '{}'? All saves on it will be lost.", card.name),
             "Remove this memory card file from disk."));
     }
 }
 
-void BuildRadialSlotsSubView(Settings& st, ui::Model& m)
+void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
 {
-    m.sub_title = "Radial Menu Slots";
-    for (const SettingSpec& spec : SettingsTable())
+    for (std::size_t i = 0U; i < ui::kSaveGridSlots; ++i)
     {
-        if (spec.section == "radial")
-        {
-            m.sub_rows.push_back(RowForSetting(spec, st));
-        }
+        const SaveSlotCard& card = ov.slots[i];
+        m.save_grid[i] = {static_cast<int>(i) + 1, card.summary.occupied, card.summary.corrupted,
+                          SlotDetail(ov, static_cast<int>(i) + 1), card.texture};
     }
+    m.save_grid_run = [&ov](int slot, int action)
+    {
+        static constexpr std::array<void (*)(OverlayState&, int), 3> kOps = {DoLoadSlot, DoSaveSlot,
+                                                                             DoDeleteSlot};
+        ov.active_slot = slot;
+        kOps[static_cast<std::size_t>(std::clamp(action, 0, 2))](ov, slot);
+    };
 }
 
 void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
@@ -898,14 +742,27 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
     Keybindings& kb = ov.bindings;
     for (const ActionSpec& spec : ActionRegistry())
     {
+        std::string label(spec.name);
+        std::ranges::replace(label, '_', ' ');
+        if (!label.empty())
+        {
+            label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        }
         const auto i = static_cast<std::size_t>(spec.action);
         m.sub_rows.push_back(ui::Action(
-            Humanize(spec.name), [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
+            std::move(label), [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
             [&ov, &kb, i, spec, pad]
             {
-                return ov.rebind.active && ov.rebind.action == spec.action
-                           ? std::string("Press a button...")
-                           : BindingText(kb, i, pad);
+                if (ov.rebind.active && ov.rebind.action == spec.action)
+                {
+                    return std::string("Press a button...");
+                }
+                std::string out;
+                for (const std::string& s : pad ? kb.pad[i] : kb.keys[i])
+                {
+                    out += (out.empty() ? "" : ", ") + s;
+                }
+                return out.empty() ? std::string("Unbound") : out;
             },
             {}, "Press Confirm, then press the desired button or chord."));
     }
@@ -913,36 +770,47 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
 
 void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
+    static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
+        {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
+         "Refill active party members' HP and AP immediately."},
+        {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
+         "Set party Zenny to the maximum value."},
+    }};
     m.sub_title.clear();
     m.sub_rows.clear();
-    if (ov.menu.sub_view == ui::SubViewKind::SaveStates)
+    switch (ov.menu.sub_view)
     {
+    case ui::SubViewKind::SaveStates:
         BuildSaveStatesSubView(ov, m);
-    }
-    else if (ov.menu.sub_view == ui::SubViewKind::Boosters)
-    {
-        BuildBoostersSubView(st, m);
-    }
-    else if (ov.menu.sub_view == ui::SubViewKind::GamepadBindings ||
-             ov.menu.sub_view == ui::SubViewKind::KeyboardBindings)
-    {
+        break;
+    case ui::SubViewKind::Boosters:
+        m.sub_title = "Boosters & Cheats";
+        AppendSectionRows(m.sub_rows, st, "cheats");
+        for (const CmdRowSpec& c : kBoosterCmds)
+        {
+            m.sub_rows.push_back(MakeCommandRow(ov, c));
+        }
+        break;
+    case ui::SubViewKind::GamepadBindings:
+    case ui::SubViewKind::KeyboardBindings:
         BuildBindingsSubView(ov, ov.menu.sub_view == ui::SubViewKind::GamepadBindings, m);
-    }
-    else if (ov.menu.sub_view == ui::SubViewKind::MemoryCards)
-    {
+        break;
+    case ui::SubViewKind::MemoryCards:
         BuildMemoryCardsSubView(ov, st, m);
-    }
-    else if (ov.menu.sub_view == ui::SubViewKind::RadialSlots)
-    {
-        BuildRadialSlotsSubView(st, m);
+        break;
+    case ui::SubViewKind::RadialSlots:
+        m.sub_title = "Radial Menu Slots";
+        AppendSectionRows(m.sub_rows, st, "radial");
+        break;
+    case ui::SubViewKind::None:
+        break;
     }
 }
 
-} // namespace
+}
 
-void EnsureSkinAtlasLoaded()
+void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
     {
         if (ov.skin_atlas.Loaded())
@@ -956,71 +824,50 @@ void EnsureSkinAtlasLoaded()
     {
         return;
     }
-    const std::filesystem::path exe_dir = ExecutableDir();
-    std::filesystem::path cache_dir;
-    if (!exe_dir.empty())
-    {
-        cache_dir = exe_dir / "cache";
-    }
-    else if (!ov.cfg.data_dir.empty())
-    {
-        cache_dir = ov.cfg.data_dir / "cache";
-    }
+    const std::filesystem::path base = !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.data_dir;
     const IUiSkinProvider* provider = ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
-    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider, cache_dir);
+    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider,
+                                     base.empty() ? std::filesystem::path{} : (base / "cache"));
 }
 
-void TickSkinIdleEviction(float dt_sec)
+void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
 {
     constexpr float kSkinIdleReleaseSec = 30.0F;
-    OverlayState& ov = Ov();
     if (!ov.skin_atlas.Loaded())
     {
         ov.skin_idle_sec = 0.0F;
         return;
     }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && st->ui_style != 0)
+    const bool release_style = st != nullptr && st->ui_style != 0;
+    const bool busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
+                      !ov.cfg.initial_surface.empty() ||
+                      (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display));
+    if (release_style || (!busy && (ov.skin_idle_sec += dt_sec) >= kSkinIdleReleaseSec))
     {
         ov.skin_atlas.Release(ov.active_backend);
         ov.skin_idle_sec = 0.0F;
-        return;
     }
-    const bool hud_needs_skin = st != nullptr && (st->metrics_hud_mode > 0 || st->input_display);
-    const bool overlay_busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
-                              !ov.cfg.initial_surface.empty() || hud_needs_skin;
-    if (overlay_busy)
+    else if (busy)
     {
-        ov.skin_idle_sec = 0.0F;
-        return;
-    }
-    ov.skin_idle_sec += dt_sec;
-    if (ov.skin_idle_sec >= kSkinIdleReleaseSec)
-    {
-        ov.skin_atlas.Release(ov.active_backend);
         ov.skin_idle_sec = 0.0F;
     }
 }
 
-void PlayUiSfx(SkinSfxId id)
+void PlayUiSfx(OverlayState& ov, SkinSfxId id)
 {
-    OverlayState& ov = Ov();
-    if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen)
-    {
-        return;
-    }
     const Settings* st = ov.cfg.settings;
-    if (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output))
+    if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen ||
+        (st != nullptr && (st->ui_style != 0 || st->muted || st->mute_output)))
     {
         return;
     }
-    const float gain = st != nullptr ? std::clamp(st->volume * st->sfx_volume, 0.0F, 1.0F) : 1.0F;
-    ov.skin_atlas.PlaySfx(id, gain);
+    ov.skin_atlas.PlaySfx(id, st != nullptr ? std::clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
+                                            : 1.0F);
 }
 
-theme::UiTheme ActiveTheme()
+theme::UiTheme ActiveTheme(const OverlayState& ov)
 {
-    const OverlayState& ov = Ov();
     if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_style != 0)
     {
         return theme::MakeNeutralTheme();
@@ -1030,18 +877,34 @@ theme::UiTheme ActiveTheme()
 
 void BuildMenuModel(OverlayState& ov, ui::Model& model)
 {
+    struct TabDef
+    {
+        const char* name;
+        const char* help;
+        void (*build)(OverlayState&, Settings&, ui::Tab&);
+    };
+
+    static constexpr std::array<TabDef, ui::kMaxMenuTabs> kTabs = {{
+        {"Game", "Resume play, save states, boosters, and session actions.", AddGameTab},
+        {"Display", "Resolution, aspect ratio, presentation look, and HUD.", AddDisplayTab},
+        {"Sound", "Volume sliders, mute toggle, latency, and focus audio behavior.", AddSoundTab},
+        {"Controls", "Button prompt style, pad/keyboard bindings, and stick tuning.",
+         AddControlsTab},
+        {"Developer", "Debug console, log verbosity, VRAM inspection, and diagnostics.",
+         AddDeveloperTab},
+    }};
     static Settings s_fallback;
     Settings& st = ov.cfg.settings != nullptr ? *ov.cfg.settings : s_fallback;
     model.vanilla = ov.cfg.vanilla;
     model.tab_count = st.developer_mode ? static_cast<int>(ui::kMaxMenuTabs)
                                         : static_cast<int>(ui::kDefaultMenuTabs);
-    AddGameTab(ov, st, model[static_cast<std::size_t>(OverlayTab::Game)]);
-    AddDisplayTab(ov, st, model[static_cast<std::size_t>(OverlayTab::Display)]);
-    AddSoundTab(ov, st, model[static_cast<std::size_t>(OverlayTab::Sound)]);
-    AddControlsTab(ov, st, model[static_cast<std::size_t>(OverlayTab::Controls)]);
-    if (st.developer_mode)
+    for (int i = 0; i < model.tab_count; ++i)
     {
-        AddDeveloperTab(ov, st, model[static_cast<std::size_t>(OverlayTab::Developer)]);
+        const auto idx = static_cast<std::size_t>(i);
+        model[idx].name = kTabs[idx].name;
+        model[idx].help = kTabs[idx].help;
+        model[idx].rows.clear();
+        kTabs[idx].build(ov, st, model[idx]);
     }
     BuildSubView(ov, st, model);
 }
@@ -1052,16 +915,15 @@ void ApplyMenuChanges(OverlayState& ov)
     {
         ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
     }
-    SaveCurrentSettings();
+    SaveCurrentSettings(ov);
     if (std::exchange(ov.bindings_dirty, false))
     {
-        SaveCurrentKeybindings();
+        SaveCurrentKeybindings(ov);
     }
 }
 
-ui::Device ActiveDevice()
+ui::Device ActiveDevice(const OverlayState& ov)
 {
-    const OverlayState& ov = Ov();
     if (!ov.last_input_gamepad)
     {
         return ui::Device::Keyboard;
@@ -1069,24 +931,22 @@ ui::Device ActiveDevice()
     constexpr std::array<ui::Device, 3> kForced = {ui::Device::PlayStation, ui::Device::Xbox,
                                                    ui::Device::Switch};
     const int style = ov.cfg.settings != nullptr ? ov.cfg.settings->glyph_style : 0;
-    const int max_forced = static_cast<int>(kForced.size());
-    return style >= 1 && style <= max_forced ? kForced[static_cast<std::size_t>(style - 1)]
-                                             : ov.pad_device;
+    return style >= 1 && style <= static_cast<int>(kForced.size())
+               ? kForced[static_cast<std::size_t>(style - 1)]
+               : ov.pad_device;
 }
 
-ui::UiFrame CurrentFrame()
+ui::UiFrame CurrentFrame(const OverlayState& ov)
 {
-    const OverlayState& ov = Ov();
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     return ui::MakeFrame(disp, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
-                         ui::Rect{0.0F, 0.0F, disp.x, disp.y});
+                         {0.0F, 0.0F, disp.x, disp.y});
 }
 
-void ExecuteSoftReset()
+void ExecuteSoftReset(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (!ov.cfg.reset_machine)
     {
         return;
@@ -1098,70 +958,66 @@ void ExecuteSoftReset()
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
-        ov.rewind.Clear();
+        if (core::RewindBuffer* rb = ActiveRewindBuffer(ov); rb != nullptr)
+        {
+            rb->Clear();
+        }
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
-        CloseAllMenus();
-        PushToast("Game Soft Reset", ActiveTheme().accent);
+        CloseAllMenus(ov);
+        PushToast(ov, "Game Soft Reset", ActiveTheme(ov).accent);
+        return;
     }
-    else
-    {
-        ov.cfg.machine = nullptr;
-        PushToast("Soft Reset failed", theme::kDanger);
-    }
+    ov.cfg.machine = nullptr;
+    PushToast(ov, "Soft Reset failed", theme::kDanger);
 }
 
-void OpenSoftResetDialog()
+void OpenSoftResetDialog(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    OpenMenuOnTab(OverlayTab::Game);
+    OpenMenuOnTab(ov, OverlayTab::Game);
     ov.menu.dialog = true;
     ov.menu.dialog_btn = 0;
     ov.menu.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
-    ov.menu.dialog_run = [] { DispatchCommand(OverlayCommand::SoftReset); };
+    ov.menu.dialog_run = [&ov] { DispatchCommand(ov, OverlayCommand::SoftReset); };
 }
 
-void OpenConsole()
+void OpenConsole(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    EnsureSkinAtlasLoaded();
-    SetMode(OverlayMode::Console);
+    EnsureSkinAtlasLoaded(ov);
+    SetMode(ov, OverlayMode::Console);
     if (ov.active_backend != nullptr)
     {
         ov.active_backend->SetTextInputActive(true);
     }
 }
 
-void DrawConsoleMode()
+void DrawConsoleMode(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.mode != OverlayMode::Console || ov.active_backend == nullptr)
     {
         return;
     }
-    EnsureSkinAtlasLoaded();
-    const ui::TextInputEvent text_ev = ov.active_backend->ConsumeTextInput();
-    if (ui::UpdateConsole(ov.console, text_ev, ov.nav_fired, ov))
+    EnsureSkinAtlasLoaded(ov);
+    if (ui::UpdateConsole(ov.console, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
     {
-        CloseAllMenus();
+        CloseAllMenus(ov);
         return;
     }
-    const ui::Canvas canvas(ov.active_backend, CurrentFrame());
-    ui::DrawConsole(canvas, ov.console, ActiveDevice(), ov.bindings, ActiveTheme());
+    ui::DrawConsole(ui::Canvas(ov.active_backend, CurrentFrame(ov)), ov.console, ActiveDevice(ov),
+                    ov.bindings, ActiveTheme(ov));
 }
 
-void DrawMainMenuShell()
+void DrawMainMenuShell(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.menu_alpha <= kMinVisibleAlpha || ov.active_backend == nullptr)
     {
         return;
     }
-    EnsureSkinAtlasLoaded();
-    const ui::Canvas canvas(ov.active_backend, CurrentFrame());
+    EnsureSkinAtlasLoaded(ov);
+    const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
     ui::Model model;
     BuildMenuModel(ov, model);
-    const theme::UiTheme ui_theme = ActiveTheme();
+    const theme::UiTheme ui_theme = ActiveTheme(ov);
     if (ov.mode == OverlayMode::MainMenu)
     {
         const ui::InputState in = canvas.Input();
@@ -1172,11 +1028,11 @@ void DrawMainMenuShell()
             ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
         if (sfx != SkinSfxId::Count)
         {
-            PlayUiSfx(sfx);
+            PlayUiSfx(ov, sfx);
         }
         if (res == ui::Result::Close)
         {
-            CloseAllMenus();
+            CloseAllMenus(ov);
         }
         else if (res == ui::Result::Changed)
         {
@@ -1184,9 +1040,9 @@ void DrawMainMenuShell()
             BuildMenuModel(ov, model);
         }
     }
-    ui::Draw(canvas, model, ov.menu, ActiveDevice(), ov.bindings, ov.menu_alpha,
+    ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha,
              ov.cfg.game != nullptr ? ov.cfg.game->short_name : std::string_view("Menu"),
-             ActiveTheme());
+             ActiveTheme(ov));
 }
 
-} // namespace engine::overlay_detail
+}

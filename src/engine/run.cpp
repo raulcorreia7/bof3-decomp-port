@@ -822,6 +822,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .disc = &disc,
         .settings = &app.settings,
         .cheats = &app.cheats,
+        .rewind = &app.rewind,
         .metrics = app.hud.Metrics(),
         .input = &app.input,
         .audio = &app.live_audio,

@@ -31,7 +31,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -90,28 +89,23 @@ void OnBootDialogResult(void* userdata, const char* const* filelist, int filter)
     boot->pending_path = filelist[0];
 }
 
-void PickDisc()
+void PickDisc(OverlayState& ov)
 {
-    static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {
-        {
-            {"PlayStation disc images", "cue;bin;iso;img"},
-            {"All files", "*"},
-        },
-    };
-    OverlayState& ov = overlay_detail::Ov();
+    static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {{
+        {"PlayStation disc images", "cue;bin;iso;img"},
+        {"All files", "*"},
+    }};
     SDL_ShowOpenFileDialog(OnBootDialogResult, &ov.boot, ov.window, kFilters.data(),
                            static_cast<int>(kFilters.size()), nullptr, false);
 }
 
-void PickFolder()
+void PickFolder(OverlayState& ov)
 {
-    OverlayState& ov = overlay_detail::Ov();
     SDL_ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr, false);
 }
 
-void SetPathInputActive(bool active)
+void SetPathInputActive(OverlayState& ov, bool active)
 {
-    OverlayState& ov = overlay_detail::Ov();
     ov.boot.editing_path = active;
     if (ov.active_backend != nullptr)
     {
@@ -119,52 +113,34 @@ void SetPathInputActive(bool active)
     }
 }
 
-void TogglePathInput()
+void Dismiss(OverlayState& ov)
 {
-    SetPathInputActive(!overlay_detail::Ov().boot.editing_path);
-}
-
-void SubmitBootPath()
-{
-    OverlayState& ov = overlay_detail::Ov();
-    if (ov.boot.path_input.empty())
-    {
-        return;
-    }
-    const std::scoped_lock lock(ov.boot.dialog_mutex);
-    ov.boot.pending_path = ov.boot.path_input;
-}
-
-void Dismiss()
-{
-    SetPathInputActive(false);
-    overlay_detail::Ov().boot.dismissed = true;
-}
-
-void CopyLogPath()
-{
-    SDL_SetClipboardText(overlay_detail::Ov().boot.log_path.c_str());
+    SetPathInputActive(ov, false);
+    ov.boot.dismissed = true;
 }
 
 struct BootButton
 {
     const char* label;
-    void (*run)();
+    void (*run)(OverlayState&);
 };
 
-std::vector<BootButton> BootButtons(bool is_fatal)
+std::vector<BootButton> BootButtons(const OverlayState& ov, bool is_fatal)
 {
     if (!is_fatal)
     {
-        return {{"Choose Disc Image", PickDisc},
-                {"Choose Folder", PickFolder},
-                {"Enter Path", TogglePathInput},
-                {"Exit", Dismiss}};
+        return {
+            {"Choose Disc Image", PickDisc},
+            {"Choose Folder", PickFolder},
+            {"Enter Path", [](OverlayState& s) { SetPathInputActive(s, !s.boot.editing_path); }},
+            {"Exit", Dismiss},
+        };
     }
     std::vector<BootButton> out;
-    if (!overlay_detail::Ov().boot.log_path.empty())
+    if (!ov.boot.log_path.empty())
     {
-        out.push_back({"Copy Log Path", CopyLogPath});
+        out.push_back({"Copy Log Path",
+                       [](OverlayState& s) { SDL_SetClipboardText(s.boot.log_path.c_str()); }});
     }
     out.push_back({"Close", Dismiss});
     return out;
@@ -177,12 +153,7 @@ void FlushWrappedWord(const ui::Canvas& c, float size, float max_w, std::vector<
     {
         return;
     }
-    std::string next = line;
-    if (!next.empty())
-    {
-        next += ' ';
-    }
-    next += word;
+    std::string next = line.empty() ? word : (line + ' ' + word);
     if (!line.empty() && c.Measure(next, size).x > max_w)
     {
         lines.push_back(std::move(line));
@@ -273,31 +244,23 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
     {
         c.Text(ui::Vec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
         c.Note(ui::ProbeKind::Label, "boot-line",
-               ui::Rect{
-                   card.x0 + pad,
-                   y,
-                   card.x0 + pad + c.Measure(l, f).x,
-                   y + (f * kBodyLineHeightEm),
-               });
+               ui::Rect{card.x0 + pad, y, card.x0 + pad + c.Measure(l, f).x,
+                        y + (f * kBodyLineHeightEm)});
         y += f * kBodyLineStepEm;
     }
     return y + f;
 }
 
-void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
+void DrawBootButtons(const ui::Canvas& c, OverlayState& ov, float x0, float y0, float f,
                      std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects,
-                     int focused, const theme::UiTheme& ui_theme)
+                     const theme::UiTheme& ui_theme)
 {
     const ui::InputState in = c.Input();
     for (std::size_t i = 0; i < buttons.size(); ++i)
     {
-        const ui::Rect r{
-            x0 + btn_rects[i].x0,
-            y0 + btn_rects[i].y0,
-            x0 + btn_rects[i].x1,
-            y0 + btn_rects[i].y1,
-        };
-        const bool is_sel = std::cmp_equal(i, focused);
+        const ui::Rect r{x0 + btn_rects[i].x0, y0 + btn_rects[i].y0, x0 + btn_rects[i].x1,
+                         y0 + btn_rects[i].y1};
+        const bool is_sel = std::cmp_equal(i, ov.boot.focused_btn);
         const bool hot = r.Contains(in.mouse_pos);
         c.Fill(r, ui::Color(hot || is_sel ? ui_theme.card_active : ui_theme.card),
                f * kButtonRadiusEm);
@@ -314,35 +277,12 @@ void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
         const float tx = r.x0 + ((r.W() - t.x) * kHalf);
         const float ty = r.y0 + ((r.H() - t.y) * kHalf);
         c.Text(ui::Vec2(tx, ty), f, ui::Color(ui_theme.text_primary), buttons[i].label, true);
-        c.Note(ui::ProbeKind::Label, buttons[i].label,
-               ui::Rect{
-                   tx,
-                   ty,
-                   r.x0 + ((r.W() + t.x) * kHalf),
-                   r.y1 - ((r.H() - t.y) * kHalf),
-               });
+        c.Note(ui::ProbeKind::Label, buttons[i].label, ui::Rect{tx, ty, tx + t.x, ty + t.y});
         if (hot && in.mouse_left_clicked)
         {
-            buttons[i].run();
+            buttons[i].run(ov);
         }
     }
-}
-
-void DrawBootFooter(const ui::Canvas& c, const ui::UiFrame& frame, float margin, float hint_h,
-                    float f, bool is_fatal, const OverlayState& ov)
-{
-    const ui::Rect hints{
-        margin,
-        frame.size.y - margin - hint_h,
-        frame.size.x - margin,
-        frame.size.y - margin,
-    };
-    const std::span<const ui::HintSpec> spec =
-        is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints)
-                 : std::span<const ui::HintSpec>(ui::kPickerHints);
-    ui::DrawHints(c, hints, f * kFooterHintFontEm, spec, ov.bindings,
-                  overlay_detail::ActiveDevice());
-    c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 
 void PasteClipboardToBootPath(OverlayState& ov)
@@ -361,27 +301,6 @@ void PasteClipboardToBootPath(OverlayState& ov)
     }
 }
 
-void HandleBootKeyDown(const SDL_KeyboardEvent& key_ev, bool picker)
-{
-    OverlayState& ov = overlay_detail::Ov();
-    if (ov.boot.editing_path)
-    {
-        if (key_ev.key == SDLK_V && (key_ev.mod & SDL_KMOD_CTRL) != 0U)
-        {
-            PasteClipboardToBootPath(ov);
-        }
-        return;
-    }
-    if (key_ev.key == SDLK_ESCAPE)
-    {
-        Dismiss();
-    }
-    else if (picker && key_ev.key == SDLK_F)
-    {
-        PickFolder();
-    }
-}
-
 bool WindowlessVideoDriver()
 {
     const char* driver = core::GetEnv(SDL_HINT_VIDEO_DRIVER);
@@ -389,55 +308,34 @@ bool WindowlessVideoDriver()
            (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
 }
 
-ui::NavMask PollBootKeyboardNav()
+ui::NavMask PollBootNav(bool& saw_pad)
 {
     int count = 0;
     const bool* keys = SDL_GetKeyboardState(&count);
-    auto down = [&](SDL_Scancode sc)
+    const auto down = [&](SDL_Scancode sc)
     { return keys != nullptr && static_cast<int>(sc) < count && keys[sc]; };
-    ui::NavMask held = 0U;
-    if (down(SDL_SCANCODE_LEFT) || down(SDL_SCANCODE_A))
+    const auto add_key = [](ui::NavMask& dst, bool active, ui::NavKey key)
     {
-        held |= ui::Bit(ui::NavKey::Left);
-    }
-    if (down(SDL_SCANCODE_RIGHT) || down(SDL_SCANCODE_D))
-    {
-        held |= ui::Bit(ui::NavKey::Right);
-    }
-    if (down(SDL_SCANCODE_RETURN) || down(SDL_SCANCODE_SPACE))
-    {
-        held |= ui::Bit(ui::NavKey::Confirm);
-    }
-    if (down(SDL_SCANCODE_ESCAPE) || down(SDL_SCANCODE_BACKSPACE))
-    {
-        held |= ui::Bit(ui::NavKey::Back);
-    }
-    return held;
-}
+        if (active)
+        {
+            dst = static_cast<ui::NavMask>(dst | ui::Bit(key));
+        }
+    };
+    ui::NavMask kb = 0U;
+    add_key(kb, down(SDL_SCANCODE_LEFT) || down(SDL_SCANCODE_A), ui::NavKey::Left);
+    add_key(kb, down(SDL_SCANCODE_RIGHT) || down(SDL_SCANCODE_D), ui::NavKey::Right);
+    add_key(kb, down(SDL_SCANCODE_RETURN) || down(SDL_SCANCODE_SPACE), ui::NavKey::Confirm);
+    add_key(kb, down(SDL_SCANCODE_ESCAPE) || down(SDL_SCANCODE_BACKSPACE), ui::NavKey::Back);
 
-ui::NavMask PollBootGamepadNav(bool& saw_pad)
-{
     const PadDeviceState snap = psx::SampleAnyGamepad();
     const auto btn = [&snap](PadToken t) { return snap.buttons[static_cast<std::size_t>(t)]; };
-    ui::NavMask held = 0U;
-    if (btn(PadToken::DpadLeft) || snap.left_x < -kBootStickThreshold)
-    {
-        held |= ui::Bit(ui::NavKey::Left);
-    }
-    if (btn(PadToken::DpadRight) || snap.left_x > kBootStickThreshold)
-    {
-        held |= ui::Bit(ui::NavKey::Right);
-    }
-    if (btn(PadToken::South))
-    {
-        held |= ui::Bit(ui::NavKey::Confirm);
-    }
-    if (btn(PadToken::East))
-    {
-        held |= ui::Bit(ui::NavKey::Back);
-    }
-    saw_pad = held != 0U;
-    return held;
+    ui::NavMask pad = 0U;
+    add_key(pad, btn(PadToken::DpadLeft) || snap.left_x < -kBootStickThreshold, ui::NavKey::Left);
+    add_key(pad, btn(PadToken::DpadRight) || snap.left_x > kBootStickThreshold, ui::NavKey::Right);
+    add_key(pad, btn(PadToken::South), ui::NavKey::Confirm);
+    add_key(pad, btn(PadToken::East), ui::NavKey::Back);
+    saw_pad = pad != 0U;
+    return static_cast<ui::NavMask>(kb | pad);
 }
 
 void StepBootLoopNav(OverlayState& ov)
@@ -448,7 +346,7 @@ void StepBootLoopNav(OverlayState& ov)
         return;
     }
     bool saw_pad = false;
-    const ui::NavMask held = PollBootKeyboardNav() | PollBootGamepadNav(saw_pad);
+    const ui::NavMask held = PollBootNav(saw_pad);
     if (saw_pad)
     {
         ov.last_input_gamepad = true;
@@ -472,8 +370,7 @@ void StepBootPathTextInput(OverlayState& ov)
     const ui::TextInputEvent ev = ov.active_backend->ConsumeTextInput();
     if (ev.escape)
     {
-        ov.boot.editing_path = false;
-        ov.active_backend->SetTextInputActive(false);
+        SetPathInputActive(ov, false);
         return;
     }
     if (ev.backspace && !ov.boot.path_input.empty())
@@ -487,9 +384,10 @@ void StepBootPathTextInput(OverlayState& ov)
             ov.boot.path_input.push_back(ch);
         }
     }
-    if (ev.enter)
+    if (ev.enter && !ov.boot.path_input.empty())
     {
-        SubmitBootPath();
+        const std::scoped_lock lock(ov.boot.dialog_mutex);
+        ov.boot.pending_path = ov.boot.path_input;
     }
 }
 
@@ -500,8 +398,7 @@ float DrawBootPathBox(const ui::Canvas& c, const OverlayState& ov, float x0, flo
     {
         return y0;
     }
-    const float box_h = f * kPathInputHeightEm;
-    const ui::Rect box{x0, y0, x0 + inner, y0 + box_h};
+    const ui::Rect box{x0, y0, x0 + inner, y0 + (f * kPathInputHeightEm)};
     c.Fill(box, ui::Color(ui_theme.card), f * kButtonRadiusEm);
     c.Border(box, ui::Color(ui_theme.accent), 1.0F, f * kButtonRadiusEm);
     const std::string display = ov.boot.path_input.empty()
@@ -534,28 +431,6 @@ ui::Rect LayoutBootCardRect(const ui::UiFrame& frame, float margin, float hint_h
     return {(frame.size.x - card_w) * kHalf, top, (frame.size.x + card_w) * kHalf, top + card_h};
 }
 
-void InitBootPickerState(OverlayState& ov, const Game& game, std::string_view message,
-                         const DiscCheck& check)
-{
-    ov.boot_phase = BootPhase::Picker;
-    ov.boot.title = game.title;
-    ov.boot.subtitle = std::format("{} ({})", game.region, game.serial);
-    ov.boot.message =
-        message.empty()
-            ? std::format("Select your {} ({}, {}) disc image (.cue/.bin/.iso) or extracted "
-                          "folder to begin.\nChoose a file below, drag and drop it onto this "
-                          "window, or enter a path.",
-                          game.title, game.region, game.serial)
-            : std::string(message);
-    ov.boot.log_path.clear();
-    ov.boot.check = &check;
-    ov.boot.focused_btn = 0;
-    ov.boot.editing_path = false;
-    ov.boot.path_input.clear();
-    ov.boot.accepted = false;
-    ov.boot.dismissed = false;
-}
-
 bool TryAcceptPendingBootDisc(OverlayState& ov, const DiscCheck& check)
 {
     std::filesystem::path candidate;
@@ -577,31 +452,64 @@ bool TryAcceptPendingBootDisc(OverlayState& ov, const DiscCheck& check)
     return false;
 }
 
+bool RunBootModal(const Game& game, BootPhase phase, std::string title, std::string message,
+                  std::string log_path, const DiscCheck* check)
+{
+    psx::SetHeadlessMode(false);
+    const std::string win_title(game.title);
+    psx::SetWindowTitle(win_title.c_str());
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.game = &game;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    auto reset_phase = core::MakeScopeExit([&ov] { ov.boot_phase = BootPhase::Running; });
+    ov.boot_phase = phase;
+    ov.boot.title = std::move(title);
+    ov.boot.subtitle = std::format("{} ({})", game.region, game.serial);
+    ov.boot.message = std::move(message);
+    ov.boot.log_path = std::move(log_path);
+    ov.boot.check = check;
+    ov.boot.focused_btn = 0;
+    ov.boot.editing_path = false;
+    ov.boot.path_input.clear();
+    ov.boot.accepted = false;
+    ov.boot.dismissed = false;
+    (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    while (!ov.boot.accepted && !ov.boot.dismissed && !psx::QuitRequested())
+    {
+        psx::PollHostEvents();
+        StepBootLoopNav(ov);
+        if (check != nullptr && TryAcceptPendingBootDisc(ov, *check))
+        {
+            break;
+        }
+        psx::PresentPausedFrame();
+    }
+    return ov.boot.accepted;
 }
 
-namespace overlay_detail
+void HandleBootKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
 {
-
-void HandleBootSDLEvent(const SDL_Event& event)
-{
-    OverlayState& ov = Ov();
-    if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr &&
-        ov.boot_phase == BootPhase::Picker)
+    if (ov.boot.editing_path)
     {
-        const std::scoped_lock lock(ov.boot.dialog_mutex);
-        ov.boot.pending_path = event.drop.data;
+        if (key.key == SDLK_V && (key.mod & SDL_KMOD_CTRL) != 0U)
+        {
+            PasteClipboardToBootPath(ov);
+        }
+        return;
     }
-    else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    if (key.key == SDLK_ESCAPE)
     {
-        HandleBootKeyDown(event.key, ov.boot_phase == BootPhase::Picker);
+        Dismiss(ov);
     }
-    if (ov.gpu_ready && ov.active_backend != nullptr)
+    else if (ov.boot_phase == BootPhase::Picker && key.key == SDLK_F)
     {
-        ov.active_backend->ProcessEvent(event);
+        PickFolder(ov);
     }
 }
 
-void StepBootButtonNav(OverlayState& ov, const std::vector<BootButton>& buttons)
+void StepBootButtonNav(OverlayState& ov, std::span<const BootButton> buttons)
 {
     if (buttons.empty())
     {
@@ -619,23 +527,45 @@ void StepBootButtonNav(OverlayState& ov, const std::vector<BootButton>& buttons)
     }
     else if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
     {
-        buttons[static_cast<std::size_t>(ov.boot.focused_btn)].run();
+        buttons[static_cast<std::size_t>(ov.boot.focused_btn)].run(ov);
     }
     else if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
     {
-        Dismiss();
+        Dismiss(ov);
     }
 }
 
-void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
+}
+
+namespace overlay_detail
+{
+
+void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr &&
+        ov.boot_phase == BootPhase::Picker)
+    {
+        const std::scoped_lock lock(ov.boot.dialog_mutex);
+        ov.boot.pending_path = event.drop.data;
+    }
+    else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    {
+        HandleBootKeyDown(ov, event.key);
+    }
+    if (ov.gpu_ready && ov.active_backend != nullptr)
+    {
+        ov.active_backend->ProcessEvent(event);
+    }
+}
+
+void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal)
 {
-    OverlayState& ov = Ov();
     if (ov.active_backend == nullptr)
     {
         return;
     }
-    const ui::UiFrame frame = CurrentFrame();
+    const ui::UiFrame frame = CurrentFrame(ov);
     const ui::Canvas c(ov.active_backend, frame);
     const float f = c.Px(kFontPx);
     const float pad = f * kPadEm;
@@ -647,7 +577,7 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
         std::clamp(frame.size.x * kCardWidthFrac, c.Px(kCardMinWidthPx), c.Px(kCardMaxWidthPx)));
     const float inner = card_w - (pad * kDouble);
     auto lines = WrapLines(c, message, f, inner);
-    const std::vector<BootButton> buttons = BootButtons(is_fatal);
+    const std::vector<BootButton> buttons = BootButtons(ov, is_fatal);
     StepBootPathTextInput(ov);
     StepBootButtonNav(ov, buttons);
     const BootButtonLayout btn_layout = LayoutBootButtons(c, buttons, f, inner);
@@ -655,7 +585,7 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const ui::Rect card = LayoutBootCardRect(frame, margin, hint_h, pad, f, card_w, head_h, path_h,
                                              btn_layout.height, lines);
-    const theme::UiTheme ui_theme = ActiveTheme();
+    const theme::UiTheme ui_theme = ActiveTheme(ov);
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())
     {
@@ -665,78 +595,35 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
     c.Note(ui::ProbeKind::Region, "boot", card);
     const float body_end = DrawBootCardText(c, card, pad, inner, f, heading, subtitle, lines);
     const float btn_y = DrawBootPathBox(c, ov, card.x0 + pad, body_end, inner, f, ui_theme);
-    DrawBootButtons(c, card.x0 + pad, btn_y, f, buttons, btn_layout.rects, ov.boot.focused_btn,
-                    ui_theme);
-    DrawBootFooter(c, frame, margin, hint_h, f, is_fatal, ov);
+    DrawBootButtons(c, ov, card.x0 + pad, btn_y, f, buttons, btn_layout.rects, ui_theme);
+    const ui::Rect hints{margin, frame.size.y - margin - hint_h, frame.size.x - margin,
+                         frame.size.y - margin};
+    const std::span<const ui::HintSpec> spec =
+        is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints)
+                 : std::span<const ui::HintSpec>(ui::kPickerHints);
+    ui::DrawHints(c, hints, f * kFooterHintFontEm, spec, ov.bindings, ActiveDevice(ov));
+    c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 
 }
 
 bool RunBootDiscPicker(const Game& game, std::string_view message, const DiscCheck& check)
 {
-    std::unique_ptr<OverlayController> owned;
-    if (overlay_detail::ActiveOverlay() == nullptr)
-    {
-        psx::SetHeadlessMode(false);
-        const std::string title(game.title);
-        psx::SetWindowTitle(title.c_str());
-        owned = std::make_unique<OverlayController>();
-        OverlayConfig cfg{};
-        cfg.game = &game;
-        owned->Install(cfg);
-    }
-    OverlayState& ov = overlay_detail::Ov();
-    auto reset_phase = core::MakeScopeExit([&ov] { ov.boot_phase = BootPhase::Running; });
-    InitBootPickerState(ov, game, message, check);
-    (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-
-    while (!ov.boot.accepted && !ov.boot.dismissed && !psx::QuitRequested())
-    {
-        psx::PollHostEvents();
-        StepBootLoopNav(ov);
-        if (TryAcceptPendingBootDisc(ov, check))
-        {
-            break;
-        }
-        psx::PresentPausedFrame();
-    }
-    return ov.boot.accepted;
+    const std::string body =
+        message.empty()
+            ? std::format("Select your {} ({}, {}) disc image (.cue/.bin/.iso) or extracted "
+                          "folder to begin.\nChoose a file below, drag and drop it onto this "
+                          "window, or enter a path.",
+                          game.title, game.region, game.serial)
+            : std::string(message);
+    return RunBootModal(game, BootPhase::Picker, std::string(game.title), body, {}, &check);
 }
 
 void RunBootFatal(const Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path)
 {
-    std::unique_ptr<OverlayController> owned;
-    if (overlay_detail::ActiveOverlay() == nullptr)
-    {
-        psx::SetHeadlessMode(false);
-        const std::string title(game.title);
-        psx::SetWindowTitle(title.c_str());
-        owned = std::make_unique<OverlayController>();
-        OverlayConfig cfg{};
-        cfg.game = &game;
-        owned->Install(cfg);
-    }
-    OverlayState& ov = overlay_detail::Ov();
-    auto reset_phase = core::MakeScopeExit([&ov] { ov.boot_phase = BootPhase::Running; });
-    ov.boot_phase = BootPhase::Fatal;
-    ov.boot.title = std::format("{} cannot start", game.title);
-    ov.boot.subtitle = std::format("{} ({})", game.region, game.serial);
-    ov.boot.message = std::string(sentence);
-    ov.boot.log_path = log_path.string();
-    ov.boot.check = nullptr;
-    ov.boot.focused_btn = 0;
-    ov.boot.editing_path = false;
-    ov.boot.accepted = false;
-    ov.boot.dismissed = false;
-    (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-
-    while (!ov.boot.dismissed && !psx::QuitRequested())
-    {
-        psx::PollHostEvents();
-        StepBootLoopNav(ov);
-        psx::PresentPausedFrame();
-    }
+    (void)RunBootModal(game, BootPhase::Fatal, std::format("{} cannot start", game.title),
+                       std::string(sentence), log_path.string(), nullptr);
 }
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const Game& game,
@@ -781,11 +668,7 @@ bool AskForDisc(const Game& game, std::string_view message, const DiscCheck& che
                 [[maybe_unused]] const std::filesystem::path& settings_file,
                 [[maybe_unused]] Settings* settings)
 {
-    if (WindowlessVideoDriver())
-    {
-        return false;
-    }
-    return RunBootDiscPicker(game, message, check);
+    return !WindowlessVideoDriver() && RunBootDiscPicker(game, message, check);
 }
 
 void ShowFatal(const Game& game, std::string_view sentence)

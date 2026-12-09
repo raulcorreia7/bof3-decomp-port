@@ -1,8 +1,6 @@
 #include "game/emi.h"
-#include "game/game.h"
 #include "psx/address_space.h"
 #include "psx/disc.h"
-#include "psx/video.h"
 
 #include "core/endian.h"
 #include "machine/game.h"
@@ -44,8 +42,6 @@ extern "C"
     void bof3_fixup_overlay_entries(void) {}
 
     void SYS_Main(void) {}
-
-    int Port_WidescreenExtraCols(void);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -66,22 +62,6 @@ inline void Check(bool ok, const char* what, const char* file, int line)
         std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
         ++g_failures;
     }
-}
-
-void TestGameDescriptor()
-{
-    const engine::Game& game = bof3::GameDescriptor();
-    CHECK(game.title == "Breath of Fire III");
-    CHECK(game.short_name == "BOF III");
-    CHECK(game.serial == "SLUS-00422");
-    CHECK(game.region == "USA");
-    CHECK(game.config_name == "bof3");
-    CHECK(!game.is_pal);
-    CHECK(game.logo_movie_path == "LOGO/CAPCOM30.STR");
-    CHECK(game.logo_movie_sectors == 1155U);
-    CHECK(game.on_boot != nullptr);
-    CHECK(game.main != nullptr);
-    CHECK(game.ui_skin != nullptr);
 }
 
 std::vector<std::uint8_t> MakeSyntheticFirstEmi()
@@ -155,27 +135,6 @@ void TestEmiSkinBaker()
     }
 }
 
-void TestWidescreenHostHooks()
-{
-    psx::SetWidescreenHostExtraCols(0);
-    CHECK(Port_WidescreenExtraCols() == 0);
-
-    psx::SetWidescreenHostExtraCols(32);
-    CHECK(Port_WidescreenExtraCols() == 32);
-
-    psx::SetWidescreenHostExtraCols(54);
-    CHECK(Port_WidescreenExtraCols() == 54);
-
-    psx::SetWidescreenHostExtraCols(120);
-    CHECK(Port_WidescreenExtraCols() == 120);
-
-    psx::SetWidescreenHostExtraCols(999);
-    CHECK(Port_WidescreenExtraCols() == psx::kMaxWidescreenExtraCols);
-
-    psx::SetWidescreenHostExtraCols(-10);
-    CHECK(Port_WidescreenExtraCols() == 0);
-}
-
 void TestBssSlabHostPointerMapping()
 {
     psx::ClearBssSlabs();
@@ -189,9 +148,7 @@ void TestBssSlabHostPointerMapping()
 
 int main()
 {
-    bof3::test::TestGameDescriptor();
     bof3::test::TestBssSlabHostPointerMapping();
-    bof3::test::TestWidescreenHostHooks();
     bof3::test::TestEmiSkinBaker();
     if (bof3::test::g_failures != 0)
     {

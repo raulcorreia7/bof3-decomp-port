@@ -206,8 +206,3 @@ int RunConsoleTest()
 }
 
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunConsoleTest();
-}

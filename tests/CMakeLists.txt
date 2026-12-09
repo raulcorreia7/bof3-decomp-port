@@ -1,11 +1,14 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-function(bof3_add_test name source)
-    cmake_parse_arguments(ARG "" "LABEL" "LIBS" ${ARGN})
+function(bof3_add_test name)
+    cmake_parse_arguments(ARG "" "LABEL" "SOURCES;LIBS" ${ARGN})
+    if(NOT ARG_SOURCES)
+        set(ARG_SOURCES ${ARG_UNPARSED_ARGUMENTS})
+    endif()
     if(NOT ARG_LABEL)
         set(ARG_LABEL small)
     endif()
-    add_executable(${name} ${source})
+    add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES LABELS ${ARG_LABEL})
@@ -26,14 +29,33 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test core/core_test.cpp LIBS bof3_core)
-bof3_add_test(flight_recorder_test engine/flight_recorder_test.cpp LIBS bof3_engine)
-bof3_add_test(disk_worker_test engine/disk_worker_test.cpp LIBS bof3_engine)
-bof3_add_test(save_cli_test engine/save_cli_test.cpp LIBS bof3_engine bof3_game_save)
-bof3_add_test(console_test psx/console_test.cpp LIBS bof3_psx)
-bof3_add_test(arena_test psx/arena_test.cpp LIBS bof3_psx)
-bof3_add_test(snapshot_test psx/snapshot_test.cpp LIBS bof3_psx)
-bof3_add_test(audio_test psx/audio_test.cpp LIBS bof3_psx)
-bof3_add_test(disc_test psx/disc_test.cpp LIBS bof3_psx)
+bof3_add_test(
+    engine_host_test
+    SOURCES
+        engine/engine_host_test.cpp
+        engine/disk_worker_test.cpp
+        engine/save_cli_test.cpp
+        engine/flight_recorder_test.cpp
+    LIBS bof3_engine bof3_game_save
+)
+
+set(_psx_test_sources
+    psx/psx_test.cpp
+    psx/console_test.cpp
+    psx/arena_test.cpp
+    psx/snapshot_test.cpp
+    psx/audio_test.cpp
+    psx/disc_test.cpp
+)
+set(_psx_test_libs bof3_psx)
+if(BOF3_HAS_SDL)
+    list(APPEND _psx_test_sources psx/audio_cd_vsync_test.cpp psx/memcard_test.cpp)
+    list(APPEND _psx_test_libs bof3_psx_backend_headers)
+endif()
+bof3_add_test(psx_test SOURCES ${_psx_test_sources} LIBS ${_psx_test_libs})
+if(BOF3_HAS_SDL)
+    target_compile_definitions(psx_test PRIVATE BOF3_TEST_HAS_SDL=1)
+endif()
 
 # PsyQ C11 / C++20 header compatibility tests
 add_executable(psyq_compat_c_test compat/compat_headers_test.c)
@@ -77,15 +99,16 @@ if(BOF3_HAS_SDL)
 
     bof3_add_test(chocolate_test chocolate/chocolate_test.cpp LIBS bof3_chocolate_config ${_engine_psx_link})
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game)
-    bof3_add_test(engine_test engine/engine_test.cpp LIBS bof3_engine ${_engine_psx_link})
+    bof3_add_test(
+        engine_test
+        SOURCES engine/engine_test.cpp engine/input_hotplug_test.cpp
+        LIBS bof3_engine ${_engine_psx_link}
+    )
     if(BOF3_SIM)
         target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
     endif()
-    bof3_add_test(input_hotplug_test engine/input_hotplug_test.cpp LIBS bof3_engine ${_engine_psx_link})
     bof3_add_test(overlay_ui_test engine/overlay_ui_test.cpp LIBS bof3_engine ${_engine_psx_link})
-    bof3_add_test(memcard_test psx/memcard_test.cpp LIBS bof3_psx bof3_psx_backend_headers)
-    bof3_add_test(audio_cd_vsync_test psx/audio_cd_vsync_test.cpp LIBS bof3_psx)
     bof3_add_test(ot_abi_test psx/ot_abi_test.cpp LIBS ${_engine_psx_link})
     bof3_add_test(gpu_conformance_test psx/gpu_conformance_test.cpp LIBS ${_engine_psx_link} LABEL medium)
     set_tests_properties(gpu_conformance_test PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

@@ -488,8 +488,3 @@ int RunAudioCdVsyncTest()
 }
 
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunAudioCdVsyncTest();
-}

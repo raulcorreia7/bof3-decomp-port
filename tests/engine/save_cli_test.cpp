@@ -7,6 +7,7 @@
 #include "engine/save_cli.h"
 #include "machine/save_codec.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -135,38 +136,40 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
     fs::remove_all(dir);
 }
 
-void TestTomlRoundTripAndChecksum()
+void TestSaveCliRoundTrips()
 {
-    TestFormatRoundTrip(RoundTripSpec{
-        .tag = "bof3-save-cli-toml",
-        .exported_name = "slot2.toml",
-        .out_mcr_name = "card1_out.mcr",
-        .export_slot = 0,
-        .import_slot = 2,
-        .format = SaveFormat::Toml,
-        .find_zenny = "zenny = 12345",
-        .replace_zenny = "zenny = 999999",
-        .find_level = "level = 7",
-        .replace_level = "level = 42",
-        .check_level_and_exp = true,
-    });
-}
-
-void TestJsonRoundTrip()
-{
-    TestFormatRoundTrip(RoundTripSpec{
-        .tag = "bof3-save-cli-json",
-        .exported_name = "slot2.json",
-        .out_mcr_name = "card1_json.mcr",
-        .export_slot = 2,
-        .import_slot = 1,
-        .format = SaveFormat::Json,
-        .find_zenny = "\"zenny\": 12345",
-        .replace_zenny = "\"zenny\": 999999",
-        .find_level = "",
-        .replace_level = "",
-        .check_level_and_exp = false,
-    });
+    static constexpr std::array<RoundTripSpec, 2> kSpecs = {{
+        {
+            .tag = "bof3-save-cli-toml",
+            .exported_name = "slot2.toml",
+            .out_mcr_name = "card1_out.mcr",
+            .export_slot = 0,
+            .import_slot = 2,
+            .format = SaveFormat::Toml,
+            .find_zenny = "zenny = 12345",
+            .replace_zenny = "zenny = 999999",
+            .find_level = "level = 7",
+            .replace_level = "level = 42",
+            .check_level_and_exp = true,
+        },
+        {
+            .tag = "bof3-save-cli-json",
+            .exported_name = "slot2.json",
+            .out_mcr_name = "card1_json.mcr",
+            .export_slot = 2,
+            .import_slot = 1,
+            .format = SaveFormat::Json,
+            .find_zenny = "\"zenny\": 12345",
+            .replace_zenny = "\"zenny\": 999999",
+            .find_level = "",
+            .replace_level = "",
+            .check_level_and_exp = false,
+        },
+    }};
+    for (const RoundTripSpec& spec : kSpecs)
+    {
+        TestFormatRoundTrip(spec);
+    }
 }
 
 } // namespace
@@ -174,14 +177,8 @@ void TestJsonRoundTrip()
 int RunSaveCliTest()
 {
     SetSaveSlotCodec(&bof3::Bof3SaveSlotCodec());
-    TestTomlRoundTripAndChecksum();
-    TestJsonRoundTrip();
+    TestSaveCliRoundTrips();
     return g_failures == 0 ? 0 : 1;
 }
 
 } // namespace engine::test
-
-int main()
-{
-    return engine::test::RunSaveCliTest();
-}

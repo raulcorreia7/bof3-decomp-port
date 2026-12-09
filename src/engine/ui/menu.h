@@ -24,6 +24,8 @@ enum class SubViewKind : std::uint8_t
     Boosters = 2,
     GamepadBindings = 3,
     KeyboardBindings = 4,
+    MemoryCards = 5,
+    RadialSlots = 6,
 };
 
 struct Row

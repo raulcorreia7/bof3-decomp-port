@@ -1,3 +1,6 @@
+#include "psx/memcard.h"
+
+#include "core/fs.h"
 #include "core/log.h"
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
@@ -24,10 +27,12 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -49,8 +54,10 @@ constexpr unsigned kScale1x = 1U;
 constexpr unsigned kScale2x = 2U;
 constexpr unsigned kScale4x = 4U;
 constexpr int kPresentSharp = 0;
-constexpr int kPresentNearest = 1;
-constexpr int kPresentCrt = 2;
+constexpr int kPresentBilinear = 2;
+constexpr int kPostNone = 0;
+constexpr int kPostFxaa = 1;
+constexpr int kPostCrt = 2;
 
 void OpenConfigFolder()
 {
@@ -118,24 +125,29 @@ unsigned PresetInternalRes(int preset)
 
 int PresetPresentShader(int preset)
 {
+    return preset == kPresetSmooth ? kPresentBilinear : kPresentSharp;
+}
+
+int PresetPostFilter(int preset)
+{
     if (preset == kPresetCrt)
     {
-        return kPresentCrt;
+        return kPostCrt;
     }
-    if (preset == kPresetFaithful)
+    if (preset == kPresetSmooth)
     {
-        return kPresentNearest;
+        return kPostFxaa;
     }
-    return kPresentSharp;
+    return kPostNone;
 }
 
 void ApplyPreset(Settings& s, int preset)
 {
     s.aspect_mode = 0;
-    s.post_shader = 0;
     s.internal_res = PresetInternalRes(preset);
     s.linear_filter = preset == kPresetSmooth || preset == kPresetCrt;
     s.present_shader = PresetPresentShader(preset);
+    s.post_filter = PresetPostFilter(preset);
     s.tex_3d_filter = preset == kPresetSmooth ? 1 : 0;
     s.dither_mode = (preset == kPresetSharp || preset == kPresetSmooth) ? 1 : 0;
     s.color_24bit = preset == kPresetSharp || preset == kPresetSmooth;
@@ -148,9 +160,9 @@ int PresetOf(const Settings& s)
         Settings t = s;
         ApplyPreset(t, p);
         if (t.internal_res == s.internal_res && t.linear_filter == s.linear_filter &&
-            t.present_shader == s.present_shader && t.tex_3d_filter == s.tex_3d_filter &&
-            t.dither_mode == s.dither_mode && t.color_24bit == s.color_24bit &&
-            t.aspect_mode == s.aspect_mode)
+            t.present_shader == s.present_shader && t.post_filter == s.post_filter &&
+            t.tex_3d_filter == s.tex_3d_filter && t.dither_mode == s.dither_mode &&
+            t.color_24bit == s.color_24bit && t.aspect_mode == s.aspect_mode)
         {
             return p;
         }
@@ -246,6 +258,62 @@ ui::Row IntRowForSetting(const SettingSpec* p, Settings& st)
         std::string(p->help), BadgeForApplyMode(p->apply_mode));
 }
 
+std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st)
+{
+    std::vector<DynamicChoice> choices = ResolveDynamicChoices(spec);
+    if (choices.empty())
+    {
+        choices.push_back({"", "Default"});
+    }
+    const std::string cur = spec.get_string != nullptr ? spec.get_string(st) : std::string{};
+    const bool known =
+        std::ranges::any_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; });
+    if (!cur.empty() && !known)
+    {
+        choices.push_back({cur, cur + " (unavailable)"});
+    }
+    return choices;
+}
+
+int DynamicChoiceIndex(const std::vector<DynamicChoice>& choices, std::string_view val)
+{
+    for (std::size_t i = 0U; i < choices.size(); ++i)
+    {
+        if (choices[i].config_name == val)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
+
+ui::Row DynamicChoiceRowForSetting(const SettingSpec* p, Settings& st)
+{
+    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st);
+    std::vector<std::string> labels;
+    labels.reserve(choices.size());
+    for (const DynamicChoice& c : choices)
+    {
+        labels.push_back(c.label);
+    }
+    return ui::Choice(
+        std::string(p->label), std::move(labels),
+        [&st, p, choices]()
+        {
+            const std::string val = p->get_string != nullptr ? p->get_string(st) : std::string{};
+            return DynamicChoiceIndex(choices, val);
+        },
+        [&st, p, choices](int idx)
+        {
+            if (p->set_string != nullptr && idx >= 0 &&
+                static_cast<std::size_t>(idx) < choices.size())
+            {
+                p->set_string(st, choices[static_cast<std::size_t>(idx)].config_name);
+            }
+        },
+        std::string(p->help), BadgeForApplyMode(p->apply_mode));
+}
+
 ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
 {
     const SettingSpec* const p = &spec;
@@ -256,6 +324,10 @@ ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
     if (spec.type == SettingType::Choice)
     {
         return ChoiceRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return DynamicChoiceRowForSetting(p, st);
     }
     if (spec.type == SettingType::IntRange)
     {
@@ -329,13 +401,17 @@ void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
     ov.menu.in_tabs = false;
 }
 
-void AddGameAdvancedRows(Settings& st, ui::Tab& t, bool vanilla)
+void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanilla)
 {
     if (!vanilla)
     {
         t.rows.push_back(ui::Action(
             "Rewind Timeline", [] { DispatchCommand(OverlayCommand::OpenRewind); }, {}, {},
             "Scrub backward through recent gameplay frames."));
+        t.rows.push_back(ui::SubViewRow(
+            "Memory Cards", [&ov] { OpenSubView(ov, ui::SubViewKind::MemoryCards); }, [&st]
+            { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
+            "Manage PS1 memory card images, slot assignment, copies, and deletion."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, vanilla, true);
     t.rows.push_back(ui::Action(
@@ -382,7 +458,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
         "Reveal rewind, CD speed, reset, and developer options."));
     if (open)
     {
-        AddGameAdvancedRows(st, t, vanilla);
+        AddGameAdvancedRows(ov, st, t, vanilla);
     }
     t.rows.push_back(ui::Action(
         "Exit Game", [] { DispatchCommand(OverlayCommand::ExitGame); }, {}, "Exit the game?",
@@ -479,6 +555,13 @@ void AddControlsTab(OverlayState& ov, Settings& st, ui::Tab& t)
         "Tune analog stick dead zones, diagonals, and trigger thresholds."));
     if (open)
     {
+        if (!vanilla)
+        {
+            t.rows.push_back(ui::SubViewRow(
+                "Radial Menu Slots", [&ov] { OpenSubView(ov, ui::SubViewKind::RadialSlots); },
+                [] { return std::string("Customize"); },
+                "Assign quick commands and cheats to the 6 radial menu wedges."));
+        }
         t.rows.push_back(StickSlider(ov, "Left Stick Dead Zone", kb.sticks.left_deadzone, 0,
                                      "Inner dead zone for movement stick input."));
         t.rows.push_back(StickSlider(ov, "Diagonal Threshold", kb.sticks.left_diagonal, 0,
@@ -553,7 +636,7 @@ void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
     };
 }
 
-void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
+void BuildBoostersSubView(Settings& st, ui::Model& m)
 {
     m.sub_title = "Boosters & Cheats";
     for (const SettingSpec& spec : SettingsTable())
@@ -564,27 +647,257 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
         }
     }
     m.sub_rows.push_back(ui::Action(
-        "Restore Party HP / AP",
-        [&ov]
-        {
-            if (ov.cfg.cheats != nullptr)
-            {
-                ov.cfg.cheats->RequestRestoreParty();
-                PushToast("Party HP / AP restored", ActiveTheme().accent);
-            }
-        },
-        {}, {}, "Refill active party members' HP and AP immediately."));
+        "Restore Party HP / AP", [] { DispatchCommand(OverlayCommand::RestoreParty); }, {}, {},
+        "Refill active party members' HP and AP immediately."));
     m.sub_rows.push_back(ui::Action(
-        "Grant Max Zenny",
-        [&ov]
+        "Grant Max Zenny", [] { DispatchCommand(OverlayCommand::GrantMaxZenny); }, {}, {},
+        "Set party Zenny to the maximum value."));
+}
+
+struct MemCardEntry
+{
+    std::string name;
+    int used_blocks = 0;
+    bool exists = false;
+};
+
+int CountUsedCardBlocks(const std::filesystem::path& path)
+{
+    const auto bytes = core::ReadFileBytes(path);
+    if (!bytes || !psx::IsMemCardImage(*bytes))
+    {
+        return 0;
+    }
+    int used = 0;
+    for (int slot = 1; std::cmp_less_equal(slot, psx::kMemCardSlotCount); ++slot)
+    {
+        if (psx::IsMemCardSlotOccupied(*bytes, slot))
         {
-            if (ov.cfg.cheats != nullptr)
+            ++used;
+        }
+    }
+    return used;
+}
+
+void AppendUniqueName(std::vector<std::string>& names, std::string name)
+{
+    if (!name.empty() && std::ranges::find(names, name) == names.end())
+    {
+        names.push_back(std::move(name));
+    }
+}
+
+void CollectDiskCardNames(const std::filesystem::path& dir, std::vector<std::string>& names)
+{
+    std::error_code ec;
+    if (dir.empty() || !std::filesystem::is_directory(dir, ec))
+    {
+        return;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+    {
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
+        {
+            AppendUniqueName(names, entry.path().filename().generic_string());
+        }
+    }
+}
+
+std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir, const Settings& st)
+{
+    std::vector<std::string> names;
+    AppendUniqueName(names, st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
+    AppendUniqueName(names, st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
+    CollectDiskCardNames(dir, names);
+    std::ranges::sort(names);
+    std::error_code ec;
+    std::vector<MemCardEntry> out;
+    out.reserve(names.size());
+    for (std::string& name : names)
+    {
+        const std::filesystem::path full = dir.empty() ? std::filesystem::path{} : (dir / name);
+        const bool exists = !full.empty() && std::filesystem::exists(full, ec);
+        out.push_back({std::move(name), exists ? CountUsedCardBlocks(full) : 0, exists});
+    }
+    return out;
+}
+
+std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem,
+                             std::string_view slot1 = {}, std::string_view slot2 = {})
+{
+    std::error_code ec;
+    constexpr int kMaxCards = 99;
+    for (int i = 1; i <= kMaxCards; ++i)
+    {
+        const std::string candidate = std::format("{}{}.mcr", stem, i);
+        if (candidate == slot1 || candidate == slot2)
+        {
+            continue;
+        }
+        if (dir.empty() || !std::filesystem::exists(dir / candidate, ec))
+        {
+            return candidate;
+        }
+    }
+    return std::format("{}_new.mcr", stem);
+}
+
+void CreateBlankCardImage(const std::filesystem::path& dir, const Settings& st)
+{
+    if (dir.empty())
+    {
+        PushToast("Memory card directory unavailable", theme::kDanger);
+        return;
+    }
+    const std::string name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
+    std::vector<std::uint8_t> blank;
+    psx::FormatBlankMemCard(blank);
+    if (core::WriteFileAtomic(dir / name, blank))
+    {
+        PushToast(std::format("Created {}", name), ActiveTheme().accent);
+    }
+    else
+    {
+        PushToast(std::format("Failed to create {}", name), theme::kDanger);
+    }
+}
+
+void CopyCardImage(const std::filesystem::path& dir, const std::string& src_name)
+{
+    if (dir.empty())
+    {
+        PushToast("Memory card directory unavailable", theme::kDanger);
+        return;
+    }
+    const std::string stem = std::filesystem::path(src_name).stem().generic_string();
+    const std::string dst_name = NextFreeCardName(dir, stem + "_copy");
+    std::vector<std::uint8_t> data;
+    if (const auto bytes = core::ReadFileBytes(dir / src_name))
+    {
+        data = *bytes;
+    }
+    else
+    {
+        psx::FormatBlankMemCard(data);
+    }
+    if (core::WriteFileAtomic(dir / dst_name, data))
+    {
+        PushToast(std::format("Copied {} -> {}", src_name, dst_name), ActiveTheme().accent);
+    }
+    else
+    {
+        PushToast(std::format("Failed to copy {}", src_name), theme::kDanger);
+    }
+}
+
+void DeleteCardImage(const std::filesystem::path& dir, Settings& st, const std::string& name)
+{
+    if (dir.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    if (!std::filesystem::remove(dir / name, ec))
+    {
+        PushToast(std::format("Could not delete {}", name), theme::kDanger);
+        return;
+    }
+    if (st.memcard_slot1 == name)
+    {
+        st.memcard_slot1 = "card1.mcr";
+    }
+    if (st.memcard_slot2 == name)
+    {
+        st.memcard_slot2 = "card2.mcr";
+    }
+    SaveCurrentSettings();
+    PushToast(std::format("Deleted {}", name), ActiveTheme().accent);
+}
+
+ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
+                          const std::vector<MemCardEntry>& cards, std::string help)
+{
+    std::vector<std::string> labels;
+    std::vector<std::string> names;
+    labels.reserve(cards.size());
+    names.reserve(cards.size());
+    for (const MemCardEntry& card : cards)
+    {
+        labels.push_back(std::format("{} ({}/15)", card.name, card.used_blocks));
+        names.push_back(card.name);
+    }
+    return ui::Choice(
+        std::move(label), std::move(labels),
+        [&slot_field, names]()
+        {
+            for (std::size_t i = 0U; i < names.size(); ++i)
             {
-                ov.cfg.cheats->RequestMaxZenny();
-                PushToast("Granted Max Zenny", ActiveTheme().accent);
+                if (names[i] == slot_field)
+                {
+                    return static_cast<int>(i);
+                }
+            }
+            return 0;
+        },
+        [&slot_field, names](int idx)
+        {
+            if (idx >= 0 && static_cast<std::size_t>(idx) < names.size())
+            {
+                slot_field = names[static_cast<std::size_t>(idx)];
             }
         },
-        {}, {}, "Set party Zenny to the maximum value."));
+        std::move(help));
+}
+
+void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_title = "Memory Cards";
+    const std::filesystem::path dir = !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir();
+    const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
+    m.sub_rows.push_back(CardSlotPickerRow("Slot 1 Card", st.memcard_slot1, cards,
+                                           "Active PS1 memory card image in Slot 1."));
+    m.sub_rows.push_back(CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
+                                           "Active PS1 memory card image in Slot 2."));
+    m.sub_rows.push_back(ui::Action(
+        "Create New Card", [dir, &st] { CreateBlankCardImage(dir, st); }, {}, {},
+        "Create a new formatted 128 KB PS1 memory card image."));
+    std::string slot1 = st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1;
+    std::string slot2 = st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2;
+    m.sub_rows.push_back(ui::Action(
+        "Copy Slot 1 Card", [dir, slot1] { CopyCardImage(dir, slot1); },
+        [slot1]() { return std::string(slot1); }, std::format("Create a backup copy of {}?", slot1),
+        "Duplicate the Slot 1 memory card image."));
+    m.sub_rows.push_back(ui::Action(
+        "Copy Slot 2 Card", [dir, slot2] { CopyCardImage(dir, slot2); },
+        [slot2]() { return std::string(slot2); }, std::format("Create a backup copy of {}?", slot2),
+        "Duplicate the Slot 2 memory card image."));
+    m.sub_rows.push_back(ui::Header("Card Images"));
+    for (const MemCardEntry& card : cards)
+    {
+        if (!card.exists)
+        {
+            continue;
+        }
+        const std::string name = card.name;
+        std::string detail = std::format("{}/15 blocks", card.used_blocks);
+        m.sub_rows.push_back(ui::Action(
+            std::format("Delete {}", name), [dir, &st, name] { DeleteCardImage(dir, st, name); },
+            [detail]() { return std::string(detail); },
+            std::format("Delete memory card '{}'? All saves on it will be lost.", name),
+            "Remove this memory card file from disk."));
+    }
+}
+
+void BuildRadialSlotsSubView(Settings& st, ui::Model& m)
+{
+    m.sub_title = "Radial Menu Slots";
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.section == "radial")
+        {
+            m.sub_rows.push_back(RowForSetting(spec, st));
+        }
+    }
 }
 
 void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
@@ -616,12 +929,20 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
     }
     else if (ov.menu.sub_view == ui::SubViewKind::Boosters)
     {
-        BuildBoostersSubView(ov, st, m);
+        BuildBoostersSubView(st, m);
     }
     else if (ov.menu.sub_view == ui::SubViewKind::GamepadBindings ||
              ov.menu.sub_view == ui::SubViewKind::KeyboardBindings)
     {
         BuildBindingsSubView(ov, ov.menu.sub_view == ui::SubViewKind::GamepadBindings, m);
+    }
+    else if (ov.menu.sub_view == ui::SubViewKind::MemoryCards)
+    {
+        BuildMemoryCardsSubView(ov, st, m);
+    }
+    else if (ov.menu.sub_view == ui::SubViewKind::RadialSlots)
+    {
+        BuildRadialSlotsSubView(st, m);
     }
 }
 

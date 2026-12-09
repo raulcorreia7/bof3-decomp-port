@@ -16,6 +16,7 @@
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
 #include "platform/platform.h"
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
@@ -221,7 +222,7 @@ void SessionObserver::Start(const Options& options, std::span<const ProgramImage
     core::RecordObservedThread();
     if (options.headless)
     {
-        SDL_setenv_unsafe("SDL_VIDEO_DRIVER", "offscreen", 1);
+        SDL_setenv_unsafe(SDL_HINT_VIDEO_DRIVER, "offscreen", 1);
     }
     if (options.out_dir.empty())
     {

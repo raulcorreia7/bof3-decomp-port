@@ -11,6 +11,7 @@
 #include "psx/vsync.h"
 
 #include "audio_out.h"
+#include "core/arena.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/profile.h"
@@ -40,6 +41,7 @@
 #include "spu_log.h"
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -68,6 +70,8 @@ namespace
 constexpr unsigned kUncappedAudioDecimation = 4U;
 constexpr int kUsageExitCode = 2;
 constexpr std::string_view kPsyzMarkers = "DIWE";
+constexpr std::uint64_t kPostBootSnapshotVSync = 590U;
+constexpr std::uint64_t kPostBootRestoreVSync = 620U;
 
 core::Log::Level SDLLevelOf(SDL_LogPriority priority)
 {
@@ -256,36 +260,39 @@ private:
 
 struct Session
 {
-    CAsyncCardStore async_card_store;
+    AudioOut live_audio;
     const Game* game = nullptr;
     std::unique_ptr<Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
+    std::uint64_t load_snapshot_min_vsync = 0U;
     OverlayController overlay;
     SpuLogger spu_log;
+    CHudFeature hud;
+    CInputDisplayFeature input_display;
+    CScreenshotFeature screenshot;
+    CWidescreenFeature widescreen;
+    AudioRecorder audio_out;
     CFeatureRegistry features;
+    CFastForwardFeature fast_forward;
+    CRewindFeature rewind;
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     std::vector<bool> dumped;
     CCheats cheats;
-    CRewindFeature rewind;
-    CFastForwardFeature fast_forward;
-    CHudFeature hud;
-    CInputDisplayFeature input_display;
-    CScreenshotFeature screenshot;
-    CWidescreenFeature widescreen;
-    InputScript script;
+    CFastStoryFeature fast_story;
     CDigestLogFeature digest_log;
+    CAsyncCardStore async_card_store;
+    InputScript script;
+    CCrashBackupFeature crash_backup;
     Settings settings;
+    CCrashRecorderFeature flight;
     SessionObserver observer;
-    AudioOut live_audio;
-    AudioRecorder audio_out;
     Options options;
     CSDLInput input;
-    CCrashRecorderFeature flight;
     std::uint32_t soak_state = 0;
     int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
@@ -323,6 +330,10 @@ void Shutdown(int status, const char* why)
     if (s_session != nullptr)
     {
         TryWriteSaveSnapshot(*s_session, status);
+        if (status == 0)
+        {
+            s_session->crash_backup.EndSession();
+        }
         s_session->features.DisableAll();
         s_session->overlay.Close();
     }
@@ -799,6 +810,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, psx::CSDL3Vid
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
         .force_fast_cd_load = app.options.fast_cd_load,
+        .offscreen = app.options.offscreen,
         .vanilla = app.options.vanilla,
         .initial_surface = app.options.ui_open,
     });
@@ -827,6 +839,73 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
     });
 }
 
+bool PromptResumeBeforeCrash()
+{
+    constexpr SDL_MessageBoxButtonData kButtons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Resume before crash"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start fresh"},
+    };
+    const SDL_MessageBoxData data{
+        .flags = SDL_MESSAGEBOX_INFORMATION,
+        .window = nullptr,
+        .title = "Recover Session",
+        .message =
+            "The previous session ended unexpectedly. Resume from the last automatic backup?",
+        .numbuttons = 2,
+        .buttons = kButtons,
+        .colorScheme = nullptr,
+    };
+    int choice = 0;
+    return SDL_ShowMessageBox(&data, &choice) && choice == 1;
+}
+
+void MaybePromptAndRestoreCrashBackup(Session& app)
+{
+    if (!app.crash_backup.HasPendingPrompt() || !app.machine)
+    {
+        return;
+    }
+    app.crash_backup.ClearPendingPrompt();
+    if (!PromptResumeBeforeCrash())
+    {
+        return;
+    }
+    app.options.load_snapshot = app.crash_backup.BackupPath();
+    core::Log::Info("state", "scheduled crash backup restore from \"{}\"",
+                    app.crash_backup.BackupPath().string());
+}
+
+void RegisterAndEnableFeatures(Session& app)
+{
+    const GameCheats* hooks =
+        app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
+    app.cheats.BindHooks(hooks);
+    app.fast_story.BindHooks(hooks);
+    for (IFeature* f :
+         std::array<IFeature*, 11>{&app.cheats, &app.fast_story, &app.rewind, &app.fast_forward,
+                                   &app.hud, &app.flight, &app.input_display, &app.digest_log,
+                                   &app.screenshot, &app.widescreen, &app.crash_backup})
+    {
+        app.features.Register(*f);
+    }
+    if (!app.options.vanilla)
+    {
+        app.cheats.Enable();
+        app.fast_forward.Enable();
+    }
+    if (!app.options.shots.empty() || app.options.vram_dump)
+    {
+        app.screenshot.Enable();
+    }
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    if (app.crash_backup.IsEnabled())
+    {
+        SharedDiskWorker().Start();
+        app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
+        MaybePromptAndRestoreCrashBackup(app);
+    }
+}
+
 bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
 {
     ApplyRuntimeCliHints(app);
@@ -842,26 +921,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)
     {
         psx::SetVsyncMode(psx::kVsyncLimitless);
     }
-    app.cheats.BindHooks(app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr);
-    app.features.Register(app.cheats);
-    app.features.Register(app.rewind);
-    app.features.Register(app.fast_forward);
-    app.features.Register(app.hud);
-    app.features.Register(app.flight);
-    app.features.Register(app.input_display);
-    app.features.Register(app.digest_log);
-    app.features.Register(app.screenshot);
-    app.features.Register(app.widescreen);
-    if (!app.options.vanilla)
-    {
-        app.cheats.Enable();
-        app.fast_forward.Enable();
-    }
-    if (!app.options.shots.empty() || app.options.vram_dump)
-    {
-        app.screenshot.Enable();
-    }
-    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    RegisterAndEnableFeatures(app);
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, disc, video);
@@ -894,9 +954,19 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
+bool ReadyToRestoreStartSnapshot(const Session& app, const Machine& machine)
+{
+    if (!app.load_snapshot_pending || !machine.CanSnapshot())
+    {
+        return false;
+    }
+    return app.load_snapshot_min_vsync == 0U ||
+           (machine.Images().Installed().size() >= 2U && machine.VSync() >= kPostBootRestoreVSync);
+}
+
 void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
 {
-    if (app.load_snapshot_pending && machine.CanSnapshot())
+    if (ReadyToRestoreStartSnapshot(app, machine))
     {
         app.load_snapshot_pending = false;
         const auto bytes = core::ReadFileBytes(app.options.load_snapshot);
@@ -923,11 +993,36 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
     }
 }
 
+void MaybeCaptureCrashBackup(Session& app, const Machine& machine, const VBlankStep& step)
+{
+    if (!step.presented || !machine.CanSnapshot())
+    {
+        return;
+    }
+    const std::size_t img_count = machine.Images().Installed().size();
+    if (!app.crash_backup.ShouldCapture(step.vsync, img_count))
+    {
+        return;
+    }
+    core::ScratchLease lease;
+    lease.Acquire();
+    core::ArenaScope scope(core::SharedScratchArena());
+    std::span<const std::uint8_t> view;
+    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    {
+        app.crash_backup.DiscardScratch();
+        return;
+    }
+    auto& buf = app.crash_backup.ScratchBuffer();
+    buf.assign(view.begin(), view.end());
+    (void)app.crash_backup.CommitCapture(&SharedDiskWorker(), step.vsync, img_count);
+}
+
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
 {
     CCrashReporter* reporter = app.flight.Reporter();
-    if (reporter == nullptr || !step.presented || step.frame < app.next_flight_snapshot_frame ||
-        !machine.CanSnapshot())
+    if (reporter == nullptr || !reporter->CapturesSnapshots() || !step.presented ||
+        step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
     {
         return;
     }
@@ -1026,6 +1121,7 @@ VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned 
     if (step.running)
     {
         MaybeCaptureFlightSnapshot(app, machine, step);
+        MaybeCaptureCrashBackup(app, machine, step);
     }
     return step;
 }
@@ -1075,6 +1171,7 @@ unsigned AudioDecimationFor(const Session& app, bool uncapped)
 unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_ff,
                           std::int64_t dt_ns, StepPlan& plan)
 {
+    constexpr unsigned kMaxFastForwardBatchVBlanks = 16U;
     clock.SetVideoStandard(psx::IsPalVideoMode() ? VideoStandard::Pal : VideoStandard::Ntsc);
     if (uncapped_ff)
     {
@@ -1082,9 +1179,9 @@ unsigned PlanPacedVBlanks(const Session& app, FrameClock& clock, bool uncapped_f
         return FastForwardSpeed(app);
     }
     const unsigned ff_speed = FastForwardSpeed(app);
-    clock.SetSpeedRatio(static_cast<std::int64_t>(ff_speed), 1);
+    clock.SetSpeedRatio(1, 1);
     plan = clock.Advance(dt_ns);
-    return plan.vblanks;
+    return std::min(plan.vblanks * ff_speed, kMaxFastForwardBatchVBlanks);
 }
 
 FrameSample CaptureFrameSample(const Session& app, float total_ms, float sim_ms,
@@ -1278,8 +1375,12 @@ public:
 
     Pads PollInput(Session& app) override
     {
-        const Pads live_pads = ResolveScriptOrSoakPads(app, Pads{.port1 = m_router.game_pad});
-        m_state.latched_port1 = static_cast<std::uint16_t>(m_state.latched_port1 | live_pads.port1);
+        if (app.options.soak_seed != 0 || !app.options.input_script.empty())
+        {
+            return ResolveScriptOrSoakPads(app, Pads{.port1 = m_router.game_pad});
+        }
+        m_state.latched_port1 =
+            static_cast<std::uint16_t>(m_state.latched_port1 | m_router.game_pad);
         return Pads{.port1 = m_state.latched_port1};
     }
 
@@ -1379,8 +1480,11 @@ public:
 
     Pads PollInput(Session& app) override
     {
-        (void)app;
-        return m_pads;
+        if (app.vsyncs == 0)
+        {
+            return m_pads;
+        }
+        return ResolveScriptOrSoakPads(app, m_pads);
     }
 
     void AfterStep(Session& app, Machine& machine, const VBlankStep& step) override
@@ -1475,14 +1579,13 @@ public:
         {
             return true;
         }
-        Pads step_pads = m_host.PollInput(m_app);
         VBlankStep step{
             .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
             .frame = m_app.frame,
             .presented = false,
             .running = true,
         };
-        if (vblanks > 0U && !StepVBlanks(step_pads, vblanks, step))
+        if (vblanks > 0U && !StepVBlanks(vblanks, step))
         {
             return false;
         }
@@ -1492,33 +1595,44 @@ public:
     }
 
 private:
-    bool StepVBlanks(Pads& step_pads, unsigned vblanks, VBlankStep& step)
+    bool StepVBlanks(unsigned vblanks, VBlankStep& step)
     {
-        step_pads.port1 = m_turbo_confirm.Apply(
-            step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm, m_app.frame,
-            psx::PadBit::kCross);
-        m_app.features.OnInputAll(FeatureInputContext{
-            .port1 = &step_pads.port1,
-            .frame = m_app.frame,
-            .windowed = Windowed(m_app.options),
-        });
-        m_app.features.OnVBlankAll(FeatureVBlankContext{
-            .frame = m_app.frame,
-            .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
-            .presented = false,
-            .before_step = true,
-        });
-        step = StepBatch(m_app, *m_app.machine, step_pads, vblanks, m_host.AudioDecimation());
-        m_app.features.OnVBlankAll(FeatureVBlankContext{
-            .frame = step.frame,
-            .vsync = step.vsync,
-            .presented = step.presented,
-            .before_step = false,
-        });
-        if (!step.running)
+        bool any_presented = false;
+        const unsigned audio_factor = m_host.AudioDecimation();
+        for (unsigned s = 0; s < vblanks; ++s)
         {
-            return false;
+            Pads step_pads = m_host.PollInput(m_app);
+            step_pads.port1 = m_turbo_confirm.Apply(
+                step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
+                m_app.frame, psx::PadBit::kCross);
+            m_app.features.OnInputAll(FeatureInputContext{
+                .port1 = &step_pads.port1,
+                .frame = m_app.frame,
+                .windowed = Windowed(m_app.options),
+            });
+            m_app.features.OnVBlankAll(FeatureVBlankContext{
+                .frame = m_app.frame,
+                .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
+                .presented = false,
+                .before_step = true,
+            });
+            step = StepBatch(m_app, *m_app.machine, step_pads, 1U, audio_factor);
+            m_app.features.OnVBlankAll(FeatureVBlankContext{
+                .frame = step.frame,
+                .vsync = step.vsync,
+                .presented = step.presented,
+                .before_step = false,
+            });
+            any_presented = any_presented || step.presented;
+            m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
+            m_app.frame = step.frame;
+            if (!step.running)
+            {
+                step.presented = any_presented;
+                return false;
+            }
         }
+        step.presented = any_presented;
         m_host.AfterStep(m_app, *m_app.machine, step);
         return true;
     }
@@ -1559,16 +1673,32 @@ std::filesystem::path ResolveCrashRoot(const Session& app)
     return "crashes";
 }
 
+std::filesystem::path ResolveBackupDir(const Session& app)
+{
+    if (!app.options.out_dir.empty())
+    {
+        return app.options.out_dir;
+    }
+    if (const auto exe_dir = ExecutableDir(); !exe_dir.empty())
+    {
+        return exe_dir;
+    }
+    return app.data_dir;
+}
+
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
 {
+    app.crash_backup.Configure(ResolveBackupDir(app));
     const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
     app.flight.Configure(CrashReporterConfig{
         .crash_root = ResolveCrashRoot(app),
         .executable = app.executable,
         .disc = disc_path,
         .record_input_out = app.options.record_input,
+        .backup_state_path = app.crash_backup.BackupPath(),
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
+        .capture_snapshots = !app.options.vanilla,
         .on_hang_exit = &ObserveFinish,
     });
     app.flight.Enable();
@@ -1579,6 +1709,15 @@ bool PrepareInitialSimOptions(Session& app)
     if (!app.options.load_snapshot.empty())
     {
         app.load_snapshot_pending = true;
+        if (const auto bytes = core::ReadFileBytes(app.options.load_snapshot))
+        {
+            psx::SnapshotReader reader;
+            if (psx::SnapshotReader::Open(*bytes, reader) == psx::SnapshotError::Ok &&
+                reader.Header().vsync_count >= kPostBootSnapshotVSync)
+            {
+                app.load_snapshot_min_vsync = reader.Header().vsync_count;
+            }
+        }
     }
     if (app.options.sim_setup.empty())
     {

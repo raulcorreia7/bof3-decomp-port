@@ -231,18 +231,49 @@ ui::BackendKind SelectedBackendKind(const OverlayState& ov) noexcept
     return ui::BackendKind::Native;
 }
 
+bool NeedsOverlayUi(const OverlayState& ov) noexcept
+{
+    if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
+        !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
+        ov.fast_forward_active)
+    {
+        return true;
+    }
+    const Settings* st = ov.cfg.settings;
+    return st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->flash_reduction);
+}
+
+bool EnsureOverlayBackend(OverlayState& ov)
+{
+    if (ov.gpu_ready)
+    {
+        return true;
+    }
+    const ui::BackendKind kind = SelectedBackendKind(ov);
+    if (ov.device == nullptr || (kind == ui::BackendKind::ImGui && ov.window == nullptr))
+    {
+        return false;
+    }
+    ov.backend = ui::CreateBackend(kind);
+    ov.active_backend = ov.backend.get();
+    if (ov.backend && ov.backend->InitGpu(ov.window, ov.device, ov.target_format))
+    {
+        ov.gpu_ready = true;
+        overlay_detail::RefreshSlotSummaries();
+        return true;
+    }
+    ov.backend.reset();
+    ov.active_backend = nullptr;
+    return false;
+}
+
 void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
 {
-    if (s_active_ov == nullptr)
+    if (s_active_ov == nullptr || device == nullptr)
     {
         return;
     }
     OverlayState& ov = overlay_detail::Ov();
-    const ui::BackendKind kind = SelectedBackendKind(ov);
-    if (device == nullptr || ov.gpu_ready || (kind == ui::BackendKind::ImGui && window == nullptr))
-    {
-        return;
-    }
     SDL_GPUTextureFormat target_format = window != nullptr
                                              ? SDL_GetGPUSwapchainTextureFormat(device, window)
                                              : SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -252,21 +283,10 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
     }
     ov.window = window;
     ov.device = device;
+    ov.target_format = target_format;
     if (window != nullptr)
     {
         InitWindowSize(window, ov);
-    }
-    ov.backend = ui::CreateBackend(kind);
-    ov.active_backend = ov.backend.get();
-    if (ov.backend && ov.backend->InitGpu(window, device, target_format))
-    {
-        ov.gpu_ready = true;
-        overlay_detail::RefreshSlotSummaries();
-    }
-    else
-    {
-        ov.backend.reset();
-        ov.active_backend = nullptr;
     }
     ApplyOverlayRuntimeSettings();
 }
@@ -627,7 +647,7 @@ void OnOverlayFrame()
         return;
     }
     OverlayState& ov = overlay_detail::Ov();
-    if (!ov.gpu_ready)
+    if (ov.device == nullptr)
     {
         return;
     }
@@ -648,6 +668,10 @@ void OnOverlayFrame()
         overlay_detail::PushToast("Gamepad binding updated", theme::kAccent);
     }
 
+    if (!ov.gpu_ready && (!NeedsOverlayUi(ov) || !EnsureOverlayBackend(ov)))
+    {
+        return;
+    }
     if (ov.active_backend == nullptr)
     {
         return;
@@ -827,6 +851,8 @@ void SaveCurrentSettings()
     if (!ov.cfg.settings->rewind_enabled)
     {
         ov.rewind.Clear();
+        ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
     ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
@@ -915,7 +941,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
-    ov.intro_fade_active = config.settings == nullptr || config.settings->intro_fade;
+    ov.intro_fade_active =
+        !config.offscreen && (config.settings == nullptr || config.settings->intro_fade);
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
@@ -952,6 +979,9 @@ void OverlayController::Close()
         ov.active_backend = nullptr;
         ov.gpu_ready = false;
     }
+    ov.rewind.Clear();
+    ov.rewind_has_cancel = false;
+    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     ov.installed = false;
     s_active_ov = nullptr;
 }

@@ -1,6 +1,7 @@
 #include "psx/address_space.h"
 #include "psx/psyq/libgpu.h"
 
+#include "core/hash.h"
 #include "core/log.h"
 #include "gpu_sdl3_internal.h"
 
@@ -73,6 +74,7 @@ bool CreateVramAndSampler()
     ActiveGpu().linear_sampler = CreateClampedSampler(SDL_GPU_FILTER_LINEAR);
     ActiveGpu().rgb24_shadow.assign(kVramPixels, 0U);
     ActiveGpu().rgb24_shadow_valid = true;
+    ClearUploadCache();
     return ActiveGpu().vram_1x && ActiveGpu().vram_sample && ActiveGpu().sampler &&
            ActiveGpu().linear_sampler;
 }
@@ -325,6 +327,61 @@ bool Rgb24Overlaps(const SDL_Rect& r)
     return RectsIntersect(rgb_rect, r);
 }
 
+void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (entry.valid && RectsIntersect(entry.rect, dirty))
+        {
+            entry.valid = false;
+        }
+    }
+}
+
+bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (entry.valid && entry.hash == hash && entry.rect.x == area.x && entry.rect.y == area.y &&
+            entry.rect.w == area.w && entry.rect.h == area.h)
+        {
+            entry.last_used = ++ActiveGpu().upload_cache_clock;
+            return true;
+        }
+    }
+    return false;
+}
+
+void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
+{
+    VramUploadEntry* victim = ActiveGpu().upload_cache.data();
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (!entry.valid)
+        {
+            victim = &entry;
+            break;
+        }
+        if (entry.last_used < victim->last_used)
+        {
+            victim = &entry;
+        }
+    }
+    victim->rect = area;
+    victim->hash = hash;
+    victim->last_used = ++ActiveGpu().upload_cache_clock;
+    victim->valid = true;
+}
+
+void ClearUploadCache()
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        entry.valid = false;
+    }
+    ActiveGpu().upload_cache_clock = 0U;
+}
+
 void MarkVramDirty(const SDL_Rect& rect)
 {
     const SDL_Rect clamped = ClampToVram(rect);
@@ -332,6 +389,7 @@ void MarkVramDirty(const SDL_Rect& rect)
     {
         return;
     }
+    InvalidateUploadCache(clamped);
     if (Rgb24Overlaps(clamped))
     {
         ActiveGpu().rgb24_dirty = true;
@@ -370,6 +428,22 @@ bool CreateBuffersAndTextures()
 
     return ActiveGpu().vbuf && ActiveGpu().ibuf && ActiveGpu().clear_vbuf &&
            ActiveGpu().vtx_transfer && ActiveGpu().upload_transfer && ActiveGpu().download_transfer;
+}
+
+bool EnsureDstNx()
+{
+    if (ActiveGpu().internal_res <= 1U)
+    {
+        return false;
+    }
+    if (ActiveGpu().dst_nx)
+    {
+        return true;
+    }
+    const unsigned w = static_cast<unsigned>(kVramWidth) * ActiveGpu().internal_res;
+    const unsigned h = static_cast<unsigned>(kVramHeight) * ActiveGpu().internal_res;
+    ActiveGpu().dst_nx = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    return static_cast<bool>(ActiveGpu().dst_nx);
 }
 
 void ReleaseScaledTargets()
@@ -428,8 +502,7 @@ void ApplyPendingInternalRes()
         const unsigned h = static_cast<unsigned>(kVramHeight) * next;
         ActiveGpu().display_nx = CreateVramTexture(
             w, h, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        ActiveGpu().dst_nx = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        if (!ActiveGpu().display_nx || !ActiveGpu().dst_nx)
+        if (!ActiveGpu().display_nx)
         {
             ReleaseScaledTargets();
             ActiveGpu().internal_res = 1U;
@@ -924,6 +997,40 @@ extern "C"
         return reinterpret_cast<const std::uint16_t*>(p);
     }
 
+    bool UploadLoadImageRegion(const RECT& rect, const SDL_Rect& area,
+                               const std::uint16_t* src_words, std::size_t pixels)
+    {
+        const auto bytes = static_cast<Uint32>(pixels * kRgbaBytesPerPixel);
+        Uint32 base_offset = 0;
+        auto* mapped = MapUploadTransfer(bytes, base_offset);
+        if (mapped == nullptr)
+        {
+            return false;
+        }
+        ConvertRgb5551ToRgba(src_words, mapped, pixels);
+        SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
+
+        const auto offset =
+            base_offset + static_cast<Uint32>((((area.y - rect.y) * rect.w) + (area.x - rect.x)) *
+                                              kRgbaBytesPerPixel);
+        if (!UploadTransferToTexture(ActiveGpu().vram_1x.Get(), offset, static_cast<Uint32>(rect.w),
+                                     area))
+        {
+            return false;
+        }
+        if (ActiveGpu().rgb24_shadow_valid)
+        {
+            UpdateRgb24ShadowLoad(rect, area, src_words);
+        }
+        MarkVramDirty(area);
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && !ActiveGpu().display_rgb24)
+        {
+            BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
+                        ScaleRect(area, ActiveGpu().internal_res), false);
+        }
+        return true;
+    }
+
     void Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 ||
@@ -941,37 +1048,26 @@ extern "C"
         {
             return;
         }
+        ++ActiveGpu().upload_total;
+        const std::uint16_t* src_words = ResolveLoadImageSource(p);
         const std::size_t pixels =
             static_cast<std::size_t>(rect->w) * static_cast<std::size_t>(rect->h);
-        const auto bytes = static_cast<Uint32>(pixels * kRgbaBytesPerPixel);
-        Uint32 base_offset = 0;
-        auto* mapped = MapUploadTransfer(bytes, base_offset);
-        if (mapped == nullptr)
+        const bool can_cache = !ActiveGpu().display_rgb24 && area.x == rect->x &&
+                               area.y == rect->y && area.w == rect->w && area.h == rect->h;
+        std::uint64_t content_hash = 0U;
+        if (can_cache)
         {
-            return;
+            content_hash = core::Fnv1a64(
+                {reinterpret_cast<const std::uint8_t*>(src_words), pixels * sizeof(std::uint16_t)});
+            if (LookupUploadCache(area, content_hash))
+            {
+                ++ActiveGpu().upload_skips;
+                return;
+            }
         }
-        const std::uint16_t* src_words = ResolveLoadImageSource(p);
-        ConvertRgb5551ToRgba(src_words, mapped, pixels);
-        SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
-
-        const auto offset =
-            base_offset +
-            static_cast<Uint32>((((area.y - rect->y) * rect->w) + (area.x - rect->x)) *
-                                kRgbaBytesPerPixel);
-        if (!UploadTransferToTexture(ActiveGpu().vram_1x.Get(), offset,
-                                     static_cast<Uint32>(rect->w), area))
+        if (UploadLoadImageRegion(*rect, area, src_words, pixels) && can_cache)
         {
-            return;
-        }
-        if (ActiveGpu().rgb24_shadow_valid)
-        {
-            UpdateRgb24ShadowLoad(*rect, area, src_words);
-        }
-        MarkVramDirty(area);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && !ActiveGpu().display_rgb24)
-        {
-            BlitTexture(ActiveGpu().vram_1x.Get(), area, ActiveGpu().display_nx.Get(),
-                        ScaleRect(area, ActiveGpu().internal_res), false);
+            RecordUploadCache(area, content_hash);
         }
     }
 
@@ -1083,7 +1179,7 @@ extern "C"
         const bool overlaps = RectsIntersect(src_r, {dx, dy, cw, ch});
         CopyMoveImageTarget(copy, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), src_r,
                             dx, dy, overlaps, 1);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && EnsureDstNx())
         {
             CopyMoveImageTarget(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(), src_r,
                                 dx, dy, overlaps, static_cast<int>(ActiveGpu().internal_res));

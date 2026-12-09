@@ -490,6 +490,62 @@ def _run_turbo_equivalence_case(
     )
 
 
+def _run_turbo_paced_case(case: SimCase, binary: Path, disc: Path, case_dir: Path) -> CaseResult:
+    env = build_isolated_env(case_dir, watch=False)
+    speed = int(case.expect.get("speed", 4))
+    min_ratio = float(case.expect.get("min_ratio", 3.5))
+    t0 = time.monotonic()
+    replay = ""
+    error: str | None = None
+    rates: dict[int, float] = {}
+    for factor in (1, speed):
+        run_dir = case_dir / f"paced-{factor}x"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            str(binary),
+            "--offscreen",
+            "--frames",
+            str(case.frames),
+            "--out",
+            str(run_dir / "obs"),
+            "--disc",
+            str(disc),
+        ]
+        if factor > 1:
+            cmd.extend(["--turbo", str(factor)])
+        replay = format_replay_cmd(cmd, case_dir / "xdg", watch=False)
+        run_t0 = time.monotonic()
+        proc = subprocess.run(
+            cmd, env=env, capture_output=True, text=True, check=False, timeout=120
+        )
+        run_dt = time.monotonic() - run_t0
+        if proc.returncode != 0:
+            error = f"paced {factor}x exited {proc.returncode}"
+            break
+        vpt = _vblanks_per_tick(run_dir)
+        if factor > 1 and int(vpt.get(str(factor), 0)) == 0:
+            error = f"paced {factor}x did not batch {factor} VBlanks/present: {vpt}"
+            break
+        rates[factor] = case.frames / max(run_dt, 1e-6)
+    if error is None:
+        ratio = rates[speed] / max(rates[1], 1e-6)
+        if ratio <= min_ratio:
+            error = (
+                f"paced {speed}x/1x ratio {ratio:.2f}x <= {min_ratio:.2f}x "
+                f"({rates[speed]:.1f} vs {rates[1]:.1f} VBlanks/s)"
+            )
+    return CaseResult(
+        case_id=case.case_id,
+        suite=case.suite,
+        status="PASS" if error is None else "FAIL",
+        exit_code=0 if error is None else 1,
+        elapsed_sec=round(time.monotonic() - t0, 3),
+        out_dir=str(case_dir),
+        replay_cmd=replay,
+        error=error,
+    )
+
+
 def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path) -> CaseResult:
     log_path = case_dir / "quiet.log"
     out_dir = case_dir / "obs"
@@ -656,6 +712,8 @@ def run_case(
         res = _run_golden_log_case(case, binary, disc, case_dir)
     elif case.kind == "turbo_equivalence":
         res = _run_turbo_equivalence_case(case, binary, disc, case_dir)
+    elif case.kind == "turbo_paced":
+        res = _run_turbo_paced_case(case, binary, disc, case_dir)
     else:
         res = _run_standard_case(
             case,

@@ -1,15 +1,24 @@
 #include "engine/features.h"
 
+#include "core/fs.h"
 #include "core/rewind.h"
+#include "engine/cheats.h"
 #include "engine/crash.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "engine/worker.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 namespace engine
 {
@@ -234,6 +243,174 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
 void CWidescreenFeature::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
+}
+
+void CCrashBackupFeature::Configure(std::filesystem::path dir)
+{
+    m_dir = std::move(dir);
+    m_backup_path = m_dir.empty() ? std::filesystem::path{} : (m_dir / "crash_backup.b3s");
+    m_marker_path = m_dir.empty() ? std::filesystem::path{} : (m_dir / "crash_backup.running");
+}
+
+void CCrashBackupFeature::Disable()
+{
+    m_enabled = false;
+    m_pending_prompt = false;
+    m_scratch.reset();
+}
+
+void CCrashBackupFeature::OnSettings(const Settings& settings)
+{
+    m_interval_minutes = std::max(0, settings.crash_backup_minutes);
+    if (m_interval_minutes > 0)
+    {
+        m_enabled = true;
+    }
+    else
+    {
+        Disable();
+    }
+}
+
+std::size_t CCrashBackupFeature::HeapBytes() const noexcept
+{
+    if (!m_scratch)
+    {
+        return 0U;
+    }
+    return sizeof(std::vector<std::uint8_t>) + m_scratch->capacity();
+}
+
+void CCrashBackupFeature::BeginSession(bool windowed, bool vanilla)
+{
+    m_pending_prompt = false;
+    if (vanilla || !m_enabled || m_marker_path.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    const bool had_marker = std::filesystem::exists(m_marker_path, ec);
+    const bool has_backup = !m_backup_path.empty() && std::filesystem::exists(m_backup_path, ec);
+    if (windowed && had_marker && has_backup)
+    {
+        m_pending_prompt = true;
+    }
+    constexpr std::uint8_t kMarkerByte = 1U;
+    const std::span<const std::uint8_t> marker(&kMarkerByte, 1U);
+    (void)core::WriteFileAtomic(m_marker_path, marker);
+}
+
+void CCrashBackupFeature::EndSession()
+{
+    if (m_marker_path.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::remove(m_marker_path, ec);
+}
+
+bool CCrashBackupFeature::ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept
+{
+    if (!m_enabled || m_interval_minutes <= 0 || m_backup_path.empty())
+    {
+        return false;
+    }
+    if (image_count != m_seen_image_count)
+    {
+        m_seen_image_count = image_count;
+        m_pending_image_capture = true;
+        m_pending_image_vsync = vsync + kImageLoadSettleVBlanks;
+    }
+    if (m_pending_image_capture)
+    {
+        return vsync >= m_pending_image_vsync;
+    }
+    if (!m_has_captured)
+    {
+        return vsync >= kImageLoadSettleVBlanks;
+    }
+    const std::uint64_t interval_vblanks =
+        static_cast<std::uint64_t>(m_interval_minutes) * kVBlanksPerMinute;
+    return vsync >= m_last_capture_vsync + interval_vblanks;
+}
+
+std::vector<std::uint8_t>& CCrashBackupFeature::ScratchBuffer()
+{
+    if (!m_scratch)
+    {
+        m_scratch = std::make_unique<std::vector<std::uint8_t>>();
+    }
+    return *m_scratch;
+}
+
+void CCrashBackupFeature::DiscardScratch() noexcept
+{
+    if (m_scratch)
+    {
+        std::vector<std::uint8_t>().swap(*m_scratch);
+        m_scratch.reset();
+    }
+}
+
+bool CCrashBackupFeature::CommitCapture(IFileWorker* worker, std::uint64_t vsync,
+                                        std::size_t image_count)
+{
+    if (!m_enabled || !m_scratch || m_scratch->empty() || m_backup_path.empty())
+    {
+        return false;
+    }
+    bool ok = false;
+    if (worker != nullptr)
+    {
+        ok = worker->EnqueueAtomicWrite(m_backup_path, std::move(*m_scratch));
+    }
+    else
+    {
+        ok = core::WriteFileAtomic(m_backup_path, *m_scratch);
+    }
+    DiscardScratch();
+    if (ok)
+    {
+        m_has_captured = true;
+        m_pending_image_capture = false;
+        m_last_capture_vsync = vsync;
+        m_last_image_count = image_count;
+        m_seen_image_count = image_count;
+    }
+    return ok;
+}
+
+void CFastStoryFeature::Disable()
+{
+    const bool was_enabled = m_enabled;
+    m_enabled = false;
+    if (was_enabled && m_hooks != nullptr && m_hooks->apply_fast_story != nullptr)
+    {
+        m_hooks->apply_fast_story(false);
+    }
+}
+
+void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (!m_enabled || !ctx.before_step || m_hooks == nullptr ||
+        m_hooks->apply_fast_story == nullptr)
+    {
+        return;
+    }
+    m_hooks->apply_fast_story(true);
+}
+
+void CFastStoryFeature::OnSettings(const Settings& settings)
+{
+    if (settings.fast_story)
+    {
+        Enable();
+    }
+    else
+    {
+        Disable();
+    }
 }
 
 }

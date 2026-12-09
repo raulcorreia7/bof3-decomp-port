@@ -76,6 +76,7 @@ struct OverlayState
     bool gpu_ready = false;
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
+    SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::unique_ptr<ui::IBackend> backend;
     ui::IBackend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
@@ -112,7 +113,6 @@ struct OverlayState
     std::vector<OsdToast> toasts;
 
     core::RewindBuffer rewind{core::RewindConfig{}};
-    std::vector<std::uint8_t> rewind_scratch;
     std::uint64_t last_rewind_vsync = 0;
     std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;

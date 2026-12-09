@@ -1,15 +1,32 @@
 #include "battle/records.h"
 #include "game/state.h"
+#include "menu/gameui.h"
+#include "menu/panel.h"
 #include "menu/save_data.h"
 #include "slus/data.h"
+
+extern void UI_MessageRunScript(void);
 
 #ifdef BOF3_HAS_OVERLAYS
 extern u8 g_BattleDropChances[8];
 #endif
 
+enum
+{
+    kFastStoryMaxScriptSteps = 256,
+    kMessagePanelDrawState = 2,
+    kMessageStateRun = 0,
+    kMessageStateTick = 1,
+    kMessageStateEnd = 2,
+    kMessageStatePage = 3,
+    kMessageStateBoxEnd = 7,
+    kMessagePageLastPhase = 6
+};
+
 static u32 s_last_battle_exp = 0;
 static s32 s_last_battle_zenny = 0;
 static int s_tracking_battle = 0;
+static int s_fast_story_active = 0;
 static const u8 s_drop_baseline[8] = {0x00, 0x00, 0x01, 0x03, 0x07, 0x1F, 0x7F, 0xFF};
 
 void Bof3CheatSetNoEncounters(int enabled)
@@ -98,4 +115,64 @@ void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult)
 #else
     (void)drop_mult;
 #endif
+}
+
+void Bof3ApplyFastStory(int enabled)
+{
+    int panel_open;
+    int step;
+    if (!enabled)
+    {
+        if (s_fast_story_active)
+        {
+            g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+            s_fast_story_active = 0;
+        }
+        return;
+    }
+    s_fast_story_active = 1;
+    panel_open = g_UIPanelTasks[0].active != 0 && g_UIPanelTasks[0].panel == 0 &&
+                 g_UIPanelTasks[0].mode == 0;
+    if (!panel_open)
+    {
+        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+        return;
+    }
+    if (g_UIPanelTasks[0].state == kMessagePanelDrawState && g_UIMessageState.cursor != 0)
+    {
+        for (step = 0; step < kFastStoryMaxScriptSteps &&
+                       (g_UIMessageState.state == kMessageStateRun ||
+                        g_UIMessageState.state == kMessageStateTick);
+             ++step)
+        {
+            if (g_UIMessageState.state == kMessageStateTick)
+            {
+                g_UIMessageState.count = 0;
+                g_UIMessageState.state = kMessageStateRun;
+            }
+            UI_MessageRunScript();
+        }
+    }
+    if ((g_UIMessageState.state == kMessageStateEnd ||
+         g_UIMessageState.state == kMessageStatePage) &&
+        g_UIMessageState.step == 0)
+    {
+        g_UIMessageState.flags |= FRONTEND_FLAG_ADVANCE_REQUEST;
+    }
+    else
+    {
+        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+    }
+    if (g_UIMessageState.state == kMessageStatePage && g_UIMessageState.step == 1)
+    {
+        g_UIMessageState.count = 0;
+        if (g_UIMessageState.phase < kMessagePageLastPhase)
+        {
+            g_UIMessageState.phase = kMessagePageLastPhase;
+        }
+    }
+    else if (g_UIMessageState.state == kMessageStateBoxEnd && g_UIMessageState.step == 0)
+    {
+        g_UIMessageState.count = 0;
+    }
 }

@@ -107,6 +107,7 @@ class SnapshotWriter
 public:
     explicit SnapshotWriter(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
 
+    void AttachBuffer(std::span<std::uint8_t> storage) noexcept;
     void Reset(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
 
     [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
@@ -127,12 +128,15 @@ public:
 
     [[nodiscard]] std::vector<std::uint8_t> Finish() const;
     void FinishInto(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] std::span<const std::uint8_t> FinishInPlace();
 
 private:
     std::uint64_t m_vsync_count = 0;
     std::uint32_t m_flags = 0;
     std::vector<ChunkId> m_chunk_ids;
     std::vector<std::uint8_t> m_payload;
+    std::span<std::uint8_t> m_ext_storage;
+    std::size_t m_ext_used = 0U;
 };
 
 class SnapshotReader

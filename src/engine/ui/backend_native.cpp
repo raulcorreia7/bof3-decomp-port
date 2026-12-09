@@ -290,6 +290,7 @@ struct NativeCmd
     std::uint32_t idx_offset = 0U;
     SDL_GPUTexture* custom_tex = nullptr;
     TextureHandle managed_tex = kInvalidTexture;
+    bool uses_atlas = false;
 };
 
 struct ManagedNativeTexture
@@ -324,15 +325,16 @@ struct NativeDrawList
         return clip_stack.empty() ? Rect{} : clip_stack.back();
     }
 
-    NativeCmd& AcquireCmd(SDL_GPUTexture* custom_tex, TextureHandle managed_tex = kInvalidTexture)
+    NativeCmd& AcquireCmd(SDL_GPUTexture* custom_tex, TextureHandle managed_tex = kInvalidTexture,
+                          bool uses_atlas = false)
     {
         const Rect clip = CurrentClip();
         if (!cmds.empty())
         {
             NativeCmd& back = cmds.back();
             if (back.custom_tex == custom_tex && back.managed_tex == managed_tex &&
-                back.clip.x0 == clip.x0 && back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 &&
-                back.clip.y1 == clip.y1)
+                back.uses_atlas == uses_atlas && back.clip.x0 == clip.x0 &&
+                back.clip.y0 == clip.y0 && back.clip.x1 == clip.x1 && back.clip.y1 == clip.y1)
             {
                 return back;
             }
@@ -343,15 +345,16 @@ struct NativeDrawList
             .idx_offset = static_cast<std::uint32_t>(indices.size()),
             .custom_tex = custom_tex,
             .managed_tex = managed_tex,
+            .uses_atlas = uses_atlas,
         });
         return cmds.back();
     }
 
     void PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, Color32 c1, Color32 c2,
                   Color32 c3, SDL_GPUTexture* custom_tex = nullptr,
-                  TextureHandle managed_tex = kInvalidTexture)
+                  TextureHandle managed_tex = kInvalidTexture, bool uses_atlas = false)
     {
-        NativeCmd& cmd = AcquireCmd(custom_tex, managed_tex);
+        NativeCmd& cmd = AcquireCmd(custom_tex, managed_tex, uses_atlas);
         const auto base = static_cast<std::uint32_t>(vertices.size());
         vertices.push_back({p0.x, p0.y, uv0.x, uv0.y, c0});
         vertices.push_back({p1.x, p0.y, uv1.x, uv0.y, c1});
@@ -532,6 +535,24 @@ struct NativeDrawList
         }
         white_uv.y *= factor;
     }
+
+    void SetWhiteUv(Vec2 uv)
+    {
+        for (const NativeCmd& cmd : cmds)
+        {
+            if (cmd.custom_tex != nullptr || cmd.uses_atlas)
+            {
+                continue;
+            }
+            for (std::uint32_t i = 0U; i < cmd.elem_count; ++i)
+            {
+                const std::uint32_t idx = indices[cmd.idx_offset + i];
+                vertices[idx].u = uv.x;
+                vertices[idx].v = uv.y;
+            }
+        }
+        white_uv = uv;
+    }
 };
 
 SDL_GPUTexture*
@@ -550,7 +571,7 @@ ResolveNativeGpuTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
         }
         return nullptr;
     }
-    return atlas_tex;
+    return c.uses_atlas ? atlas_tex : nullptr;
 }
 
 void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex,
@@ -645,7 +666,7 @@ public:
                  SDL_GPUTextureFormat color_format) override
     {
         Shutdown();
-        if (!m_atlas.Init() || !m_batcher.Init(device, color_format))
+        if (!m_batcher.Init(device, color_format))
         {
             Shutdown();
             return false;
@@ -659,10 +680,6 @@ public:
     bool InitHeadless() override
     {
         Shutdown();
-        if (!m_atlas.Init())
-        {
-            return false;
-        }
         m_gpu_mode = false;
         m_ready = true;
         return true;
@@ -684,6 +701,7 @@ public:
         }
         m_atlas_tex_w = 0;
         m_atlas_tex_h = 0;
+        m_atlas.Reset();
         m_batcher.Shutdown();
         m_window = nullptr;
         m_gpu_mode = false;
@@ -752,7 +770,7 @@ public:
         m_pending_left_click = false;
         m_frame_right_click = m_pending_right_click;
         m_pending_right_click = false;
-        const Vec2 white = m_atlas.WhiteUv();
+        const Vec2 white = m_atlas.Ready() ? m_atlas.WhiteUv() : Vec2{kHalf, kHalf};
         m_bg.Reset(m_display_size, white);
         m_fg.Reset(m_display_size, white);
         m_layer = Layer::Foreground;
@@ -845,6 +863,10 @@ public:
 
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override
     {
+        if (text.empty() || size <= 0.0F || !EnsureAtlas())
+        {
+            return {};
+        }
         return m_atlas.MeasureText(text, size, bold);
     }
 
@@ -855,7 +877,9 @@ public:
         {
             return out;
         }
-        out.textures.push_back(m_atlas.TextureView());
+        static constexpr std::array<std::uint8_t, 4> kWhitePixel = {255U, 255U, 255U, 255U};
+        out.textures.push_back(m_atlas.Ready() ? m_atlas.TextureView()
+                                               : CpuTextureView{kWhitePixel.data(), 1, 1, false});
         std::unordered_map<TextureHandle, int> seen;
         AppendNativeListToCapture(m_bg, m_textures, seen, out);
         AppendNativeListToCapture(m_fg, m_textures, seen, out);
@@ -983,7 +1007,7 @@ public:
 
     void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) override
     {
-        if (!m_ready || IsTransparent(col) || size <= 0.0F || text.empty())
+        if (!m_ready || IsTransparent(col) || size <= 0.0F || text.empty() || !EnsureAtlas())
         {
             return;
         }
@@ -1073,7 +1097,7 @@ private:
         {
             dl.PushQuad({x + (g->x0 * scale), y + (g->y0 * scale)},
                         {x + (g->x1 * scale), y + (g->y1 * scale)}, {g->u0, g->v0}, {g->u1, g->v1},
-                        col, col, col, col);
+                        col, col, col, col, nullptr, kInvalidTexture, true);
         }
         x += g->advance_x * scale;
     }
@@ -1100,8 +1124,27 @@ private:
         }
     }
 
+    bool EnsureAtlas() const
+    {
+        if (m_atlas.Ready())
+        {
+            return true;
+        }
+        if (!m_atlas.Init())
+        {
+            return false;
+        }
+        m_bg.SetWhiteUv(m_atlas.WhiteUv());
+        m_fg.SetWhiteUv(m_atlas.WhiteUv());
+        return true;
+    }
+
     void SyncAtlasTexture(SDL_GPUCommandBuffer* cmd)
     {
+        if (!m_atlas.Ready())
+        {
+            return;
+        }
         if (m_atlas_tex == nullptr || m_atlas_tex_w != m_atlas.Width() ||
             m_atlas_tex_h != m_atlas.Height())
         {
@@ -1139,7 +1182,7 @@ private:
         }
     }
 
-    FontAtlas m_atlas;
+    mutable FontAtlas m_atlas;
     frontend::Ui2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;
     SDL_GPUTexture* m_atlas_tex = nullptr;
@@ -1164,8 +1207,8 @@ private:
     TextureHandle m_next_tex_handle = 1U;
     std::unordered_map<TextureHandle, ManagedNativeTexture> m_textures;
 
-    NativeDrawList m_bg;
-    NativeDrawList m_fg;
+    mutable NativeDrawList m_bg;
+    mutable NativeDrawList m_fg;
     std::vector<Vec2> m_tmp_path;
     std::vector<std::uint32_t> m_tmp_tris;
     std::vector<frontend::Ui2dVertex> m_gpu_verts;

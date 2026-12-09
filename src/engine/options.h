@@ -121,7 +121,9 @@ struct Settings
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
+    int crash_backup_minutes = 5;
     bool fast_cd_load = false;
+    bool fast_story = false;
     bool intro_fade = true;
     bool developer_mode = false;
     CheatSettings cheats{};

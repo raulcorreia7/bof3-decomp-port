@@ -1018,6 +1018,10 @@ void ConfigureMemCards(const std::filesystem::path& save_dir)
 
 void SetMemCardStore(ICardStore* store)
 {
+    if (store == nullptr && !HasActiveConsole())
+    {
+        return;
+    }
     ActiveConsole()->memcards.SetStore(store);
 }
 

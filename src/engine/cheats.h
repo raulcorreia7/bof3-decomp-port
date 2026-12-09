@@ -49,6 +49,7 @@ struct GameCheats
     void (*restore_party_hp_ap)() = nullptr;
     void (*grant_max_zenny)() = nullptr;
     void (*apply_multipliers)(int exp_mult, int zenny_mult, int drop_mult) = nullptr;
+    void (*apply_fast_story)(bool enabled) = nullptr;
 };
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;

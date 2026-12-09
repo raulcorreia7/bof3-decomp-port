@@ -124,6 +124,32 @@ void TestOverlayNameAndFormatStack()
     CHECK(clipped.CStr()[7] == '\0');
 }
 
+void TestFrametimeRingWrapAndPercentiles()
+{
+    FrametimeRing ring;
+    CHECK(ring.Count() == 0U);
+    CHECK(ring.Percentile(0.5) == 0.0);
+    CHECK(ring.Percentile(0.99) == 0.0);
+
+    // Push 500 old junk samples, then kCapacity sequential samples so all junk wraps out.
+    for (std::size_t i = 0U; i < 500U; ++i)
+    {
+        ring.Push(999.0);
+    }
+    for (std::size_t i = 1U; i <= FrametimeRing::kCapacity; ++i)
+    {
+        ring.Push(static_cast<double>(i));
+    }
+    CHECK(ring.Count() == FrametimeRing::kCapacity);
+    CHECK(Near(static_cast<float>(ring.SampleAt(0U)), 1.0F, 0.001F));
+    CHECK(Near(static_cast<float>(ring.SampleAt(FrametimeRing::kCapacity - 1U)),
+               static_cast<float>(FrametimeRing::kCapacity), 0.001F));
+    // 0.5 * (2048 - 1) = 1023 -> sample 1024.0
+    CHECK(Near(static_cast<float>(ring.Percentile(0.5)), 1024.0F, 0.001F));
+    // 0.99 * (2048 - 1) = 2026 -> sample 2027.0
+    CHECK(Near(static_cast<float>(ring.Percentile(0.99)), 2027.0F, 0.001F));
+}
+
 } // namespace
 
 int RunMetricsTest()
@@ -131,6 +157,7 @@ int RunMetricsTest()
     TestEmptyAndConstantFrames();
     TestPercentilesOnePctLowAndRingWrap();
     TestOverlayNameAndFormatStack();
+    TestFrametimeRingWrapAndPercentiles();
     if (g_failures != 0)
     {
         return 1;

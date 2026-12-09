@@ -69,10 +69,12 @@ inline constexpr std::array<ArenaDesc, kArenaCount> kArenaTable{{
 class MemoryArenas
 {
 public:
-    MemoryArenas();
+    MemoryArenas() noexcept = default;
 
     void Reset() noexcept;
     void BindExternal(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
+
+    [[nodiscard]] bool HasOwnSlab() const noexcept { return m_slab != nullptr; }
 
     [[nodiscard]] std::span<std::uint8_t> Region(ArenaId id) noexcept;
     [[nodiscard]] std::span<const std::uint8_t> Region(ArenaId id) const noexcept;
@@ -106,12 +108,13 @@ private:
     friend MemoryArenas& DefaultArenas();
     friend void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
 
+    void EnsureOwnSlab() const;
     [[nodiscard]] std::uint8_t* SlabData() noexcept;
     [[nodiscard]] const std::uint8_t* SlabData() const noexcept;
     [[nodiscard]] std::uint8_t* ScratchpadData() noexcept;
     [[nodiscard]] const std::uint8_t* ScratchpadData() const noexcept;
 
-    std::unique_ptr<AlignedBlock[]> m_slab;
+    mutable std::unique_ptr<AlignedBlock[]> m_slab;
     std::uint8_t* m_external_slab = nullptr;
     alignas(
         kArenaAlign) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> m_scratchpad{};

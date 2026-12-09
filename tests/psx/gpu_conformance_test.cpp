@@ -1670,6 +1670,87 @@ void TestPs1RuleConformanceTable()
     }
 }
 
+void TestLazyDstNxAllocation()
+{
+    constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
+    BeginCanvas(1U);
+    const std::uint64_t bytes_1x = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_1x < 16ULL * kOneMiB);
+
+    BeginCanvas(8U);
+    auto* opaque = AllocPrim<POLY_F4>();
+    setPolyF4(opaque);
+    setRGB0(opaque, 0x80, 0x40, 0x20);
+    setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
+    SubmitPrim(opaque);
+    const std::uint64_t bytes_8x_opaque = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
+
+    auto* semi = AllocPrim<POLY_F4>();
+    setPolyF4(semi);
+    setSemiTrans(semi, 1);
+    setRGB0(semi, 0x40, 0x40, 0x40);
+    setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
+    SubmitPrim(semi);
+    const std::uint64_t bytes_8x_semi = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
+
+    BeginCanvas(1U);
+    const std::uint64_t bytes_back_1x = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_back_1x == bytes_1x);
+}
+
+void TestLoadImageContentHashDedup()
+{
+    BeginCanvas(1U);
+    constexpr int kUploadX = 512;
+    constexpr int kUploadY = 64;
+    constexpr int kUploadW = 16;
+    constexpr int kUploadH = 16;
+    constexpr std::uint16_t kPatA = Rgb5551(31U, 8U, 4U, false);
+    constexpr std::uint16_t kPatB = Rgb5551(4U, 31U, 12U, true);
+
+    std::vector<std::uint16_t> pixels(static_cast<std::size_t>(kUploadW) * kUploadH, kPatA);
+    pixels[0] = kPatB;
+    RECT upload_rect{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY),
+                     static_cast<std::int16_t>(kUploadW), static_cast<std::int16_t>(kUploadH)};
+
+    const psx::VideoStats s0 = psx::GetVideoStats();
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const psx::VideoStats s1 = psx::GetVideoStats();
+    CHECK(s1.vram_upload_total == s0.vram_upload_total + 1U);
+    CHECK(s1.vram_upload_skips == s0.vram_upload_skips);
+
+    // Repeat identical LoadImage at same rect -> skipped by content hash.
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const psx::VideoStats s2 = psx::GetVideoStats();
+    CHECK(s2.vram_upload_total == s1.vram_upload_total + 1U);
+    CHECK(s2.vram_upload_skips == s1.vram_upload_skips + 1U);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+
+    // Overwrite overlapping VRAM via ClearImage -> subsequent identical LoadImage MUST NOT skip.
+    RECT clobber{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY), 4, 4};
+    ClearImage(&clobber, 0, 0, 0);
+    DrawSync(0);
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const psx::VideoStats s3 = psx::GetVideoStats();
+    CHECK(s3.vram_upload_total == s2.vram_upload_total + 1U);
+    CHECK(s3.vram_upload_skips == s2.vram_upload_skips);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+
+    // Flip 1 pixel -> content hash changes -> NOT skipped and updates VRAM.
+    pixels[17] = kPatB;
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const psx::VideoStats s4 = psx::GetVideoStats();
+    CHECK(s4.vram_upload_total == s3.vram_upload_total + 1U);
+    CHECK(s4.vram_upload_skips == s3.vram_upload_skips);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+}
+
 struct PresentBorderCase
 {
     int win_w;
@@ -1798,6 +1879,8 @@ int RunGpuConformanceTest()
     TestMaskBitControl();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
+    TestLazyDstNxAllocation();
+    TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
     TestPresentAspectModes();
     ShutdownPlatform();

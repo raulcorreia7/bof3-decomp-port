@@ -476,6 +476,10 @@ void CCrashReporter::ResetState() noexcept
     m_last_vsync.store(0U, std::memory_order_relaxed);
     m_last_frame.store(0, std::memory_order_relaxed);
     m_snap_active.store(-1, std::memory_order_relaxed);
+    for (auto& buf : m_snap_bufs)
+    {
+        std::vector<std::uint8_t>().swap(buf);
+    }
     m_images_active.store(0, std::memory_order_relaxed);
     m_images_bufs[0][0] = '\0';
     m_images_bufs[1][0] = '\0';
@@ -508,8 +512,10 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     CopyTruncated(m_executable,
                   config.executable.empty() ? std::string("bof3") : config.executable.string());
     CopyTruncated(m_disc, config.disc.string());
+    CopyTruncated(m_backup_state, config.backup_state_path.string());
     m_record_input_out = config.record_input_out;
     m_hang_timeout_seconds = config.hang_timeout_seconds;
+    m_capture_snapshots = config.capture_snapshots;
     m_on_hang_exit = config.on_hang_exit;
     SetRuntimeSettings(config.settings);
     InitBinaryIdentity();
@@ -557,6 +563,13 @@ void CCrashReporter::Stop()
         (void)WriteInputScript(m_record_input_out);
         m_record_input_out.clear();
     }
+    m_capture_snapshots = false;
+    m_snap_active.store(-1, std::memory_order_release);
+    for (auto& buf : m_snap_bufs)
+    {
+        std::vector<std::uint8_t>().swap(buf);
+    }
+    m_scratch_lease.Release();
 }
 
 void CCrashReporter::PushSpan(const RoutePress& span) noexcept
@@ -637,6 +650,7 @@ void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) no
 
 std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
 {
+    m_scratch_lease.Acquire();
     const int active = m_snap_active.load(std::memory_order_relaxed);
     const std::size_t next = (active == 0) ? 1U : 0U;
     return m_snap_bufs[next];
@@ -878,7 +892,7 @@ std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcep
     return cmd.View();
 }
 
-void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) noexcept
+void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, "replay.txt");
@@ -889,6 +903,12 @@ void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) n
     }
     core::WriteTextRaw(fd, cmd);
     core::WriteTextRaw(fd, "\n");
+    if (m_backup_state[0] != '\0')
+    {
+        core::WriteTextRaw(fd, "backup_state: ");
+        core::WriteTextRaw(fd, std::string_view(m_backup_state.data()));
+        core::WriteTextRaw(fd, "\n");
+    }
     core::CloseFileRaw(fd);
 }
 

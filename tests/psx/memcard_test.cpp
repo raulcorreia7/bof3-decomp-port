@@ -80,12 +80,12 @@ public:
         m_cards[static_cast<std::size_t>(port)] = std::move(bytes);
     }
 
-    const std::optional<std::vector<std::uint8_t>>& Raw(int port) const noexcept
+    [[nodiscard]] const std::optional<std::vector<std::uint8_t>>& Raw(int port) const noexcept
     {
         return m_cards[static_cast<std::size_t>(port)];
     }
 
-    int WriteCount(int port) const noexcept
+    [[nodiscard]] int WriteCount(int port) const noexcept
     {
         return m_write_counts[static_cast<std::size_t>(port)];
     }

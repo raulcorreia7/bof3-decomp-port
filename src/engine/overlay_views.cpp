@@ -49,8 +49,6 @@ constexpr float kHalf = 0.5F;
 constexpr float kThumbRounding = 6.0F;
 constexpr float kCardRounding = 12.0F;
 constexpr float kSlotBadgePad = 8.0F;
-constexpr int kRewindOptionCount = 3;
-constexpr std::array<unsigned, kRewindOptionCount> kRewindSizes = {32U, 64U, 128U};
 
 bool BeginCard(const char* id, const UiFonts& fonts, const char* title)
 {
@@ -442,15 +440,6 @@ int FastForwardSpeedIndex(unsigned speed)
         }
     }
     return 2; // 4x default
-}
-
-int RewindBufferIndex(unsigned mb)
-{
-    if (mb <= kRewindSizes[0])
-    {
-        return 0;
-    }
-    return mb >= kRewindSizes[2] ? 2 : 1;
 }
 
 void DrawActionGroupCard(const UiFonts& fonts, const char* id, const char* title, bool pad_buttons,
@@ -852,14 +841,6 @@ bool DrawGameplaySettingsCard(const UiFonts& fonts, Settings& settings,
         changed |= DrawToggleRow("Enable Rewind History",
                                  "Record delta snapshots for the F4 visual rewind bar",
                                  &settings.rewind_enabled);
-        int buf_idx = RewindBufferIndex(settings.rewind_buffer_mb);
-        static constexpr std::array<const char*, kRewindOptionCount> kRewindLabels = {
-            "32 MB", "64 MB", "128 MB"};
-        if (DrawChoiceRow("Rewind Buffer Size", &buf_idx, kRewindLabels))
-        {
-            settings.rewind_buffer_mb = kRewindSizes[static_cast<std::size_t>(buf_idx)];
-            changed = true;
-        }
         if (metrics != nullptr)
         {
             const std::string usage = std::format(

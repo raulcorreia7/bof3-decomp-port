@@ -152,12 +152,14 @@ void TestLz4DeltaCodec()
     std::vector<std::uint8_t> decoded;
     CHECK(codec.Encode(base, sparse, encoded));
     CHECK(encoded.size() < kFrame / 20U);
+    CHECK(encoded.capacity() <= encoded.size() * 2U);
     CHECK(codec.Decode(base, encoded, decoded));
     CHECK(decoded == sparse);
 
     std::vector<std::uint8_t> identical;
     CHECK(codec.Encode(base, base, identical));
     CHECK(identical.size() < kFrame / 100U);
+    CHECK(identical.capacity() <= identical.size() * 2U);
     CHECK(codec.Decode(base, identical, decoded));
     CHECK(decoded == base);
 

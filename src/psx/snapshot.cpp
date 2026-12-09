@@ -576,19 +576,78 @@ bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
     {
         return false;
     }
-    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(max_dst));
-    core::WriteInt<std::uint32_t, false>(out_delta.data(), static_cast<std::uint32_t>(total));
+    m_compress_scratch.resize(kDeltaHeaderBytes + static_cast<std::size_t>(max_dst));
+    core::WriteInt<std::uint32_t, false>(m_compress_scratch.data(),
+                                         static_cast<std::uint32_t>(total));
 
     const int written = LZ4_compress_fast_extState(
         m_lz4_state.data(), reinterpret_cast<const char*>(m_xor_scratch.data()),
-        reinterpret_cast<char*>(out_delta.data() + kDeltaHeaderBytes), static_cast<int>(total),
-        max_dst, 1);
+        reinterpret_cast<char*>(m_compress_scratch.data() + kDeltaHeaderBytes),
+        static_cast<int>(total), max_dst, 1);
     if (written <= 0)
     {
         out_delta.clear();
         return false;
     }
-    out_delta.resize(kDeltaHeaderBytes + static_cast<std::size_t>(written));
+    const std::size_t final_size = kDeltaHeaderBytes + static_cast<std::size_t>(written);
+    out_delta.assign(m_compress_scratch.data(), m_compress_scratch.data() + final_size);
+    return true;
+}
+
+bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
+                              std::vector<std::uint8_t>& out_compressed)
+{
+    out_compressed.clear();
+    if (raw.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    {
+        return false;
+    }
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    const int max_dst = LZ4_compressBound(static_cast<int>(raw.size()));
+    if (max_dst <= 0)
+    {
+        return false;
+    }
+    m_compress_scratch.resize(kHeaderBytes + static_cast<std::size_t>(max_dst));
+    core::WriteInt<std::uint32_t, false>(m_compress_scratch.data(),
+                                         static_cast<std::uint32_t>(raw.size()));
+    const int written = LZ4_compress_fast_extState(
+        m_lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
+        reinterpret_cast<char*>(m_compress_scratch.data() + kHeaderBytes),
+        static_cast<int>(raw.size()), max_dst, 1);
+    if (written <= 0)
+    {
+        return false;
+    }
+    const std::size_t final_size = kHeaderBytes + static_cast<std::size_t>(written);
+    out_compressed.assign(m_compress_scratch.data(), m_compress_scratch.data() + final_size);
+    return true;
+}
+
+bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
+                                std::vector<std::uint8_t>& out_raw) const
+{
+    out_raw.clear();
+    constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+    if (compressed.size() < kHeaderBytes)
+    {
+        return false;
+    }
+    const auto expected = core::ReadInt<std::uint32_t, false>(compressed.data());
+    if (expected == 0U)
+    {
+        return compressed.size() == kHeaderBytes;
+    }
+    out_raw.resize(expected);
+    const int decoded = LZ4_decompress_safe(
+        reinterpret_cast<const char*>(compressed.data() + kHeaderBytes),
+        reinterpret_cast<char*>(out_raw.data()), static_cast<int>(compressed.size() - kHeaderBytes),
+        static_cast<int>(expected));
+    if (decoded < 0 || std::cmp_not_equal(decoded, expected))
+    {
+        out_raw.clear();
+        return false;
+    }
     return true;
 }
 
@@ -660,19 +719,42 @@ RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
 void RewindBuffer::Clear()
 {
     m_gops.clear();
+    m_active_keyframe.clear();
     m_frame_count = 0;
     m_stored_bytes = 0;
+}
+
+bool RewindBuffer::DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes) const
+{
+    if (!gop.keyframe_compressed)
+    {
+        out_bytes = gop.keyframe;
+        return true;
+    }
+    return m_codec.Decompress(gop.keyframe, out_bytes);
 }
 
 void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
 {
     Gop gop;
     gop.keyframe_vsync = vsync;
-    gop.keyframe.assign(raw_bytes.begin(), raw_bytes.end());
-    gop.total_bytes = raw_bytes.size();
+    gop.keyframe_raw_size = raw_bytes.size();
+    std::vector<std::uint8_t> compressed;
+    if (m_codec.Compress(raw_bytes, compressed) && compressed.size() < raw_bytes.size())
+    {
+        gop.keyframe_compressed = true;
+        gop.keyframe = std::move(compressed);
+    }
+    else
+    {
+        gop.keyframe_compressed = false;
+        gop.keyframe.assign(raw_bytes.begin(), raw_bytes.end());
+    }
+    gop.total_bytes = gop.keyframe.size();
     m_stored_bytes += gop.total_bytes;
     ++m_frame_count;
     m_gops.push_back(std::move(gop));
+    m_active_keyframe.assign(raw_bytes.begin(), raw_bytes.end());
 }
 
 void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
@@ -701,12 +783,12 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     m_codec.Reserve(raw_bytes.size());
     const bool can_delta = !m_gops.empty() &&
                            (1U + m_gops.back().deltas.size() < m_config.keyframe_interval) &&
-                           (raw_bytes.size() == m_gops.back().keyframe.size());
+                           (raw_bytes.size() == m_gops.back().keyframe_raw_size) &&
+                           (m_active_keyframe.size() == raw_bytes.size());
     if (can_delta)
     {
         std::vector<std::uint8_t> delta;
-        if (m_codec.Encode(m_gops.back().keyframe, raw_bytes, delta) &&
-            delta.size() <= raw_bytes.size())
+        if (m_codec.Encode(m_active_keyframe, raw_bytes, delta) && delta.size() <= raw_bytes.size())
         {
             const std::size_t delta_bytes = delta.size();
             m_gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
@@ -732,11 +814,19 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     if (top.deltas.empty())
     {
         out_vsync = top.keyframe_vsync;
-        out_bytes = std::move(top.keyframe);
+        const bool ok = DecodeKeyframe(top, out_bytes);
         m_stored_bytes -= top.total_bytes;
         --m_frame_count;
         m_gops.pop_back();
-        return true;
+        if (m_gops.empty())
+        {
+            m_active_keyframe.clear();
+        }
+        else
+        {
+            (void)DecodeKeyframe(m_gops.back(), m_active_keyframe);
+        }
+        return ok;
     }
 
     const DeltaFrame popped = std::move(top.deltas.back());
@@ -745,7 +835,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     top.total_bytes -= popped.delta.size();
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
-    return m_codec.Decode(top.keyframe, popped.delta, out_bytes);
+    return m_codec.Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -776,12 +866,20 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     if (local == 0U)
     {
         out_vsync = target_gop->keyframe_vsync;
-        out_bytes = target_gop->keyframe;
-        return true;
+        return DecodeKeyframe(*target_gop, out_bytes);
     }
     const DeltaFrame& frame = target_gop->deltas[local - 1U];
     out_vsync = frame.vsync;
-    return m_codec.Decode(target_gop->keyframe, frame.delta, out_bytes);
+    if (target_gop == &m_gops.back() && m_active_keyframe.size() == target_gop->keyframe_raw_size)
+    {
+        return m_codec.Decode(m_active_keyframe, frame.delta, out_bytes);
+    }
+    std::vector<std::uint8_t> base;
+    if (!DecodeKeyframe(*target_gop, base))
+    {
+        return false;
+    }
+    return m_codec.Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

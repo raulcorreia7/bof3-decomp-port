@@ -24,7 +24,7 @@ inline constexpr std::size_t kSnapshotHeaderSize = 32;
 inline constexpr std::size_t kSnapshotChunkHeaderSize = 12;
 inline constexpr std::size_t kMaxSnapshotChunkBytes = 64U * 1024U * 1024U;
 inline constexpr std::uint32_t kMaxSnapshotChunkCount = 1024U;
-inline constexpr std::size_t kDefaultRewindBytes = 64U * 1024U * 1024U;
+inline constexpr std::size_t kDefaultRewindBytes = 32U * 1024U * 1024U;
 inline constexpr std::size_t kDefaultKeyframeInterval = 16U;
 
 struct ChunkId
@@ -226,6 +226,12 @@ public:
                               std::span<const std::uint8_t> target,
                               std::vector<std::uint8_t>& out_delta);
 
+    [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
+                                std::vector<std::uint8_t>& out_compressed);
+
+    [[nodiscard]] bool Decompress(std::span<const std::uint8_t> compressed,
+                                  std::vector<std::uint8_t>& out_raw) const;
+
     [[nodiscard]] bool ApplyInPlace(std::span<std::uint8_t> state,
                                     std::span<const std::uint8_t> delta) const;
 
@@ -236,6 +242,7 @@ public:
 private:
     std::vector<std::uint64_t> m_lz4_state;
     mutable std::vector<std::uint8_t> m_xor_scratch;
+    std::vector<std::uint8_t> m_compress_scratch;
 };
 
 struct RewindConfig
@@ -280,6 +287,8 @@ private:
     struct Gop
     {
         std::uint64_t keyframe_vsync = 0;
+        std::size_t keyframe_raw_size = 0;
+        bool keyframe_compressed = false;
         std::vector<std::uint8_t> keyframe;
         std::vector<DeltaFrame> deltas;
         std::size_t total_bytes = 0;
@@ -287,10 +296,12 @@ private:
 
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes);
+    [[nodiscard]] bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes) const;
 
     RewindConfig m_config{};
     CLZ4DeltaCodec m_codec;
     std::deque<Gop> m_gops;
+    std::vector<std::uint8_t> m_active_keyframe;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
 };

@@ -225,19 +225,6 @@ unsigned NormalizeFastForwardSpeed(std::int64_t value)
     return kMaxFastForwardSpeed;
 }
 
-unsigned NormalizeRewindMb(unsigned value)
-{
-    if (value <= kMinRewindBufferMb)
-    {
-        return kMinRewindBufferMb;
-    }
-    if (value >= kMaxRewindBufferMb)
-    {
-        return kMaxRewindBufferMb;
-    }
-    return kDefaultRewindBufferMb;
-}
-
 constexpr std::array<std::string_view, 3> kAspectNames = {"display", "native", "fill"};
 constexpr std::array<std::string_view, 3> kDitherNames = {"auto", "off", "on"};
 constexpr std::array<std::string_view, 3> kVsyncNames = {"auto", "off", "on"};
@@ -313,9 +300,6 @@ void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
     out.fast_forward_toggle = (ff_mode == "toggle");
     out.mute_fast_forward = table["gameplay"]["mute_fast_forward"].value_or(true);
     out.rewind_enabled = table["gameplay"]["rewind_enabled"].value_or(true);
-    const unsigned raw_rewind = PositiveSetting(table["gameplay"]["rewind_buffer_mb"]);
-    out.rewind_buffer_mb =
-        raw_rewind == 0U ? kDefaultRewindBufferMb : NormalizeRewindMb(raw_rewind);
     out.glyph_style = ParseChoice(table["gameplay"]["glyph_style"], kGlyphStyleNames, 0);
     out.turbo_confirm = table["gameplay"]["turbo_confirm"].value_or(false);
     out.input_display = table["gameplay"]["input_display"].value_or(false);
@@ -648,8 +632,6 @@ void WriteGameplayTable(toml::table& table, const Settings& settings)
                               settings.fast_forward_toggle ? "toggle" : "hold");
     gameplay.insert_or_assign("mute_fast_forward", settings.mute_fast_forward);
     gameplay.insert_or_assign("rewind_enabled", settings.rewind_enabled);
-    gameplay.insert_or_assign("rewind_buffer_mb", static_cast<std::int64_t>(NormalizeRewindMb(
-                                                      settings.rewind_buffer_mb)));
     gameplay.insert_or_assign("glyph_style", NameOrFirst(kGlyphStyleNames, settings.glyph_style));
     gameplay.insert_or_assign("turbo_confirm", settings.turbo_confirm);
     gameplay.insert_or_assign("input_display", settings.input_display);

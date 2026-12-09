@@ -620,16 +620,9 @@ void SaveCurrentSettings()
     }
     ApplyOverlayRuntimeSettings();
     SyncEffectiveVsync();
-    const std::size_t want_bytes =
-        static_cast<std::size_t>(ov.cfg.settings->rewind_buffer_mb) * kMbBytes;
     if (!ov.cfg.settings->rewind_enabled)
     {
         ov.rewind.Clear();
-    }
-    else if (ov.metrics.rewind_budget_mb != static_cast<float>(ov.cfg.settings->rewind_buffer_mb))
-    {
-        ov.rewind = psx::RewindBuffer(psx::RewindConfig{.max_memory_bytes = want_bytes});
-        ov.metrics.rewind_budget_mb = static_cast<float>(ov.cfg.settings->rewind_buffer_mb);
     }
     ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
@@ -716,11 +709,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
-    const unsigned mb =
-        config.settings != nullptr ? config.settings->rewind_buffer_mb : kDefaultRewindBufferMb;
-    ov.rewind = psx::RewindBuffer(
-        psx::RewindConfig{.max_memory_bytes = static_cast<std::size_t>(mb) * kMbBytes});
-    ov.metrics.rewind_budget_mb = static_cast<float>(mb);
+    ov.rewind = psx::RewindBuffer();
+    ov.metrics.rewind_budget_mb = static_cast<float>(psx::kDefaultRewindBytes / kMbBytes);
     ov.metrics.tracker = config.metrics;
 
     ov.prev_init = psx::SetOverlayGpuInitCallback(OnGpuInit);

@@ -38,7 +38,6 @@ fast_forward_speed = 4  # 2, 3, 4, 8, or 0 (uncapped)
 fast_forward_mode = "hold" # hold or toggle
 mute_fast_forward = true
 rewind_enabled = true
-rewind_buffer_mb = 64   # 32, 64, or 128
 glyph_style = "auto"    # auto, playstation, xbox, or switch (PromptFont glyphs)
 turbo_confirm = false   # rapid-fire confirm button while held
 input_display = false   # on-screen controller input overlay

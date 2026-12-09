@@ -16,9 +16,6 @@ inline constexpr unsigned kUncappedFastForwardSpeed = 0U;
 inline constexpr unsigned kDefaultFastForwardSpeed = 4U;
 inline constexpr unsigned kMinFastForwardSpeed = 2U;
 inline constexpr unsigned kMaxFastForwardSpeed = 8U;
-inline constexpr unsigned kDefaultRewindBufferMb = 64U;
-inline constexpr unsigned kMinRewindBufferMb = 32U;
-inline constexpr unsigned kMaxRewindBufferMb = 128U;
 inline constexpr int kDefaultHangTimeoutSec = 20;
 
 struct Options
@@ -107,7 +104,6 @@ struct Settings
     bool fast_forward_toggle = false;
     bool mute_fast_forward = true;
     bool rewind_enabled = true;
-    unsigned rewind_buffer_mb = kDefaultRewindBufferMb;
     int glyph_style = 0;
     bool turbo_confirm = false;
     bool input_display = false;

@@ -1,13 +1,14 @@
 #include "engine/ui/canvas.h"
 
 #include "engine/ui/backend.h"
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keycode.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -180,6 +181,78 @@ void Canvas::Image(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
     m_backend->AddImage(texture, dst, uv0, uv1, tint);
 }
 
+void Canvas::Image(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) const
+{
+    if (texture == kInvalidTexture || dst.Empty())
+    {
+        return;
+    }
+    m_backend->SetLayer(m_layer);
+    m_backend->AddTextureQuad(texture, dst, uv0, uv1, tint);
+}
+
+void Canvas::DrawNineSlice(TextureHandle texture, const Rect& dst, const NineSlice& ns,
+                           Color32 tint) const
+{
+    if (texture == kInvalidTexture || dst.Empty())
+    {
+        return;
+    }
+    const float sx = (ns.border_l + ns.border_r > dst.W() && (ns.border_l + ns.border_r) > 0.0F)
+                         ? (dst.W() / (ns.border_l + ns.border_r))
+                         : 1.0F;
+    const float sy = (ns.border_t + ns.border_b > dst.H() && (ns.border_t + ns.border_b) > 0.0F)
+                         ? (dst.H() / (ns.border_t + ns.border_b))
+                         : 1.0F;
+    constexpr std::size_t kSliceStops = 4U;
+    const std::array<float, kSliceStops> xs = {dst.x0, dst.x0 + (ns.border_l * sx),
+                                               dst.x1 - (ns.border_r * sx), dst.x1};
+    const std::array<float, kSliceStops> ys = {dst.y0, dst.y0 + (ns.border_t * sy),
+                                               dst.y1 - (ns.border_b * sy), dst.y1};
+    const std::array<float, kSliceStops> us = {ns.uv_min.x, ns.uv_inner_min.x, ns.uv_inner_max.x,
+                                               ns.uv_max.x};
+    const std::array<float, kSliceStops> vs = {ns.uv_min.y, ns.uv_inner_min.y, ns.uv_inner_max.y,
+                                               ns.uv_max.y};
+    m_backend->SetLayer(m_layer);
+    constexpr std::size_t kGridCells = 3U;
+    for (std::size_t row = 0U; row < kGridCells; ++row)
+    {
+        for (std::size_t col = 0U; col < kGridCells; ++col)
+        {
+            const Rect cell{xs[col], ys[row], xs[col + 1U], ys[row + 1U]};
+            if (!cell.Empty())
+            {
+                m_backend->AddTextureQuad(texture, cell, {us[col], vs[row]},
+                                          {us[col + 1U], vs[row + 1U]}, tint);
+            }
+        }
+    }
+}
+
+void Canvas::DrawTiled(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Vec2 tile_px,
+                       Color32 tint) const
+{
+    if (texture == kInvalidTexture || dst.Empty() || tile_px.x <= 0.0F || tile_px.y <= 0.0F)
+    {
+        return;
+    }
+    const int cols = std::max(1, static_cast<int>(std::ceil(dst.W() / tile_px.x)));
+    const int rows = std::max(1, static_cast<int>(std::ceil(dst.H() / tile_px.y)));
+    m_backend->SetLayer(m_layer);
+    m_backend->PushClipRect(dst, true);
+    for (int row = 0; row < rows; ++row)
+    {
+        const float y = dst.y0 + (static_cast<float>(row) * tile_px.y);
+        for (int col = 0; col < cols; ++col)
+        {
+            const float x = dst.x0 + (static_cast<float>(col) * tile_px.x);
+            m_backend->AddTextureQuad(texture, {x, y, x + tile_px.x, y + tile_px.y}, uv0, uv1,
+                                      tint);
+        }
+    }
+    m_backend->PopClipRect();
+}
+
 void Canvas::PushClipRect(const Rect& r, bool intersect) const
 {
     m_backend->SetLayer(m_layer);
@@ -228,9 +301,26 @@ Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect>
     return {};
 }
 
-std::unique_ptr<IBackend> CreateBackend(BackendKind kind)
+void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out)
 {
-    return kind == BackendKind::Native ? CreateNativeBackend() : CreateImGuiBackend();
+    if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text != nullptr)
+    {
+        out.text += event.text.text;
+        return;
+    }
+    if (event.type != SDL_EVENT_KEY_DOWN)
+    {
+        return;
+    }
+    const SDL_Keycode key = event.key.key;
+    out.backspace = out.backspace || key == SDLK_BACKSPACE;
+    out.enter = out.enter || key == SDLK_RETURN || key == SDLK_KP_ENTER;
+    out.escape = out.escape || key == SDLK_ESCAPE;
+    out.tab = out.tab || key == SDLK_TAB;
+    out.up = out.up || key == SDLK_UP;
+    out.down = out.down || key == SDLK_DOWN;
+    out.page_up = out.page_up || key == SDLK_PAGEUP;
+    out.page_down = out.page_down || key == SDLK_PAGEDOWN;
 }
 
 } // namespace engine::ui

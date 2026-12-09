@@ -2,6 +2,7 @@
 
 #include "engine/keybindings.h"
 #include "engine/ui/canvas.h"
+#include "engine/ui/theme.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
 
@@ -89,6 +90,7 @@ struct Chip
     std::string text;
     Color32 color = 0;
     bool keycap = false;
+    int ps_skin_index = -1;
 };
 
 [[nodiscard]] Chip PadChip(Device device, PadToken token);
@@ -122,8 +124,21 @@ inline constexpr std::array<HintSpec, 2> kPauseHints = {{
     {"Resume", {NavKey::Count, NavKey::Count}, InputAction::Pause},
     {"Menu", {NavKey::Count, NavKey::Count}, InputAction::Menu},
 }};
-inline constexpr std::array<HintSpec, 1> kRadialHints = {{
-    {"Release to select", {NavKey::Count, NavKey::Count}, InputAction::Radial},
+inline constexpr std::array<HintSpec, 3> kRadialHints = {{
+    {"Release", {NavKey::Count, NavKey::Count}, InputAction::Radial},
+    {"Slot", {NavKey::TabPrev, NavKey::TabNext}},
+    {"Step", {NavKey::Left, NavKey::Right}},
+}};
+inline constexpr std::array<HintSpec, 3> kSubViewHints = {{
+    {"Select", {NavKey::Confirm, NavKey::Count}},
+    {"Back", {NavKey::Back, NavKey::Count}},
+    {"Move", {NavKey::Up, NavKey::Down}},
+}};
+inline constexpr std::array<HintSpec, 4> kSaveGridHints = {{
+    {"Load/Save", {NavKey::Confirm, NavKey::Count}},
+    {"Back", {NavKey::Back, NavKey::Count}},
+    {"Move", {NavKey::Left, NavKey::Right}},
+    {"Action", {NavKey::TabPrev, NavKey::TabNext}},
 }};
 inline constexpr std::array<HintSpec, 3> kPickerHints = {{
     {"Browse disc", {NavKey::Confirm, NavKey::Count}},
@@ -139,9 +154,11 @@ inline constexpr std::array<HintSpec, 2> kFatalHints = {{
                                           Device device);
 
 [[nodiscard]] float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size);
-float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips);
+float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
+                const theme::UiTheme* ui_theme = nullptr);
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
-               const Keybindings& bindings, Device device, bool draw = true);
+               const Keybindings& bindings, Device device, bool draw = true,
+               const theme::UiTheme* ui_theme = nullptr);
 
 }

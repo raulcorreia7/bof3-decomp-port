@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -51,6 +52,34 @@ using Color32 = std::uint32_t;
 
 inline constexpr std::uint8_t kFullByte = 255U;
 inline constexpr Color32 kWhite = Rgba32(kFullByte, kFullByte, kFullByte, kFullByte);
+
+using TextureHandle = std::uint64_t;
+inline constexpr TextureHandle kInvalidTexture = 0U;
+
+struct NineSlice
+{
+    Vec2 uv_min{};
+    Vec2 uv_max{};
+    Vec2 uv_inner_min{};
+    Vec2 uv_inner_max{};
+    float border_l = 0.0F;
+    float border_t = 0.0F;
+    float border_r = 0.0F;
+    float border_b = 0.0F;
+};
+
+struct TextInputEvent
+{
+    std::string text;
+    bool backspace = false;
+    bool enter = false;
+    bool escape = false;
+    bool tab = false;
+    bool up = false;
+    bool down = false;
+    bool page_up = false;
+    bool page_down = false;
+};
 
 struct Rect
 {
@@ -110,6 +139,7 @@ struct InputState
     Vec2 mouse_pos{-1.0F, -1.0F};
     float mouse_wheel = 0.0F;
     bool mouse_left_clicked = false;
+    bool mouse_right_clicked = false;
     std::array<bool, 4> arrow_down{};
 };
 
@@ -147,52 +177,55 @@ struct DrawFrameData
     std::vector<DrawCommand> cmds;
 };
 
-enum class BackendKind : std::uint8_t
-{
-    ImGui = 0,
-    Native = 1,
-};
-
-class IBackend
+class Backend
 {
 public:
-    virtual ~IBackend() = default;
+    Backend();
+    ~Backend();
 
-    virtual bool InitGpu(SDL_Window* window, SDL_GPUDevice* device,
-                         SDL_GPUTextureFormat color_format) = 0;
-    virtual bool InitHeadless() = 0;
-    virtual void Shutdown() = 0;
+    Backend(const Backend&) = delete;
+    Backend& operator=(const Backend&) = delete;
 
-    virtual void ProcessEvent(const SDL_Event& event) = 0;
-    virtual void BeginFrame(Vec2 display_size) = 0;
-    virtual void EndFrame() = 0;
-    virtual void PrepareGpu(SDL_GPUCommandBuffer* cmd) = 0;
-    virtual void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) = 0;
+    bool InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
+    bool InitHeadless();
+    void Shutdown();
 
-    virtual void SetLayer(Layer layer) = 0;
-    [[nodiscard]] virtual InputState Input() const = 0;
-    [[nodiscard]] virtual Vec2 MeasureText(std::string_view text, float size, bool bold) const = 0;
-    [[nodiscard]] virtual DrawFrameData CaptureDrawData() = 0;
+    void ProcessEvent(const SDL_Event& event);
+    void BeginFrame(Vec2 display_size);
+    void EndFrame();
+    void PrepareGpu(SDL_GPUCommandBuffer* cmd);
+    void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 
-    virtual void AddRectFilled(const Rect& r, Color32 col, float rounding) = 0;
-    virtual void AddRect(const Rect& r, Color32 col, float thickness, float rounding) = 0;
-    virtual void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
-                                         Color32 bl) = 0;
-    virtual void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) = 0;
-    virtual void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) = 0;
-    virtual void AddCircleFilled(Vec2 center, float radius, Color32 col) = 0;
-    virtual void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col) = 0;
-    virtual void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness,
-                             bool closed) = 0;
-    virtual void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) = 0;
-    virtual void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
-                          Color32 tint) = 0;
-    virtual void PushClipRect(const Rect& r, bool intersect) = 0;
-    virtual void PopClipRect() = 0;
+    void SetLayer(Layer layer);
+    [[nodiscard]] InputState Input() const;
+    void SetTextInputActive(bool active);
+    [[nodiscard]] TextInputEvent ConsumeTextInput();
+    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
+    [[nodiscard]] DrawFrameData CaptureDrawData();
+
+    [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
+                                                   std::span<const std::uint8_t> rgba);
+    void DestroyTexture(TextureHandle handle);
+
+    void AddRectFilled(const Rect& r, Color32 col, float rounding);
+    void AddRect(const Rect& r, Color32 col, float thickness, float rounding);
+    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl);
+    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness);
+    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col);
+    void AddCircleFilled(Vec2 center, float radius, Color32 col);
+    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col);
+    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
+    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
+    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
+    void PushClipRect(const Rect& r, bool intersect);
+    void PopClipRect();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
-[[nodiscard]] std::unique_ptr<IBackend> CreateImGuiBackend();
-[[nodiscard]] std::unique_ptr<IBackend> CreateNativeBackend();
-[[nodiscard]] std::unique_ptr<IBackend> CreateBackend(BackendKind kind);
+void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out);
 
 } // namespace engine::ui

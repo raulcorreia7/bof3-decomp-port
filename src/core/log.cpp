@@ -138,7 +138,7 @@ struct Sink
 {
     std::array<LogSlot, kQueueCapacity> slots{};
     std::atomic<std::size_t> write_head{0U};
-    std::size_t read_tail = 0U;
+    std::atomic<std::size_t> read_tail{0U};
     std::atomic<std::uint64_t> dropped{0U};
     std::atomic<std::uint32_t> wake_epoch{0U};
     std::atomic<std::uint32_t> flush_req{0U};
@@ -236,14 +236,15 @@ void ProcessEntry(Sink& sink, const LogSlot& slot)
 
 bool DrainOne(Sink& sink)
 {
-    LogSlot& slot = sink.slots[sink.read_tail & kQueueMask];
-    if (slot.seq.load(std::memory_order_acquire) != sink.read_tail + 1U)
+    const std::size_t tail = sink.read_tail.load(std::memory_order_relaxed);
+    LogSlot& slot = sink.slots[tail & kQueueMask];
+    if (slot.seq.load(std::memory_order_acquire) != tail + 1U)
     {
         return false;
     }
     ProcessEntry(sink, slot);
-    slot.seq.store(sink.read_tail + kQueueCapacity, std::memory_order_release);
-    ++sink.read_tail;
+    slot.seq.store(tail + kQueueCapacity, std::memory_order_release);
+    sink.read_tail.store(tail + 1U, std::memory_order_release);
     return true;
 }
 
@@ -289,17 +290,21 @@ void WriterLoop(Sink& sink)
     }
 }
 
+std::atomic<Sink*> s_active_sink{nullptr};
+
 Sink::Sink()
 {
     for (std::size_t i = 0U; i < kQueueCapacity; ++i)
     {
         slots[i].seq.store(i, std::memory_order_relaxed);
     }
+    s_active_sink.store(this, std::memory_order_release);
     writer = std::thread([this]() { WriterLoop(*this); });
 }
 
 Sink::~Sink()
 {
+    s_active_sink.store(nullptr, std::memory_order_release);
     stopping.store(true, std::memory_order_release);
     wake_epoch.fetch_add(1U, std::memory_order_release);
     wake_epoch.notify_one();
@@ -307,6 +312,18 @@ Sink::~Sink()
     {
         writer.join();
     }
+}
+
+std::size_t AppendSpanUnsafe(std::span<char> out, std::size_t written,
+                             std::string_view text) noexcept
+{
+    if (written >= out.size() || text.empty())
+    {
+        return written;
+    }
+    const std::size_t n = std::min(text.size(), out.size() - written);
+    std::memcpy(out.data() + written, text.data(), n);
+    return written + n;
 }
 
 Sink& Instance()
@@ -421,17 +438,36 @@ std::size_t Log::CopyTailUnsafe(std::span<char> out) noexcept
 {
     const std::size_t total = s_tail_written.load(std::memory_order_acquire);
     const std::size_t available = std::min(total, kTailRingBytes);
-    const std::size_t count = std::min(available, out.size());
-    if (count == 0U)
+    std::size_t count = std::min(available, out.size());
+    if (count > 0U)
     {
-        return 0U;
+        const std::size_t start = (total - count) % kTailRingBytes;
+        const std::size_t first = std::min(count, kTailRingBytes - start);
+        std::memcpy(out.data(), s_tail_ring.data() + start, first);
+        if (count > first)
+        {
+            std::memcpy(out.data() + first, s_tail_ring.data(), count - first);
+        }
     }
-    const std::size_t start = (total - count) % kTailRingBytes;
-    const std::size_t first = std::min(count, kTailRingBytes - start);
-    std::memcpy(out.data(), s_tail_ring.data() + start, first);
-    if (count > first)
+    const Sink* sink = s_active_sink.load(std::memory_order_acquire);
+    if (sink == nullptr)
     {
-        std::memcpy(out.data() + first, s_tail_ring.data(), count - first);
+        return count;
+    }
+    std::size_t idx = sink->read_tail.load(std::memory_order_acquire);
+    for (std::size_t step = 0U; step < kQueueCapacity && count < out.size(); ++step, ++idx)
+    {
+        const LogSlot& slot = sink->slots[idx & kQueueMask];
+        if (slot.seq.load(std::memory_order_acquire) != idx + 1U)
+        {
+            break;
+        }
+        const std::size_t c_len = std::min(static_cast<std::size_t>(slot.cat_len), kMaxCategoryBytes);
+        const std::size_t m_len = std::min(static_cast<std::size_t>(slot.msg_len), kMaxMessageBytes);
+        count = AppendSpanUnsafe(out, count, std::string_view(slot.category.data(), c_len));
+        count = AppendSpanUnsafe(out, count, " ");
+        count = AppendSpanUnsafe(out, count, std::string_view(slot.message.data(), m_len));
+        count = AppendSpanUnsafe(out, count, "\n");
     }
     return count;
 }

@@ -1,6 +1,7 @@
 #include "psx/memcard.h"
 
 #include "psx/console.h"
+#include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
 
 #include "core/bits.h"
@@ -1157,7 +1158,7 @@ extern "C"
         return psx::ActiveConsole()->memcards.LastChan();
     }
 
-    void InitCARD2([[maybe_unused]] std::int32_t val) {}
+    void InitCARD2([[maybe_unused]] psx_long_t val) {}
 
     std::int32_t StartCARD2(void)
     {
@@ -1216,12 +1217,12 @@ extern "C"
         return out_entry;
     }
 
-    std::int32_t my_erase(const char* path)
+    psx_long_t my_erase(char* path)
     {
         return psx::ActiveConsole()->memcards.Erase(path);
     }
 
-    std::int32_t my_format(const char* fs)
+    psx_long_t my_format(char* fs)
     {
         return psx::ActiveConsole()->memcards.Format(fs);
     }

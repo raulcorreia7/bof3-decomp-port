@@ -157,6 +157,15 @@ foreach(_line IN LISTS _units_lines)
             endif()
         endwhile()
 
+        if(BOF3_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT MSVC)
+            foreach(_f IN LISTS _unit_files)
+                if(_f MATCHES "/sub_aliases/")
+                    # File-scope __asm__ .set aliases must emit real ELF/Mach-O symtab symbols rather than GIMPLE IR.
+                    set_source_files_properties("${_f}" PROPERTIES COMPILE_FLAGS "-fno-lto")
+                endif()
+            endforeach()
+        endif()
+
         add_library(${_kind} OBJECT ${_unit_files})
         list(APPEND _decomp_targets "${_kind}")
         set_target_properties(
@@ -168,6 +177,15 @@ foreach(_line IN LISTS _units_lines)
         )
         target_link_libraries(${_kind} PRIVATE bof3_psyq_compat)
         target_compile_options(${_kind} PRIVATE ${_game_c_args} ${_unit_opts})
+        if(_kind MATCHES "^ov_")
+            # Overlay wrappers bundle file-scope __asm__ sub-aliases and decomp header mismatches incompatible with GCC LTO + mold.
+            set_target_properties(
+                ${_kind}
+                PROPERTIES
+                    INTERPROCEDURAL_OPTIMIZATION OFF
+                    INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+            )
+        endif()
     endif()
 endforeach()
 
@@ -242,6 +260,8 @@ set_target_properties(
         C_STANDARD 90
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS ON
+        INTERPROCEDURAL_OPTIMIZATION OFF
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
 )
 target_link_libraries(bof3_native_glue PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_glue PRIVATE $<$<COMPILE_LANGUAGE:C>:${_game_c_args}>)

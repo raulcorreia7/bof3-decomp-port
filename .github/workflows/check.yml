@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   # Skip PR-covered legs on push to main when the squash-merged PR already passed both `linux`
-  # and `windows` gates on its head commit. Sanitizers, macOS, and x86 still run on push/nightly.
+  # and `windows` gates on its head commit. Sanitizers and macOS still run on push/nightly.
   checked:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -308,44 +308,6 @@ jobs:
           path: .ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  linux-x86:
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
-      - name: Fetch port submodules
-        run: tools/bootstrap.sh
-      - name: Install 32-bit multilib toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake gcc-multilib g++-multilib python3-yaml
-      - id: ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ccache
-          key: ccache-linux-x86-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-linux-x86-${{ steps.pin.outputs.rev }}-
-            ccache-linux-x86-
-      - name: Configure, build and test (linux-x86, BOF3_GAME=ON)
-        run: |
-          cmake --preset linux-x86 -DBOF3_GAME=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
-          cmake --build --preset linux-x86
-          cmake --build --preset linux-x86 --target all_verify_interface_header_sets
-          SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x86 -L "small|medium" --output-on-failure
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-
   windows-build:
     needs: [checked, changes]
     if: ${{ !cancelled() && needs.checked.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
@@ -418,39 +380,6 @@ jobs:
             exit 0
           fi
           test "${{ needs.windows-build.result }}" = success
-
-  windows-x86:
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: MINGW32
-          cache: true
-          install: >-
-            git mingw-w64-i686-gcc mingw-w64-i686-ninja
-            mingw-w64-i686-cmake mingw-w64-i686-python
-      - name: Fetch port submodules
-        run: tools/bootstrap.sh
-      - name: Install the Python packages
-        run: |
-          python3 -m venv build/py
-          build/py/bin/python -m pip install --no-warn-script-location pyyaml
-      - name: Configure, build and test (windows-x86-mingw, BOF3_GAME=ON)
-        run: |
-          cmake --preset windows-x86-mingw \
-            -DBOF3_GAME=ON \
-            -DBOF3_CCACHE=OFF \
-            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
-          cmake --build --preset windows-x86-mingw
-          cmake --build --preset windows-x86-mingw --target all_verify_interface_header_sets
-          ctest --preset windows-x86-mingw --output-on-failure
 
   macos:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

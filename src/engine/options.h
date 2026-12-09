@@ -87,6 +87,8 @@ std::string HelpText(bool all, const machine::Game& game);
 
 Options ParseOptions(int argc, char** argv);
 
+inline constexpr int kDefaultAspectMode = 4;
+
 struct Settings
 {
     std::filesystem::path disc;
@@ -97,7 +99,7 @@ struct Settings
     std::string log_channels = {};
 
     bool fullscreen = false;
-    int aspect_mode = 4;
+    int aspect_mode = kDefaultAspectMode;
     int widescreen_mode = 0;
     bool linear_filter = false;
     int present_shader = 1;

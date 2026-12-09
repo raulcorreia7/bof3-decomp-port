@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace psx
 {
@@ -143,12 +144,9 @@ std::uint8_t* HostPointer(std::uint32_t address)
     }
     if (address - kResidentWindowBase < s_resident_next_offset && s_resident_region_count > 0U)
     {
-        const auto end =
-            s_resident_regions.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
-        const auto it = std::upper_bound(s_resident_regions.begin(), end, address,
-                                         [](std::uint32_t addr, const ResidentRegion& r) noexcept
-                                         { return addr < r.guest_base; });
-        if (it != s_resident_regions.begin())
+        const std::span regions(s_resident_regions.data(), s_resident_region_count);
+        const auto it = std::ranges::upper_bound(regions, address, {}, &ResidentRegion::guest_base);
+        if (it != regions.begin())
         {
             const ResidentRegion& r = *(it - 1);
             const std::uint32_t off = address - r.guest_base;
@@ -195,12 +193,9 @@ std::uint32_t PackableGuestAddress(const void* host)
     {
         EnsureResidentHostIndex();
         const auto addr = reinterpret_cast<std::uintptr_t>(host);
-        const auto end =
-            s_resident_host_index.begin() + static_cast<std::ptrdiff_t>(s_resident_region_count);
-        const auto it = std::upper_bound(s_resident_host_index.begin(), end, addr,
-                                         [](std::uintptr_t p, const HostRegionEntry& e) noexcept
-                                         { return p < e.host_begin; });
-        if (it != s_resident_host_index.begin())
+        const std::span index(s_resident_host_index.data(), s_resident_region_count);
+        const auto it = std::ranges::upper_bound(index, addr, {}, &HostRegionEntry::host_begin);
+        if (it != index.begin())
         {
             const HostRegionEntry& e = *(it - 1);
             if (addr >= e.host_begin && addr - e.host_begin < e.size)

@@ -234,7 +234,7 @@ constexpr std::array<ChoiceOption, 4> kWidescreenChoices = {{
 struct LookPresetSpec
 {
     unsigned internal_res = 1U;
-    int aspect_mode = 4;
+    int aspect_mode = kDefaultAspectMode;
     int aa_mode = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;

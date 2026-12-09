@@ -7,6 +7,7 @@
 #include "psx/video.h"
 
 #include "machine/game.h"
+#include "machine/images.h"
 #include "machine/overlay_registry.h"
 
 #include <array>

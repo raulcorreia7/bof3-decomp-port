@@ -21,6 +21,8 @@ trap 'rm -rf "$tmp"' EXIT
         "clear.frag:kClearFragSpv" \
         "present.vert:kPresentVertSpv" \
         "present.frag:kPresentFragSpv" \
+        "post_fxaa.frag:kPostFxaaFragSpv" \
+        "post_crt.frag:kPostCrtFragSpv" \
         "ui2d.vert:kUi2dVertSpv" \
         "ui2d.frag:kUi2dFragSpv"; do
         shader=${entry%%:*}

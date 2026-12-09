@@ -153,8 +153,28 @@ inline constexpr std::uint32_t kWidth384 = 384;
 inline constexpr std::uint32_t kWidth512 = 512;
 inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
-inline constexpr int kPresentShaderMax = 3;
+inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Bicubic);
+inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::SharpBilinear);
+inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::FxaaCrt);
 inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+
+struct PostPassResource
+{
+    GpuPipelineHandle pipe;
+    SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    GpuTextureHandle target;
+    unsigned target_w = 0;
+    unsigned target_h = 0;
+
+    void Reset() noexcept
+    {
+        pipe.Reset();
+        pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        target.Reset();
+        target_w = 0;
+        target_h = 0;
+    }
+};
 
 struct VramUploadEntry
 {
@@ -259,6 +279,7 @@ struct GpuContext
     bool debug_show_vram = false;
     bool present_linear = false;
     int present_shader = 0;
+    PostFilter post_filter = PostFilter::None;
     AspectMode present_aspect_mode = AspectMode::FourThree;
     bool dither_force_on = false;
     bool color_24bit = false;
@@ -299,6 +320,8 @@ struct GpuContext
     gpu_detail::GpuPipelineHandle clear_pipe;
     gpu_detail::GpuPipelineHandle present_pipe;
     SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    gpu_detail::PostPassResource post_fxaa;
+    gpu_detail::PostPassResource post_crt;
     SDL_GPUCommandBuffer* cmd = nullptr;
     std::array<gpu_detail::GpuFenceHandle, gpu_detail::kMaxFramesInFlight> frame_fences{};
     std::size_t frame_fence_idx = 0;
@@ -449,6 +472,10 @@ void SubmitCmd();
 void SubmitCmdAndWait();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
+SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
+                                            std::size_t spv_len, SDL_GPUTextureFormat format);
+SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h);
+void ReleaseUnusedPostPasses();
 void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();

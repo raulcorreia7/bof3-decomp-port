@@ -246,6 +246,54 @@ private:
     int m_aspect_mode = 0;
 };
 
+class CVideoFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
+    }
+
+    void Disable() override
+    {
+        m_texture_filter = 0;
+        m_output_filter = 0;
+        m_post_filter = 0;
+    }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] int TextureFilter() const noexcept { return m_texture_filter; }
+
+    [[nodiscard]] int OutputFilter() const noexcept { return m_output_filter; }
+
+    [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
+
+private:
+    int m_texture_filter = 0;
+    int m_output_filter = 0;
+    int m_post_filter = 0;
+};
+
+class CAudioFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_low_pass; }
+
+    void Disable() override { m_low_pass = false; }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
+
+private:
+    bool m_low_pass = false;
+};
+
 class CCrashBackupFeature final : public CFlagFeature
 {
 public:

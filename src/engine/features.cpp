@@ -226,6 +226,18 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
     m_aspect_mode = settings.aspect_mode;
 }
 
+void CVideoFiltersFeature::OnSettings(const Settings& settings)
+{
+    m_texture_filter = settings.tex_3d_filter;
+    m_output_filter = settings.present_shader;
+    m_post_filter = settings.post_filter;
+}
+
+void CAudioFiltersFeature::OnSettings(const Settings& settings)
+{
+    m_low_pass = settings.audio_low_pass;
+}
+
 void CCrashBackupFeature::Configure(std::filesystem::path dir)
 {
     m_dir = std::move(dir);

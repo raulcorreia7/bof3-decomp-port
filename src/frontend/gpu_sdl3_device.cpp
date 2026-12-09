@@ -224,6 +224,8 @@ void ReleaseGpuResources()
     ActiveGpu().clear_pipe.Reset();
     ActiveGpu().present_pipe.Reset();
     ActiveGpu().present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    ActiveGpu().post_fxaa.Reset();
+    ActiveGpu().post_crt.Reset();
     ActiveGpu().present_tex.Reset();
     ActiveGpu().present_tex_w = 0;
     ActiveGpu().present_tex_h = 0;
@@ -358,6 +360,23 @@ void SubmitFrame()
     ActiveGpu().frame_fence_idx = (ActiveGpu().frame_fence_idx + 1) % kMaxFramesInFlight;
 }
 
+namespace
+{
+GpuPipelineHandle BuildFullscreenPipeline(const std::uint8_t* frag_spv, std::size_t frag_spv_len,
+                                          SDL_GPUTextureFormat format)
+{
+    const GpuShaderHandle vs = CreateSpvShader(
+        {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle fs =
+        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+    if (!vs || !fs)
+    {
+        return {};
+    }
+    return CreatePresentPipeline(vs.Get(), fs.Get(), format);
+}
+} // namespace
+
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
     if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
@@ -368,18 +387,79 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
     {
         return ActiveGpu().present_pipe.Get();
     }
-    const GpuShaderHandle vs = CreateSpvShader(
-        {psx::kPresentVertSpv, psx::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
-    const GpuShaderHandle fs = CreateSpvShader(
-        {psx::kPresentFragSpv, psx::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
-    if (!vs || !fs)
-    {
-        return nullptr;
-    }
-    ActiveGpu().present_pipe = CreatePresentPipeline(vs.Get(), fs.Get(), format);
+    ActiveGpu().present_pipe =
+        BuildFullscreenPipeline(psx::kPresentFragSpv, psx::kPresentFragSpvLen, format);
     ActiveGpu().present_pipe_format =
         ActiveGpu().present_pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     return ActiveGpu().present_pipe.Get();
+}
+
+SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
+                                            std::size_t spv_len, SDL_GPUTextureFormat format)
+{
+    if (!ActiveGpu().device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return nullptr;
+    }
+    if (slot.pipe && slot.pipe_format == format)
+    {
+        return slot.pipe.Get();
+    }
+    slot.pipe = BuildFullscreenPipeline(spv, spv_len, format);
+    slot.pipe_format = slot.pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
+    return slot.pipe.Get();
+}
+
+SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
+{
+    if (!ActiveGpu().device || w == 0U || h == 0U)
+    {
+        return nullptr;
+    }
+    if (slot.target && slot.target_w == w && slot.target_h == h)
+    {
+        return slot.target.Get();
+    }
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    slot.target.Reset(dev, SDL_CreateGPUTexture(dev, &info));
+    slot.target_w = slot.target ? w : 0U;
+    slot.target_h = slot.target ? h : 0U;
+    return slot.target.Get();
+}
+
+void ReleaseUnusedPostPasses()
+{
+    const PostFilter mode = ActiveGpu().post_filter;
+    const bool want_fxaa = (mode == PostFilter::Fxaa || mode == PostFilter::FxaaCrt);
+    const bool want_crt = (mode == PostFilter::Crt || mode == PostFilter::FxaaCrt);
+    const bool drop_fxaa =
+        !want_fxaa && (ActiveGpu().post_fxaa.pipe || ActiveGpu().post_fxaa.target);
+    const bool drop_crt = !want_crt && (ActiveGpu().post_crt.pipe || ActiveGpu().post_crt.target);
+    if (!drop_fxaa && !drop_crt)
+    {
+        return;
+    }
+    if (ActiveGpu().device && ActiveGpu().init_ok && ActiveGpu().cmd == nullptr)
+    {
+        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    }
+    if (drop_fxaa)
+    {
+        ActiveGpu().post_fxaa.Reset();
+    }
+    if (drop_crt)
+    {
+        ActiveGpu().post_crt.Reset();
+    }
 }
 
 void ConfigureVSync(double target_fps)
@@ -570,9 +650,25 @@ void SetPresentLinearFilter(bool linear)
     ActiveGpu().present_linear = linear;
 }
 
+void SetOutputFilter(int mode)
+{
+    ActiveGpu().present_shader = std::clamp(mode, 0, kOutputFilterMax);
+}
+
 void SetPresentShader(int preset)
 {
-    ActiveGpu().present_shader = std::clamp(preset, 0, kPresentShaderMax);
+    SetOutputFilter(preset);
+}
+
+void SetPostFilter(int mode)
+{
+    const auto next = static_cast<PostFilter>(std::clamp(mode, 0, kPostFilterMax));
+    if (ActiveGpu().post_filter == next)
+    {
+        return;
+    }
+    ActiveGpu().post_filter = next;
+    ReleaseUnusedPostPasses();
 }
 
 void SetDitherMode(int mode)
@@ -598,16 +694,20 @@ void SetColor24Bit(bool enabled)
     ActiveGpu().color_24bit = enabled;
 }
 
-void SetTexture3DFilter(int mode)
+void SetTextureFilter(int mode)
 {
-    constexpr int kMaxTex3dFilter = 2;
-    const int clamped = std::clamp(mode, 0, kMaxTex3dFilter);
+    const int clamped = std::clamp(mode, 0, kTextureFilterMax);
     if (ActiveGpu().tex_3d_filter == clamped)
     {
         return;
     }
     Draw_FlushBuffer();
     ActiveGpu().tex_3d_filter = clamped;
+}
+
+void SetTexture3DFilter(int mode)
+{
+    SetTextureFilter(mode);
 }
 
 void SetFlashReduction(bool enabled)
@@ -693,50 +793,28 @@ namespace
 std::uint64_t ComputeGpuMemoryBytes() noexcept
 {
     constexpr std::uint64_t kRgbaBytes = 4ULL;
-    const auto tex_bytes = [](unsigned w, unsigned h) -> std::uint64_t
-    { return static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes; };
+    const auto add_tex = [](const GpuTextureHandle& tex, unsigned w, unsigned h) -> std::uint64_t
+    {
+        return tex ? (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * kRgbaBytes)
+                   : 0ULL;
+    };
     const auto& gpu = ActiveGpu();
     std::uint64_t bytes = kCanonicalVramBytes;
-    if (gpu.vram_1x)
-    {
-        bytes += tex_bytes(kVramWidth, kVramHeight);
-    }
-    if (gpu.vram_sample)
-    {
-        bytes += tex_bytes(kVramWidth, kVramHeight);
-    }
-    if (gpu.display_nx)
-    {
-        bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
-    }
-    if (gpu.dst_nx)
-    {
-        bytes += tex_bytes(kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
-    }
-    if (gpu.present_tex)
-    {
-        bytes += tex_bytes(gpu.present_tex_w, gpu.present_tex_h);
-    }
-    if (gpu.rgb24_tex)
-    {
-        bytes += tex_bytes(gpu.rgb24_tex_w, gpu.rgb24_tex_h);
-    }
-    if (gpu.composite_tex)
-    {
-        bytes += tex_bytes(gpu.composite_tex_w, gpu.composite_tex_h);
-    }
+    bytes += add_tex(gpu.vram_1x, kVramWidth, kVramHeight);
+    bytes += add_tex(gpu.vram_sample, kVramWidth, kVramHeight);
+    bytes += add_tex(gpu.display_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    bytes += add_tex(gpu.dst_nx, kVramWidth * gpu.internal_res, kVramHeight * gpu.internal_res);
+    bytes += add_tex(gpu.present_tex, gpu.present_tex_w, gpu.present_tex_h);
+    bytes += add_tex(gpu.rgb24_tex, gpu.rgb24_tex_w, gpu.rgb24_tex_h);
+    bytes += add_tex(gpu.composite_tex, gpu.composite_tex_w, gpu.composite_tex_h);
+    bytes += add_tex(gpu.post_fxaa.target, gpu.post_fxaa.target_w, gpu.post_fxaa.target_h);
+    bytes += add_tex(gpu.post_crt.target, gpu.post_crt.target_w, gpu.post_crt.target_h);
     if (gpu.vbuf)
     {
         bytes += (kMaxVertices * sizeof(GpuVertex)) + (kMaxIndices * sizeof(std::uint16_t));
     }
-    if (gpu.upload_transfer)
-    {
-        bytes += kVramBytes;
-    }
-    if (gpu.download_transfer)
-    {
-        bytes += kVramBytes;
-    }
+    bytes += gpu.upload_transfer ? kVramBytes : 0ULL;
+    bytes += gpu.download_transfer ? kVramBytes : 0ULL;
     return bytes;
 }
 

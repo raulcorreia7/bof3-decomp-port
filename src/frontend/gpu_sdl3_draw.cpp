@@ -483,8 +483,7 @@ std::uint32_t LerpLineColor(std::uint32_t c0, std::uint32_t c1, int step, int st
     {
         const auto da = static_cast<std::int64_t>(b) - static_cast<std::int64_t>(a);
         const std::int64_t inc = (da * kDdaOne) / steps;
-        const std::int64_t val =
-            (static_cast<std::int64_t>(a) * kDdaOne) + kDdaHalf + (inc * step);
+        const std::int64_t val = (static_cast<std::int64_t>(a) * kDdaOne) + kDdaHalf + (inc * step);
         return static_cast<std::uint32_t>(
             std::clamp<std::int64_t>(val >> kDdaShift, 0, kChannel8Max));
     };

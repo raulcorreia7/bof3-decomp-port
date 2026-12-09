@@ -113,7 +113,6 @@ private:
     void NextBlock(std::size_t voice);
     void AdvanceHistorySlow(std::size_t voice);
     void StepEnvelopeSlow(std::size_t voice);
-    static void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg);
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
     [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input);
@@ -123,12 +122,21 @@ private:
                                                                    std::int32_t in_right);
     void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
     struct VoiceBlockCtx;
+    struct VoiceBlockParams;
+    [[nodiscard]] VoiceBlockParams BuildVoiceBlockParams(std::size_t voice) const noexcept;
+    template <bool SimpleVoice>
+    [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
+                                        const VoiceBlockParams& p);
     template <bool SimpleVoice>
     void RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);
+    struct MixBlockParams;
+    void MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p, std::int32_t dl,
+                     std::int32_t dr, std::int32_t rl, std::int32_t rr, std::int16_t cd_l,
+                     std::int16_t cd_r, std::int16_t cap_v1, std::int16_t cap_v3);
     void MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
                         const std::int32_t* dry_r, const std::int32_t* rev_l,
                         const std::int32_t* rev_r, const std::int16_t* cd_pcm,

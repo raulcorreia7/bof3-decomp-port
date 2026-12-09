@@ -3,11 +3,11 @@
 #include "psx/console.h"
 #include "psx/psyq/_backend.h"
 
-#include <algorithm>
+#include "core/bits.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace psx
 {
@@ -72,25 +72,12 @@ constexpr std::array<std::array<std::int16_t, XaDecoder::kPolyTaps>, kPolyPhases
         {72, -240, 428, -285, -1304, 29236, 7017, -3241, 1542, -597, 157, -17},
     }};
 
-int RoundAwayFromZero(float value) noexcept
-{
-    const double d = static_cast<double>(value);
-    constexpr double kHalf = 0.5;
-    return static_cast<int>(d + ((d >= 0.0) ? kHalf : -kHalf));
-}
-
-std::int16_t Clamp16(int value)
-{
-    return static_cast<std::int16_t>(std::clamp<int>(
-        value, std::numeric_limits<std::int16_t>::min(), std::numeric_limits<std::int16_t>::max()));
-}
-
 std::int16_t PredictSample(int scaled, std::size_t filter, int& newer, int& older)
 {
     const int predicted =
         ((newer * kFilterNewer[filter]) + (older * kFilterOlder[filter]) + kPredictorRound) >>
         kPredictorShift;
-    const int value = Clamp16(scaled + predicted);
+    const int value = core::Clamp16(scaled + predicted);
     older = newer;
     newer = value;
     return static_cast<std::int16_t>(value);
@@ -179,7 +166,7 @@ XaDecoder::Frame XaDecoder::FilterHalfBandOdd() const
         acc[0] += f[0] * kHalfBandOdd[i];
         acc[1] += f[1] * kHalfBandOdd[i];
     }
-    return {Clamp16(acc[0] >> kFirShift), Clamp16(acc[1] >> kFirShift)};
+    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
 }
 
 void XaDecoder::PushFrame(Frame frame, bool half_rate)
@@ -317,7 +304,7 @@ XaDecoder::Frame XaDecoder::ApplyPolyphase() const
         acc[0] += f[0] * taps[i];
         acc[1] += f[1] * taps[i];
     }
-    return {Clamp16(acc[0] >> kFirShift), Clamp16(acc[1] >> kFirShift)};
+    return {core::Clamp16(acc[0] >> kFirShift), core::Clamp16(acc[1] >> kFirShift)};
 }
 
 void XaDecoder::StepVolumeRamp()
@@ -346,7 +333,7 @@ void XaDecoder::StepVolumeRamp()
     for (std::size_t i = 0U; i < m_cur_vol.size(); ++i)
     {
         m_cur_vol[i] += m_vol_step[i];
-        m_cur_vol_i[i] = RoundAwayFromZero(m_cur_vol[i]);
+        m_cur_vol_i[i] = core::RoundAwayFromZero(m_cur_vol[i]);
     }
 }
 
@@ -362,8 +349,8 @@ XaDecoder::Frame XaDecoder::MixSample(Frame sample)
     const int rr = m_cur_vol_i[2];
     const int rl = m_cur_vol_i[3];
     return {
-        Clamp16(((sample[0] * ll) + (sample[1] * rl)) >> kVolumeShift),
-        Clamp16(((sample[0] * lr) + (sample[1] * rr)) >> kVolumeShift),
+        core::Clamp16(((sample[0] * ll) + (sample[1] * rl)) >> kVolumeShift),
+        core::Clamp16(((sample[0] * lr) + (sample[1] * rr)) >> kVolumeShift),
     };
 }
 

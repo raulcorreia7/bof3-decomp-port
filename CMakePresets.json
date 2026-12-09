@@ -81,8 +81,8 @@
             "displayName": "Linux x86_64 (GCC gcov coverage)",
             "inherits": "linux-x64",
             "cacheVariables": {
-                "CMAKE_C_FLAGS_DEBUG": "-O1 -g --coverage -fprofile-update=atomic",
-                "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g --coverage -fprofile-update=atomic",
+                "CMAKE_C_FLAGS_DEBUG": "-Og -g --coverage -fprofile-update=atomic",
+                "CMAKE_CXX_FLAGS_DEBUG": "-Og -g --coverage -fprofile-update=atomic",
                 "CMAKE_EXE_LINKER_FLAGS": "--coverage",
                 "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"
             }

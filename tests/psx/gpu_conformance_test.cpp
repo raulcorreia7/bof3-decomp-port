@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 extern "C"
@@ -675,6 +676,993 @@ void TestMoveImageOverlapAndSetDrawEnv()
     CHECK(!IsGreenRgb555(outside[0]));
 }
 
+constexpr int kRuleCanvas = 64;
+constexpr int kClut4Y = 256;
+constexpr int kClut8Y = 257;
+constexpr std::array<std::array<int, 4>, 4> kPs1Dither = {{
+    {-4, 0, -3, 1},
+    {2, -2, 3, -1},
+    {-3, 1, -4, 0},
+    {3, -1, 2, -2},
+}};
+
+std::uint16_t Color8To5(unsigned c8)
+{
+    return static_cast<std::uint16_t>((c8 * 31U + 127U) / 255U);
+}
+
+std::uint16_t PackRgb555(unsigned r8, unsigned g8, unsigned b8)
+{
+    return Rgb5551(Color8To5(r8), Color8To5(g8), Color8To5(b8), false);
+}
+
+struct RefVertex
+{
+    int x = 0;
+    int y = 0;
+    int u = 0;
+    int v = 0;
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+};
+
+struct ShadeSpec
+{
+    int px = 0;
+    int py = 0;
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    bool textured = false;
+    bool shade = true;
+    bool semi = false;
+    bool dither_prim = false;
+    int u = 0;
+    int v = 0;
+};
+
+struct RefGpu
+{
+    int scale = 1;
+    std::vector<std::uint16_t> fb;
+    std::vector<std::uint16_t> tex;
+    std::array<std::uint16_t, 256> clut{};
+    int clip_x0 = 0;
+    int clip_y0 = 0;
+    int clip_x1 = kRuleCanvas - 1;
+    int clip_y1 = kRuleCanvas - 1;
+    int off_x = 0;
+    int off_y = 0;
+    int tw_mask_x = 0xFF;
+    int tw_mask_y = 0xFF;
+    int tw_off_x = 0;
+    int tw_off_y = 0;
+    bool set_mask = false;
+    bool check_mask = false;
+    bool dither = false;
+    bool flip_x = false;
+    bool flip_y = false;
+    int abr = 0;
+    int tp = 2;
+
+    explicit RefGpu(int s)
+        : scale(s),
+          fb(static_cast<std::size_t>(kRuleCanvas * s) * static_cast<std::size_t>(kRuleCanvas * s),
+             0U),
+          tex(static_cast<std::size_t>(kTexPageSize) * static_cast<std::size_t>(kTexPageSize), 0U)
+    {
+    }
+
+    [[nodiscard]] std::uint16_t FetchTexel(int u, int v) const
+    {
+        const int tu = ((u & 0xFF) & tw_mask_x) | tw_off_x;
+        const int tv = ((v & 0xFF) & tw_mask_y) | tw_off_y;
+        if (tp >= 2)
+        {
+            return tex[GridIdx(tu, tv, kTexPageSize)];
+        }
+        if (tp == 1)
+        {
+            const std::uint16_t word = tex[GridIdx(tu >> 1, tv, kTexPageSize)];
+            return clut[(word >> ((tu & 1) * 8)) & 0xFFU];
+        }
+        const std::uint16_t word = tex[GridIdx(tu >> 2, tv, kTexPageSize)];
+        return clut[(word >> ((tu & 3) * 4)) & 0xFU];
+    }
+
+    static int BlendChan(int bg, int fg, int mode)
+    {
+        if (mode == 0)
+        {
+            return (bg + fg) >> 1;
+        }
+        if (mode == 1)
+        {
+            return std::min(31, bg + fg);
+        }
+        if (mode == 2)
+        {
+            return std::max(0, bg - fg);
+        }
+        return std::min(31, bg + (fg >> 2));
+    }
+
+    [[nodiscard]] bool InClip(int px, int py) const
+    {
+        const int limit = kRuleCanvas * scale;
+        return clip_x1 >= clip_x0 && clip_y1 >= clip_y0 && px >= clip_x0 * scale &&
+               px < (clip_x1 + 1) * scale && py >= clip_y0 * scale && py < (clip_y1 + 1) * scale &&
+               px >= 0 && px < limit && py >= 0 && py < limit;
+    }
+
+    bool ShadeTexel(const ShadeSpec& s, std::array<int, 3>& rgb8, bool& tex_stp) const
+    {
+        if (!s.textured)
+        {
+            return true;
+        }
+        const std::uint16_t tx = FetchTexel(s.u, s.v);
+        if (tx == 0U)
+        {
+            return false;
+        }
+        tex_stp = (tx & kStpBit) != 0U;
+        const std::array<int, 3> t5 = {static_cast<int>(tx & kChanMask),
+                                       static_cast<int>((tx >> 5U) & kChanMask),
+                                       static_cast<int>((tx >> 10U) & kChanMask)};
+        for (std::size_t c = 0; c < 3U; ++c)
+        {
+            rgb8[c] = s.shade ? std::min((t5[c] * rgb8[c]) >> 4, 255) : (t5[c] << 3);
+        }
+        return true;
+    }
+
+    void ApplyDither(const ShadeSpec& s, std::array<int, 3>& rgb8) const
+    {
+        if (!dither || !s.dither_prim)
+        {
+            return;
+        }
+        const int d = kPs1Dither[(s.py / scale) & 3][(s.px / scale) & 3];
+        for (int& c : rgb8)
+        {
+            c = std::clamp(c + d, 0, 255);
+        }
+    }
+
+    void PlotPixel(const ShadeSpec& s)
+    {
+        if (!InClip(s.px, s.py))
+        {
+            return;
+        }
+        std::array<int, 3> rgb8 = {s.r, s.g, s.b};
+        bool tex_stp = false;
+        if (!ShadeTexel(s, rgb8, tex_stp))
+        {
+            return;
+        }
+        ApplyDither(s, rgb8);
+        std::array<int, 3> c5 = {rgb8[0] >> 3, rgb8[1] >> 3, rgb8[2] >> 3};
+        const std::size_t idx = GridIdx(s.px, s.py, kRuleCanvas * scale);
+        const std::uint16_t dst = fb[idx];
+        if (check_mask && (dst & kStpBit) != 0U)
+        {
+            return;
+        }
+        if (s.semi && (!s.textured || tex_stp))
+        {
+            const std::array<int, 3> b5 = {static_cast<int>(dst & kChanMask),
+                                           static_cast<int>((dst >> 5U) & kChanMask),
+                                           static_cast<int>((dst >> 10U) & kChanMask)};
+            for (std::size_t c = 0; c < 3U; ++c)
+            {
+                c5[c] = BlendChan(b5[c], c5[c], abr);
+            }
+        }
+        fb[idx] = Rgb5551(static_cast<unsigned>(c5[0]), static_cast<unsigned>(c5[1]),
+                          static_cast<unsigned>(c5[2]), set_mask || tex_stp);
+    }
+
+    static bool InsideEdge(int edge, bool top_left) { return edge > 0 || (edge == 0 && top_left); }
+
+    static bool IsTopLeftEdge(int ax, int ay, int bx, int by)
+    {
+        return by < ay || (by == ay && bx > ax);
+    }
+
+    static int FloorDiv(std::int64_t num, std::int64_t den)
+    {
+        const std::int64_t q = num / den;
+        const std::int64_t r = num % den;
+        return static_cast<int>((r < 0) ? (q - 1) : q);
+    }
+
+    static std::pair<int, int> InterpUvExact(const RefVertex& v0, const RefVertex& v1,
+                                             const RefVertex& v2, int px, int py, int off_x,
+                                             int off_y, int scale, std::int64_t area1)
+    {
+        const std::int64_t s2 = static_cast<std::int64_t>(scale) * 2;
+        const std::int64_t sx2 = (static_cast<std::int64_t>(px) * 2) + 1 - scale - (s2 * off_x);
+        const std::int64_t sy2 = (static_cast<std::int64_t>(py) * 2) + 1 - scale - (s2 * off_y);
+        const std::int64_t den = area1 * s2;
+        const std::int64_t w0 =
+            ((v2.x - v1.x) * (sy2 - (v1.y * s2))) - ((v2.y - v1.y) * (sx2 - (v1.x * s2)));
+        const std::int64_t w1 =
+            ((v0.x - v2.x) * (sy2 - (v2.y * s2))) - ((v0.y - v2.y) * (sx2 - (v2.x * s2)));
+        const std::int64_t w2 = den - w0 - w1;
+        const std::int64_t u_num = (w0 * v0.u) + (w1 * v1.u) + (w2 * v2.u);
+        const std::int64_t v_num = (w0 * v0.v) + (w1 * v1.v) + (w2 * v2.v);
+        return {FloorDiv((u_num * 2) + den, den * 2), FloorDiv((v_num * 2) + den, den * 2)};
+    }
+
+    void ShadeTriPixel(const RefVertex& v0, const RefVertex& v1, const RefVertex& v2, int px,
+                       int py, std::int64_t area1, bool textured, bool shade, bool semi,
+                       bool dither_prim)
+    {
+        ShadeSpec sp{};
+        sp.px = px;
+        sp.py = py;
+        sp.r = v0.r;
+        sp.g = v0.g;
+        sp.b = v0.b;
+        sp.textured = textured;
+        sp.shade = shade;
+        sp.semi = semi;
+        sp.dither_prim = dither_prim;
+        if (textured)
+        {
+            const auto [u, v] = InterpUvExact(v0, v1, v2, px, py, off_x, off_y, scale, area1);
+            sp.u = u;
+            sp.v = v;
+        }
+        PlotPixel(sp);
+    }
+
+    void DrawTri(RefVertex v0, RefVertex v1, RefVertex v2, bool textured, bool shade, bool semi,
+                 bool dither_prim)
+    {
+        int ax = (v0.x + off_x) * scale;
+        int ay = (v0.y + off_y) * scale;
+        int bx = (v1.x + off_x) * scale;
+        int by = (v1.y + off_y) * scale;
+        int cx = (v2.x + off_x) * scale;
+        int cy = (v2.y + off_y) * scale;
+        const int area = ((bx - ax) * (cy - ay)) - ((by - ay) * (cx - ax));
+        if (area == 0)
+        {
+            return;
+        }
+        if (area < 0)
+        {
+            std::swap(v1, v2);
+            std::swap(bx, cx);
+            std::swap(by, cy);
+        }
+        const bool tl_ab = IsTopLeftEdge(ax, ay, bx, by);
+        const bool tl_bc = IsTopLeftEdge(bx, by, cx, cy);
+        const bool tl_ca = IsTopLeftEdge(cx, cy, ax, ay);
+        const std::int64_t area1 = (static_cast<std::int64_t>(v1.x - v0.x) * (v2.y - v0.y)) -
+                                   (static_cast<std::int64_t>(v1.y - v0.y) * (v2.x - v0.x));
+        const int limit = kRuleCanvas * scale;
+        const int y_lo = std::max(0, std::min({ay, by, cy}));
+        const int y_hi = std::min(limit - 1, std::max({ay, by, cy}));
+        const int x_lo = std::max(0, std::min({ax, bx, cx}));
+        const int x_hi = std::min(limit - 1, std::max({ax, bx, cx}));
+        for (int py = y_lo; py <= y_hi; ++py)
+        {
+            for (int px = x_lo; px <= x_hi; ++px)
+            {
+                const int e_ab = ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
+                const int e_bc = ((cx - bx) * (py - by)) - ((cy - by) * (px - bx));
+                const int e_ca = ((ax - cx) * (py - cy)) - ((ay - cy) * (px - cx));
+                if (InsideEdge(e_ab, tl_ab) && InsideEdge(e_bc, tl_bc) && InsideEdge(e_ca, tl_ca))
+                {
+                    ShadeTriPixel(v0, v1, v2, px, py, area1, textured, shade, semi, dither_prim);
+                }
+            }
+        }
+    }
+
+    void DrawRect(int rx, int ry, int rw, int rh, int tu, int tv, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, bool textured, bool shade, bool semi)
+    {
+        const int limit = kRuleCanvas * scale;
+        const int x0 = std::max(0, (rx + off_x) * scale);
+        const int y0 = std::max(0, (ry + off_y) * scale);
+        const int x1 = std::min(limit, (rx + off_x + rw) * scale);
+        const int y1 = std::min(limit, (ry + off_y + rh) * scale);
+        for (int py = y0; py < y1; ++py)
+        {
+            const int dy = (py / scale) - (ry + off_y);
+            for (int px = x0; px < x1; ++px)
+            {
+                const int dx = (px / scale) - (rx + off_x);
+                ShadeSpec sp{};
+                sp.px = px;
+                sp.py = py;
+                sp.r = r;
+                sp.g = g;
+                sp.b = b;
+                sp.textured = textured;
+                sp.shade = shade;
+                sp.semi = semi;
+                sp.u = flip_x ? (tu - dx) : (tu + dx);
+                sp.v = flip_y ? (tv - dy) : (tv + dy);
+                PlotPixel(sp);
+            }
+        }
+    }
+
+    void FillPs1Pixel(int x1, int y1, std::uint8_t r, std::uint8_t g, std::uint8_t b, bool semi)
+    {
+        for (int sy = 0; sy < scale; ++sy)
+        {
+            for (int sx = 0; sx < scale; ++sx)
+            {
+                ShadeSpec sp{};
+                sp.px = (x1 * scale) + sx;
+                sp.py = (y1 * scale) + sy;
+                sp.r = r;
+                sp.g = g;
+                sp.b = b;
+                sp.semi = semi;
+                sp.dither_prim = true;
+                PlotPixel(sp);
+            }
+        }
+    }
+
+    void DrawLine(int lx0, int ly0, int lx1, int ly1, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, bool semi)
+    {
+        const int x0 = lx0 + off_x;
+        const int y0 = ly0 + off_y;
+        const int x1 = lx1 + off_x;
+        const int y1 = ly1 + off_y;
+        const int dx = x1 - x0;
+        const int dy = y1 - y0;
+        const int steps = std::max(std::abs(dx), std::abs(dy));
+        if (steps == 0)
+        {
+            FillPs1Pixel(x0, y0, r, g, b, semi);
+            return;
+        }
+        const std::int64_t step_x = (static_cast<std::int64_t>(dx) << 32) / steps;
+        const std::int64_t step_y = (static_cast<std::int64_t>(dy) << 32) / steps;
+        std::int64_t cx = (static_cast<std::int64_t>(x0) << 32) + 0x80000000LL - (dx < 0 ? 1 : 0);
+        std::int64_t cy = (static_cast<std::int64_t>(y0) << 32) + 0x80000000LL - (dy < 0 ? 1 : 0);
+        for (int i = 0; i <= steps; ++i)
+        {
+            FillPs1Pixel(static_cast<int>(cx >> 32), static_cast<int>(cy >> 32), r, g, b, semi);
+            cx += step_x;
+            cy += step_y;
+        }
+    }
+};
+
+std::vector<std::uint16_t> BuildUniqueTex15()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                   static_cast<std::size_t>(kTexPageSize));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        for (int x = 0; x < kTexPageSize; ++x)
+        {
+            const unsigned r5 = static_cast<unsigned>(x) & kChanMask;
+            const unsigned g5 = static_cast<unsigned>(y) & kChanMask;
+            const unsigned b5 = 1U + ((static_cast<unsigned>(x) >> 5U) & 7U);
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(r5, g5, b5, false);
+        }
+    }
+    return tex;
+}
+
+void SyncDrawMode(RefGpu& ref, int tp, int abr, bool dither, bool flip_x, bool flip_y)
+{
+    ref.tp = tp;
+    ref.abr = abr;
+    ref.dither = dither;
+    ref.flip_x = flip_x;
+    ref.flip_y = flip_y;
+    const std::uint32_t tpage = GetTPage(tp, abr, kTexPageX, kTexPageY);
+    const std::uint32_t word = 0xE1000000U | (tpage & 0x1FFU) | (dither ? 0x0200U : 0U) |
+                               (flip_x ? 0x1000U : 0U) | (flip_y ? 0x2000U : 0U);
+    SubmitRawGp0(word);
+}
+
+void SyncMaskBits(RefGpu& ref, bool set_mask, bool check_mask)
+{
+    ref.set_mask = set_mask;
+    ref.check_mask = check_mask;
+    SubmitRawGp0(0xE6000000U | (set_mask ? 1U : 0U) | (check_mask ? 2U : 0U));
+}
+
+void SyncClip(RefGpu& ref, int x0, int y0, int x1, int y1)
+{
+    ref.clip_x0 = x0;
+    ref.clip_y0 = y0;
+    ref.clip_x1 = x1;
+    ref.clip_y1 = y1;
+    SubmitRawGp0(0xE3000000U | (static_cast<std::uint32_t>(y0 & 0x3FF) << 10U) |
+                 static_cast<std::uint32_t>(x0 & 0x3FF));
+    SubmitRawGp0(0xE4000000U | (static_cast<std::uint32_t>(y1 & 0x3FF) << 10U) |
+                 static_cast<std::uint32_t>(x1 & 0x3FF));
+}
+
+void SyncOffset(RefGpu& ref, int ox, int oy)
+{
+    ref.off_x = ox;
+    ref.off_y = oy;
+    SubmitRawGp0(0xE5000000U | (static_cast<std::uint32_t>(oy & 0x7FF) << 11U) |
+                 static_cast<std::uint32_t>(ox & 0x7FF));
+}
+
+void EmitAndRefTile(RefGpu& ref, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
+                    std::uint8_t b, bool semi = false)
+{
+    auto* t = AllocPrim<TILE>();
+    SetTile(t);
+    SetSemiTrans(t, semi ? 1 : 0);
+    t->r0 = r;
+    t->g0 = g;
+    t->b0 = b;
+    t->x0 = static_cast<std::int16_t>(x);
+    t->y0 = static_cast<std::int16_t>(y);
+    t->w = static_cast<std::int16_t>(w);
+    t->h = static_cast<std::int16_t>(h);
+    SubmitPrim(t);
+    ref.DrawRect(x, y, w, h, 0, 0, r, g, b, false, true, semi);
+}
+
+void EmitAndRefSprt(RefGpu& ref, int x, int y, int w, int h, int u, int v, std::uint16_t clut,
+                    bool shade, bool semi, std::uint8_t r = 128U, std::uint8_t g = 128U,
+                    std::uint8_t b = 128U)
+{
+    auto* s = AllocPrim<SPRT>();
+    SetSprt(s);
+    SetShadeTex(s, shade ? 0 : 1);
+    SetSemiTrans(s, semi ? 1 : 0);
+    s->r0 = r;
+    s->g0 = g;
+    s->b0 = b;
+    s->x0 = static_cast<std::int16_t>(x);
+    s->y0 = static_cast<std::int16_t>(y);
+    s->w = static_cast<std::int16_t>(w);
+    s->h = static_cast<std::int16_t>(h);
+    s->u0 = static_cast<std::uint8_t>(u);
+    s->v0 = static_cast<std::uint8_t>(v);
+    s->clut = clut;
+    SubmitPrim(s);
+    ref.DrawRect(x, y, w, h, u, v, r, g, b, true, shade, semi);
+}
+
+void EmitAndRefLine(RefGpu& ref, int x0, int y0, int x1, int y1, std::uint8_t r, std::uint8_t g,
+                    std::uint8_t b, bool semi = false)
+{
+    auto* l = AllocPrim<LINE_F2>();
+    SetLineF2(l);
+    SetSemiTrans(l, semi ? 1 : 0);
+    l->r0 = r;
+    l->g0 = g;
+    l->b0 = b;
+    l->x0 = static_cast<std::int16_t>(x0);
+    l->y0 = static_cast<std::int16_t>(y0);
+    l->x1 = static_cast<std::int16_t>(x1);
+    l->y1 = static_cast<std::int16_t>(y1);
+    SubmitPrim(l);
+    ref.DrawLine(x0, y0, x1, y1, r, g, b, semi);
+}
+
+void EmitAndRefPolyF3(RefGpu& ref, RefVertex v0, RefVertex v1, RefVertex v2)
+{
+    auto* p = AllocPrim<POLY_F3>();
+    SetPolyF3(p);
+    p->r0 = v0.r;
+    p->g0 = v0.g;
+    p->b0 = v0.b;
+    p->x0 = static_cast<std::int16_t>(v0.x);
+    p->y0 = static_cast<std::int16_t>(v0.y);
+    p->x1 = static_cast<std::int16_t>(v1.x);
+    p->y1 = static_cast<std::int16_t>(v1.y);
+    p->x2 = static_cast<std::int16_t>(v2.x);
+    p->y2 = static_cast<std::int16_t>(v2.y);
+    SubmitPrim(p);
+    ref.DrawTri(v0, v1, v2, false, true, false, false);
+}
+
+void EmitAndRefPolyFt4(RefGpu& ref, std::array<RefVertex, 4> v, std::uint16_t tpage,
+                       std::uint16_t clut, bool shade, bool semi)
+{
+    auto* p = AllocPrim<POLY_FT4>();
+    SetPolyFT4(p);
+    SetShadeTex(p, shade ? 0 : 1);
+    SetSemiTrans(p, semi ? 1 : 0);
+    p->r0 = v[0].r;
+    p->g0 = v[0].g;
+    p->b0 = v[0].b;
+    p->x0 = static_cast<std::int16_t>(v[0].x);
+    p->y0 = static_cast<std::int16_t>(v[0].y);
+    p->u0 = static_cast<std::uint8_t>(v[0].u);
+    p->v0 = static_cast<std::uint8_t>(v[0].v);
+    p->x1 = static_cast<std::int16_t>(v[1].x);
+    p->y1 = static_cast<std::int16_t>(v[1].y);
+    p->u1 = static_cast<std::uint8_t>(v[1].u);
+    p->v1 = static_cast<std::uint8_t>(v[1].v);
+    p->x2 = static_cast<std::int16_t>(v[2].x);
+    p->y2 = static_cast<std::int16_t>(v[2].y);
+    p->u2 = static_cast<std::uint8_t>(v[2].u);
+    p->v2 = static_cast<std::uint8_t>(v[2].v);
+    p->x3 = static_cast<std::int16_t>(v[3].x);
+    p->y3 = static_cast<std::int16_t>(v[3].y);
+    p->u3 = static_cast<std::uint8_t>(v[3].u);
+    p->v3 = static_cast<std::uint8_t>(v[3].v);
+    p->tpage = tpage;
+    p->clut = clut;
+    SubmitPrim(p);
+    ref.DrawTri(v[0], v[1], v[2], true, shade, semi, shade);
+    ref.DrawTri(v[1], v[3], v[2], true, shade, semi, shade);
+}
+
+void RowPolyFlatAndTex(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    EmitAndRefPolyF3(ref, {.x = 4, .y = 4, .r = 240U, .g = 32U, .b = 16U},
+                     {.x = 20, .y = 4, .r = 240U, .g = 32U, .b = 16U},
+                     {.x = 4, .y = 20, .r = 240U, .g = 32U, .b = 16U});
+    EmitAndRefPolyF3(ref, {.x = 20, .y = 4, .r = 16U, .g = 224U, .b = 48U},
+                     {.x = 20, .y = 20, .r = 16U, .g = 224U, .b = 48U},
+                     {.x = 4, .y = 20, .r = 16U, .g = 224U, .b = 48U});
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> q = {{
+        {.x = 28, .y = 4, .u = 18, .v = 2, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 54, .y = 4, .u = 4, .v = 2, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 28, .y = 24, .u = 18, .v = 18, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 54, .y = 24, .u = 4, .v = 18, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, q, tpage, 0U, false, false);
+}
+
+void RowSpritesAndRects(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    EmitAndRefTile(ref, 2, 2, 10, 8, 200U, 80U, 40U);
+
+    auto* t1 = AllocPrim<TILE_1>();
+    SetTile1(t1);
+    t1->r0 = 40U;
+    t1->g0 = 200U;
+    t1->b0 = 240U;
+    t1->x0 = 15;
+    t1->y0 = 4;
+    SubmitPrim(t1);
+    ref.DrawRect(15, 4, 1, 1, 0, 0, 40U, 200U, 240U, false, true, false);
+
+    EmitAndRefSprt(ref, 2, 16, 12, 10, 4, 6, 0U, false, false);
+    EmitAndRefSprt(ref, 16, 16, 1, 1, 9, 11, 0U, false, false);
+
+    SyncDrawMode(ref, 2, 0, false, true, true);
+    EmitAndRefSprt(ref, 24, 16, 12, 10, 15, 15, 0U, false, false);
+}
+
+void RowLines(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefLine(ref, 4, 4, 19, 4, 240U, 32U, 32U);
+    EmitAndRefLine(ref, 19, 8, 4, 8, 32U, 240U, 32U);
+    EmitAndRefLine(ref, 24, 4, 24, 19, 32U, 32U, 240U);
+    EmitAndRefLine(ref, 28, 19, 28, 4, 240U, 240U, 32U);
+    EmitAndRefLine(ref, 34, 10, 34, 10, 240U, 32U, 240U);
+}
+
+void RowLinesDiagonal(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefLine(ref, 4, 4, 14, 5, 240U, 120U, 32U);
+    EmitAndRefLine(ref, 4, 12, 11, 19, 32U, 200U, 240U);
+}
+
+void UploadSemiBandTexture(RefGpu& ref)
+{
+    for (int y = 0; y < 12; ++y)
+    {
+        for (int x = 0; x < 16; ++x)
+        {
+            std::uint16_t px = 0U;
+            if (x >= 4 && x < 8)
+            {
+                px = Rgb5551(28U, 4U, 4U, false);
+            }
+            else if (x >= 8 && x < 12)
+            {
+                px = Rgb5551(24U, 12U, 8U, true);
+            }
+            else if (x >= 12)
+            {
+                px = kStpBit;
+            }
+            ref.tex[GridIdx(x, y, kTexPageSize)] = px;
+        }
+    }
+    UploadTexPage16(ref.tex);
+}
+
+void RowSemiTransparency(RefGpu& ref)
+{
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, 40, 128U, 128U, 128U);
+    for (int abr = 0; abr < 4; ++abr)
+    {
+        SyncDrawMode(ref, 2, abr, false, false, false);
+        const int x0 = 2 + (abr * 16);
+        auto* q = AllocPrim<POLY_F4>();
+        SetPolyF4(q);
+        SetSemiTrans(q, 1);
+        q->r0 = 128U;
+        q->g0 = 64U;
+        q->b0 = 32U;
+        q->x0 = static_cast<std::int16_t>(x0);
+        q->y0 = 4;
+        q->x1 = static_cast<std::int16_t>(x0 + 10);
+        q->y1 = 4;
+        q->x2 = static_cast<std::int16_t>(x0);
+        q->y2 = 16;
+        q->x3 = static_cast<std::int16_t>(x0 + 10);
+        q->y3 = 16;
+        SubmitPrim(q);
+        const RefVertex v0{.x = x0, .y = 4, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v1{.x = x0 + 10, .y = 4, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v2{.x = x0, .y = 16, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v3{.x = x0 + 10, .y = 16, .r = 128U, .g = 64U, .b = 32U};
+        ref.DrawTri(v0, v1, v2, false, true, true, false);
+        ref.DrawTri(v1, v3, v2, false, true, true, false);
+    }
+
+    UploadSemiBandTexture(ref);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefSprt(ref, 4, 22, 16, 10, 0, 0, 0U, false, true);
+}
+
+void RowTextureWindow(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    RECT tw{16, 24, 8, 16};
+    auto* twin = AllocPrim<DR_TWIN>();
+    SetTexWindow(twin, &tw);
+    SubmitPrim(twin);
+    ref.tw_mask_x = 7;
+    ref.tw_mask_y = 15;
+    ref.tw_off_x = 16 & ~7;
+    ref.tw_off_y = 24 & ~15;
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> q = {{
+        {.x = 4, .y = 4, .u = 0, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 36, .y = 4, .u = 32, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 4, .y = 36, .u = 0, .v = 32, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 36, .y = 36, .u = 32, .v = 32, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, q, tpage, 0U, false, false);
+    EmitAndRefSprt(ref, 40, 4, 20, 20, 0, 0, 0U, false, false);
+}
+
+void RowMaskBit(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    SyncMaskBits(ref, true, false);
+    EmitAndRefTile(ref, 4, 4, 16, 16, 248U, 0U, 0U);
+    SyncMaskBits(ref, false, true);
+    EmitAndRefTile(ref, 12, 4, 16, 16, 0U, 248U, 0U);
+    SyncMaskBits(ref, false, false);
+    EmitAndRefTile(ref, 8, 12, 16, 12, 0U, 0U, 248U);
+}
+
+void EmitFlatGouraudQuad(RefGpu& ref, int x0, int y0, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b)
+{
+    auto* p = AllocPrim<POLY_G4>();
+    SetPolyG4(p);
+    p->r0 = p->r1 = p->r2 = p->r3 = r;
+    p->g0 = p->g1 = p->g2 = p->g3 = g;
+    p->b0 = p->b1 = p->b2 = p->b3 = b;
+    p->x0 = static_cast<std::int16_t>(x0);
+    p->y0 = static_cast<std::int16_t>(y0);
+    p->x1 = static_cast<std::int16_t>(x0 + 12);
+    p->y1 = static_cast<std::int16_t>(y0);
+    p->x2 = static_cast<std::int16_t>(x0);
+    p->y2 = static_cast<std::int16_t>(y0 + 12);
+    p->x3 = static_cast<std::int16_t>(x0 + 12);
+    p->y3 = static_cast<std::int16_t>(y0 + 12);
+    SubmitPrim(p);
+    const RefVertex v0{.x = x0, .y = y0, .r = r, .g = g, .b = b};
+    const RefVertex v1{.x = x0 + 12, .y = y0, .r = r, .g = g, .b = b};
+    const RefVertex v2{.x = x0, .y = y0 + 12, .r = r, .g = g, .b = b};
+    const RefVertex v3{.x = x0 + 12, .y = y0 + 12, .r = r, .g = g, .b = b};
+    ref.DrawTri(v0, v1, v2, false, true, false, true);
+    ref.DrawTri(v1, v3, v2, false, true, false, true);
+}
+
+void RowDithering(RefGpu& ref)
+{
+    std::ranges::fill(ref.tex, Rgb5551(31U, 31U, 31U, false));
+    UploadTexPage16(ref.tex);
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    constexpr std::uint8_t kR = 15U;
+    constexpr std::uint8_t kG = 19U;
+    constexpr std::uint8_t kB = 23U;
+
+    SyncDrawMode(ref, 2, 0, true, false, false);
+    EmitFlatGouraudQuad(ref, 4, 4, kR, kG, kB);
+
+    const std::array<RefVertex, 4> mod_q = {{
+        {.x = 20, .y = 4, .u = 0, .v = 0, .r = kR, .g = kG, .b = kB},
+        {.x = 32, .y = 4, .u = 12, .v = 0, .r = kR, .g = kG, .b = kB},
+        {.x = 20, .y = 16, .u = 0, .v = 12, .r = kR, .g = kG, .b = kB},
+        {.x = 32, .y = 16, .u = 12, .v = 12, .r = kR, .g = kG, .b = kB},
+    }};
+    EmitAndRefPolyFt4(ref, mod_q, tpage, 0U, true, false);
+    EmitAndRefTile(ref, 36, 4, 12, 12, kR, kG, kB);
+
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitFlatGouraudQuad(ref, 4, 24, kR, kG, kB);
+}
+
+void RowOffsetAndClip(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    SyncClip(ref, 12, 12, 35, 31);
+    SyncOffset(ref, 10, -600);
+    EmitAndRefTile(ref, -4, 608, 24, 20, 48U, 200U, 96U);
+
+    ref.clip_x0 = 20;
+    ref.clip_y0 = 16;
+    SubmitRawGp0(0xE3000000U | (16U << 10U) | 20U);
+    EmitAndRefTile(ref, 4, 610, 32, 24, 224U, 160U, 32U);
+
+    SyncClip(ref, 30, 30, 20, 20);
+    SyncOffset(ref, 0, 0);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 248U, 0U, 0U);
+}
+
+void DrawClut4Sample(RefGpu& ref)
+{
+    std::array<std::uint16_t, 16> clut4{};
+    for (int i = 1; i < 16; ++i)
+    {
+        clut4[static_cast<std::size_t>(i)] =
+            Rgb5551(static_cast<unsigned>(i * 2), static_cast<unsigned>(31 - i), 8U, (i & 1) != 0);
+    }
+    RECT c4_rect{0, kClut4Y, 16, 1};
+    LoadImage(&c4_rect, reinterpret_cast<std::uint32_t*>(clut4.data()));
+    DrawSync(0);
+
+    std::ranges::fill(ref.tex, 0U);
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 0; x < 16; x += 4)
+        {
+            std::uint16_t packed = 0U;
+            for (int k = 0; k < 4; ++k)
+            {
+                const auto idx = static_cast<std::uint16_t>(((x + k) + y) & 0xF);
+                packed = static_cast<std::uint16_t>(packed | (idx << (k * 4)));
+            }
+            ref.tex[GridIdx(x >> 2, y, kTexPageSize)] = packed;
+        }
+    }
+    std::ranges::copy(clut4, ref.clut.begin());
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 0, 0, false, false, false);
+    EmitAndRefSprt(ref, 4, 4, 16, 16, 0, 0, GetClut(0, kClut4Y), false, false);
+}
+
+void DrawClut8Sample(RefGpu& ref)
+{
+    std::array<std::uint16_t, 256> clut8{};
+    for (int i = 1; i < 256; ++i)
+    {
+        clut8[static_cast<std::size_t>(i)] =
+            Rgb5551(static_cast<unsigned>(i) & 31U, static_cast<unsigned>(i >> 3) & 31U,
+                    static_cast<unsigned>(31 - (i & 31)), false);
+    }
+    RECT c8_rect{0, kClut8Y, 256, 1};
+    LoadImage(&c8_rect, reinterpret_cast<std::uint32_t*>(clut8.data()));
+    DrawSync(0);
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 0; x < 16; x += 2)
+        {
+            const auto lo = static_cast<std::uint16_t>(((x * 13) + (y * 7)) & 0xFF);
+            const auto hi = static_cast<std::uint16_t>((((x + 1) * 13) + (y * 7)) & 0xFF);
+            ref.tex[GridIdx(x >> 1, y, kTexPageSize)] = static_cast<std::uint16_t>(lo | (hi << 8U));
+        }
+    }
+    ref.clut = clut8;
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 1, 0, false, false, false);
+    EmitAndRefSprt(ref, 24, 4, 16, 16, 0, 0, GetClut(0, kClut8Y), false, false);
+}
+
+void RowClutFormats(RefGpu& ref)
+{
+    DrawClut4Sample(ref);
+    DrawClut8Sample(ref);
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefSprt(ref, 44, 4, 16, 16, 0, 0, 0U, false, false);
+}
+
+void RowSpriteBoundsClip(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    SyncClip(ref, 16, 16, 35, 35);
+    SyncOffset(ref, 16, 16);
+    EmitAndRefSprt(ref, -6, -6, 14, 14, 0, 0, 0U, false, false);
+    EmitAndRefSprt(ref, 14, 14, 14, 14, 16, 16, 0U, false, false);
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> char_q = {{
+        {.x = -4, .y = 6, .u = 28, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 24, .y = 6, .u = 0, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = -4, .y = 14, .u = 28, .v = 8, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 24, .y = 14, .u = 0, .v = 8, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, char_q, tpage, 0U, false, false);
+
+    SyncClip(ref, 0, 0, 11, 11);
+    SyncOffset(ref, 0, 0);
+    EmitAndRefSprt(ref, -4, -4, 12, 12, 2, 2, 0U, false, false);
+}
+
+struct DiffSummary
+{
+    int count = 0;
+    int first_x = -1;
+    int first_y = -1;
+    std::uint16_t expected = 0;
+    std::uint16_t actual = 0;
+};
+
+DiffSummary CompareVram1x(const RefGpu& ref)
+{
+    const auto actual = ReadVram(0, 0, kRuleCanvas, kRuleCanvas);
+    DiffSummary diff{};
+    for (int y = 0; y < kRuleCanvas; ++y)
+    {
+        for (int x = 0; x < kRuleCanvas; ++x)
+        {
+            const std::size_t idx = GridIdx(x, y, kRuleCanvas);
+            if (actual[idx] != ref.fb[idx])
+            {
+                if (diff.count == 0)
+                {
+                    diff.first_x = x;
+                    diff.first_y = y;
+                    diff.expected = ref.fb[idx];
+                    diff.actual = actual[idx];
+                }
+                ++diff.count;
+            }
+        }
+    }
+    return diff;
+}
+
+DiffSummary CompareCapturedNx(const RefGpu& ref)
+{
+    DiffSummary diff{};
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = psx::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        diff.count = -1;
+        return diff;
+    }
+    const int dim = kRuleCanvas * ref.scale;
+    for (int y = 0; y < dim; ++y)
+    {
+        for (int x = 0; x < dim; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, cw) * 3U;
+            const std::uint16_t got = PackRgb555(rgb[off], rgb[off + 1U], rgb[off + 2U]);
+            const auto want = static_cast<std::uint16_t>(ref.fb[GridIdx(x, y, dim)] & ~kStpBit);
+            if (got != want)
+            {
+                if (diff.count == 0)
+                {
+                    diff.first_x = x;
+                    diff.first_y = y;
+                    diff.expected = want;
+                    diff.actual = got;
+                }
+                ++diff.count;
+            }
+        }
+    }
+    std::free(rgb);
+    return diff;
+}
+
+struct ConformanceRow
+{
+    const char* name = nullptr;
+    void (*run)(RefGpu&) = nullptr;
+    const char* expected_fail = nullptr;
+};
+
+void RunConformanceRow(const ConformanceRow& row)
+{
+    BeginCanvas(1U);
+    RefGpu ref1(1);
+    row.run(ref1);
+    const DiffSummary d1_vram = CompareVram1x(ref1);
+    const DiffSummary d1_cap = CompareCapturedNx(ref1);
+
+    BeginCanvas(4U);
+    RefGpu ref4(4);
+    row.run(ref4);
+    const DiffSummary d4 = CompareCapturedNx(ref4);
+
+    const bool failed = d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0;
+    if (row.expected_fail != nullptr)
+    {
+        std::fprintf(stderr, "conformance [%s]: XFAIL (1x_vram=%d 1x_cap=%d 4x=%d): %s\n", row.name,
+                     d1_vram.count, d1_cap.count, d4.count, row.expected_fail);
+        CHECK(failed);
+        return;
+    }
+    if (failed)
+    {
+        std::fprintf(
+            stderr,
+            "conformance [%s]: FAIL 1x_vram=%d (%d,%d want=0x%04x got=0x%04x) "
+            "1x_cap=%d (%d,%d want=0x%04x got=0x%04x) 4x=%d (%d,%d want=0x%04x got=0x%04x)\n",
+            row.name, d1_vram.count, d1_vram.first_x, d1_vram.first_y, d1_vram.expected,
+            d1_vram.actual, d1_cap.count, d1_cap.first_x, d1_cap.first_y, d1_cap.expected,
+            d1_cap.actual, d4.count, d4.first_x, d4.first_y, d4.expected, d4.actual);
+        ++s_failures;
+    }
+}
+
+void TestPs1RuleConformanceTable()
+{
+    static constexpr std::array<ConformanceRow, 11> kRows = {{
+        {"poly_flat_and_tex", &RowPolyFlatAndTex, nullptr},
+        {"sprites_and_rects", &RowSpritesAndRects, nullptr},
+        {"lines", &RowLines, nullptr},
+        {"lines_diagonal", &RowLinesDiagonal,
+         "EmitLineSegment draws a quad of slope dy/(dx+1) instead of PS1 DDA (1px off at 1x, "
+         "smooth ribbon at 4x)"},
+        {"semi_transparency", &RowSemiTransparency, nullptr},
+        {"texture_window", &RowTextureWindow, nullptr},
+        {"mask_bit", &RowMaskBit, nullptr},
+        {"dithering", &RowDithering, nullptr},
+        {"offset_and_clip", &RowOffsetAndClip, nullptr},
+        {"clut_formats", &RowClutFormats, nullptr},
+        {"sprite_bounds_clip", &RowSpriteBoundsClip, nullptr},
+    }};
+    for (const ConformanceRow& row : kRows)
+    {
+        RunConformanceRow(row);
+    }
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -697,6 +1685,7 @@ int RunGpuConformanceTest()
     TestMaskBitControl();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
+    TestPs1RuleConformanceTable();
     ShutdownPlatform();
 
     if (s_failures != 0)

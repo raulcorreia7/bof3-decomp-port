@@ -100,6 +100,7 @@ void ResetGpuForSoftReset();
 unsigned char* AllocVramDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
+unsigned char* AllocCapturedPresentFrame(int width, int height);
 
 class IOverlayHooks
 {

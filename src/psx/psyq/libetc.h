@@ -34,8 +34,8 @@ int CheckCallback(void);
 int VSync(int mode);
 intptr_t VSyncCallback(void (*func)(void));
 
-long GetVideoMode(void);
-long SetVideoMode(long mode);
+psx_long_t GetVideoMode(void);
+psx_long_t SetVideoMode(psx_long_t mode);
 
 void PadInit(int mode);
 uint32_t PadRead(int id);

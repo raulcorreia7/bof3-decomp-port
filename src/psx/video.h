@@ -76,6 +76,9 @@ using OverlayGpuPrepareFn = void (*)(SDL_GPUCommandBuffer* cmd);
 using OverlayGpuRenderFn = void (*)(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 using OverlayFrameFn = void (*)();
 using OverlayDestroyFn = void (*)();
+using Gp0PacketObserverFn = void (*)(std::span<const std::uint32_t> words);
+
+void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 
 void PresentVBlank();
 void PresentDisplay(bool flush_pending = true);

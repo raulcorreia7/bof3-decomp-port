@@ -148,16 +148,16 @@ int32_t LoadExec(char* name, uint32_t s_addr, uint32_t s_size);
 uint32_t SetSp(uint32_t sp);
 uint32_t GetSp(void);
 void FlushCache(void);
-void ChangeClearPAD(long val);
+void ChangeClearPAD(psx_long_t val);
 
-void InitCARD(long val);
-long StartCARD(void);
-long StopCARD(void);
+void InitCARD(psx_long_t val);
+psx_long_t StartCARD(void);
+psx_long_t StopCARD(void);
 void _bu_init(void);
 int32_t _card_info(int32_t chan);
 int32_t _card_load(int32_t chan);
 int32_t _card_auto(int32_t val);
-long _card_clear(long chan);
+psx_long_t _card_clear(psx_long_t chan);
 int32_t _card_read(int32_t chan, int32_t block, uint8_t* buf);
 int32_t _card_write(int32_t chan, int32_t block, uint8_t* buf);
 int32_t _card_status(int32_t drv);
@@ -170,11 +170,11 @@ int psyz_read(int fd, void* buf, unsigned int n);
 int psyz_write(int fd, const void* buf, unsigned int n);
 #else
 int psyz_open(const char* devname, int flag);
-long psyz_read(long fd, void* buf, long n);
+psx_long_t psyz_read(psx_long_t fd, void* buf, psx_long_t n);
 int psyz_write(int fd, char* buf, int n);
 #endif
 int psyz_close(int fd);
-unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
+psx_ulong_t psyz_lseek(int fd, unsigned int offset, int flag);
 #ifndef __cplusplus
 #undef open
 #undef close
@@ -187,8 +187,8 @@ unsigned long psyz_lseek(int fd, unsigned int offset, int flag);
 #define write psyz_write
 #define lseek psyz_lseek
 #endif
-long format(char* fs);
-long erase(char* name);
+psx_long_t format(char* fs);
+psx_long_t erase(char* name);
 struct DIRENTRY* firstfile(char* name, struct DIRENTRY* dir);
 struct DIRENTRY* nextfile(struct DIRENTRY* dir);
 int32_t cd(char* name);

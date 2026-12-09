@@ -68,7 +68,6 @@ void RefreshPadBuffers()
 
 void RunKernelVBlank()
 {
-    ActiveConsole()->gfx_arena.ResetFallback();
     Psyz_KernelPoll();
     Psyz_KernelVBlank();
 }

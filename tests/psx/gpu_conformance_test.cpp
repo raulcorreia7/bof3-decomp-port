@@ -1,4 +1,3 @@
-#include "psx/gfx_arena.h"
 #include "psx/host_platform.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
@@ -11,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 extern "C"
@@ -32,8 +32,6 @@ constexpr int kTexPageY = 0;
 constexpr int kTexPageSize = 256;
 constexpr std::uint16_t kStpBit = 0x8000U;
 constexpr std::uint16_t kChanMask = 0x1FU;
-constexpr std::uint32_t kOtTerm = 0x00FFFFFFU;
-constexpr std::uint32_t kOneWordTag = 0x01000000U | kOtTerm;
 
 void Check(bool ok, const char* what, const char* file, int line)
 {
@@ -58,32 +56,46 @@ constexpr std::size_t GridIdx(int x, int y, int stride)
            static_cast<std::size_t>(x);
 }
 
+alignas(8) std::array<std::uint8_t, 65536> s_prim_pool{};
+std::size_t s_prim_pool_used = 0U;
+
 template <typename T> T* AllocPrim()
 {
-    return static_cast<T*>(psx::ActiveGfxArena()->Allocate(sizeof(T)));
+    constexpr std::size_t kAlign = alignof(std::uint64_t);
+    s_prim_pool_used = (s_prim_pool_used + (kAlign - 1U)) & ~(kAlign - 1U);
+    void* ptr = s_prim_pool.data() + s_prim_pool_used;
+    s_prim_pool_used += sizeof(T);
+    std::memset(ptr, 0, sizeof(T));
+    return static_cast<T*>(ptr);
 }
 
 void SubmitPrim(void* prim)
 {
-    auto* ot = AllocPrim<std::uint32_t>();
-    ClearOTagR(ot, 1);
-    AddPrim(ot, prim);
-    DrawOTag(ot);
+    OT_TYPE ot = 0U;
+    ClearOTagR(&ot, 1);
+    AddPrim(&ot, prim);
+    DrawOTag(&ot);
     DrawSync(0);
 }
 
 void SubmitRawGp0(std::uint32_t word)
 {
-    auto* pkt = AllocPrim<std::array<std::uint32_t, 2>>();
-    (*pkt)[0] = kOneWordTag;
-    (*pkt)[1] = word;
-    DrawOTag(pkt->data());
+    struct RawPkt
+    {
+        OT_TYPE tag;
+        std::uint32_t word;
+    };
+
+    RawPkt pkt{};
+    pkt.tag = (1ULL << 56U) | PSYQ_OT_TERM_ADDR;
+    pkt.word = word;
+    DrawOTag(&pkt.tag);
     DrawSync(0);
 }
 
 void BeginCanvas(std::uint32_t scale, bool dither = false)
 {
-    psx::ActiveGfxArena()->Reset();
+    s_prim_pool_used = 0U;
     psx::SetInternalResolution(scale);
     psx::SetDitherMode(0);
     psx::PresentVBlank();
@@ -609,8 +621,6 @@ int main()
         return 0;
     }
 
-    psx::GfxPacketArena arena;
-    psx::SetActiveGfxArena(&arena);
     ResetGraph(0);
 
     psx::test::TestPolygonCornerSampling();
@@ -620,7 +630,6 @@ int main()
     psx::test::TestMaskBitControl();
     psx::test::TestDitheringRules();
     psx::test::TestMoveImageOverlapAndSetDrawEnv();
-    psx::SetActiveGfxArena(nullptr);
     psx::ShutdownPlatform();
 
     if (psx::test::s_failures != 0)

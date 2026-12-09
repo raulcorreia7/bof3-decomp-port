@@ -1,5 +1,6 @@
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
+#include "psx/video.h"
 
 #include "gpu_sdl3_internal.h"
 #include "gpu_tag.h"
@@ -9,19 +10,14 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace psx
-{
-using Gp0PacketObserverFn = void (*)(const std::uint32_t* words, std::uint32_t count);
-void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
-}
-
 namespace
 {
-using psx::GpuAddr24;
-using psx::GpuDecodeAddr24;
+using psx::GpuDecodePtr;
+using psx::GpuEncodePtr;
+using psx::GpuPayloadWords;
 using psx::GpuSetAddr;
 using psx::GpuSetLen;
-using psx::GpuWords;
+using psx::GpuTagSlot;
 using psx::kGpuLenShift;
 using psx::kGpuTermAddr;
 using psx::gpu_detail::kVramHeight;
@@ -170,7 +166,7 @@ std::uint32_t CoordPairWord(std::uint32_t opcode, int x, int y, std::uint32_t ma
            (static_cast<std::uint32_t>(x) & mask);
 }
 
-std::uint32_t* ClearOrderingTable(std::uint32_t* ot, int n, bool reverse) noexcept
+OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
 {
     if (n <= 0)
     {
@@ -180,7 +176,7 @@ std::uint32_t* ClearOrderingTable(std::uint32_t* ot, int n, bool reverse) noexce
     {
         for (int i = n - 1; i > 0; --i)
         {
-            ot[i] = GpuAddr24(&ot[i - 1]);
+            ot[i] = GpuEncodePtr(&ot[i - 1]);
         }
         ot[0] = kGpuTermAddr;
     }
@@ -188,7 +184,7 @@ std::uint32_t* ClearOrderingTable(std::uint32_t* ot, int n, bool reverse) noexce
     {
         for (int i = 0; i + 1 < n; ++i)
         {
-            ot[i] = GpuAddr24(&ot[i + 1]);
+            ot[i] = GpuEncodePtr(&ot[i + 1]);
         }
         ot[n - 1] = kGpuTermAddr;
     }
@@ -348,7 +344,7 @@ void DispatchGp0Words(const std::uint32_t* words, std::uint32_t count)
     }
     if (s_gp0_observer != nullptr)
     {
-        s_gp0_observer(words, count);
+        s_gp0_observer({words, count});
         return;
     }
     s_gpu_busy = true;
@@ -532,12 +528,12 @@ extern "C"
         return 0;
     }
 
-    std::uint32_t* ClearOTag(std::uint32_t* ot, int n)
+    OT_TYPE* ClearOTag(OT_TYPE* ot, int n)
     {
         return ClearOrderingTable(ot, n, false);
     }
 
-    std::uint32_t* ClearOTagR(std::uint32_t* ot, int n)
+    OT_TYPE* ClearOTagR(OT_TYPE* ot, int n)
     {
         return ClearOrderingTable(ot, n, true);
     }
@@ -548,12 +544,11 @@ extern "C"
         {
             return;
         }
-        const std::uint32_t* words = GpuWords(p);
-        const std::uint32_t len = words[0] >> kGpuLenShift;
-        DispatchGp0Words(words + 1, len);
+        const auto len = static_cast<std::uint32_t>(*GpuTagSlot(p) >> kGpuLenShift);
+        DispatchGp0Words(GpuPayloadWords(p), len);
     }
 
-    void DrawOTag(std::uint32_t* p)
+    void DrawOTag(OT_TYPE* p)
     {
         if (p == nullptr)
         {
@@ -561,41 +556,41 @@ extern "C"
         }
         for (std::uint32_t n = 0; p != nullptr && n < kMaxPackets; ++n)
         {
-            const std::uint32_t tag = p[0];
-            const std::uint32_t len = tag >> kGpuLenShift;
+            const std::uint64_t tag = *p;
+            const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
             if (len > 0U)
             {
-                DispatchGp0Words(p + 1, len);
+                DispatchGp0Words(GpuPayloadWords(p), len);
             }
-            const std::uint32_t next = tag & kGpuTermAddr;
+            const std::uint64_t next = tag & kGpuTermAddr;
             if (next == kGpuTermAddr)
             {
                 break;
             }
-            p = static_cast<std::uint32_t*>(GpuDecodeAddr24(next));
+            p = static_cast<OT_TYPE*>(GpuDecodePtr(next));
         }
     }
 
-    void DrawOTag2(std::uint32_t* p)
+    void DrawOTag2(OT_TYPE* p)
     {
         DrawOTag(p);
     }
 
     void AddPrim(void* ot, void* p)
     {
-        GpuSetAddr(p, GpuWords(ot)[0]);
-        GpuSetAddr(ot, GpuAddr24(p));
+        GpuSetAddr(p, *GpuTagSlot(ot));
+        GpuSetAddr(ot, GpuEncodePtr(p));
     }
 
     void AddPrims(void* ot, void* p0, void* p1)
     {
-        GpuSetAddr(p1, GpuWords(ot)[0]);
-        GpuSetAddr(ot, GpuAddr24(p0));
+        GpuSetAddr(p1, *GpuTagSlot(ot));
+        GpuSetAddr(ot, GpuEncodePtr(p0));
     }
 
     void CatPrim(void* p0, void* p1)
     {
-        GpuSetAddr(p0, GpuAddr24(p1));
+        GpuSetAddr(p0, GpuEncodePtr(p1));
     }
 
     void TermPrim(void* p)
@@ -681,7 +676,7 @@ extern "C"
         GpuSetLen(dr_env, count);
     }
 
-    void DrawOTagEnv(std::uint32_t* p, DRAWENV* env)
+    void DrawOTagEnv(OT_TYPE* p, DRAWENV* env)
     {
         PutDrawEnv(env);
         DrawOTag(p);
@@ -758,31 +753,30 @@ extern "C"
     void SetDrawMode(DR_MODE* p, int dfe, int dtd, int tpage, RECT* tw)
     {
         GpuSetLen(p, 2);
-        GpuWords(p)[1] = DrawModeWord(dfe, dtd, tpage);
-        GpuWords(p)[2] = TexWindowWord(tw);
+        p->code[0] = DrawModeWord(dfe, dtd, tpage);
+        p->code[1] = TexWindowWord(tw);
     }
 
     void SetTexWindow(DR_TWIN* p, RECT* tw)
     {
         GpuSetLen(p, 2);
-        GpuWords(p)[1] = TexWindowWord(tw);
-        GpuWords(p)[2] = 0;
+        p->code[0] = TexWindowWord(tw);
+        p->code[1] = 0;
     }
 
     void SetDrawArea(DR_AREA* p, RECT* r)
     {
         GpuSetLen(p, 2);
-        GpuWords(p)[1] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
-        GpuWords(p)[2] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
-                                       kAreaCoordMask, kAreaYShift);
+        p->code[0] = CoordPairWord(kGp0AreaTopLeft, r->x, r->y, kAreaCoordMask, kAreaYShift);
+        p->code[1] = CoordPairWord(kGp0AreaBottomRight, r->x + r->w - 1, r->y + r->h - 1,
+                                   kAreaCoordMask, kAreaYShift);
     }
 
     void SetDrawOffset(DR_OFFSET* p, std::uint16_t* ofs)
     {
         GpuSetLen(p, 2);
-        GpuWords(p)[1] =
-            CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
-        GpuWords(p)[2] = 0;
+        p->code[0] = CoordPairWord(kGp0DrawOffset, ofs[0], ofs[1], kOffsetCoordMask, kOffsetYShift);
+        p->code[1] = 0;
     }
 
     void SetDrawMove(DR_MOVE* p, RECT* rect, int x, int y)
@@ -793,11 +787,11 @@ extern "C"
             return;
         }
         GpuSetLen(p, kDrawMoveWords);
-        GpuWords(p)[1] = kGp0ClearCache;
-        GpuWords(p)[2] = kGp0VramCopy;
-        GpuWords(p)[kDrawMoveSrcWord] = PackXY(rect->x, rect->y);
-        GpuWords(p)[kDrawMoveDstWord] = PackXY(x, y);
-        GpuWords(p)[kDrawMoveSizeWord] = PackXY(rect->w, rect->h);
+        p->code[0] = kGp0ClearCache;
+        p->code[1] = kGp0VramCopy;
+        p->code[kDrawMoveSrcWord - 1U] = PackXY(rect->x, rect->y);
+        p->code[kDrawMoveDstWord - 1U] = PackXY(x, y);
+        p->code[kDrawMoveSizeWord - 1U] = PackXY(rect->w, rect->h);
     }
 
     void SetDrawLoad(DR_LOAD* p, RECT* rect)
@@ -811,15 +805,15 @@ extern "C"
         p->code[2] = PackXY(rect->w, rect->h);
         if (len > 0)
         {
-            GpuWords(p)[len] = kGp0ClearCache;
+            GpuPayloadWords(p)[len - 1] = kGp0ClearCache;
         }
     }
 
     void SetDrawStp(DR_STP* p, int pbw)
     {
         GpuSetLen(p, 2);
-        GpuWords(p)[1] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
-        GpuWords(p)[2] = 0;
+        p->code[0] = kGp0MaskBit | (pbw != 0 ? 1U : 0U);
+        p->code[1] = 0;
     }
 }
 // NOLINTEND(readability-identifier-naming)

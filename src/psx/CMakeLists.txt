@@ -17,7 +17,6 @@ set(_psx_sources
     disc_path.cpp
     disc_source.cpp
     extracted_tree.cpp
-    gfx_arena.cpp
     memcard.cpp
     snapshot.cpp
     spu.cpp
@@ -31,7 +30,6 @@ set(_psx_headers
     cd_xa.h
     console.h
     disc_source.h
-    gfx_arena.h
     memcard.h
     pad_bits.h
     snapshot.h
@@ -80,7 +78,6 @@ target_link_libraries(
     PUBLIC bof3_core
     PRIVATE bof3_warnings
 )
-target_compile_definitions(bof3_psx PUBLIC PSYQ_PORTABLE_PTAG=1)
 if(BOF3_HAS_SDL)
     target_link_libraries(
         bof3_psx

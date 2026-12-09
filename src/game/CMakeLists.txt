@@ -32,7 +32,6 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/bof3_port.h")
 set(_resident_images "exe/slus_004_22" "emi/etc/game/00")
 set(_gen_py "${PROJECT_SOURCE_DIR}/tools/gen.py")
-set(_gen_dir_py "${PROJECT_SOURCE_DIR}/tools/gen")
 
 set(_image_args "")
 foreach(_img IN LISTS _resident_images)
@@ -157,6 +156,7 @@ endif()
 set(_resident_bss_c "${CMAKE_CURRENT_BINARY_DIR}/resident_bss.c")
 set(_overlay_trampolines_c "${CMAKE_CURRENT_BINARY_DIR}/overlay_trampolines.c")
 set(_overlay_windows_c "${CMAKE_CURRENT_BINARY_DIR}/overlay_windows.c")
+set(_overlays_inl "${CMAKE_CURRENT_BINARY_DIR}/overlays.inl")
 set(_program_images_cpp "${CMAKE_CURRENT_BINARY_DIR}/program_images.cpp")
 
 add_custom_command(
@@ -164,6 +164,7 @@ add_custom_command(
         "${_resident_bss_c}"
         "${_overlay_trampolines_c}"
         "${_overlay_windows_c}"
+        "${_overlays_inl}"
         "${_program_images_cpp}"
     COMMAND
         "${Python3_EXECUTABLE}"
@@ -178,10 +179,6 @@ add_custom_command(
         ${_dep_files}
         "${CMAKE_CURRENT_BINARY_DIR}/ov_meta.json"
         "${_gen_py}"
-        "${_gen_dir_py}/image.py"
-        "${_gen_dir_py}/images.py"
-        "${_gen_dir_py}/native_gen.py"
-        "${_gen_dir_py}/units.py"
     COMMENT "Generating native 64-bit resident BSS, overlay trampolines, and dispatch tables"
     VERBATIM
 )
@@ -192,6 +189,7 @@ add_custom_target(
         "${_resident_bss_c}"
         "${_overlay_trampolines_c}"
         "${_overlay_windows_c}"
+        "${_overlays_inl}"
         "${_program_images_cpp}"
 )
 
@@ -199,6 +197,7 @@ set_source_files_properties(
     "${_resident_bss_c}"
     "${_overlay_trampolines_c}"
     "${_overlay_windows_c}"
+    "${_overlays_inl}"
     "${_program_images_cpp}"
     PROPERTIES GENERATED TRUE
 )

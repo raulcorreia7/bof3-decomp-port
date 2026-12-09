@@ -117,7 +117,7 @@ lint: $(BUILD_DIR)/build.ninja
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
 		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
 	fi
-	$(RUFF) check --select E,F,B,SIM,UP,RUF $(PY_SOURCES)
+	$(RUFF) check $(PY_SOURCES)
 	$(TY) check $(PY_SOURCES)
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck tools/*.sh; fi
 	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi

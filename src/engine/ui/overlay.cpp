@@ -8,6 +8,7 @@
 #include "core/rewind.h"
 #include "core/sys_stats.h"
 #include "engine/audio_out.h"
+#include "engine/features.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -1086,6 +1087,7 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     psx::SetInternalResolution(settings.internal_res);
     psx::SetFullscreen(settings.fullscreen);
     psx::SetAspectMode(settings.aspect_mode);
+    psx::SetWidescreenExtraCols(CWidescreenFeature::ExtraColsForMode(settings.widescreen_mode));
     psx::SetPresentLinearFilter(settings.linear_filter);
     psx::SetPresentShader(settings.present_shader);
     psx::SetTexture3DFilter(settings.tex_3d_filter);

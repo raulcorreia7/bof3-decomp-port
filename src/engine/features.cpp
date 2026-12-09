@@ -13,6 +13,7 @@
 #include "machine/overlay_registry.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -225,9 +226,31 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.input_display);
 }
 
+int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
+{
+    constexpr std::array<int, 4> kCols = {kExtraColsOff, kExtraCols16x10, kExtraCols16x9,
+                                          kExtraCols21x9};
+    const auto idx =
+        static_cast<std::size_t>(std::clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
+    return kCols[idx];
+}
+
 void CWidescreenFeature::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
+    m_widescreen_mode = settings.widescreen_mode;
+}
+
+void CVideoFiltersFeature::OnSettings(const Settings& settings)
+{
+    m_texture_filter = settings.tex_3d_filter;
+    m_output_filter = settings.present_shader;
+    m_post_filter = settings.post_filter;
+}
+
+void CAudioFiltersFeature::OnSettings(const Settings& settings)
+{
+    m_low_pass = settings.audio_low_pass;
 }
 
 std::size_t SnapshotFileWriter::HeapBytes() const noexcept

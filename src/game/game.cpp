@@ -1,7 +1,6 @@
 #include "game/game.h"
 
 #include "game/emi.h"
-#include "game/save_codec.h"
 #include "psx/address_space.h"
 #include "psx/arena.h"
 
@@ -110,7 +109,6 @@ const engine::Game& GameDescriptor()
         .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
-        .save_codec = &Bof3SaveSlotCodec(),
         .ui_skin = &Bof3UiSkinProvider(),
     };
     return kGame;

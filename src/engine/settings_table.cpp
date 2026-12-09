@@ -193,22 +193,36 @@ constexpr std::array<ChoiceOption, 4> kAspectChoices = {{
     {"crop_16_9", "16:9 Crop", 3},
 }};
 
+constexpr std::array<ChoiceOption, 4> kWidescreenChoices = {{
+    {"off", "Off", 0},
+    {"16_10", "16:10", 1},
+    {"16_9", "16:9", 2},
+    {"21_9", "21:9", 3},
+}};
+
 constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
     {"nearest", "Nearest", 0},
     {"bilinear", "Bilinear", 1},
 }};
 
-constexpr std::array<ChoiceOption, 4> kPresentShaderChoices = {{
+constexpr std::array<ChoiceOption, 4> kOutputFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 0},
     {"nearest", "Nearest", 1},
-    {"crt_scanline", "CRT Scanline", 2},
-    {"lcd_grid", "LCD Grid", 3},
+    {"bilinear", "Bilinear", 2},
+    {"bicubic", "Bicubic", 3},
 }};
 
-constexpr std::array<ChoiceOption, 3> kTex3dFilterChoices = {{
+constexpr std::array<ChoiceOption, 3> kTexFilterChoices = {{
     {"nearest", "Nearest", 0},
     {"bilinear", "Bilinear", 1},
     {"sharp_bilinear", "Sharp Bilinear", 2},
+}};
+
+constexpr std::array<ChoiceOption, 4> kPostFilterChoices = {{
+    {"none", "None", 0},
+    {"fxaa", "FXAA", 1},
+    {"crt", "CRT Scanlines", 2},
+    {"fxaa_crt", "FXAA + CRT", 3},
 }};
 
 constexpr std::array<ChoiceOption, 3> kDitherChoices = {{
@@ -389,6 +403,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::aspect_mode>,
     },
     {
+        .id = "video.widescreen",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "widescreen",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Widescreen",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Render extra horizontal columns (off, 16_10, 16_9, or 21_9)",
+        .default_int = 0,
+        .choices = kWidescreenChoices,
+        .get_int = &GetIntField<&Settings::widescreen_mode>,
+        .set_int = &SetIntField<&Settings::widescreen_mode>,
+    },
+    {
         .id = "video.fullscreen",
         .type = SettingType::Bool,
         .section = "video",
@@ -442,11 +472,12 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .key = "present_shader",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Present Shader",
+        .label = "Output Filter",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Output presentation shader",
+        .vanilla_off = true,
+        .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, or bicubic)",
         .default_int = 0,
-        .choices = kPresentShaderChoices,
+        .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
     },
@@ -457,13 +488,31 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .key = "tex_3d_filter",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "3D Texture Filter",
+        .label = "Texture Filter",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Texture filter for 3D polygons",
+        .vanilla_off = true,
+        .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, or "
+                "sharp_bilinear)",
         .default_int = 0,
-        .choices = kTex3dFilterChoices,
+        .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
+    },
+    {
+        .id = "video.post_filter",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "post_filter",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Post Filter",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Post-processing pass chain (none, fxaa, crt, or fxaa_crt)",
+        .default_int = 0,
+        .choices = kPostFilterChoices,
+        .get_int = &GetIntField<&Settings::post_filter>,
+        .set_int = &SetIntField<&Settings::post_filter>,
     },
     {
         .id = "video.dither",
@@ -500,10 +549,9 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .section = "video",
         .key = "post_shader",
         .menu_page = SettingPage::None,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Display Shader",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Post-processing display shader",
+        .vanilla_off = true,
+        .help = "Legacy overlay display shader (replaced by post_filter)",
         .default_int = 0,
         .choices = kPostShaderChoices,
         .get_int = &GetIntField<&Settings::post_shader>,
@@ -712,6 +760,32 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .choices = kAudioLatencyChoices,
         .get_int = &GetIntField<&Settings::audio_latency_mode>,
         .set_int = &SetIntField<&Settings::audio_latency_mode>,
+    },
+    {
+        .id = "audio.low_pass",
+        .type = SettingType::Bool,
+        .section = "audio",
+        .key = "low_pass",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Low-Pass Filter",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Gentle analog-style low-pass filter on audio output",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::audio_low_pass>,
+        .set_bool = &SetBoolField<&Settings::audio_low_pass>,
+    },
+    {
+        .id = "audio.device",
+        .type = SettingType::String,
+        .section = "audio",
+        .key = "device",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Audio playback device name (empty uses system default)",
+        .get_string = &GetStrField<&Settings::audio_device>,
+        .set_string = &SetStrField<&Settings::audio_device>,
     },
     {
         .id = "audio.mute_output",

@@ -236,18 +236,85 @@ public:
 class CWidescreenFeature final : public IFeature
 {
 public:
+    static constexpr int kExtraColsOff = 0;
+    static constexpr int kExtraCols16x10 = 32;
+    static constexpr int kExtraCols16x9 = 54;
+    static constexpr int kExtraCols21x9 = 120;
+
+    [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
-    [[nodiscard]] bool IsEnabled() const noexcept override { return m_aspect_mode != 0; }
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_aspect_mode != 0 || m_widescreen_mode != 0;
+    }
 
-    void Disable() override { m_aspect_mode = 0; }
+    void Disable() override
+    {
+        m_aspect_mode = 0;
+        m_widescreen_mode = 0;
+    }
 
     void OnSettings(const Settings& settings) override;
 
     [[nodiscard]] int AspectMode() const noexcept { return m_aspect_mode; }
 
+    [[nodiscard]] int WidescreenMode() const noexcept { return m_widescreen_mode; }
+
+    [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
+
 private:
     int m_aspect_mode = 0;
+    int m_widescreen_mode = 0;
+};
+
+class CVideoFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override
+    {
+        return m_texture_filter != 0 || m_output_filter != 0 || m_post_filter != 0;
+    }
+
+    void Disable() override
+    {
+        m_texture_filter = 0;
+        m_output_filter = 0;
+        m_post_filter = 0;
+    }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] int TextureFilter() const noexcept { return m_texture_filter; }
+
+    [[nodiscard]] int OutputFilter() const noexcept { return m_output_filter; }
+
+    [[nodiscard]] int PostFilter() const noexcept { return m_post_filter; }
+
+private:
+    int m_texture_filter = 0;
+    int m_output_filter = 0;
+    int m_post_filter = 0;
+};
+
+class CAudioFiltersFeature final : public IFeature
+{
+public:
+    [[nodiscard]] std::string_view Name() const noexcept override { return "audio_filters"; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_low_pass; }
+
+    void Disable() override { m_low_pass = false; }
+
+    void OnSettings(const Settings& settings) override;
+
+    [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
+
+private:
+    bool m_low_pass = false;
 };
 
 class SnapshotFileWriter

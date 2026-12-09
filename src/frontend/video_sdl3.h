@@ -27,6 +27,29 @@ enum class AspectMode : int
     Crop16x9 = 3,
 };
 
+enum class TextureFilter : int
+{
+    Nearest = 0,
+    Bilinear = 1,
+    SharpBilinear = 2,
+};
+
+enum class OutputFilter : int
+{
+    SharpBilinear = 0,
+    Nearest = 1,
+    Bilinear = 2,
+    Bicubic = 3,
+};
+
+enum class PostFilter : int
+{
+    None = 0,
+    Fxaa = 1,
+    Crt = 2,
+    FxaaCrt = 3,
+};
+
 struct PresentRect
 {
     int x = 0;
@@ -80,10 +103,15 @@ void PresentPausedFrame();
 void SetInternalResolution(std::uint32_t scale);
 [[nodiscard]] std::uint32_t GetInternalResolution();
 void SetAspectMode(int mode);
+void SetWidescreenExtraCols(int extra_cols);
+[[nodiscard]] int GetWidescreenExtraCols();
 void SetPresentLinearFilter(bool linear);
 void SetPresentShader(int preset);
+void SetOutputFilter(int mode);
+void SetPostFilter(int mode);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
+void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
 void SetFlashReduction(bool enabled);
 [[nodiscard]] float GetFlashDampAlpha();

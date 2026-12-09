@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -153,6 +154,61 @@ std::string NormalizeDiscPath(std::string_view path)
 
     out.erase(0, out.find_first_not_of('/'));
     return out;
+}
+
+namespace
+{
+
+bool MatchesSerialChar(char ch, char pattern) noexcept
+{
+    const auto uc = static_cast<unsigned char>(ch);
+    if (pattern == 'A')
+    {
+        return std::isalpha(uc) != 0;
+    }
+    if (pattern == '0')
+    {
+        return std::isdigit(uc) != 0;
+    }
+    return ch == pattern;
+}
+
+bool FitsSerialAt(std::string_view text, std::size_t at) noexcept
+{
+    constexpr std::string_view kShape = "AAAA_000.00";
+    if (at + kShape.size() > text.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < kShape.size(); ++i)
+    {
+        if (!MatchesSerialChar(text[at + i], kShape[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+std::optional<std::string> SerialInSystemCnf(std::string_view text)
+{
+    constexpr std::size_t kLetters = 4U;
+    constexpr std::size_t kMidDigits = 3U;
+    constexpr std::size_t kTailOffset = 9U;
+    constexpr std::size_t kTailDigits = 2U;
+
+    for (std::size_t at = 0U; at < text.size(); ++at)
+    {
+        if (FitsSerialAt(text, at))
+        {
+            return std::format("{}-{}{}", text.substr(at, kLetters),
+                               text.substr(at + kLetters + 1U, kMidDigits),
+                               text.substr(at + kTailOffset, kTailDigits));
+        }
+    }
+    return std::nullopt;
 }
 
 }

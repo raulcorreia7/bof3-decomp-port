@@ -131,6 +131,12 @@ private:
     template <bool ReverbSend>
     void RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const VoiceBlockCtx& ctx,
                                 std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    [[nodiscard]] bool AdvanceToReadyBlock(std::size_t voice);
+    [[nodiscard]] std::int64_t StationarySustainCycles(std::size_t voice) const noexcept;
+    void EmitSimpleVoiceRun(std::size_t voice, int start, int run, const VoiceBlockCtx& ctx,
+                            std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    [[nodiscard]] bool StepSimpleVoiceEnvelope(std::size_t voice, int run,
+                                               std::int64_t& stuck_cycles);
     void RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
                                 const VoiceBlockParams& p);
     template <bool SimpleVoice>
@@ -143,6 +149,8 @@ private:
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);
     struct MixBlockParams;
+    [[nodiscard]] MixBlockParams BuildMixBlockParams() const noexcept;
+    void FillNoiseBuffer(int block, std::uint32_t noise_mask, std::int16_t* noise_buf);
     void MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p,
                      const ReverbBlockParams& rp, std::int32_t dl, std::int32_t dr, std::int32_t rl,
                      std::int32_t rr, std::int16_t cd_l, std::int16_t cd_r, std::int16_t cap_v1,

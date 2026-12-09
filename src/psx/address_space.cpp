@@ -213,6 +213,41 @@ std::uint32_t GuestAddress(const void* host)
     return 0U;
 }
 
+namespace
+{
+std::uint32_t FindResidentGuestAddress(std::uintptr_t addr) noexcept
+{
+    if (addr < s_resident_min || addr >= s_resident_max)
+    {
+        return 0U;
+    }
+    std::size_t lo = 0U;
+    std::size_t hi = s_sorted_region_count;
+    while (lo < hi)
+    {
+        const std::size_t mid = lo + ((hi - lo) >> 1U);
+        if (s_sorted_regions[mid].begin <= addr)
+        {
+            lo = mid + 1U;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    if (lo > 0U)
+    {
+        const SortedResidentEntry& entry = s_sorted_regions[lo - 1U];
+        if (addr < entry.end)
+        {
+            return kResidentWindowBase | (entry.index << kResidentRegionShift) |
+                   static_cast<std::uint32_t>(addr - entry.begin);
+        }
+    }
+    return 0U;
+}
+}
+
 std::uint32_t PackableGuestAddress(const void* host)
 {
     if (host == nullptr)
@@ -224,31 +259,9 @@ std::uint32_t PackableGuestAddress(const void* host)
         return guest;
     }
     const auto addr = reinterpret_cast<std::uintptr_t>(host);
-    if (addr >= s_resident_min && addr < s_resident_max)
+    if (const std::uint32_t resident = FindResidentGuestAddress(addr); resident != 0U)
     {
-        std::size_t lo = 0U;
-        std::size_t hi = s_sorted_region_count;
-        while (lo < hi)
-        {
-            const std::size_t mid = lo + ((hi - lo) >> 1U);
-            if (s_sorted_regions[mid].begin <= addr)
-            {
-                lo = mid + 1U;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-        if (lo > 0U)
-        {
-            const SortedResidentEntry& entry = s_sorted_regions[lo - 1U];
-            if (addr < entry.end)
-            {
-                return kResidentWindowBase | (entry.index << kResidentRegionShift) |
-                       static_cast<std::uint32_t>(addr - entry.begin);
-            }
-        }
+        return resident;
     }
     return PackStaticAddress(addr);
 }

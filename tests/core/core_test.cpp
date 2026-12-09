@@ -329,7 +329,7 @@ void TestFastHash()
     std::vector<std::uint8_t> buf(256U);
     for (std::size_t i = 0U; i < buf.size(); ++i)
     {
-        buf[i] = static_cast<std::uint8_t>(i * 37U + 11U);
+        buf[i] = static_cast<std::uint8_t>((i * 37U) + 11U);
     }
     for (const std::size_t len :
          {std::size_t{1U}, std::size_t{3U}, std::size_t{4U}, std::size_t{8U}, std::size_t{16U},

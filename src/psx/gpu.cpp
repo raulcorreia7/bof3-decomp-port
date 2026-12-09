@@ -187,6 +187,66 @@ std::uint32_t CoordPairWord(std::uint32_t opcode, int x, int y, std::uint32_t ma
            (static_cast<std::uint32_t>(x) & mask);
 }
 
+void ClearLinearOrderingTable(std::uint8_t* base, std::size_t count, std::uint64_t first,
+                              bool reverse) noexcept
+{
+    if (reverse)
+    {
+        psx::GpuStoreTag(base, kGpuTermAddr);
+        for (std::size_t i = 1U; i < count; ++i)
+        {
+            psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
+                             first + (static_cast<std::uint64_t>(i - 1U) * sizeof(OT_TYPE)));
+        }
+        return;
+    }
+    for (std::size_t i = 0U; i + 1U < count; ++i)
+    {
+        psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
+                         first + (static_cast<std::uint64_t>(i + 1U) * sizeof(OT_TYPE)));
+    }
+    psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
+}
+
+void ClearGeneralOrderingTable(std::uint8_t* base, std::size_t count, bool reverse) noexcept
+{
+    if (reverse)
+    {
+        for (std::size_t idx = count - 1U; idx > 0U; --idx)
+        {
+            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
+                             GpuEncodePtr(base + ((idx - 1U) * sizeof(OT_TYPE))));
+        }
+        psx::GpuStoreTag(base, kGpuTermAddr);
+        return;
+    }
+    for (std::size_t idx = 0U; idx + 1U < count; ++idx)
+    {
+        psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
+                         GpuEncodePtr(base + ((idx + 1U) * sizeof(OT_TYPE))));
+    }
+    psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
+}
+
+void DispatchPacketWords(psx::IVideo* video, const std::uint32_t* words, std::uint32_t len)
+{
+    if (s_gp0_observer != nullptr) [[unlikely]]
+    {
+        s_gp0_observer({words, len});
+        return;
+    }
+    if (video == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    s_gpu_busy = true;
+    std::uint32_t i = 0U;
+    while (i < len)
+    {
+        i += DispatchGp0Command(*video, words + i, len - i);
+    }
+}
+
 OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
 {
     if (n <= 0)
@@ -203,45 +263,11 @@ OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
                         (last - first) == static_cast<std::uint64_t>(count - 1U) * sizeof(OT_TYPE));
     if (linear) [[likely]]
     {
-        if (reverse)
-        {
-            psx::GpuStoreTag(base, kGpuTermAddr);
-            for (std::size_t i = 1U; i < count; ++i)
-            {
-                psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
-                                 first + (static_cast<std::uint64_t>(i - 1U) * sizeof(OT_TYPE)));
-            }
-        }
-        else
-        {
-            for (std::size_t i = 0U; i + 1U < count; ++i)
-            {
-                psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
-                                 first + (static_cast<std::uint64_t>(i + 1U) * sizeof(OT_TYPE)));
-            }
-            psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
-        }
-        return ot;
-    }
-    if (reverse)
-    {
-        for (int i = n - 1; i > 0; --i)
-        {
-            const auto idx = static_cast<std::size_t>(i);
-            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
-                             GpuEncodePtr(base + ((idx - 1U) * sizeof(OT_TYPE))));
-        }
-        psx::GpuStoreTag(base, kGpuTermAddr);
+        ClearLinearOrderingTable(base, count, first, reverse);
     }
     else
     {
-        for (int i = 0; i + 1 < n; ++i)
-        {
-            const auto idx = static_cast<std::size_t>(i);
-            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
-                             GpuEncodePtr(base + ((idx + 1U) * sizeof(OT_TYPE))));
-        }
-        psx::GpuStoreTag(base + (static_cast<std::size_t>(n - 1) * sizeof(OT_TYPE)), kGpuTermAddr);
+        ClearGeneralOrderingTable(base, count, reverse);
     }
     return ot;
 }
@@ -679,20 +705,7 @@ extern "C"
             const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
             if (len > 0U)
             {
-                if (s_gp0_observer != nullptr) [[unlikely]]
-                {
-                    s_gp0_observer({GpuPayloadWords(cur), len});
-                }
-                else if (video != nullptr) [[likely]]
-                {
-                    s_gpu_busy = true;
-                    const std::uint32_t* const words = GpuPayloadWords(cur);
-                    std::uint32_t i = 0U;
-                    while (i < len)
-                    {
-                        i += DispatchGp0Command(*video, words + i, len - i);
-                    }
-                }
+                DispatchPacketWords(video, GpuPayloadWords(cur), len);
             }
             const std::uint64_t next = tag & kGpuTermAddr;
             if (next == kGpuTermAddr)

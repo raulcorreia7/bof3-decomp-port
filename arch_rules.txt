@@ -1,9 +1,10 @@
 # bof3-decomp-port layered architecture rules
 # Strictly downward DAG:
-#   frontend(app) -> {game, sim, engine, frontend(sdl), machine, psx, psyq, core, platform}
-#   engine        -> {frontend(sdl), machine, psx, psyq, core, platform}
+#   app           -> {game, sim, engine, machine, psx, psyq, core, platform}
+#   engine        -> {frontend, machine, psx, psyq, core, platform}
 #   game          -> {machine, psx, psyq, core, platform}
 #   sim           -> {machine, core, platform, third_party}
+#   frontend      -> {psx, psyq, core, platform, SDL3}
 #   machine       -> {psx, psyq, core, platform}
 #   psx           -> {psyq, core, platform, third_party(psyz/minicoro)}
 #   core          -> {platform, STL}
@@ -18,6 +19,7 @@ layer sim         = src/sim/
 layer game        = src/game/
 layer frontend    = src/frontend/
 layer engine      = src/engine/
+layer app         = src/app/
 layer chocolate   = src/chocolate/
 layer third_party = third_party/
 
@@ -79,15 +81,21 @@ deny game -> engine
 deny game -> third_party
 deny path ^src/game/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
 
-# GPU/host in frontend must not depend on engine, game, sim, or machine
+# frontend is the SDL3 host/presentation layer below engine: never depends on engine, game, sim, machine, or app
+deny frontend -> engine
+deny frontend -> game
+deny frontend -> sim
+deny frontend -> machine
+deny frontend -> app
 deny path ^src/frontend/gpu_sdl3 -> ^src/psx/(audio|cd|disc|events|kernel|memcard|movie|pad_bits|snapshot|spu|vsync)
-deny path ^src/frontend/(audio_out|digest_log|host|pad_input|gpu_sdl3|video_sdl3|ui2d_sdl3) -> ^src/(engine|game|sim|machine)/
+deny path ^src/frontend/audio_out\. -> ^src/psx/spu\.h$
 
 # engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)
 deny engine -> game
 deny engine -> sim
 deny engine -> chocolate
 deny path ^src/engine/ -> ^src/psx/(cd_drive|cd_xa|disc_path|gpu_tag|psyz_renames)\.h$
+deny path ^src/engine/[^/]+\.(h|cpp)$ -> ^src/psx/(kernel|spu|vsync)\.h$
 deny path ^src/engine/ -> ^src/frontend/shaders/
 deny path ^src/engine/ -> ^third_party/psyz/
 
@@ -104,6 +112,20 @@ deny path ^src/(chocolate|machine|game|core|platform)/ -> ^SDL3/
 deny path ^src/chocolate/ -> ^src/frontend/ui2d_sdl3\.h$
 deny path ^src/chocolate/ -> ^src/core/(codec|rewind)\.h$
 deny path ^src/chocolate/ -> ^src/game/save_codec\.h$
+# app is the top composition root: no lower layer may depend on app
+deny platform -> app
+deny core -> app
+deny psyq -> app
+deny psx -> app
+deny machine -> app
+deny sim -> app
+deny game -> app
+deny engine -> app
+deny chocolate -> app
+deny app -> chocolate
+deny path ^src/app/ -> ^src/engine/(?!run\.h)
+deny path ^src/app/ -> ^src/sim/(?!game_setup\.h)
+
 deny platform -> chocolate
 deny core -> chocolate
 deny psyq -> chocolate

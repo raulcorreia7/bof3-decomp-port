@@ -2,7 +2,6 @@
 
 #include "psx/audio.h"
 #include "psx/resampler.h"
-#include "psx/spu.h"
 
 #include "core/log.h"
 #include <SDL3/SDL_audio.h>
@@ -28,7 +27,7 @@ namespace psx
 {
 namespace
 {
-constexpr std::uint32_t kSampleRate = kSpuSampleRate;
+constexpr std::uint32_t kSampleRate = kAudioSampleRate;
 constexpr std::uint16_t kChannels = 2;
 constexpr int kChannelsInt = 2;
 constexpr int kBytesPerS16Frame = kChannelsInt * static_cast<int>(sizeof(std::int16_t));

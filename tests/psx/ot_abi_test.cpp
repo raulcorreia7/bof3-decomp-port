@@ -2,6 +2,7 @@
 #include "psx/console.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/psyq/libgte.h"
+#include "psx/psyq/libspu.h"
 #include "psx/video.h"
 
 #include "../test_util.h"
@@ -206,6 +207,37 @@ void TestFourByteAlignedGpuPackets()
     SetActiveConsole(prev);
 }
 
+void TestSpuVoiceAttrLp64Abi()
+{
+    auto console_owner = test_util::MakeOnHeap<Console>();
+    Console& console = *console_owner;
+    Console* prev = SetActiveConsole(&console);
+    SpuInit();
+
+    SpuVoiceAttr in{};
+    in.voice = SPU_0CH;
+    in.mask = SPU_VOICE_VOLL | SPU_VOICE_VOLR | SPU_VOICE_PITCH | SPU_VOICE_WDSA | SPU_VOICE_LSAX |
+              SPU_VOICE_ADSR_ADSR1 | SPU_VOICE_ADSR_ADSR2;
+    in.volume.left = 0x1234;
+    in.volume.right = 0x2345;
+    in.pitch = 0x1000U;
+    in.addr = 0x1010U;
+    in.loop_addr = 0x1020U;
+    in.adsr1 = 0x00FFU;
+    in.adsr2 = 0x1FC0U;
+    SpuSetVoiceAttr(&in);
+
+    CHECK(console.spu.ReadReg(0x00U) == 0x1234U);
+    CHECK(console.spu.ReadReg(0x02U) == 0x2345U);
+    CHECK(console.spu.ReadReg(0x04U) == 0x1000U);
+    CHECK(console.spu.ReadReg(0x06U) == (0x1010U >> 3U));
+    CHECK(console.spu.ReadReg(0x08U) == 0x00FFU);
+    CHECK(console.spu.ReadReg(0x0AU) == 0x1FC0U);
+    CHECK(console.spu.ReadReg(0x0EU) == (0x1020U >> 3U));
+
+    SetActiveConsole(prev);
+}
+
 } // namespace
 
 int RunOtAbiTest()
@@ -215,6 +247,7 @@ int RunOtAbiTest()
     TestArenaOrderingTableUsesGuestAddresses();
     TestGteLp64Abi();
     TestFourByteAlignedGpuPackets();
+    TestSpuVoiceAttrLp64Abi();
     if (g_failures != 0)
     {
         std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", g_failures);

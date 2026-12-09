@@ -8,6 +8,8 @@
 namespace psx
 {
 
+inline constexpr std::uint32_t kAudioSampleRate = 44100U;
+
 struct AudioStats
 {
     float ring_fill_ms = 0.0F;

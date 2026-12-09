@@ -1,0 +1,20 @@
+id: app-public-surface-only
+language: cpp
+severity: error
+message: src/app/ must only include the public entry points engine/run.h and sim/game_setup.h, not engine or sim internals.
+files:
+  - "src/app/**"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    kind: string_literal
+    any:
+      - all:
+          - regex: '^"engine/'
+          - not:
+              regex: '^"engine/run\.h"$'
+      - all:
+          - regex: '^"sim/'
+          - not:
+              regex: '^"sim/game_setup\.h"$'

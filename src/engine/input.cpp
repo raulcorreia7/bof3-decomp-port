@@ -168,7 +168,7 @@ void CSDLInput::LoadOrReload(bool log_reload)
 
 void CSDLInput::MaybeReloadFile()
 {
-    IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+    DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
     if (m_file.empty() || !worker.ConsumeWatchedFileChanged())
     {
         return;
@@ -368,7 +368,7 @@ void CSDLInput::Install(std::filesystem::path file)
     if (!m_file.empty())
     {
         LoadOrReload(false);
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.WatchFile(m_file);
         m_watching_file = true;
     }
@@ -383,7 +383,7 @@ void CSDLInput::Close()
     }
     if (m_watching_file)
     {
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.WatchFile({});
         m_watching_file = false;
     }
@@ -410,7 +410,7 @@ void CSDLInput::ApplyBindings(const Keybindings& bindings)
     CompileBindings(bindings);
     if (m_watching_file)
     {
-        IFileWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
+        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
         worker.SyncWatchedFile();
     }
 }

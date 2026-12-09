@@ -328,7 +328,10 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         SyncMemCardSelection(app);
     }
     app.input.Install(app.settings_file);
-    (void)app.live_audio.Open();
+    if (!app.options.offscreen && !app.options.mute_audio)
+    {
+        (void)app.live_audio.Open();
+    }
     app.overlay.Install(OverlayConfig{
         .game = app.game,
         .machine = app.machine.get(),
@@ -713,7 +716,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& vi
     frontend::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
-                                  app.settings.mute_output);
+                                  app.options.offscreen || app.settings.mute_output);
     frontend::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {

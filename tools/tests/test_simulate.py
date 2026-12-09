@@ -108,7 +108,7 @@ class SimulateSuiteTest(unittest.TestCase):
             self.assertEqual(env["XDG_DATA_HOME"], str(case_dir / "xdg"))
             self.assertEqual(env["XDG_CONFIG_HOME"], str(case_dir / "xdg"))
             self.assertEqual(env["SDL_VIDEO_DRIVER"], "offscreen")
-            self.assertNotIn("SDL_AUDIO_DRIVER", env)
+            self.assertEqual(env["SDL_AUDIO_DRIVER"], "dummy")
 
 
 if __name__ == "__main__":

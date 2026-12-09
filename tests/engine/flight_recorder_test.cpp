@@ -244,7 +244,7 @@ void TestSignalCrashDump()
     CHECK(std::filesystem::exists(bundle / "log.txt"));
     CHECK(std::filesystem::exists(bundle / "backtrace.txt"));
     CHECK(std::filesystem::exists(bundle / "replay.txt"));
-    CHECK(ReadText(bundle / "input.txt").find("4000@10-11") != std::string::npos);
+    CHECK(ReadText(bundle / "input.txt").find("at 10 hold cross for 1") != std::string::npos);
 
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);

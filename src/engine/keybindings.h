@@ -272,14 +272,40 @@ struct RoutePress
     std::uint16_t mask = 0;
     std::int64_t from = 0;
     std::int64_t until = 0;
+};
+
+enum class RouteOp : std::uint8_t
+{
+    Press,
+    Release,
+    Hold,
+    Every,
+    WaitVBlanks,
+    WaitAt,
+    WaitEvent,
+};
+
+struct RouteStatement
+{
+    RouteOp op = RouteOp::Press;
+    std::uint16_t mask = 0;
+    std::int64_t amount = 0;
+    std::int64_t period = 0;
+    std::int64_t timeout = 0;
     std::size_t event = 0;
+    std::size_t line = 0;
+    std::size_t step = 0;
 };
 
 struct InputScript
 {
-    std::vector<RoutePress> presses;
+    std::vector<RouteStatement> statements;
     std::vector<std::string> events;
+    std::vector<std::string> steps{std::string()};
+    mutable bool failed = false;
 };
+
+inline constexpr std::int64_t kTapVBlanks = 8;
 
 using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event);
 

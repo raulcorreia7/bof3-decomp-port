@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -99,6 +99,7 @@ constexpr std::array<OptionSpec, 46> kOptionSpecs = {{
     {"--spu-log", 1, SetPath<&Options::spu_log>},
     {"--digest-log", 1, SetPath<&Options::digest_log>},
     {"--crash-dir", 1, SetPath<&Options::crash_dir>},
+    {"--decode-crash", 1, SetPath<&Options::decode_crash>},
     {"--record-input", 1, SetPath<&Options::record_input>},
     {"--load-snapshot", 1, SetPath<&Options::load_snapshot>},
     {"--save-snapshot", 1, SetPath<&Options::save_snapshot>},
@@ -431,6 +432,7 @@ constexpr HelpLine kHelp[] = {
      "display-enable bit as TSV"},
     {"--report FILE", "Developer", "Write a JSON summary of the run"},
     {"--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles"},
+    {"--decode-crash PATH", "Developer", "Decode a crash bundle or backtrace.txt using symbols"},
     {"--record-input FILE", "Developer",
      "Save the session's VBlank pad input script on clean exit"},
     {"--load-snapshot FILE", "Developer", "Restore a snapshot file right after boot"},

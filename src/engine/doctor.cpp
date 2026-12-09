@@ -3,6 +3,8 @@
 #include "psx/disc_source.h"
 #include "psx/memcard.h"
 
+#include "engine/build_info.h"
+#include "engine/crash_reporter.h"
 #include "engine/game.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -131,6 +133,20 @@ std::filesystem::path ResolveConfigPath(const Options& options,
                                 : settings_dir / std::format("{}.toml", config_name);
 }
 
+std::filesystem::path ResolveDoctorCrashDir(const Options& options,
+                                            const std::filesystem::path& settings_dir)
+{
+    if (!options.crash_dir.empty())
+    {
+        return options.crash_dir;
+    }
+    if (!settings_dir.empty())
+    {
+        return settings_dir / "crashes";
+    }
+    return {"crashes"};
+}
+
 } // namespace
 
 int RunDoctor(const Options& options, const Game& game)
@@ -142,9 +158,17 @@ int RunDoctor(const Options& options, const Game& game)
         ResolveConfigPath(options, settings_dir, game.config_name);
     const Settings settings = ReadSettings(config_path);
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
+    const BuildInfo& build = GetBuildInfo();
+    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
                 static_cast<int>(game.serial.size()), game.serial.data());
+    std::printf("Build:         commit %s (%s, %s)\n", build.git_commit, build.build_type,
+                build.compiler);
+    if (!bin_info.build_id.empty())
+    {
+        std::printf("Build ID:      %s\n", bin_info.build_id.c_str());
+    }
     std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), BuildTypeName());
     std::printf("SDL3 GPU:      %s\n", ProbeGpuDrivers().c_str());
     std::printf("Audio:         %s\n", ProbeAudioDevice().c_str());
@@ -154,6 +178,17 @@ int RunDoctor(const Options& options, const Game& game)
     std::printf("Save dir:      %s\n",
                 save_dir.empty() ? "(in-memory)" : save_dir.string().c_str());
     PrintDiscStatus(options, settings, exe_dir, game);
+    const std::filesystem::path crash_dir = ResolveDoctorCrashDir(options, settings_dir);
+    if (!bin_info.build_id.empty())
+    {
+        const std::size_t decoded = SymbolizePendingCrashBundles(
+            crash_dir, bin_info.build_id, std::filesystem::path(bin_info.executable_path));
+        if (decoded > 0U)
+        {
+            std::printf("Crash bundles: decoded %zu pending bundle(s) in %s\n", decoded,
+                        crash_dir.string().c_str());
+        }
+    }
     return 0;
 }
 

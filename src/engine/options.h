@@ -60,6 +60,7 @@ struct Options
     std::filesystem::path spu_log;
     std::filesystem::path digest_log;
     std::filesystem::path crash_dir;
+    std::filesystem::path decode_crash;
     std::filesystem::path record_input;
     std::filesystem::path load_snapshot;
     std::filesystem::path save_snapshot;

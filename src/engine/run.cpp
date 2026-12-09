@@ -161,34 +161,33 @@ struct Session
     psx::Console console;
     const Game* game = nullptr;
     const Machine* machine = nullptr;
-    Options options;
-    Settings settings;
+    std::int64_t frame = 0;
+    std::int64_t vsyncs = 0;
+    std::int64_t next_flight_snapshot_frame = 1;
+    OverlayController overlay;
+    SpuLogger spu_log;
+    CPluginRegistry plugins;
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
+    std::vector<bool> dumped;
+    CCheats cheats;
+    InputScript script;
+    DigestLogger digest_log;
+    Settings settings;
+    SessionObserver observer;
+    AudioRecorder audio_out;
+    Options options;
+    CSDLInput input;
+    MetricsTracker metrics;
+    CCrashReporter flight;
     std::uint32_t soak_state = 0;
+    int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
     bool load_snapshot_pending = false;
     bool sim_setup_pending = false;
-    int soak_hold = 0;
-    InputScript script;
-    std::vector<bool> dumped;
     bool dump_failed = false;
-    std::int64_t frame = 0;
-    std::int64_t vsyncs = 0;
-    std::int64_t next_flight_snapshot_frame = 1;
-
-    MetricsTracker metrics;
-    CSDLInput input;
-    AudioRecorder audio_out;
-    SpuLogger spu_log;
-    DigestLogger digest_log;
-    CCrashReporter flight;
-    SessionObserver observer;
-    CCheats cheats;
-    CPluginRegistry plugins;
-    OverlayController overlay;
 };
 
 Session* s_session = nullptr;
@@ -668,6 +667,24 @@ void InstallWindowedServices(Session& app, Machine& machine, psx::IDiscSource& d
     });
 }
 
+void UpdateFlightRuntimeSettings(Session& app) noexcept
+{
+    const CheatSettings cheats = app.cheats.Settings();
+    app.flight.SetRuntimeSettings(CrashRuntimeSettings{
+        .internal_res = psx::GetInternalResolution(),
+        .fast_cd_load = psx::IsFastCdLoadEnabled(),
+        .vanilla = app.options.vanilla,
+        .unthrottled = app.options.unthrottled,
+        .fast_forward_active = app.overlay.FastForwardSteps() > 1U,
+        .fast_forward_uncapped = app.overlay.IsUncappedFastForward(),
+        .fast_forward_speed = app.settings.fast_forward_speed,
+        .cheat_no_encounters = cheats.no_random_encounters,
+        .cheat_exp_mult = cheats.exp_multiplier,
+        .cheat_zenny_mult = cheats.zenny_multiplier,
+        .cheat_drop_mult = cheats.drop_rate_multiplier,
+    });
+}
+
 bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
 {
     ApplyRuntimeCliHints(app);
@@ -697,6 +714,7 @@ bool PrepareToRun(Session& app, Machine& machine, psx::IDiscSource& disc)
     }
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     psx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    UpdateFlightRuntimeSettings(app);
     return true;
 }
 
@@ -782,6 +800,7 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
 VBlankStep StepBatch(Session& app, Machine& machine, const Pads& pads, unsigned substeps,
                      bool present_last)
 {
+    UpdateFlightRuntimeSettings(app);
     VBlankStep step{.vsync = machine.VSync(),
                     .frame = machine.FrameCount(),
                     .presented = false,
@@ -1403,6 +1422,25 @@ private:
     psx::Console* m_prev_console = nullptr;
 };
 
+int RunDecodeCrashCli(const std::filesystem::path& path)
+{
+    std::string status;
+    if (!SymbolizeCrashBundle(path, {}, &status))
+    {
+        std::fprintf(stderr, "bof3: cannot decode crash bundle \"%s\": %s\n", path.string().c_str(),
+                     status.c_str());
+        return 1;
+    }
+    std::error_code ec;
+    const std::filesystem::path bt_path =
+        std::filesystem::is_directory(path, ec) ? (path / "backtrace.txt") : path;
+    if (const auto bytes = core::ReadFileBytes(bt_path, &status))
+    {
+        std::fwrite(bytes->data(), 1U, bytes->size(), stdout);
+    }
+    return 0;
+}
+
 }
 
 int Run(int argc, char** argv, const Game& game)
@@ -1420,6 +1458,10 @@ int Run(int argc, char** argv, const Game& game)
     if (!app->options.save_cmd.empty())
     {
         return RunSaveCli(app->options);
+    }
+    if (!app->options.decode_crash.empty())
+    {
+        return RunDecodeCrashCli(app->options.decode_crash);
     }
     if (app->options.doctor)
     {

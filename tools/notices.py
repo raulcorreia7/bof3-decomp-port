@@ -38,6 +38,15 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         license_file="third_party/psyz/external/SDL/LICENSE.txt",
     ),
     NoticeComponent(
+        name="MoltenVK",
+        location="bundled at package time on macOS/iOS for SDL3 Vulkan GPU backend",
+        license_name="Apache-2.0",
+        inline_notice=(
+            "Copyright (c) 2015-2026 The Brenwill Workshop Ltd. (https://github.com/KhronosGroup/MoltenVK)\n"
+            "Licensed under the Apache License, Version 2.0 (Apache-2.0)."
+        ),
+    ),
+    NoticeComponent(
         name="toml++",
         location="third_party/tomlplusplus",
         license_name="MIT",

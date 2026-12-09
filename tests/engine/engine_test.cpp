@@ -1655,8 +1655,8 @@ void CheckFrameClockCadenceAndPause()
 {
     constexpr std::int64_t kMs = 1'000'000;
     constexpr std::int64_t kSec = 1'000'000'000;
-    CheckClockDrift(VideoStandard::Ntsc, 60, 6006, 6000U);
-    CheckClockDrift(VideoStandard::Ntsc, 120, 12012, 6000U);
+    CheckClockDrift(VideoStandard::Ntsc, 60, 30000, 29913U);
+    CheckClockDrift(VideoStandard::Ntsc, 120, 60000, 29913U);
     CheckClockDrift(VideoStandard::Pal, 60, 6000, 5000U);
 
     FrameClock clock(VideoStandard::Pal);

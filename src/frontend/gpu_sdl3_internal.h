@@ -89,11 +89,15 @@ inline constexpr std::size_t kMaxIndices = (kMaxVertices / 4) * 6;
 inline constexpr std::size_t kMaxPendingStores = 16;
 inline constexpr std::uint32_t kReadbackAlign = 512U;
 inline constexpr std::size_t kMaxFramesInFlight = 2;
-inline constexpr double kNtscFps = 59.94;
+inline constexpr double kNtscFps = 59.826;
 inline constexpr double kPalFps = 50.0;
 inline constexpr double kMicrosPerSecond = 1000000.0;
 inline constexpr float kAspectFourThirds = 4.0F / 3.0F;
 inline constexpr float kBaseHorizRange = 256.0F;
+inline constexpr float kNtscActiveHorizRange = 280.0F;
+inline constexpr float kPalActiveHorizRange = 276.66F;
+inline constexpr float kNtscVisibleLines = 240.0F;
+inline constexpr float kPalVisibleLines = 288.0F;
 inline constexpr int kHorizRangeDivisor = 10;
 inline constexpr double kRefreshTolerance = 0.05;
 inline constexpr double kDefaultMonitorHz = 60.0;
@@ -359,6 +363,7 @@ struct GpuContext
 
     bool disp_on = false;
     bool display_rgb24 = false;
+    bool display_pal = false;
     int disp_x = 0;
     int disp_y = 0;
     int disp_w = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
@@ -366,6 +371,7 @@ struct GpuContext
     int cur_disp_w = -1;
     int cur_disp_h = -1;
     int disp_horiz = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
+    int disp_v_lines = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
     int draw_offset_x = 0;
     int draw_offset_y = 0;
     int area_start_x = 0;

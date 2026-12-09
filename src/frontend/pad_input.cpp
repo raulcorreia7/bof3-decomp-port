@@ -4,16 +4,19 @@
 
 #include "core/log.h"
 #include "core/raii.h"
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -295,6 +298,160 @@ int GamepadPool::Sample(PadDeviceState& out) const
         }
     }
     return connected;
+}
+
+std::uint16_t TouchPointToPadBit(float x, float y) noexcept
+{
+    constexpr float kTopBand = 0.25F;
+    constexpr float kLowerBand = 0.45F;
+    constexpr float kCenterBand = 0.80F;
+    constexpr float kDeadzone = 0.025F;
+    if (y < kTopBand)
+    {
+        if (x < 0.14F)
+        {
+            return PadBit::kL2;
+        }
+        if (x < 0.30F)
+        {
+            return PadBit::kL1;
+        }
+        if (x > 0.86F)
+        {
+            return PadBit::kR2;
+        }
+        return x > 0.70F ? PadBit::kR1 : std::uint16_t{0U};
+    }
+    if (y >= kCenterBand && x >= 0.35F && x <= 0.65F)
+    {
+        return x < 0.50F ? PadBit::kSelect : PadBit::kStart;
+    }
+    if (y < kLowerBand)
+    {
+        return 0U;
+    }
+    const auto cross_pick = [](float dx, float dy, std::uint16_t left, std::uint16_t right,
+                               std::uint16_t up, std::uint16_t down) noexcept -> std::uint16_t
+    {
+        if (std::fabs(dx) < kDeadzone && std::fabs(dy) < kDeadzone)
+        {
+            return 0U;
+        }
+        return std::fabs(dx) >= std::fabs(dy) ? (dx < 0.0F ? left : right)
+                                              : (dy < 0.0F ? up : down);
+    };
+    if (x < 0.30F)
+    {
+        return cross_pick(x - 0.15F, y - 0.72F, PadBit::kLeft, PadBit::kRight, PadBit::kUp,
+                          PadBit::kDown);
+    }
+    if (x > 0.70F)
+    {
+        return cross_pick(x - 0.85F, y - 0.72F, PadBit::kSquare, PadBit::kCircle, PadBit::kTriangle,
+                          PadBit::kCross);
+    }
+    return 0U;
+}
+
+DefaultPadHost::DefaultPadHost()
+{
+    (void)m_pads.OpenConnected();
+    SetHostEventListener(HostEventPriority::Input, this);
+}
+
+DefaultPadHost::~DefaultPadHost()
+{
+    RemoveHostEventListener(HostEventPriority::Input, this);
+}
+
+void DefaultPadHost::UpdateFinger(std::uint64_t id, float x, float y) noexcept
+{
+    for (std::size_t i = 0U; i < m_finger_count; ++i)
+    {
+        if (m_fingers[i].id == id)
+        {
+            m_fingers[i].x = x;
+            m_fingers[i].y = y;
+            return;
+        }
+    }
+    if (m_finger_count < kMaxTouchFingers)
+    {
+        m_fingers[m_finger_count++] = TouchFinger{.id = id, .x = x, .y = y};
+    }
+}
+
+void DefaultPadHost::ReleaseFinger(std::uint64_t id) noexcept
+{
+    for (std::size_t i = 0U; i < m_finger_count; ++i)
+    {
+        if (m_fingers[i].id == id)
+        {
+            m_fingers[i] = m_fingers[--m_finger_count];
+            return;
+        }
+    }
+}
+
+std::uint16_t DefaultPadHost::PollTouch() const noexcept
+{
+    std::uint16_t mask = 0U;
+    for (std::size_t i = 0U; i < m_finger_count; ++i)
+    {
+        mask =
+            static_cast<std::uint16_t>(mask | TouchPointToPadBit(m_fingers[i].x, m_fingers[i].y));
+    }
+    return mask;
+}
+
+void DefaultPadHost::OnEvent(const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_GAMEPAD_ADDED)
+    {
+        (void)m_pads.Add(static_cast<std::uint32_t>(event.gdevice.which));
+    }
+    else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
+    {
+        (void)m_pads.Remove(static_cast<std::uint32_t>(event.gdevice.which));
+    }
+    else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    {
+        const bool alt = (event.key.mod & SDL_KMOD_ALT) != 0U;
+        if (event.key.key == SDLK_ESCAPE)
+        {
+            RequestQuit();
+        }
+        else if (event.key.key == SDLK_F11 || (alt && event.key.key == SDLK_RETURN))
+        {
+            ToggleFullscreen();
+        }
+    }
+    else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION)
+    {
+        UpdateFinger(static_cast<std::uint64_t>(event.tfinger.fingerID), event.tfinger.x,
+                     event.tfinger.y);
+    }
+    else if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+    {
+        ReleaseFinger(static_cast<std::uint64_t>(event.tfinger.fingerID));
+    }
+}
+
+std::uint16_t DefaultPadHost::PollPort1() const
+{
+    if (!IsWindowFocused())
+    {
+        return 0U;
+    }
+    PadDeviceState snap{};
+    const int connected = m_pads.Sample(snap);
+    std::uint16_t mask =
+        static_cast<std::uint16_t>(PollDefaultKeyboard() | PadStateToDigital(snap));
+    if (connected == 0 && m_finger_count > 0U)
+    {
+        mask = static_cast<std::uint16_t>(mask | PollTouch());
+    }
+    return mask;
 }
 
 } // namespace psx

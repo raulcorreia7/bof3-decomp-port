@@ -283,7 +283,9 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     PresentSourceSpec out{};
     out.disp_w = gpu.disp_w;
     out.disp_h = gpu.disp_h;
-    out.aspect = kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
+    out.aspect = gpu.present_aspect_mode == AspectMode::ConsolePar
+                     ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.disp_v_lines, gpu.display_pal)
+                     : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
     out.mode = gpu.present_aspect_mode;
 
     if (rgb24 != nullptr)
@@ -652,6 +654,15 @@ PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, Presen
         return gpu_detail::Crop16x9Layout(win_w, win_h, full_src, display_aspect);
     }
     return {full_src, gpu_detail::FitRectToWindow(display_aspect, win_w, win_h)};
+}
+
+float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept
+{
+    const float active_h = is_pal ? kPalActiveHorizRange : kNtscActiveHorizRange;
+    const float active_v = is_pal ? kPalVisibleLines : kNtscVisibleLines;
+    const float h = disp_horiz > 0 ? static_cast<float>(disp_horiz) : kBaseHorizRange;
+    const float v = disp_v_lines > 0 ? static_cast<float>(disp_v_lines) : active_v;
+    return kAspectFourThirds * (h / active_h) * (active_v / v);
 }
 
 unsigned char* AllocVramDump(int& width, int& height)

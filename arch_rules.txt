@@ -96,10 +96,11 @@ deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. 
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/machine/machine\.h$
 deny path ^src/engine/ui/(menu|hud|widgets|prompts|console|boot|theme|canvas)\. -> ^src/psx/(audio|cd|disc|pad_bits|snapshot|vsync)\.h$
 
-# chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, or third_party
+# chocolate is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, third_party, or SDL3 directly
 deny chocolate -> engine
 deny chocolate -> sim
 deny chocolate -> third_party
+deny path ^src/(chocolate|machine|game|core|platform)/ -> ^SDL3/
 deny path ^src/chocolate/ -> ^src/frontend/ui2d_sdl3\.h$
 deny path ^src/chocolate/ -> ^src/core/(codec|rewind)\.h$
 deny path ^src/chocolate/ -> ^src/game/save_codec\.h$

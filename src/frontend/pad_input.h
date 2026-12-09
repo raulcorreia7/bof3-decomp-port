@@ -3,6 +3,7 @@
 #include "psx/pad_bits.h"
 
 #include "core/raii.h"
+#include "frontend/host.h"
 
 #include <array>
 #include <cstddef>
@@ -14,6 +15,7 @@ namespace psx
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
+[[nodiscard]] std::uint16_t TouchPointToPadBit(float x, float y) noexcept;
 void MergeGamepadState(SDL_Gamepad* pad, PadDeviceState& out);
 [[nodiscard]] PadDeviceState SampleAnyGamepad();
 [[nodiscard]] std::uint16_t PadStateToDigital(const PadDeviceState& state) noexcept;
@@ -56,6 +58,37 @@ private:
 
     std::array<Slot, kMaxGamepads> m_pads{};
     std::size_t m_count = 0U;
+};
+
+class DefaultPadHost final : public IEventListener
+{
+public:
+    static constexpr std::size_t kMaxTouchFingers = 8U;
+
+    DefaultPadHost();
+    ~DefaultPadHost() override;
+
+    DefaultPadHost(const DefaultPadHost&) = delete;
+    DefaultPadHost& operator=(const DefaultPadHost&) = delete;
+
+    void OnEvent(const SDL_Event& event) override;
+    [[nodiscard]] std::uint16_t PollPort1() const;
+
+private:
+    struct TouchFinger
+    {
+        std::uint64_t id = 0U;
+        float x = 0.0F;
+        float y = 0.0F;
+    };
+
+    void UpdateFinger(std::uint64_t id, float x, float y) noexcept;
+    void ReleaseFinger(std::uint64_t id) noexcept;
+    [[nodiscard]] std::uint16_t PollTouch() const noexcept;
+
+    GamepadPool m_pads;
+    std::array<TouchFinger, kMaxTouchFingers> m_fingers{};
+    std::size_t m_finger_count = 0U;
 };
 
 } // namespace psx

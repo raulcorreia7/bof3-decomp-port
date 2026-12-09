@@ -25,6 +25,7 @@ enum class AspectMode : int
     Integer = 1,
     Stretch = 2,
     Crop16x9 = 3,
+    ConsolePar = 4,
 };
 
 enum class TextureFilter : int
@@ -71,6 +72,23 @@ struct PresentLayout
 [[nodiscard]] PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h,
                                                  PresentRect full_src, int disp_w, int disp_h,
                                                  float display_aspect) noexcept;
+[[nodiscard]] float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept;
+
+struct VideoConfigSnapshot
+{
+    std::uint32_t internal_res = 1;
+    AspectMode aspect_mode = AspectMode::FourThree;
+    int output_filter = 0;
+    int post_filter = 0;
+    int tex_3d_filter = 0;
+    int dither_mode = 0;
+    bool color_24bit = false;
+    bool present_linear = false;
+    bool flash_reduction = false;
+    int vsync_mode = kVsyncAuto;
+};
+
+[[nodiscard]] VideoConfigSnapshot GetVideoConfigSnapshot() noexcept;
 
 struct DisplayViewport
 {

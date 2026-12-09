@@ -1052,8 +1052,10 @@ extern "C"
 
     void Draw_DisplayVerticalRange(unsigned int start, unsigned int end)
     {
-        (void)start;
-        (void)end;
+        if (end > start)
+        {
+            ActiveGpu().disp_v_lines = static_cast<int>(end - start);
+        }
     }
 
     void Draw_SetDisplayMode(const psx::VideoDisplayMode* mode)
@@ -1062,6 +1064,7 @@ extern "C"
         const int prev_w = ActiveGpu().disp_w;
         const int prev_h = ActiveGpu().disp_h;
         ActiveGpu().display_rgb24 = mode->rgb24 != 0;
+        ActiveGpu().display_pal = mode->pal != 0;
         constexpr std::array<int, 4> kWidths = {
             static_cast<int>(kDefaultDisplayWidth),
             static_cast<int>(kWidth320),

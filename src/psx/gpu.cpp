@@ -1,6 +1,7 @@
 #include "psx/psyq/libetc.h"
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
+#include "psx/vsync.h"
 
 #include "gpu_tag.h"
 
@@ -320,10 +321,15 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
     if (code >= kOpPrimMin && code < kOpPrimMax)
     {
         const int consumed = video.PushPrim(words, static_cast<int>(remaining));
-        return consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
+        const std::uint32_t n = consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
+        // Deterministic PS1 GPU draw cost estimate (~40 setup + 16 cycles/word; semi-trans 2x).
+        const bool semi = (code & 0x02U) != 0U;
+        psx::NoteGpuCycles((40U + (n * 16U)) * (semi ? 2U : 1U));
+        return n;
     }
     if (code == kOpNop || code == kOpClearCache)
     {
+        psx::NoteGpuCycles(4U);
         return 1U;
     }
     constexpr std::uint32_t kFillRectWords = 3U;
@@ -336,6 +342,8 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
+        psx::NoteGpuCycles(
+            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) / 2U);
         video.ClearImage(rect, static_cast<std::uint8_t>(op & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorGreenShift) & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorBlueShift) & kByteMask));
@@ -348,11 +356,14 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[kVramCopySizeWord] & kHalfMask),
             static_cast<std::int16_t>((words[kVramCopySizeWord] >> kCoordHighShift) & kHalfMask)};
+        psx::NoteGpuCycles(
+            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) * 2U);
         const auto dst_x = static_cast<unsigned int>(words[2] & kHalfMask);
         const auto dst_y = static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask);
         video.MoveImage(rect, dst_x, dst_y);
         return kVramCopyWords;
     }
+    psx::NoteGpuCycles(8U);
     return DispatchGp0StateOp(video, code, op);
 }
 
@@ -525,6 +536,9 @@ extern "C"
         clamped.h = static_cast<std::int16_t>(std::clamp<int>(clamped.h, 0, kVramHeight - 1));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            psx::NoteGpuCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
+                                                          std::max<int>(0, clamped.h)) /
+                               2U);
             video->ClearImage(ToVideoRect(clamped), r, g, b);
         }
         return 0;
@@ -548,6 +562,8 @@ extern "C"
             {
                 SyncPendingStores();
             }
+            psx::NoteGpuCycles(
+                static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->LoadImage(ToVideoRect(*rect), p);
         }
         return 0;
@@ -566,6 +582,8 @@ extern "C"
             {
                 SyncPendingStores();
             }
+            psx::NoteGpuCycles(
+                static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->StoreImage(ToVideoRect(*rect), p);
             s_pending_stores[s_pending_store_count++] = {reinterpret_cast<const std::uint8_t*>(p),
                                                          TransferBytes(*rect)};
@@ -585,6 +603,7 @@ extern "C"
         }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            psx::NoteGpuCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
             video->MoveImage(ToVideoRect(*rect), static_cast<unsigned int>(x),
                              static_cast<unsigned int>(y));
         }

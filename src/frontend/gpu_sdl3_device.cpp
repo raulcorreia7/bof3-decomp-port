@@ -617,7 +617,7 @@ std::uint32_t GetInternalResolution()
 
 void SetAspectMode(int mode)
 {
-    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::Crop16x9);
+    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::ConsolePar);
     const int clamped = std::clamp(mode, 0, kMaxAspectMode);
     ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
     ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
@@ -785,6 +785,37 @@ void SetVsyncMode(int mode)
 void SetDebugShowVram(bool show)
 {
     ActiveGpu().debug_show_vram = show;
+}
+
+VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
+{
+    const GpuContext& g = ActiveGpu();
+    const int dither = g.dither_mode == PSYZ_DITHER_OFF ? 2 : (g.dither_force_on ? 1 : 0);
+    int vsync = kVsyncAuto;
+    if (g.pending_vsync_mode == PSYZ_VSYNC_OFF)
+    {
+        vsync = kVsyncOff;
+    }
+    else if (g.pending_vsync_mode == PSYZ_VSYNC_ON)
+    {
+        vsync = kVsyncOn;
+    }
+    else if (g.pending_vsync_mode == PSYZ_VSYNC_LIMITLESS)
+    {
+        vsync = kVsyncLimitless;
+    }
+    return VideoConfigSnapshot{
+        .internal_res = g.pending_internal_res,
+        .aspect_mode = g.present_aspect_mode,
+        .output_filter = g.present_shader,
+        .post_filter = static_cast<int>(g.post_filter),
+        .tex_3d_filter = g.tex_3d_filter,
+        .dither_mode = dither,
+        .color_24bit = g.color_24bit,
+        .present_linear = g.present_linear,
+        .flash_reduction = g.flash_reduction,
+        .vsync_mode = vsync,
+    };
 }
 
 namespace

@@ -26,7 +26,6 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test core/core_test.cpp LIBS bof3_core)
-bof3_add_test(chocolate_test chocolate/chocolate_test.cpp LIBS bof3_chocolate_config bof3_psx)
 bof3_add_test(flight_recorder_test engine/flight_recorder_test.cpp LIBS bof3_engine)
 bof3_add_test(disk_worker_test engine/disk_worker_test.cpp LIBS bof3_engine)
 bof3_add_test(save_cli_test engine/save_cli_test.cpp LIBS bof3_engine bof3_game_save)
@@ -76,6 +75,7 @@ if(BOF3_HAS_SDL)
         set(_engine_psx_link bof3_psx bof3_psx_backend bof3_frontend)
     endif()
 
+    bof3_add_test(chocolate_test chocolate/chocolate_test.cpp LIBS bof3_chocolate_config ${_engine_psx_link})
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game)
     bof3_add_test(engine_test engine/engine_test.cpp LIBS bof3_engine ${_engine_psx_link})
     if(BOF3_SIM)
@@ -117,7 +117,7 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
                 --binary "$<TARGET_FILE:bof3-chocolate>"
                 --nm "${_bof3_nm}"
                 --source-dir "${PROJECT_SOURCE_DIR}/src/chocolate"
-                --max-lines 580
+                --max-lines 420
         )
         set_tests_properties(chocolate_symbol_check PROPERTIES LABELS medium)
     endif()
@@ -132,6 +132,20 @@ if(BOF3_BUILD_GAME)
     )
     set_tests_properties(
         machine_test
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            TIMEOUT 300
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+
+    bof3_add_test(
+        chocolate_parity_test
+        chocolate/chocolate_parity_test.cpp
+        LIBS bof3_chocolate_config bof3_game bof3_code bof3_machine ${_engine_psx_link}
+        LABEL medium
+    )
+    set_tests_properties(
+        chocolate_parity_test
         PROPERTIES
             SKIP_RETURN_CODE 77
             TIMEOUT 300

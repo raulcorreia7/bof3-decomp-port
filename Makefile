@@ -17,7 +17,7 @@ RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build package run test format lint check slice sim soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build package chocolate-psx run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
@@ -27,7 +27,8 @@ help:
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  build    Alias for debug."
-	@echo "  package  Package the standalone bof3 release archive via CPack (default $(RELEASE_PRESET))."
+	@echo "  package       Package the standalone bof3 release archive via CPack (default $(RELEASE_PRESET))."
+	@echo "  chocolate-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
@@ -96,6 +97,9 @@ package:
 	@base=$$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$$/\1/p' $(PACKAGE_DIR)/CPackConfig.cmake); \
 	choc="bof3-chocolate-$${base#bof3-}"; \
 	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR) -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME="$$choc" -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
+
+chocolate-psx:
+	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 
 # ------------------------------------------------------------------------------
 # Run & Test

@@ -195,8 +195,9 @@ bool CSDLInput::CancelPendingAdd(std::uint32_t id) noexcept
 {
     PendingHotplug* const end =
         m_pending_hotplug.data() + static_cast<std::ptrdiff_t>(m_pending_hotplug_count);
-    PendingHotplug* const kept = std::remove_if(
-        m_pending_hotplug.data(), end, [id](const PendingHotplug& p) { return p.id == id && p.added; });
+    PendingHotplug* const kept =
+        std::remove_if(m_pending_hotplug.data(), end,
+                       [id](const PendingHotplug& p) { return p.id == id && p.added; });
     const bool cancelled = kept != end;
     m_pending_hotplug_count = static_cast<std::size_t>(kept - m_pending_hotplug.data());
     return cancelled;

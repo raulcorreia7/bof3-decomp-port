@@ -31,6 +31,7 @@ struct Ui2dDrawCmd
     std::uint32_t idx_offset = 0U;
     std::uint32_t vtx_offset = 0U;
     SDL_GPUTexture* texture = nullptr;
+    bool nearest = false;
 };
 
 class Ui2dBatcher

@@ -335,9 +335,9 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_right", "Bottom Right", 3},
 }};
 
-constexpr std::array<ChoiceOption, 2> kUiThemeChoices = {{
+constexpr std::array<ChoiceOption, 2> kUiStyleChoices = {{
     {"game", "Game", 0},
-    {"neutral", "Neutral", 1},
+    {"modern", "Modern", 1},
 }};
 
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
@@ -810,22 +810,22 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_bool = &SetBoolField<&Settings::debug_vram>,
     },
     {
-        .id = "video.ui_theme",
+        .id = "video.ui_style",
         .type = SettingType::Choice,
         .section = "video",
-        .key = "ui_theme",
-        .cli_flag = "--ui-theme",
-        .cli_usage = "--ui-theme NAME",
+        .key = "ui_style",
+        .cli_flag = "--ui-style",
+        .cli_usage = "--ui-style NAME",
         .cli_group = "Settings",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Overlay Theme",
+        .label = "Overlay Style",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Overlay visual theme (game or neutral)",
+        .help = "Overlay visual style (game or modern)",
         .default_int = 0,
-        .choices = kUiThemeChoices,
-        .get_int = &GetIntField<&Settings::ui_theme>,
-        .set_int = &SetIntField<&Settings::ui_theme>,
+        .choices = kUiStyleChoices,
+        .get_int = &GetIntField<&Settings::ui_style>,
+        .set_int = &SetIntField<&Settings::ui_style>,
     },
     {
         .id = "audio.volume",

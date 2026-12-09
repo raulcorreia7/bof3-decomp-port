@@ -228,25 +228,6 @@ void ClearGeneralOrderingTable(std::uint8_t* base, std::size_t count, bool rever
     psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
 }
 
-void DispatchPacketWords(psx::IVideo* video, const std::uint32_t* words, std::uint32_t len)
-{
-    if (s_gp0_observer != nullptr) [[unlikely]]
-    {
-        s_gp0_observer({words, len});
-        return;
-    }
-    if (video == nullptr) [[unlikely]]
-    {
-        return;
-    }
-    s_gpu_busy = true;
-    std::uint32_t i = 0U;
-    while (i < len)
-    {
-        i += DispatchGp0Command(*video, words + i, len - i);
-    }
-}
-
 OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
 {
     if (n <= 0)
@@ -449,6 +430,25 @@ void DispatchGp0Words(const std::uint32_t* words, std::uint32_t count)
     while (i < count)
     {
         i += DispatchGp0Command(*video, words + i, count - i);
+    }
+}
+
+void DispatchPacketWords(psx::IVideo* video, const std::uint32_t* words, std::uint32_t len)
+{
+    if (s_gp0_observer != nullptr) [[unlikely]]
+    {
+        s_gp0_observer({words, len});
+        return;
+    }
+    if (video == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    s_gpu_busy = true;
+    std::uint32_t i = 0U;
+    while (i < len)
+    {
+        i += DispatchGp0Command(*video, words + i, len - i);
     }
 }
 

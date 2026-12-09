@@ -388,7 +388,7 @@ void ApplyDirtyXorPages(std::span<std::uint8_t> state, const std::uint8_t* bitma
     }
 }
 
-bool CompressDirtyDelta(std::vector<char>& lz4_state, std::size_t raw_size,
+bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_size,
                         std::span<const std::uint8_t> bitmap,
                         std::span<const std::uint8_t> dirty_xor,
                         std::vector<std::uint8_t>& out_delta)

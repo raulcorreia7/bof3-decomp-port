@@ -1849,6 +1849,290 @@ void TestPresentAspectModes()
     psx::SetPresentShader(0);
 }
 
+std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
+{
+    unsigned char* raw = psx::AllocCapturedFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+std::vector<unsigned char> CapturePresentVec(int w, int h)
+{
+    unsigned char* raw = psx::AllocCapturedPresentFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+struct GreenBandStats
+{
+    int mid_greens = 0;
+    int red_leaks = 0;
+};
+
+GreenBandStats AnalyzeGreenBand(const std::vector<unsigned char>& rgb, int stride, int x0, int y0,
+                                int w, int h)
+{
+    GreenBandStats stats{};
+    for (int y = y0; y < y0 + h; ++y)
+    {
+        for (int x = x0; x < x0 + w; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, stride) * 3U;
+            const unsigned r = rgb[off];
+            const unsigned g = rgb[off + 1U];
+            const unsigned b = rgb[off + 2U];
+            if (IsRedRgb8(r, g, b))
+            {
+                ++stats.red_leaks;
+            }
+            if (g > 48U && g < 210U && r < 24U && b < 24U)
+            {
+                ++stats.mid_greens;
+            }
+        }
+    }
+    return stats;
+}
+
+std::vector<std::uint16_t> BuildFilterTestTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 0U, 0U));
+    const auto fill_stripes = [&](int x0, int y0, int w, int h)
+    {
+        for (int y = y0; y < y0 + h; ++y)
+        {
+            for (int x = x0; x < x0 + w; ++x)
+            {
+                tex[GridIdx(x, y, kTexPageSize)] =
+                    ((x & 1) == 0) ? Rgb5551(0U, 31U, 0U) : Rgb5551(0U, 4U, 0U);
+            }
+        }
+    };
+    fill_stripes(32, 32, 8, 8);
+    fill_stripes(248, 0, 8, 8);
+    return tex;
+}
+
+std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
+                                                psx::TextureFilter mode, int& cw, int& ch)
+{
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    BeginCanvas(4U);
+    UploadTexPage16(tex);
+    psx::SetTextureFilter(static_cast<int>(mode));
+
+    EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
+
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 0, tpage, nullptr);
+    SubmitPrim(dm);
+
+    const auto draw_sprt = [](std::int16_t x0, std::uint8_t u0, std::uint8_t v0)
+    {
+        auto* sp = AllocPrim<SPRT>();
+        SetSprt(sp);
+        SetShadeTex(sp, 1);
+        sp->x0 = x0;
+        sp->y0 = 8;
+        sp->w = 8;
+        sp->h = 8;
+        sp->u0 = u0;
+        sp->v0 = v0;
+        SubmitPrim(sp);
+    };
+    draw_sprt(40, 32U, 32U);
+    draw_sprt(64, 248U, 0U);
+    return CaptureFrameVec(cw, ch);
+}
+
+void CheckTexFilterBand(const std::vector<unsigned char>& rgb, int cw, bool expect_blended)
+{
+    const auto poly = AnalyzeGreenBand(rgb, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto sprt = AnalyzeGreenBand(rgb, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto edge = AnalyzeGreenBand(rgb, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(poly.red_leaks == 0 && sprt.red_leaks == 0 && edge.red_leaks == 0);
+    if (expect_blended)
+    {
+        CHECK(poly.mid_greens > 0 && sprt.mid_greens > 0 && edge.mid_greens > 0);
+    }
+    else
+    {
+        CHECK(poly.mid_greens == 0 && sprt.mid_greens == 0 && edge.mid_greens == 0);
+    }
+}
+
+void TestTextureFilterSelectors()
+{
+    const auto tex = BuildFilterTestTexture();
+    int cw = 0;
+    int ch = 0;
+    const auto nearest = RenderTexFilterScene(tex, psx::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, psx::TextureFilter::Bilinear, cw, ch);
+    const auto sharp = RenderTexFilterScene(tex, psx::TextureFilter::SharpBilinear, cw, ch);
+    psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
+
+    CheckTexFilterBand(nearest, cw, false);
+    CheckTexFilterBand(bilinear, cw, true);
+    CheckTexFilterBand(sharp, cw, true);
+    CHECK(sharp != nearest && sharp != bilinear);
+}
+
+void UploadStripePatternFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if ((x & 1) == 0)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestOutputFilterSelectors()
+{
+    BeginCanvas(1U);
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    UploadStripePatternFrame();
+
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    const auto out_nearest = CapturePresentVec(kOutW, kOutH);
+    const auto game_nearest = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bilinear));
+    const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
+    const auto game_bilinear = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    const auto out_sharp = CapturePresentVec(kOutW, kOutH);
+    const auto game_sharp = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Bicubic));
+    const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
+    const auto game_bicubic = CaptureFrameVec(gw, gh);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+
+    // Each output filter pass produces a distinct result.
+    CHECK(out_nearest != out_bilinear);
+    CHECK(out_sharp != out_nearest && out_sharp != out_bilinear);
+    CHECK(out_bicubic != out_nearest && out_bicubic != out_bilinear && out_bicubic != out_sharp);
+
+    // Game-frame capture stays completely unfiltered across every output scaling filter.
+    CHECK(game_nearest == base_game);
+    CHECK(game_bilinear == base_game);
+    CHECK(game_sharp == base_game);
+    CHECK(game_bicubic == base_game);
+}
+
+void UploadDiagonalEdgeFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x > y + 40)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestPostFilterChainAndLazyMemory()
+{
+    BeginCanvas(1U);
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::Nearest));
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 640;
+    constexpr int kOutH = 480;
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    const auto out_none = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = psx::GetVideoStats().vram_used_bytes;
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Fxaa));
+    const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_fxaa = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_fxaa != out_none);
+    CHECK(bytes_fxaa > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::Crt));
+    const auto out_crt = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_crt = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_crt != out_none && out_crt != out_fxaa);
+    CHECK(bytes_crt > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::FxaaCrt));
+    const auto out_both = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_both = psx::GetVideoStats().vram_used_bytes;
+    CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
+    CHECK(bytes_both > bytes_crt);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
+    psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
+    CHECK(psx::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
+
+    psx::SetOutputFilter(static_cast<int>(psx::OutputFilter::SharpBilinear));
+    psx::SetAspectMode(static_cast<int>(psx::AspectMode::FourThree));
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -1875,6 +2159,9 @@ int RunGpuConformanceTest()
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
     TestPresentAspectModes();
+    TestTextureFilterSelectors();
+    TestOutputFilterSelectors();
+    TestPostFilterChainAndLazyMemory();
     ShutdownPlatform();
 
     if (s_failures != 0)

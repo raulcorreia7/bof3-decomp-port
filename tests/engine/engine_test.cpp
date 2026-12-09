@@ -5,6 +5,7 @@
 #include "core/endian.h"
 #include "core/log.h"
 #include "core/rewind.h"
+#include "engine/audio_out.h"
 #include "engine/cheats.h"
 #include "engine/clock.h"
 #include "engine/crash.h"
@@ -556,6 +557,10 @@ void MutateSettingToNonDefault(const SettingSpec& spec, Settings& mutated)
     {
         spec.set_float(mutated, spec.default_float > 0.5F ? 0.35F : 0.75F);
     }
+    else if (spec.type == SettingType::String && spec.set_string != nullptr)
+    {
+        spec.set_string(mutated, "test-device");
+    }
 }
 
 void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const Settings& expected)
@@ -571,6 +576,10 @@ void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const 
     else if (spec.type == SettingType::FloatRange)
     {
         CHECK(std::abs(spec.get_float(actual) - spec.get_float(expected)) < 0.01F);
+    }
+    else if (spec.type == SettingType::String && spec.get_string != nullptr)
+    {
+        CHECK(spec.get_string(actual) == spec.get_string(expected));
     }
 }
 
@@ -1493,6 +1502,66 @@ void CheckFastStoryFeature()
     CHECK(s_true_calls == 1 && s_false_calls == 1);
 }
 
+void CheckAudioLowPassAndDevice()
+{
+    const float alpha = LowPassAlphaForRate(44100U);
+    CHECK(alpha > 0.1F && alpha < 0.9F);
+    std::array<float, 32> nyquist{};
+    for (std::size_t i = 0; i < nyquist.size(); i += 2U)
+    {
+        const float v = ((i / 2U) & 1U) == 0U ? 1.0F : -1.0F;
+        nyquist[i] = v;
+        nyquist[i + 1U] = v;
+    }
+    std::array<float, 2> state{0.0F, 0.0F};
+    ApplyAudioLowPassFloat(nyquist, alpha, state);
+    CHECK(std::abs(nyquist[30]) < 0.7F);
+
+    std::array<std::int16_t, 32> dc{};
+    dc.fill(10000);
+    state = {0.0F, 0.0F};
+    ApplyAudioLowPassS16(dc, alpha, state);
+    CHECK(dc[30] > 9900);
+
+    AudioOut audio;
+    audio.SetDeviceName("Nonexistent Test Speaker");
+    CHECK(audio.DeviceName() == "Nonexistent Test Speaker");
+    audio.SetLowPassEnabled(true);
+    CHECK(audio.IsLowPassEnabled());
+    audio.SetLowPassEnabled(false);
+    CHECK(!audio.IsLowPassEnabled());
+    (void)AudioOut::PlaybackDevices();
+}
+
+void CheckPresentationAndAudioFilterFeatures()
+{
+    CVideoFiltersFeature video_filters;
+    CAudioFiltersFeature audio_filters;
+    CFeatureRegistry reg;
+    reg.Register(video_filters);
+    reg.Register(audio_filters);
+    CHECK(video_filters.VanillaDisabled() && !video_filters.IsEnabled());
+    CHECK(audio_filters.VanillaDisabled() && !audio_filters.IsEnabled());
+    CHECK(video_filters.HeapBytes() == 0U && audio_filters.HeapBytes() == 0U);
+
+    Settings s{};
+    s.tex_3d_filter = 2;
+    s.present_shader = 3;
+    s.post_filter = 3;
+    s.audio_low_pass = true;
+    reg.OnSettingsAll(s, false);
+    CHECK(video_filters.IsEnabled() && video_filters.TextureFilter() == 2 &&
+          video_filters.OutputFilter() == 3 && video_filters.PostFilter() == 3);
+    CHECK(audio_filters.IsEnabled() && audio_filters.LowPass());
+
+    reg.OnSettingsAll(s, true);
+    CHECK(!video_filters.IsEnabled() && video_filters.TextureFilter() == 0 &&
+          video_filters.OutputFilter() == 0 && video_filters.PostFilter() == 0);
+    CHECK(!audio_filters.IsEnabled() && !audio_filters.LowPass());
+
+    CheckAudioLowPassAndDevice();
+}
+
 }
 
 void TestOptions()
@@ -1516,6 +1585,7 @@ void TestOptions()
     CheckPresentLayout();
     CheckFeatureRegistryAndCheats();
     CheckFastStoryFeature();
+    CheckPresentationAndAudioFilterFeatures();
     CheckPayForUseHeap();
     CheckCrashBackupFeature();
 }

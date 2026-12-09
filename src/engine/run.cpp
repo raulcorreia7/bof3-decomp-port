@@ -3,12 +3,10 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/disc.h"
-#include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
-#include "psx/vsync.h"
 
 #include "audio_out.h"
 #include "core/arena.h"
@@ -19,7 +17,6 @@
 #include "engine/build_info.h"
 #include "engine/cheats.h"
 #include "engine/crash.h"
-#include "engine/digest_log.h"
 #include "engine/doctor.h"
 #include "engine/features.h"
 #include "engine/input_sdl.h"
@@ -31,6 +28,7 @@
 #include "engine/saves.h"
 #include "engine/settings_table.h"
 #include "engine/worker.h"
+#include "frontend/digest_log.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
@@ -164,7 +162,7 @@ std::optional<InputScript> ReadInputScript(const std::filesystem::path& path)
 class CAsyncCardStore final : public psx::ICardStore
 {
 public:
-    void Configure(std::filesystem::path save_dir, IFileWorker* worker)
+    void Configure(std::filesystem::path save_dir, DiskWorker* worker)
     {
         m_disk.SetSaveDir(std::move(save_dir));
         m_worker = worker;
@@ -204,7 +202,7 @@ public:
 
 private:
     psx::CDiskCardStore m_disk;
-    IFileWorker* m_worker = nullptr;
+    DiskWorker* m_worker = nullptr;
 };
 
 class CDigestLogFeature final : public IFeature
@@ -229,7 +227,7 @@ public:
         }
         if (!m_logger)
         {
-            m_logger = std::make_unique<DigestLogger>();
+            m_logger = std::make_unique<psx::DigestLogger>();
         }
         if (!m_logger->IsOpen() && !m_logger->Open(m_path))
         {
@@ -248,14 +246,14 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override
     {
-        return m_logger ? sizeof(DigestLogger) : 0U;
+        return m_logger ? sizeof(psx::DigestLogger) : 0U;
     }
 
-    [[nodiscard]] DigestLogger* Logger() noexcept { return m_logger.get(); }
+    [[nodiscard]] psx::DigestLogger* Logger() noexcept { return m_logger.get(); }
 
 private:
     std::filesystem::path m_path;
-    std::unique_ptr<DigestLogger> m_logger;
+    std::unique_ptr<psx::DigestLogger> m_logger;
 };
 
 struct Session
@@ -307,8 +305,6 @@ struct Session
     bool dump_failed = false;
 };
 
-Session* s_session = nullptr;
-
 bool CaptureAndWriteSnapshot(const Machine& machine, const std::filesystem::path& path,
                              std::string* error_out = nullptr)
 {
@@ -343,48 +339,36 @@ void TryWriteSaveSnapshot(const Session& app, int status)
     }
 }
 
-void Shutdown(int status, const char* why)
+void Shutdown(Session& app, int status, const char* why)
 {
-    if (s_session != nullptr)
+    TryWriteSaveSnapshot(app, status);
+    if (status == 0)
     {
-        TryWriteSaveSnapshot(*s_session, status);
-        if (status == 0)
-        {
-            s_session->crash_backup.EndSession();
-        }
-        s_session->logo_skip.BindMachine(nullptr);
-        s_session->features.DisableAll();
-        s_session->overlay.Close();
+        app.crash_backup.EndSession();
     }
-    psx::ShutdownKernel();
-    if (s_session != nullptr)
-    {
-        s_session->input.Close();
-    }
+    psx::ReportStubs();
+    app.observer.WriteReport(status, why);
+    app.logo_skip.BindMachine(nullptr);
+    app.features.DisableAll();
+    app.overlay.Close();
+    app.machine.reset();
+    app.input.Close();
     psx::SetMemCardStore(nullptr);
     SharedDiskWorker().Shutdown();
-    if (s_session != nullptr)
-    {
-        s_session->live_audio.Close();
-        s_session->audio_out.Close();
-        s_session->spu_log.Close();
-        s_session->digest_log.Disable();
-    }
+    app.live_audio.Close();
+    app.audio_out.Close();
+    app.spu_log.Close();
+    app.digest_log.Disable();
     psx::ShutdownPlatform();
-    psx::ReportStubs();
-    if (s_session != nullptr)
-    {
-        s_session->observer.WriteReport(status, why);
-    }
     core::Log::Close();
     std::fflush(nullptr);
 }
 
-bool DumpVram(const VBlankAnchor& at)
+bool DumpVram(const Session& app, const VBlankAnchor& at)
 {
     int width = 0;
     int height = 0;
-    const std::string file = core::FormatAnchorPath(s_session->options.dump_path, at);
+    const std::string file = core::FormatAnchorPath(app.options.dump_path, at);
     if (psx::SaveVramPpm(file, &width, &height))
     {
         core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, file);
@@ -404,12 +388,12 @@ void DumpDueVram(Session& app, std::int64_t vblank)
         if (!app.dumped[i] && base && vblank >= *base + dumps[i].offset)
         {
             app.dumped[i] = true;
-            app.dump_failed = !DumpVram(dumps[i]) || app.dump_failed;
+            app.dump_failed = !DumpVram(app, dumps[i]) || app.dump_failed;
         }
     }
     if (!dumps.empty() && std::ranges::all_of(app.dumped, [](bool done) { return done; }))
     {
-        Shutdown(0, "--dump-vram");
+        Shutdown(app, 0, "--dump-vram");
         std::_Exit(app.dump_failed ? 1 : 0);
     }
 }
@@ -772,13 +756,13 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
-void OnSessionImagesChanged(const OverlayRegistry& registry)
+void OnSessionImagesChanged(const OverlayRegistry& registry, void* user)
 {
     ObserveImagesChanged(registry);
-    if (s_session != nullptr)
+    if (auto* app = static_cast<Session*>(user); app != nullptr)
     {
-        s_session->battle_ff.OnImagesChanged(registry);
-        s_session->auto_save_area.OnImagesChanged(registry);
+        app->battle_ff.OnImagesChanged(registry);
+        app->auto_save_area.OnImagesChanged(registry);
     }
 }
 
@@ -791,8 +775,8 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video&
     {
         return false;
     }
-    app.machine->SetOnImagesChanged(&OnSessionImagesChanged);
-    OnSessionImagesChanged(app.machine->Images());
+    app.machine->SetOnImagesChanged(&OnSessionImagesChanged, &app);
+    OnSessionImagesChanged(app.machine->Images(), &app);
     app.logo_skip.BindMachine(app.machine.get());
     psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
@@ -1066,7 +1050,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         {
             core::Log::Error("snapshot", R"(failed to restore snapshot "{}")",
                              app.options.load_snapshot.string());
-            Shutdown(1, "failed to restore snapshot");
+            Shutdown(app, 1, "failed to restore snapshot");
             std::_Exit(1);
         }
         else
@@ -1081,14 +1065,14 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
         {
             core::Log::Error("sim", R"(failed to apply simulation setup "{}")",
                              app.options.sim_setup.string());
-            Shutdown(1, "failed to apply simulation setup");
+            Shutdown(app, 1, "failed to apply simulation setup");
             std::_Exit(1);
         }
     }
 }
 
 bool CaptureMachineSnapshot(const Machine& machine, SnapshotFileWriter& writer,
-                            const std::filesystem::path& path, IFileWorker* worker)
+                            const std::filesystem::path& path, DiskWorker* worker)
 {
     if (path.empty())
     {
@@ -1157,7 +1141,7 @@ void ObserveVBlank(Session& app, const Machine& machine, const VBlankStep& step)
 {
     const auto vblank = static_cast<std::int64_t>(step.vsync);
     app.spu_log.Advance();
-    if (DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
+    if (psx::DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
     {
         digest->RecordVBlank(step.vsync, machine.Audio());
     }
@@ -1338,8 +1322,8 @@ public:
 class CWindowHost final : public IHost
 {
 public:
-    CWindowHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
-        : m_video(video), m_started(started), m_loop(psx::IsPalVideoMode())
+    CWindowHost(psx::CSDL3Video& video, bool is_pal, std::chrono::steady_clock::time_point started)
+        : m_video(video), m_started(started), m_loop(is_pal)
     {
     }
 
@@ -1621,7 +1605,7 @@ void RunGame(Session& app, psx::CSDL3Video& video, std::chrono::steady_clock::ti
 {
     if (Windowed(app.options))
     {
-        CWindowHost host(video, started);
+        CWindowHost host(video, app.game->is_pal, started);
         CApp(app, host).Run();
     }
     else
@@ -1764,26 +1748,13 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         return kUsageExitCode;
     }
     RunGame(app, video, started);
-    app.features.DisableAll();
     if (app.machine)
     {
         TrySaveSuspendState(app, *app.machine);
-        app.machine.reset();
     }
-    Shutdown(0, "the game returned");
+    Shutdown(app, 0, "the game returned");
     return 0;
 }
-
-class ScopedSessionGuard
-{
-public:
-    explicit ScopedSessionGuard(Session& session) { s_session = &session; }
-
-    ~ScopedSessionGuard() { s_session = nullptr; }
-
-    ScopedSessionGuard(const ScopedSessionGuard&) = delete;
-    ScopedSessionGuard& operator=(const ScopedSessionGuard&) = delete;
-};
 
 int RunDecodeCrashCli(const std::filesystem::path& path)
 {
@@ -1834,7 +1805,7 @@ int Run(int argc, char** argv, const Game& game)
     }
     if (!app->options.save_cmd.empty())
     {
-        return RunSaveCli(app->options);
+        return RunSaveCli(app->options, game.save_codec);
     }
     if (!app->options.decode_crash.empty())
     {
@@ -1845,7 +1816,6 @@ int Run(int argc, char** argv, const Game& game)
         return RunDoctor(app->options, game);
     }
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
-    const ScopedSessionGuard guard(*app);
     if (!LoadInputScript(*app))
     {
         return kUsageExitCode;

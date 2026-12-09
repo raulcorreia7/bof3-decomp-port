@@ -2,7 +2,7 @@ if(NOT BOF3_BUILD_GAME)
     return()
 endif()
 
-add_executable(bof3 "${PROJECT_SOURCE_DIR}/src/frontend/main.cpp")
+add_executable(bof3 main.cpp)
 if(BOF3_SIM)
     target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
     target_link_libraries(bof3 PRIVATE bof3_sim bof3_sim_glue)

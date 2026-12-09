@@ -15,12 +15,12 @@ union SDL_Event;
 
 namespace engine
 {
-class IFileWorker;
+class DiskWorker;
 
 class CSDLInput final : public IInput, public psx::IEventListener
 {
 public:
-    explicit CSDLInput(IFileWorker* worker = nullptr) noexcept : m_worker(worker) {}
+    explicit CSDLInput(DiskWorker* worker = nullptr) noexcept : m_worker(worker) {}
 
     ~CSDLInput() override;
 
@@ -76,7 +76,7 @@ private:
     std::uint32_t ReadKeyboardActions() const;
     PadDeviceState ReadGamepadState();
 
-    IFileWorker* m_worker = nullptr;
+    DiskWorker* m_worker = nullptr;
     std::filesystem::path m_file;
     bool m_active = false;
     bool m_registered_listener = false;

@@ -283,7 +283,7 @@ bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes, psx::I
 }
 
 bool WriteSnapshotBytes(const std::filesystem::path& path, std::vector<std::uint8_t> bytes,
-                        IFileWorker* worker, std::string* error_out)
+                        DiskWorker* worker, std::string* error_out)
 {
     if (path.empty() || bytes.empty())
     {

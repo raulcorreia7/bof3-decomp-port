@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 
 void TestAtomicWriteAndFlush(const fs::path& dir)
 {
-    CDiskWorker worker;
+    DiskWorker worker;
     worker.Start();
     CHECK(worker.IsRunning());
 
@@ -59,7 +59,7 @@ void TestWatchedFileChange(const fs::path& dir)
     const fs::path cfg = dir / "bof3.toml";
     CHECK(core::WriteFileAtomic(cfg, std::vector<std::uint8_t>{'a', '\n'}));
 
-    CDiskWorker worker;
+    DiskWorker worker;
     worker.Start();
     worker.WatchFile(cfg);
     CHECK(!worker.ConsumeWatchedFileChanged());

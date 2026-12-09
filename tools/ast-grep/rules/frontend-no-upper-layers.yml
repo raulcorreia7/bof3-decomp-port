@@ -1,0 +1,12 @@
+id: frontend-no-upper-layers
+language: cpp
+severity: error
+message: src/frontend/ is the host/presentation layer below engine and must not include engine, game, sim, machine, or app headers.
+files:
+  - "src/frontend/**"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    kind: string_literal
+    regex: '^"(engine|game|sim|machine|app)/'

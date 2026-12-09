@@ -19,7 +19,7 @@ public:
 
     bool Open(const std::filesystem::path& file);
 
-    void Advance() noexcept { ++m_frame; }
+    void Advance() noexcept { ++m_vblank; }
 
     void Close();
 
@@ -27,7 +27,7 @@ private:
     static void OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value);
 
     core::UniqueFile m_log;
-    std::uint64_t m_frame = 0;
+    std::uint64_t m_vblank = 0;
 };
 
 }

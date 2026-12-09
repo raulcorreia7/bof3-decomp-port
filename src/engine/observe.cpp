@@ -8,10 +8,10 @@
 #include "core/log.h"
 #include "core/raii.h"
 #include "engine/crash.h"
-#include "engine/digest_log.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#include "frontend/digest_log.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/images.h"
@@ -201,7 +201,7 @@ void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
 }
 
 void SessionObserver::Start(const Options& options, std::span<const ProgramImage> images,
-                            AudioRecorder* audio_out, DigestLogger* digest_log)
+                            AudioRecorder* audio_out, psx::DigestLogger* digest_log)
 {
     s_active_observer = this;
     m_options = &options;

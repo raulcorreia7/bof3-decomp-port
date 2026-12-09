@@ -18,7 +18,6 @@
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_surface.h>
-#include <imgui.h>
 
 #include <array>
 #include <chrono>

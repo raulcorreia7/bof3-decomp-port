@@ -37,6 +37,7 @@ if(BOF3_HAS_SDL)
         observe.cpp
         run.cpp
         spu_log.cpp
+        ui/backend_imgui.cpp
         ui/boot.cpp
         ui/canvas.cpp
         ui/fonts.cpp
@@ -48,7 +49,6 @@ if(BOF3_HAS_SDL)
         ui/radial.cpp
         ui/saves.cpp
         ui/settings.cpp
-        ui/theme.cpp
         ui/views.cpp
     )
     list(

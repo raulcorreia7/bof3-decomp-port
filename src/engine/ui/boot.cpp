@@ -2,6 +2,7 @@
 #include "core/raii.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
@@ -16,8 +17,6 @@
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_stdinc.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
 
 #include <algorithm>
 #include <array>
@@ -222,18 +221,18 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
                        std::span<const std::string> lines)
 {
     float y = card.y0 + pad;
-    c.Text(ImVec2(card.x0 + pad, y), f * kHeadingFontEm, ui::Color(theme::kTextPrimary),
+    c.Text(ui::Vec2(card.x0 + pad, y), f * kHeadingFontEm, ui::Color(theme::kTextPrimary),
            c.Fit(heading, f * kHeadingFontEm, inner, true), true);
     y += f * kHeadingStepEm;
     if (!subtitle.empty())
     {
-        c.Text(ImVec2(card.x0 + pad, y), f * kSubtitleFontEm, ui::Color(theme::kTextSecondary),
+        c.Text(ui::Vec2(card.x0 + pad, y), f * kSubtitleFontEm, ui::Color(theme::kTextSecondary),
                c.Fit(subtitle, f * kSubtitleFontEm, inner));
         y += f * kSubtitleStepEm;
     }
     for (const std::string& l : lines)
     {
-        c.Text(ImVec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
+        c.Text(ui::Vec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
         c.Note(ui::ProbeKind::Label, "boot-line",
                ui::Rect{
                    card.x0 + pad,
@@ -249,8 +248,7 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
 void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
                      std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects)
 {
-    const ImGuiIO& io = ImGui::GetIO();
-    const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    const ui::InputState in = c.Input();
     for (std::size_t i = 0; i < buttons.size(); ++i)
     {
         const ui::Rect r{
@@ -259,13 +257,13 @@ void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
             x0 + btn_rects[i].x1,
             y0 + btn_rects[i].y1,
         };
-        const bool hot = r.Contains(io.MousePos);
+        const bool hot = r.Contains(in.mouse_pos);
         c.Fill(r, ui::Color(hot ? theme::kCardActive : theme::kCardHover), f * kButtonRadiusEm);
         c.Border(r, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * kButtonRadiusEm);
-        const ImVec2 t = c.Measure(buttons[i].label, f, true);
+        const ui::Vec2 t = c.Measure(buttons[i].label, f, true);
         const float tx = r.x0 + ((r.W() - t.x) * kHalf);
         const float ty = r.y0 + ((r.H() - t.y) * kHalf);
-        c.Text(ImVec2(tx, ty), f, ui::Color(theme::kTextPrimary), buttons[i].label, true);
+        c.Text(ui::Vec2(tx, ty), f, ui::Color(theme::kTextPrimary), buttons[i].label, true);
         c.Note(ui::ProbeKind::Label, buttons[i].label,
                ui::Rect{
                    tx,
@@ -273,7 +271,7 @@ void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
                    r.x0 + ((r.W() + t.x) * kHalf),
                    r.y1 - ((r.H() - t.y) * kHalf),
                });
-        if (hot && clicked)
+        if (hot && in.mouse_left_clicked)
         {
             buttons[i].run();
         }
@@ -377,9 +375,9 @@ void HandleBootSDLEvent(const SDL_Event& event)
     {
         HandleBootKeyDown(event.key.key, ov.boot_phase == BootPhase::Picker);
     }
-    if (ov.gpu_ready)
+    if (ov.gpu_ready && ov.active_backend != nullptr)
     {
-        ImGui_ImplSDL3_ProcessEvent(&event);
+        ov.active_backend->ProcessEvent(event);
     }
 }
 
@@ -387,8 +385,12 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal)
 {
     OverlayState& ov = Ov();
+    if (ov.active_backend == nullptr)
+    {
+        return;
+    }
     const ui::UiFrame frame = CurrentFrame();
-    const ui::Canvas c(ImGui::GetForegroundDrawList(), frame, ov.fonts);
+    const ui::Canvas c(ov.active_backend, frame);
     const float f = c.Px(kFontPx);
     const float pad = f * kPadEm;
     const float margin = c.Px(kMarginPx);

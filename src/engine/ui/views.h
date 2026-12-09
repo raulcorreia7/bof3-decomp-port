@@ -11,7 +11,6 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "frontend/video_sdl3.h"
-#include <imgui.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -81,7 +80,7 @@ struct RadialMenuState
     bool open = false;
     bool origin_set = false;
     int hovered = -1;
-    ImVec2 mouse_origin{0.0F, 0.0F};
+    ui::Vec2 mouse_origin{0.0F, 0.0F};
 };
 
 struct RadialLatch
@@ -104,7 +103,7 @@ struct RewindBarViewData
 struct OsdToast
 {
     std::string text;
-    ImVec4 accent = theme::kAccent;
+    ui::Color4 accent = theme::kAccent;
     float remaining_sec = 0.0F;
     float total_sec = 0.0F;
 };
@@ -128,7 +127,7 @@ struct HudScene
 
 void DrawHudScene(const ui::Canvas& c, const HudScene& scene);
 
-void DrawDisplayPostEffects(const psx::DisplayViewport& vp, int post_shader,
+void DrawDisplayPostEffects(const ui::Canvas& c, const psx::DisplayViewport& vp, int post_shader,
                             float flash_damp_alpha);
 
 }

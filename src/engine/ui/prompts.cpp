@@ -2,6 +2,7 @@
 
 #include "core/strings.h"
 #include "engine/keybindings.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
 #include <SDL3/SDL_gamepad.h>
@@ -34,9 +35,9 @@ constexpr float kHintGapFrac = 1.4F;
 constexpr float kHintLabelGapFrac = 0.4F;
 constexpr float kCenterFrac = 0.5F;
 
-constexpr ImU32 kNeutral = IM_COL32(232, 234, 240, 255);
-constexpr ImU32 kKeycapFill = IM_COL32(60, 64, 74, 255);
-constexpr ImU32 kKeycapBorder = IM_COL32(150, 156, 170, 255);
+constexpr Color32 kNeutral = Rgba32(232U, 234U, 240U, 255U);
+constexpr Color32 kKeycapFill = Rgba32(60U, 64U, 74U, 255U);
+constexpr Color32 kKeycapBorder = Rgba32(150U, 156U, 170U, 255U);
 
 constexpr char32_t kUtf8Lead3 = 0xE0U;
 constexpr char32_t kUtf8Cont = 0x80U;
@@ -84,17 +85,17 @@ std::string Utf8(char32_t cp)
 struct Face
 {
     char32_t glyph;
-    ImU32 color;
+    Color32 color;
 };
 
 Face FaceFor(SDL_GamepadButtonLabel label, bool xbox)
 {
-    constexpr ImU32 kBlue = IM_COL32(110, 168, 232, 255);
-    constexpr ImU32 kRed = IM_COL32(240, 92, 96, 255);
-    constexpr ImU32 kPink = IM_COL32(228, 132, 196, 255);
-    constexpr ImU32 kGreen = IM_COL32(92, 204, 152, 255);
-    constexpr ImU32 kXGreen = IM_COL32(108, 192, 72, 255);
-    constexpr ImU32 kXYellow = IM_COL32(244, 200, 52, 255);
+    constexpr Color32 kBlue = Rgba32(110U, 168U, 232U, 255U);
+    constexpr Color32 kRed = Rgba32(240U, 92U, 96U, 255U);
+    constexpr Color32 kPink = Rgba32(228U, 132U, 196U, 255U);
+    constexpr Color32 kGreen = Rgba32(92U, 204U, 152U, 255U);
+    constexpr Color32 kXGreen = Rgba32(108U, 192U, 72U, 255U);
+    constexpr Color32 kXYellow = Rgba32(244U, 200U, 52U, 255U);
     switch (label)
     {
     case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
@@ -431,7 +432,7 @@ float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size)
     return std::max(0.0F, w - spacing);
 }
 
-float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> chips)
+float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips)
 {
     float x = pos.x;
     const float chip_h = size * kChipHeightFrac;
@@ -439,7 +440,7 @@ float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> c
     const float spacing = size * kChipSpacingFrac;
     for (const Chip& chip : chips)
     {
-        const ImVec2 t = c.Measure(chip.text, size, true);
+        const Vec2 t = c.Measure(chip.text, size, true);
         if (chip.keycap)
         {
             const float w =
@@ -447,13 +448,13 @@ float DrawChips(const Canvas& c, ImVec2 pos, float size, std::span<const Chip> c
             const Rect r{x, pos.y, x + w, pos.y + chip_h};
             c.Fill(r, kKeycapFill, radius);
             c.Border(r, kKeycapBorder, 1.0F, radius);
-            c.Text(ImVec2(x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)),
+            c.Text(Vec2(x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)),
                    size, chip.color, chip.text, true);
             x += w;
         }
         else
         {
-            c.Text(ImVec2(x, pos.y + ((chip_h - t.y) * kCenterFrac)), size, chip.color, chip.text,
+            c.Text(Vec2(x, pos.y + ((chip_h - t.y) * kCenterFrac)), size, chip.color, chip.text,
                    true);
             x += t.x;
         }
@@ -486,9 +487,9 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         }
         if (draw)
         {
-            DrawChips(c, ImVec2(x, y), size, chips);
+            DrawChips(c, Vec2(x, y), size, chips);
             c.Note(ProbeKind::Value, "hint-key", Rect{x, y, x + cw, y + row_h});
-            c.Text(ImVec2(label_x, y + ((row_h - size) * kCenterFrac)), size,
+            c.Text(Vec2(label_x, y + ((row_h - size) * kCenterFrac)), size,
                    Color(theme::kTextSecondary), h.label);
             c.Note(ProbeKind::Label, "hint-label", Rect{label_x, y, label_x + lw, y + row_h});
         }

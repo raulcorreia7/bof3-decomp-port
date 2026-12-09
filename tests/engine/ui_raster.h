@@ -1,13 +1,14 @@
 #pragma once
 
+#include "engine/ui/backend.h"
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
-#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,28 +20,32 @@ class Raster
 public:
     Raster(int w, int h) : m_w(w), m_h(h), m_px(static_cast<std::size_t>(w) * h * 4U, 0U)
     {
+        constexpr std::uint8_t kBgR = 24U;
+        constexpr std::uint8_t kBgG = 40U;
+        constexpr std::uint8_t kBgB = 30U;
+        constexpr std::uint8_t kBgA = 255U;
         for (std::size_t i = 0; i < m_px.size(); i += 4U)
         {
-            m_px[i] = 24U;
-            m_px[i + 1U] = 40U;
-            m_px[i + 2U] = 30U;
-            m_px[i + 3U] = 255U;
+            m_px[i] = kBgR;
+            m_px[i + 1U] = kBgG;
+            m_px[i + 2U] = kBgB;
+            m_px[i + 3U] = kBgA;
         }
     }
 
-    void Draw(const ImDrawData* data)
+    void Draw(const ui::DrawFrameData& data)
     {
-        for (int n = 0; n < data->CmdLists.Size; ++n)
+        for (const ui::DrawCommand& cmd : data.cmds)
         {
-            const ImDrawList* list = data->CmdLists[n];
-            for (const ImDrawCmd& cmd : list->CmdBuffer)
+            const ui::CpuTextureView* tex =
+                (cmd.texture_index >= 0 &&
+                 static_cast<std::size_t>(cmd.texture_index) < data.textures.size())
+                    ? &data.textures[static_cast<std::size_t>(cmd.texture_index)]
+                    : nullptr;
+            for (std::uint32_t i = 0U; i + 2U < cmd.elem_count; i += 3U)
             {
-                auto* tex = static_cast<ImTextureData*>(reinterpret_cast<void*>(cmd.GetTexID()));
-                for (unsigned i = 0; i + 2U < cmd.ElemCount; i += 3U)
-                {
-                    const ImDrawIdx* idx = list->IdxBuffer.Data + cmd.IdxOffset + i;
-                    Triangle(list->VtxBuffer.Data + cmd.VtxOffset, idx, cmd.ClipRect, tex);
-                }
+                const std::uint32_t* idx = data.indices.data() + cmd.idx_offset + i;
+                Triangle(data.vertices.data() + cmd.vtx_offset, idx, cmd.clip, tex);
             }
         }
     }
@@ -54,96 +59,121 @@ public:
         return ok;
     }
 
+    [[nodiscard]] int Width() const noexcept { return m_w; }
+
+    [[nodiscard]] int Height() const noexcept { return m_h; }
+
+    [[nodiscard]] std::span<const std::uint8_t> Pixels() const noexcept { return m_px; }
+
 private:
-    static float Edge(ImVec2 a, ImVec2 b, float px, float py)
+    static float Edge(ui::Vec2 a, ui::Vec2 b, float px, float py) noexcept
     {
         return ((b.x - a.x) * (py - a.y)) - ((b.y - a.y) * (px - a.x));
     }
 
-    static ImVec4 Unpack(ImU32 c)
+    static ui::Color4 Unpack(ui::Color32 c) noexcept
     {
-        return ImVec4(static_cast<float>(c & 0xFFU), static_cast<float>((c >> 8U) & 0xFFU),
-                      static_cast<float>((c >> 16U) & 0xFFU),
-                      static_cast<float>((c >> 24U) & 0xFFU));
+        constexpr ui::Color32 kMask = 0xFFU;
+        constexpr unsigned kShiftG = 8U;
+        constexpr unsigned kShiftB = 16U;
+        constexpr unsigned kShiftA = 24U;
+        return {static_cast<float>(c & kMask), static_cast<float>((c >> kShiftG) & kMask),
+                static_cast<float>((c >> kShiftB) & kMask),
+                static_cast<float>((c >> kShiftA) & kMask)};
     }
 
-    void Triangle(const ImDrawVert* verts, const ImDrawIdx* idx, const ImVec4& clip,
-                  ImTextureData* tex)
+    static void SampleTexture(const ui::CpuTextureView* tex, float u, float v, ui::Color4& col)
     {
-        const ImDrawVert& v0 = verts[idx[0]];
-        const ImDrawVert& v1 = verts[idx[1]];
-        const ImDrawVert& v2 = verts[idx[2]];
-        const float area = Edge(v0.pos, v1.pos, v2.pos.x, v2.pos.y);
-        if (std::fabs(area) < 1.0e-6F)
+        constexpr float kByteMax = 255.0F;
+        if (tex == nullptr || tex->pixels == nullptr || tex->width <= 0 || tex->height <= 0)
         {
             return;
         }
-        const int x0 =
-            std::max({0, static_cast<int>(clip.x),
-                      static_cast<int>(std::floor(std::min({v0.pos.x, v1.pos.x, v2.pos.x})))});
-        const int x1 =
-            std::min({m_w - 1, static_cast<int>(clip.z) - 1,
-                      static_cast<int>(std::ceil(std::max({v0.pos.x, v1.pos.x, v2.pos.x})))});
-        const int y0 =
-            std::max({0, static_cast<int>(clip.y),
-                      static_cast<int>(std::floor(std::min({v0.pos.y, v1.pos.y, v2.pos.y})))});
-        const int y1 =
-            std::min({m_h - 1, static_cast<int>(clip.w) - 1,
-                      static_cast<int>(std::ceil(std::max({v0.pos.y, v1.pos.y, v2.pos.y})))});
-        const ImVec4 c0 = Unpack(v0.col);
-        const ImVec4 c1 = Unpack(v1.col);
-        const ImVec4 c2 = Unpack(v2.col);
+        const int tx =
+            std::clamp(static_cast<int>(u * static_cast<float>(tex->width)), 0, tex->width - 1);
+        const int ty =
+            std::clamp(static_cast<int>(v * static_cast<float>(tex->height)), 0, tex->height - 1);
+        const std::size_t stride = tex->alpha8 ? 1U : 4U;
+        const std::uint8_t* t =
+            tex->pixels + (((static_cast<std::size_t>(ty) * static_cast<std::size_t>(tex->width)) +
+                            static_cast<std::size_t>(tx)) *
+                           stride);
+        const float ta = tex->alpha8 ? static_cast<float>(t[0]) : static_cast<float>(t[3]);
+        col.a *= ta / kByteMax;
+        if (!tex->alpha8)
+        {
+            col.r *= static_cast<float>(t[0]) / kByteMax;
+            col.g *= static_cast<float>(t[1]) / kByteMax;
+            col.b *= static_cast<float>(t[2]) / kByteMax;
+        }
+    }
+
+    void Triangle(const ui::DrawVertex* verts, const std::uint32_t* idx, const ui::Rect& clip,
+                  const ui::CpuTextureView* tex)
+    {
+        constexpr float kMinArea = 1.0e-6F;
+        constexpr float kHalf = 0.5F;
+        constexpr float kEdgeEps = -0.001F;
+        const ui::DrawVertex& v0 = verts[idx[0]];
+        const ui::DrawVertex& v1 = verts[idx[1]];
+        const ui::DrawVertex& v2 = verts[idx[2]];
+        const ui::Vec2 p0{v0.x, v0.y};
+        const ui::Vec2 p1{v1.x, v1.y};
+        const ui::Vec2 p2{v2.x, v2.y};
+        const float area = Edge(p0, p1, p2.x, p2.y);
+        if (std::fabs(area) < kMinArea)
+        {
+            return;
+        }
+        const int x0 = std::max({0, static_cast<int>(clip.x0),
+                                 static_cast<int>(std::floor(std::min({p0.x, p1.x, p2.x})))});
+        const int x1 = std::min({m_w - 1, static_cast<int>(clip.x1) - 1,
+                                 static_cast<int>(std::ceil(std::max({p0.x, p1.x, p2.x})))});
+        const int y0 = std::max({0, static_cast<int>(clip.y0),
+                                 static_cast<int>(std::floor(std::min({p0.y, p1.y, p2.y})))});
+        const int y1 = std::min({m_h - 1, static_cast<int>(clip.y1) - 1,
+                                 static_cast<int>(std::ceil(std::max({p0.y, p1.y, p2.y})))});
+        const ui::Color4 c0 = Unpack(v0.col);
+        const ui::Color4 c1 = Unpack(v1.col);
+        const ui::Color4 c2 = Unpack(v2.col);
         for (int y = y0; y <= y1; ++y)
         {
             for (int x = x0; x <= x1; ++x)
             {
-                const float px = static_cast<float>(x) + 0.5F;
-                const float py = static_cast<float>(y) + 0.5F;
-                const float w0 = Edge(v1.pos, v2.pos, px, py) / area;
-                const float w1 = Edge(v2.pos, v0.pos, px, py) / area;
+                const float px = static_cast<float>(x) + kHalf;
+                const float py = static_cast<float>(y) + kHalf;
+                const float w0 = Edge(p1, p2, px, py) / area;
+                const float w1 = Edge(p2, p0, px, py) / area;
                 const float w2 = 1.0F - w0 - w1;
-                if (w0 < -0.001F || w1 < -0.001F || w2 < -0.001F)
+                if (w0 < kEdgeEps || w1 < kEdgeEps || w2 < kEdgeEps)
                 {
                     continue;
                 }
-                ImVec4 col(c0.x * w0 + c1.x * w1 + c2.x * w2, c0.y * w0 + c1.y * w1 + c2.y * w2,
-                           c0.z * w0 + c1.z * w1 + c2.z * w2, c0.w * w0 + c1.w * w1 + c2.w * w2);
-                if (tex != nullptr && tex->Pixels != nullptr)
-                {
-                    const float u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2) *
-                                    static_cast<float>(tex->Width);
-                    const float v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2) *
-                                    static_cast<float>(tex->Height);
-                    const int tx = std::clamp(static_cast<int>(u), 0, tex->Width - 1);
-                    const int ty = std::clamp(static_cast<int>(v), 0, tex->Height - 1);
-                    const unsigned char* t =
-                        static_cast<const unsigned char*>(tex->GetPixelsAt(tx, ty));
-                    const float ta = tex->Format == ImTextureFormat_Alpha8
-                                         ? static_cast<float>(t[0])
-                                         : static_cast<float>(t[3]);
-                    col.w *= ta / 255.0F;
-                    if (tex->Format != ImTextureFormat_Alpha8)
-                    {
-                        col.x *= t[0] / 255.0F;
-                        col.y *= t[1] / 255.0F;
-                        col.z *= t[2] / 255.0F;
-                    }
-                }
+                ui::Color4 col{(c0.r * w0) + (c1.r * w1) + (c2.r * w2),
+                               (c0.g * w0) + (c1.g * w1) + (c2.g * w2),
+                               (c0.b * w0) + (c1.b * w1) + (c2.b * w2),
+                               (c0.a * w0) + (c1.a * w1) + (c2.a * w2)};
+                const float u = (v0.u * w0) + (v1.u * w1) + (v2.u * w2);
+                const float v = (v0.v * w0) + (v1.v * w1) + (v2.v * w2);
+                SampleTexture(tex, u, v, col);
                 Blend(x, y, col);
             }
         }
     }
 
-    void Blend(int x, int y, const ImVec4& col)
+    void Blend(int x, int y, const ui::Color4& col)
     {
-        std::uint8_t* d = &m_px[(static_cast<std::size_t>(y) * m_w + x) * 4U];
-        const float a = col.w / 255.0F;
-        d[0] =
-            static_cast<std::uint8_t>(std::clamp((col.x * a) + (d[0] * (1.0F - a)), 0.0F, 255.0F));
-        d[1] =
-            static_cast<std::uint8_t>(std::clamp((col.y * a) + (d[1] * (1.0F - a)), 0.0F, 255.0F));
-        d[2] =
-            static_cast<std::uint8_t>(std::clamp((col.z * a) + (d[2] * (1.0F - a)), 0.0F, 255.0F));
+        constexpr float kByteMax = 255.0F;
+        std::uint8_t* d = &m_px[((static_cast<std::size_t>(y) * static_cast<std::size_t>(m_w)) +
+                                 static_cast<std::size_t>(x)) *
+                                4U];
+        const float a = col.a / kByteMax;
+        d[0] = static_cast<std::uint8_t>(
+            std::clamp((col.r * a) + (static_cast<float>(d[0]) * (1.0F - a)), 0.0F, kByteMax));
+        d[1] = static_cast<std::uint8_t>(
+            std::clamp((col.g * a) + (static_cast<float>(d[1]) * (1.0F - a)), 0.0F, kByteMax));
+        d[2] = static_cast<std::uint8_t>(
+            std::clamp((col.b * a) + (static_cast<float>(d[2]) * (1.0F - a)), 0.0F, kByteMax));
     }
 
     int m_w;
@@ -151,16 +181,4 @@ private:
     std::vector<std::uint8_t> m_px;
 };
 
-inline void UploadTextures()
-{
-    for (ImTextureData* tex : ImGui::GetPlatformIO().Textures)
-    {
-        if (tex->Status != ImTextureStatus_OK && tex->Status != ImTextureStatus_Destroyed)
-        {
-            tex->SetTexID(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(tex)));
-            tex->SetStatus(ImTextureStatus_OK);
-        }
-    }
-}
-
-}
+} // namespace engine::ui_test

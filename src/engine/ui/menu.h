@@ -60,12 +60,12 @@ struct MenuState
     int dialog_btn = 0;
     std::string dialog_text;
     std::function<void()> dialog_run;
-    ImVec2 last_mouse{-1.0F, -1.0F};
+    Vec2 last_mouse{-1.0F, -1.0F};
 };
 
 struct Mouse
 {
-    ImVec2 pos{-1.0F, -1.0F};
+    Vec2 pos{-1.0F, -1.0F};
     bool clicked = false;
     float wheel = 0.0F;
 };

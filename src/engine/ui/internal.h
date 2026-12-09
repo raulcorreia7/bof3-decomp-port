@@ -5,17 +5,18 @@
 #include "engine/keybindings.h"
 #include "engine/overlay.h"
 #include "engine/saves.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/host.h"
 #include <SDL3/SDL_gpu.h>
-#include <imgui.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -82,7 +83,8 @@ struct OverlayState
     bool gpu_ready = false;
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
-    UiFonts fonts{};
+    std::unique_ptr<ui::IBackend> backend;
+    ui::IBackend* active_backend = nullptr;
 
     OverlayMode mode = OverlayMode::Hidden;
     ui::MenuState menu;
@@ -143,7 +145,7 @@ inline constexpr float kHalf = 0.5F;
 [[nodiscard]] const std::filesystem::path& OverlayDataDir();
 [[nodiscard]] PadDeviceState ActivePadState();
 
-void PushToast(std::string text, ImVec4 accent = theme::kAccent);
+void PushToast(std::string text, ui::Color4 accent = theme::kAccent);
 void SyncEffectiveAudio();
 void SyncEffectiveVsync();
 void SaveCurrentSettings();

@@ -3,6 +3,7 @@
 #include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/menu.h"
@@ -10,7 +11,6 @@
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "ui_raster.h"
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -41,31 +42,27 @@ void CheckMsg(bool ok, const std::string& what, const char* file, int line)
 
 struct Gui
 {
-    Gui()
+    explicit Gui(ui::BackendKind kind = ui::BackendKind::ImGui) : backend(ui::CreateBackend(kind))
     {
-        ImGui::CreateContext();
-        ImGuiIO& io = ImGui::GetIO();
-        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        io.IniFilename = nullptr;
-        io.DisplaySize = ImVec2(1280.0F, 720.0F);
-        fonts = LoadUiFonts(io);
+        backend->InitHeadless();
     }
 
-    ~Gui() { ImGui::DestroyContext(); }
+    ~Gui()
+    {
+        if (backend)
+        {
+            backend->Shutdown();
+        }
+    }
 
     Gui(const Gui&) = delete;
     Gui& operator=(const Gui&) = delete;
 
-    static void Begin(ImVec2 size)
-    {
-        ImGui::GetIO().DisplaySize = size;
-        ui_test::UploadTextures();
-        ImGui::NewFrame();
-    }
+    void Begin(ui::Vec2 size) const { backend->BeginFrame(size); }
 
-    static void End() { ImGui::Render(); }
+    void End() const { backend->EndFrame(); }
 
-    UiFonts fonts;
+    std::unique_ptr<ui::IBackend> backend;
 };
 
 constexpr ui::NavMask kU = 1U << static_cast<unsigned>(ui::NavKey::Up);
@@ -146,9 +143,8 @@ void RunNavStep(const ui::Canvas& canvas, MenuFixture& fx, ui::MenuState& st, co
 void TestNavigation()
 {
     Gui gui;
-    Gui::Begin(ImVec2(1280.0F, 720.0F));
-    const ui::Canvas canvas(ImGui::GetForegroundDrawList(),
-                            ui::MakeFrame(ImVec2(1280.0F, 720.0F), 1.0F, {}), gui.fonts);
+    gui.Begin(ui::Vec2(1280.0F, 720.0F));
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}));
     MenuFixture fx;
     ui::MenuState st;
     st.focus.fill(0);
@@ -181,7 +177,7 @@ void TestNavigation()
     {
         RunNavStep(canvas, fx, st, step, n++);
     }
-    Gui::End();
+    gui.End();
 }
 
 struct Size
@@ -221,16 +217,16 @@ void CheckProbe(const ui::Probe& probe, const ui::Rect& window, const std::strin
     }
 }
 
-void CheckMenuLayoutMatrix(ImVec2 win, const ui::UiFrame& frame, const UiFonts& fonts,
+void CheckMenuLayoutMatrix(ui::Vec2 win, const ui::UiFrame& frame, ui::IBackend* backend,
                            const Keybindings& bindings, const std::string& size_tag)
 {
     for (int tab = 0; tab < 4; ++tab)
     {
         for (int dialog = 0; dialog < 2; ++dialog)
         {
-            Gui::Begin(win);
+            backend->BeginFrame(win);
             ui::Probe probe;
-            const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, fonts, &probe);
+            const ui::Canvas canvas(backend, frame, &probe);
             MenuFixture fx;
             ui::MenuState st;
             st.focus.fill(1);
@@ -242,12 +238,12 @@ void CheckMenuLayoutMatrix(ImVec2 win, const ui::UiFrame& frame, const UiFonts& 
                        size_tag + " menu tab " + std::to_string(tab) +
                            (dialog != 0 ? " dialog" : ""),
                        false);
-            Gui::End();
+            backend->EndFrame();
         }
     }
 }
 
-void CheckHudLayoutMatrix(ImVec2 win, const ui::UiFrame& frame, const UiFonts& fonts,
+void CheckHudLayoutMatrix(ui::Vec2 win, const ui::UiFrame& frame, ui::IBackend* backend,
                           const RuntimeMetrics& metrics, const std::vector<OsdToast>& toasts,
                           const Keybindings& bindings, const std::string& size_tag)
 {
@@ -255,9 +251,9 @@ void CheckHudLayoutMatrix(ImVec2 win, const ui::UiFrame& frame, const UiFonts& f
     {
         for (int corner = 0; corner < 4; ++corner)
         {
-            Gui::Begin(win);
+            backend->BeginFrame(win);
             ui::Probe probe;
-            const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, fonts, &probe);
+            const ui::Canvas canvas(backend, frame, &probe);
             RewindBarViewData rewind;
             rewind.frame_count = 50;
             rewind.cursor = 20;
@@ -277,7 +273,7 @@ void CheckHudLayoutMatrix(ImVec2 win, const ui::UiFrame& frame, const UiFonts& f
                        size_tag + " hud level " + std::to_string(level) + " corner " +
                            std::to_string(corner),
                        true);
-            Gui::End();
+            backend->EndFrame();
         }
     }
 }
@@ -303,7 +299,7 @@ void TestLayoutMatrix()
     metrics.warn_audio = true;
     for (const Size& sz : kSizes)
     {
-        const ImVec2 win(sz.w, sz.h);
+        const ui::Vec2 win(sz.w, sz.h);
         const float pw = sz.h * 4.0F / 3.0F;
         const ui::Rect game{std::max(0.0F, (sz.w - pw) * 0.5F), 0.0F,
                             std::min(sz.w, (sz.w + pw) * 0.5F), sz.h};
@@ -311,8 +307,8 @@ void TestLayoutMatrix()
         const std::string size_tag = std::to_string(static_cast<int>(sz.w)) + "x" +
                                      std::to_string(static_cast<int>(sz.h)) + "@" +
                                      std::to_string(sz.dpi);
-        CheckMenuLayoutMatrix(win, frame, gui.fonts, bindings, size_tag);
-        CheckHudLayoutMatrix(win, frame, gui.fonts, metrics, toasts, bindings, size_tag);
+        CheckMenuLayoutMatrix(win, frame, gui.backend.get(), bindings, size_tag);
+        CheckHudLayoutMatrix(win, frame, gui.backend.get(), metrics, toasts, bindings, size_tag);
     }
 }
 
@@ -379,7 +375,7 @@ void TestHintsAndGlyphs()
         {
             const ui::Chip south = ui::PadChip(fam.device, PadToken::South);
             const ui::Chip east = ui::PadChip(fam.device, PadToken::East);
-            const ImU32 neutral = ui::PadChip(fam.device, PadToken::LeftShoulder).color;
+            const ui::Color32 neutral = ui::PadChip(fam.device, PadToken::LeftShoulder).color;
             CHECK_MSG(south.text != east.text, tag + " face labels");
             CHECK_MSG((south.color != neutral) == fam.colored, tag + " face colour family");
             confirm[i] = south.text;
@@ -480,43 +476,42 @@ void TestRadialSequence()
     }
 }
 
-void Shot(const std::string& dir, const std::string& name, ImVec2 size)
+void Shot(const std::string& dir, const std::string& name, ui::IBackend* backend, ui::Vec2 size)
 {
-    ImGui::Render();
-    ui_test::UploadTextures();
+    backend->EndFrame();
     ui_test::Raster raster(static_cast<int>(size.x), static_cast<int>(size.y));
-    raster.Draw(ImGui::GetDrawData());
+    raster.Draw(backend->CaptureDrawData());
     CHECK_MSG(raster.Save(dir + "/" + name + ".png"), "save " + name);
 }
 
 void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& ov,
-                         const UiFonts& fonts, const RuntimeMetrics& metrics,
+                         ui::IBackend* backend, const RuntimeMetrics& metrics,
                          const Keybindings& bindings)
 {
     constexpr std::array<const char*, 4> kTabs = {"game", "display", "sound", "controls"};
-    const ImVec2 win(sz.w, sz.h);
+    const ui::Vec2 win(sz.w, sz.h);
     const std::string tag =
         std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h));
     for (int t = 0; t < 4; ++t)
     {
         overlay_detail::OpenMenuOnTab(static_cast<OverlayTab>(t));
         ov.menu_alpha = 1.0F;
-        Gui::Begin(win);
+        backend->BeginFrame(win);
         overlay_detail::DrawMainMenuShell();
-        Shot(dir, tag + "_menu_" + kTabs[static_cast<std::size_t>(t)], win);
+        Shot(dir, tag + "_menu_" + kTabs[static_cast<std::size_t>(t)], backend, win);
     }
     overlay_detail::CloseAllMenus();
     overlay_detail::SetMode(OverlayMode::Radial);
-    Gui::Begin(win);
+    backend->BeginFrame(win);
     overlay_detail::DrawRadialMode();
-    Shot(dir, tag + "_radial", win);
+    Shot(dir, tag + "_radial", backend, win);
     overlay_detail::CloseAllMenus();
     const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
     std::vector<OsdToast> toasts = {{"Saved to slot 1", theme::kAccent, 2.0F, 3.0F}};
     for (int level = 1; level <= 2; ++level)
     {
-        Gui::Begin(win);
-        const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, fonts);
+        backend->BeginFrame(win);
+        const ui::Canvas canvas(backend, frame);
         HudScene scene;
         scene.metrics = &metrics;
         scene.level = level;
@@ -526,7 +521,7 @@ void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& o
         scene.toasts = toasts;
         scene.bindings = &bindings;
         DrawHudScene(canvas, scene);
-        Shot(dir, tag + "_hud" + std::to_string(level), win);
+        Shot(dir, tag + "_hud" + std::to_string(level), backend, win);
     }
 }
 
@@ -544,7 +539,7 @@ void TakeScreenshots(const std::string& dir)
     config.input = &input;
     controller.Install(config);
     OverlayState& ov = overlay_detail::Ov();
-    ov.fonts = gui.fonts;
+    ov.active_backend = gui.backend.get();
     const Keybindings bindings = DefaultKeybindings();
     RuntimeMetrics metrics;
     metrics.summary.display_fps = 59.9F;
@@ -554,8 +549,9 @@ void TakeScreenshots(const std::string& dir)
     metrics.internal_res = 2;
     for (const Size& sz : kSizes)
     {
-        TakeSizeScreenshots(dir, sz, ov, gui.fonts, metrics, bindings);
+        TakeSizeScreenshots(dir, sz, ov, gui.backend.get(), metrics, bindings);
     }
+    ov.active_backend = nullptr;
     controller.Close();
 }
 

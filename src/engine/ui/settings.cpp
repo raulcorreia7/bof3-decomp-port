@@ -3,6 +3,7 @@
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/saves.h"
+#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/menu.h"
@@ -15,7 +16,6 @@
 #include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -457,8 +457,10 @@ ui::UiFrame CurrentFrame()
 {
     const OverlayState& ov = Ov();
     const psx::DisplayViewport vp = psx::GetDisplayViewport();
-    return ui::MakeFrame(ImGui::GetIO().DisplaySize,
-                         ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
+    const ui::Vec2 disp = ov.active_backend != nullptr
+                              ? ov.active_backend->Input().display_size
+                              : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
+    return ui::MakeFrame(disp, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
                          ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
                                   static_cast<float>(vp.x + vp.w),
                                   static_cast<float>(vp.y + vp.h)});
@@ -477,18 +479,17 @@ void OpenSoftResetDialog()
 void DrawMainMenuShell()
 {
     OverlayState& ov = Ov();
-    if (ov.menu_alpha <= kMinVisibleAlpha)
+    if (ov.menu_alpha <= kMinVisibleAlpha || ov.active_backend == nullptr)
     {
         return;
     }
-    const ui::Canvas canvas(ImGui::GetForegroundDrawList(), CurrentFrame(), ov.fonts);
+    const ui::Canvas canvas(ov.active_backend, CurrentFrame());
     ui::Model model;
     BuildModel(ov, model);
     if (ov.mode == OverlayMode::MainMenu)
     {
-        const ImGuiIO& io = ImGui::GetIO();
-        const ui::Mouse mouse{io.MousePos, ImGui::IsMouseClicked(ImGuiMouseButton_Left),
-                              io.MouseWheel};
+        const ui::InputState in = canvas.Input();
+        const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_wheel};
         const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse);
         if (res == ui::Result::Close)
         {

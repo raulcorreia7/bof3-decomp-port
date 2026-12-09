@@ -35,7 +35,7 @@ set_property(CACHE BOF3_GAME PROPERTY STRINGS AUTO ON OFF)
 
 option(BOF3_OVERLAYS "Build every overlay image (OFF: executable and GAME.EMI #0 only)" ON)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
-option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" ON)
+option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" OFF)
 option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
 option(BOF3_FAST_LINKER "Use mold or lld linker on Linux when available" ON)
 set(BOF3_DECOMP_DIR "" CACHE PATH "Path to bof3-decomp checkout (default: third_party/bof3-decomp)")
@@ -200,8 +200,8 @@ else()
     target_compile_options(
         bof3_warnings
         INTERFACE
-            $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror>
-            $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>
+            $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wformat=2 -Wnull-dereference -Wimplicit-fallthrough -Wundef -Werror>
+            $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -Wnon-virtual-dtor -Woverloaded-virtual>
     )
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion>)

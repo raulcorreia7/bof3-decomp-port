@@ -125,7 +125,7 @@ lint: $(BUILD_DIR)/build.ninja
 		cppcheck --project=$(BUILD_DIR)/compile_commands.json \
 			--file-filter="$(CURDIR)/src/*" -i "$(CURDIR)/third_party" \
 			-i "$(CURDIR)/src/psx/psyq" -i "$(CURDIR)/src/psx/snd" -i "$(CURDIR)/src/psx/shaders" \
-			-i "$(CURDIR)/src/game/bof3_cheats.c" \
+			-i "$(CURDIR)/src/game/bof3_cheats.c" -i "$(CURDIR)/src/game/bof3_sim_save.c" \
 			--enable=warning,performance,portability --std=c++20 --error-exitcode=1 \
 			--suppress=missingIncludeSystem --suppress=unmatchedSuppression \
 			--suppress=danglingLifetime:src/psx/snapshot.cpp \

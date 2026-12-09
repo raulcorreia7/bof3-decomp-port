@@ -108,14 +108,52 @@ endif()
 # ==============================================================================
 # Packaging (CPack)
 # ==============================================================================
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_generated_notice "${CMAKE_CURRENT_BINARY_DIR}/NOTICE")
+set(_notice_deps "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui/LICENSE.txt")
+    list(APPEND _notice_deps "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui/LICENSE.txt")
+endif()
+add_custom_command(
+    OUTPUT "${_generated_notice}"
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
+        --repo "${CMAKE_CURRENT_SOURCE_DIR}"
+        --output "${_generated_notice}"
+    DEPENDS ${_notice_deps}
+    COMMENT "Generating third-party software and font NOTICE"
+    VERBATIM
+)
+add_custom_target(bof3_notice ALL DEPENDS "${_generated_notice}")
+
 if(BOF3_BUILD_GAME)
+    add_dependencies(bof3 bof3_notice)
     install(TARGETS bof3 RUNTIME DESTINATION .)
 endif()
-install(FILES README.md DESTINATION .)
+install(FILES README.md "${_generated_notice}" DESTINATION .)
 install(FILES LICENSE DESTINATION . OPTIONAL)
+
+if(WIN32)
+    set(_cpack_os "windows")
+elseif(APPLE)
+    set(_cpack_os "macos")
+else()
+    set(_cpack_os "linux")
+endif()
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";")
+    set(_cpack_arch "universal")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|X64)$")
+    set(_cpack_arch "x64")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64|arm64)$")
+    set(_cpack_arch "arm64")
+else()
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _cpack_arch)
+endif()
 
 set(CPACK_PACKAGE_NAME "bof3")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${_cpack_os}-${_cpack_arch}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III native port")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 if(WIN32)

@@ -38,7 +38,10 @@ constexpr float kPercentScale = 100.0F;
 
 std::int16_t ClampSample(float v)
 {
-    return static_cast<std::int16_t>(std::lround(std::clamp(v, kMinSample16, kMaxSample16)));
+    const float clamped = std::clamp(v, kMinSample16, kMaxSample16);
+    const double d = static_cast<double>(clamped);
+    constexpr double kHalf = 0.5;
+    return static_cast<std::int16_t>(static_cast<std::int32_t>(d + ((d >= 0.0) ? kHalf : -kHalf)));
 }
 
 void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame)

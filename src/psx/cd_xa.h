@@ -70,6 +70,12 @@ private:
         static_cast<float>(kXaUnityVolume),
         0.0F,
     };
+    std::array<int, 4> m_cur_vol_i = {
+        kXaUnityVolume,
+        0,
+        kXaUnityVolume,
+        0,
+    };
     std::array<float, 4> m_vol_step{};
     std::size_t m_vol_ramp_rem = 0U;
     bool m_muted = false;

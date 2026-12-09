@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -72,6 +71,13 @@ constexpr std::array<std::array<std::int16_t, XaDecoder::kPolyTaps>, kPolyPhases
         {31, -64, -80, 890, -3792, 26636, 12278, -4510, 1913, -686, 172, -20},
         {72, -240, 428, -285, -1304, 29236, 7017, -3241, 1542, -597, 157, -17},
     }};
+
+int RoundAwayFromZero(float value) noexcept
+{
+    const double d = static_cast<double>(value);
+    constexpr double kHalf = 0.5;
+    return static_cast<int>(d + ((d >= 0.0) ? kHalf : -kHalf));
+}
 
 std::int16_t Clamp16(int value)
 {
@@ -323,6 +329,12 @@ void XaDecoder::StepVolumeRamp()
     --m_vol_ramp_rem;
     if (m_vol_ramp_rem == 0U)
     {
+        m_cur_vol_i = {
+            m_target_vol.left_to_left,
+            m_target_vol.left_to_right,
+            m_target_vol.right_to_right,
+            m_target_vol.right_to_left,
+        };
         m_cur_vol = {
             static_cast<float>(m_target_vol.left_to_left),
             static_cast<float>(m_target_vol.left_to_right),
@@ -334,6 +346,7 @@ void XaDecoder::StepVolumeRamp()
     for (std::size_t i = 0U; i < m_cur_vol.size(); ++i)
     {
         m_cur_vol[i] += m_vol_step[i];
+        m_cur_vol_i[i] = RoundAwayFromZero(m_cur_vol[i]);
     }
 }
 
@@ -344,10 +357,10 @@ XaDecoder::Frame XaDecoder::MixSample(Frame sample)
     {
         return {0, 0};
     }
-    const int ll = static_cast<int>(std::lround(m_cur_vol[0]));
-    const int lr = static_cast<int>(std::lround(m_cur_vol[1]));
-    const int rr = static_cast<int>(std::lround(m_cur_vol[2]));
-    const int rl = static_cast<int>(std::lround(m_cur_vol[3]));
+    const int ll = m_cur_vol_i[0];
+    const int lr = m_cur_vol_i[1];
+    const int rr = m_cur_vol_i[2];
+    const int rl = m_cur_vol_i[3];
     return {
         Clamp16(((sample[0] * ll) + (sample[1] * rl)) >> kVolumeShift),
         Clamp16(((sample[0] * lr) + (sample[1] * rr)) >> kVolumeShift),

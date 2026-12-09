@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -27,6 +28,7 @@
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <thread>
+#include <time.h> // NOLINT(modernize-deprecated-headers)
 #include <ucontext.h> // IWYU pragma: keep
 #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
@@ -735,6 +737,15 @@ RawProcessCounters ReadPlatformCountersImpl() noexcept
 RawProcessCounters ReadProcessCountersPlatform() noexcept
 {
     return ReadPlatformCountersImpl();
+}
+
+bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    return localtime_s(&out, &seconds) == 0;
+#else
+    return localtime_r(&seconds, &out) != nullptr;
+#endif
 }
 
 }

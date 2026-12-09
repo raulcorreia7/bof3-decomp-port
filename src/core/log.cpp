@@ -76,15 +76,6 @@ bool ColorWanted()
     return no_color == nullptr || *no_color == '\0';
 }
 
-bool LocalTime(std::time_t seconds, std::tm& out)
-{
-#ifdef _WIN32
-    return localtime_s(&out, &seconds) == 0;
-#else
-    return localtime_r(&seconds, &out) != nullptr;
-#endif
-}
-
 std::int64_t NowEpochMs() noexcept
 {
     const auto now = std::chrono::system_clock::now();
@@ -96,7 +87,7 @@ std::string FormatStamp(std::int64_t epoch_ms)
     const auto seconds = static_cast<std::time_t>(epoch_ms / kMillisecondsPerSecond);
     const int millis = static_cast<int>(epoch_ms % kMillisecondsPerSecond);
     std::tm local{};
-    if (!LocalTime(seconds, local))
+    if (!LocalTimePlatform(seconds, local))
     {
         return "00:00:00.000";
     }

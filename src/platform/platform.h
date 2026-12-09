@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -145,5 +146,7 @@ struct RawProcessCounters
 };
 
 RawProcessCounters ReadProcessCountersPlatform() noexcept;
+
+bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept;
 
 }

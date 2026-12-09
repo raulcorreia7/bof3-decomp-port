@@ -11,6 +11,7 @@
 #include "engine/save_states.h"
 #include "engine/ui_theme.h"
 #include "machine.h"
+#include "platform/platform.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_stdinc.h>
@@ -436,11 +437,7 @@ void DoScreenshot()
     std::vector<std::uint8_t> pixels(rgb.get(), rgb.get() + byte_count);
     const std::time_t now = std::time(nullptr);
     std::tm tm_val{};
-#ifdef _WIN32
-    (void)localtime_s(&tm_val, &now);
-#else
-    (void)localtime_r(&now, &tm_val);
-#endif
+    (void)core::LocalTimePlatform(now, tm_val);
     const std::string_view prefix = (ov.cfg.game != nullptr && !ov.cfg.game->config_name.empty())
                                         ? ov.cfg.game->config_name
                                         : std::string_view("shot");

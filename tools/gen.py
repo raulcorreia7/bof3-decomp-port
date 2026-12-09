@@ -728,7 +728,7 @@ def _collect_area_load_windows(
     m_al = re.search(r"g_AreaLoads\[AREA_COUNT\]\s*=\s*\{([^}]+)\}", strip_comments(a2.read_text()))
     if not m_al:
         return
-    for aid, sym in enumerate(re.findall(r"&(D_801[0-9A-Fa-f]+)", m_al.group(1))):
+    for aid, sym in enumerate(re.findall(r"\b(D_801[0-9A-Fa-f]+)\b", m_al.group(1))):
         addr = int(sym[2:], 16)
         for img in area_imgs.get(aid, []):
             hit = _find_area_var(decomp, img, addr, ("g_AreaLoad", sym))
@@ -752,7 +752,7 @@ def _collect_worldmap_windows(
     if not m_wm:
         return
     for sym, aid_name in re.findall(
-        r"\{[^}]*&(D_801[0-9A-Fa-f]+)[^}]*\b(AREA_ID_\w+)\b", m_wm.group(1)
+        r"\{[^}]*\b(D_801[0-9A-Fa-f]+)\b[^}]*\b(AREA_ID_\w+)\b", m_wm.group(1)
     ):
         aid = area_ids.get(aid_name)
         if aid is None:

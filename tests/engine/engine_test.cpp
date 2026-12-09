@@ -1371,9 +1371,14 @@ Settings AllFeaturesEnabledSettings()
     s.skip_logo = true;
     s.widescreen_mode = 2;
     s.texture_scale = 2;
-    s.tex_3d_filter = 2;
-    s.present_shader = 3;
-    s.post_filter = 3;
+    s.texture_scale_algo = 1;
+    s.aa_mode = 2;
+    s.tex_3d_filter = 3;
+    s.present_shader = 7;
+    s.post_filter = 4;
+    s.dither_mode = 3;
+    s.color_24bit = true;
+    s.chroma_smooth = true;
     s.audio_low_pass = true;
     s.cheats.no_random_encounters = true;
     return s;
@@ -1610,21 +1615,39 @@ void CheckFeatureBehaviors()
 
     static int s_ws_extra = -1;
     static int s_tex_scale = -1;
-    s_ws_extra = s_tex_scale = -1;
+    static int s_tex_algo = -1;
+    s_ws_extra = s_tex_scale = s_tex_algo = -1;
     CWidescreenFeature widescreen;
     widescreen.BindApply([](int /*aspect*/, int extra) { s_ws_extra = extra; });
     CTextureScaleFeature tex_scale;
-    tex_scale.BindApply([](int scale) { s_tex_scale = scale; });
+    tex_scale.BindApply(
+        [](int scale, int algo)
+        {
+            s_tex_scale = scale;
+            s_tex_algo = algo;
+        });
     CFeatureRegistry host_reg;
     host_reg.Register(widescreen);
     host_reg.Register(tex_scale);
     Settings s{};
     s.widescreen_mode = 2;
     s.texture_scale = 4;
+    s.texture_scale_algo = 2;
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == 54 && s_tex_scale == 4);
+    CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 2);
     host_reg.OnSettingsAll(s, true);
-    CHECK(s_ws_extra == 0 && s_tex_scale == 0);
+    CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 0);
+
+    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
+    {
+        Settings ps{};
+        ApplyLookPreset(ps, preset);
+        CHECK(DetectLookPreset(ps) == preset);
+    }
+    Settings custom{};
+    ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
+    custom.post_filter = 6;
+    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
 }
 
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,

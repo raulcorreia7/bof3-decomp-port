@@ -12,6 +12,7 @@ layout(set = 1, binding = 0) uniform VertexUbo
     vec2 drawOffset;
     vec2 halfPixel;
     vec2 targetSize;
+    vec2 polyShift;
 };
 
 layout(location = 0) out vec4 vertexColor;
@@ -31,16 +32,17 @@ layout(location = 12) flat out ivec4 uvBounds;
 void main()
 {
     uint texWord = tc.y;
-    vec2 shift = (texWord & 0x2000u) != 0u ? halfPixel : vec2(0.0);
+    bool isPoly = (texWord & 0x2000u) != 0u;
+    vec2 shift = isPoly ? polyShift : vec2(0.0);
     float x = ((float(pos.x) + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
     float y = ((float(pos.y) + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
     gl_Position = vec4(x, -y, 0.0, 1.0);
 
     vertexColor = color;
-    rawUV = vec2(uv) + shift - halfPixel;
+    rawUV = isPoly ? vec2(uv) : (vec2(uv) - halfPixel);
     clut = tc.x;
     tpage = texWord & 0x21FFu;
-    dither = (texWord & 0x4000u) != 0u ? 1u : 0u;
+    dither = ((texWord & 0x4000u) != 0u ? 1u : 0u) | ((texWord & 0x1000u) != 0u ? 2u : 0u);
     subPixelMask = 0u;
     texelShift = 0u;
     indexShift = 0u;

@@ -195,7 +195,7 @@ jobs:
       - name: Run clang-tidy (changed files on PR, full tree on push/nightly)
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            uv run --with pyyaml python3 tools/gen.py lint --build build/linux-x64
+            python3 tools/lint.py --build build/linux-x64
             exit 0
           fi
           python3 - <<'PY'
@@ -208,7 +208,7 @@ jobs:
           ).splitlines()
           changed = [p.strip() for p in changed if p.strip()]
           if any(p in (".clang-tidy", "CMakeLists.txt", "CMakePresets.json") for p in changed):
-              sys.exit(subprocess.call(["uv", "run", "--with", "pyyaml", "python3", "tools/gen.py", "lint", "--build", "build/linux-x64"]))
+              sys.exit(subprocess.call(["python3", "tools/lint.py", "--build", "build/linux-x64"]))
 
           root = Path.cwd().resolve()
           build = root / "build/linux-x64"

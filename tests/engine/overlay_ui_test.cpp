@@ -1,6 +1,7 @@
 #include "psx/disc.h"
 
 #include "core/rewind.h"
+#include "engine/features.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -482,6 +483,36 @@ void TestRadialSequence()
         CHECK_MSG(modes == tc.modes.substr(0, modes.size()),
                   std::string(tc.name) + ": " + modes + " expected " + tc.modes);
     }
+}
+
+// F8 cycles the HUD through Off, which frees the tracker; the overlay must follow the live one.
+void TestMetricsHudCycleFollowsLiveTracker()
+{
+    Settings settings;
+    settings.metrics_hud_mode = 1;
+    CHudFeature hud;
+    hud.OnSettings(settings);
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    config.metrics = [&hud]() -> MetricsTracker* { return hud.Metrics(); };
+    config.on_settings_changed = [&hud, &settings]() { hud.OnSettings(settings); };
+    controller.Install(config);
+    RouterOutput press;
+    press.shell_triggers = Act(InputAction::MetricsHud);
+    const RouterOutput idle;
+    for (int i = 0; i < 3; ++i)
+    {
+        controller.AfterVBlank(press, true, FrameSample{});
+        controller.AfterVBlank(idle, true, FrameSample{});
+    }
+    CHECK_MSG(settings.metrics_hud_mode == 1, "F8 x3 returns to Simple");
+    CHECK_MSG(hud.Metrics() != nullptr && hud.Metrics()->Count() > 0U,
+              "re-enabled HUD tracker receives samples");
+    controller.Close();
 }
 
 void Shot(const std::string& dir, const std::string& name, ui::Backend* backend, ui::Vec2 size)
@@ -1312,6 +1343,7 @@ int main()
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();
     engine::test::TestRadialSequence();
+    engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
     engine::test::TestPadOnlySimulation();
     engine::test::TestStructuralThemes();

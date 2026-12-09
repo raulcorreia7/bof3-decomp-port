@@ -54,7 +54,7 @@ struct OverlayConfig
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
-    MetricsTracker* metrics = nullptr;
+    std::function<MetricsTracker*()> metrics;
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
     std::function<machine::Machine*()> reset_machine;

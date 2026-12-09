@@ -1,5 +1,7 @@
 #pragma once
 
+#include "psx/address_space.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -39,17 +41,12 @@ inline std::uint64_t GpuEncodePtr(const void* p) noexcept
     {
         return kGpuTermAddr;
     }
-    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)) & kGpuTermAddr;
+    return EncodeGpuTagAddress(p);
 }
 
 inline void* GpuDecodePtr(std::uint64_t addr) noexcept
 {
-    const std::uint64_t masked = addr & kGpuTermAddr;
-    if (masked == kGpuTermAddr)
-    {
-        return nullptr;
-    }
-    return reinterpret_cast<void*>(static_cast<std::uintptr_t>(masked));
+    return DecodeGpuTagAddress(addr);
 }
 
 inline void GpuSetLen(void* p, std::uint32_t len) noexcept

@@ -61,6 +61,13 @@ bool OnBoot(psx::IDiscSource& disc, engine::OverlayRegistry& overlays)
     psx::RegisterBssSlab(kSlusBss2Ps1Base, bof3_slus_bss_2, sizeof(bof3_slus_bss_2));
     psx::RegisterBssSlab(kGameBssPs1Base, bof3_game_bss, sizeof(bof3_game_bss));
     psx::RegisterBssSlab(kOverlayBssPs1Base, bof3_overlay_bss, sizeof(bof3_overlay_bss));
+    psx::ClearResidentRegions();
+    for (std::size_t i = 0; i < bof3_resident_bss_region_count; ++i)
+    {
+        const engine::StateRegion& region = bof3_resident_bss_regions[i];
+        psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
+                                    region.ResolvedSize());
+    }
     bof3_fixup_overlay_entries();
     const EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",

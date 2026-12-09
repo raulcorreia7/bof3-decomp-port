@@ -172,6 +172,18 @@ void TestCAbiAndAddressSpace()
     CHECK(guest != 0U);
     CHECK(HostPointer(guest) == &s_static_data[2]);
     CHECK(PackableGuestAddress(nullptr) == 0U);
+
+    std::array<std::uint8_t, 64> res_region{};
+    ClearResidentRegions();
+    RegisterResidentRegion(res_region.data(), res_region.size());
+    const std::uint32_t res_guest = PackableGuestAddress(&res_region[24]);
+    CHECK(res_guest == 0x40000018U);
+    CHECK(HostPointer(res_guest) == &res_region[24]);
+    CHECK(EncodeGpuTagAddress(&res_region[24]) == 0x40000018ULL);
+    CHECK(DecodeGpuTagAddress(0x40000018ULL) == &res_region[24]);
+    CHECK(EncodeGpuTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
+    CHECK(DecodeGpuTagAddress(0x80020020ULL) == HostPointer(kArenaRangeBase + 0x10020U));
+    ClearResidentRegions();
 #endif
 
     SetActiveConsole(prev);

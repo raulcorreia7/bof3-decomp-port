@@ -243,14 +243,23 @@ def write_sim_setup_toml(path: Path, setup: dict[str, Any]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build_isolated_env(case_dir: Path, watch: bool, mcr_path: Path | None = None) -> dict[str, str]:
+def build_isolated_env(
+    case_dir: Path, watch: bool, mcr_path: Path | None = None, *, collect: bool = False
+) -> dict[str, str]:
     env = os.environ.copy()
     xdg = case_dir / "xdg"
     xdg.mkdir(parents=True, exist_ok=True)
     env["XDG_DATA_HOME"] = str(xdg)
     env["XDG_CONFIG_HOME"] = str(xdg)
-    env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
-    env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
+    if collect:
+        log_prefix = case_dir / "sanitizer.log"
+        env["ASAN_OPTIONS"] = (
+            f"detect_leaks=0:alloc_dealloc_mismatch=0:halt_on_error=0:log_path={log_prefix}"
+        )
+        env["UBSAN_OPTIONS"] = f"print_stacktrace=1:halt_on_error=0:log_path={log_prefix}"
+    else:
+        env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
+        env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
     if not watch:
         env["SDL_VIDEO_DRIVER"] = "offscreen"
         env.pop("SDL_AUDIO_DRIVER", None)
@@ -260,6 +269,65 @@ def build_isolated_env(case_dir: Path, watch: bool, mcr_path: Path | None = None
         shutil.copy2(mcr_path, save_dir / "card1.mcr")
         env["BOF3_SAVE_DIR"] = str(save_dir)
     return env
+
+
+def collect_sanitizer_findings(case_dir: Path) -> list[dict[str, object]]:
+    findings: dict[tuple[str, str, str], dict[str, object]] = {}
+    log_files = list(sorted(case_dir.glob("sanitizer.log*")))
+    for extra in (case_dir / "obs" / "log.txt", case_dir / "run.log"):
+        if extra.is_file():
+            log_files.append(extra)
+    for log_path in log_files:
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if ": runtime error: " in line:
+                loc, msg = line.split(": runtime error: ", 1)
+                frame = ""
+                j = i + 1
+                while j < len(lines) and j < i + 8:
+                    if "#0 " in lines[j]:
+                        frame = lines[j].strip()
+                        break
+                    j += 1
+                key = ("UBSan", loc.strip(), msg.strip())
+                rec = findings.setdefault(
+                    key,
+                    {
+                        "tool": "UBSan",
+                        "loc": loc.strip(),
+                        "msg": msg.strip(),
+                        "frame": frame,
+                        "count": 0,
+                    },
+                )
+                rec["count"] = int(rec["count"]) + 1
+            elif "ERROR: AddressSanitizer: " in line:
+                kind = line.split("ERROR: AddressSanitizer: ", 1)[1].split(" on ", 1)[0].strip()
+                frame = ""
+                obj = ""
+                j = i + 1
+                while j < len(lines) and j < i + 30:
+                    if not frame and "#0 " in lines[j]:
+                        frame = lines[j].strip()
+                    if "SUMMARY: AddressSanitizer:" in lines[j]:
+                        obj = lines[j].strip()
+                        break
+                    if "located " in lines[j] and "variable" in lines[j]:
+                        obj = lines[j].strip()
+                    j += 1
+                key = ("ASan", frame or kind, obj or kind)
+                rec = findings.setdefault(
+                    key, {"tool": "ASan", "loc": frame, "msg": kind, "object": obj, "count": 0}
+                )
+                rec["count"] = int(rec["count"]) + 1
+            i += 1
+    out = sorted(findings.values(), key=lambda r: (-int(r["count"]), str(r["tool"]), str(r["loc"])))
+    (case_dir / "sanitizer-summary.json").write_text(
+        json.dumps(out, indent=2) + "\n", encoding="utf-8"
+    )
+    return out
 
 
 def format_replay_cmd(cmd: list[str], xdg_dir: Path, watch: bool) -> str:
@@ -698,6 +766,7 @@ def run_case(
     watch: bool = False,
     snapshot_override: Path | None = None,
     timeout_sec: int = 300,
+    collect: bool = False,
 ) -> CaseResult:
     case_dir = out_root / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
@@ -723,6 +792,7 @@ def run_case(
             watch=watch,
             snapshot_override=snapshot_override,
             timeout_sec=timeout_sec,
+            collect=collect,
         )
     (case_dir / "result.json").write_text(
         json.dumps(asdict(res), indent=2) + "\n", encoding="utf-8"
@@ -801,6 +871,7 @@ def _run_standard_case(
     watch: bool,
     snapshot_override: Path | None,
     timeout_sec: int,
+    collect: bool = False,
 ) -> CaseResult:
     mcr_path = Path(case.save_mcr) if case.save_mcr else None
     if mcr_path is not None and mcr_path.suffix == ".toml":
@@ -814,7 +885,7 @@ def _run_standard_case(
     cmd, audio_path = build_case_command(
         case, binary, disc, case_dir, watch=watch, snapshot_override=snapshot_override
     )
-    env = build_isolated_env(case_dir, watch=watch, mcr_path=mcr_path)
+    env = build_isolated_env(case_dir, watch=watch, mcr_path=mcr_path, collect=collect)
     replay = format_replay_cmd(cmd, case_dir / "xdg", watch=watch)
     t0 = time.monotonic()
     if watch:
@@ -885,7 +956,12 @@ def _run_standard_case(
         errors.append(f"timed out after {timeout_sec}s")
     if rc != 0 and not timed_out:
         errors.append(f"exit code {rc}")
-    if sanitizer_hit:
+    if collect:
+        collected = collect_sanitizer_findings(case_dir)
+        print(
+            f"  [collect] {case.case_id}: {len(collected)} unique sanitizer class(es) -> {case_dir / 'sanitizer-summary.json'}"
+        )
+    if sanitizer_hit and not collect:
         errors.append("expect no crash: a sanitizer report was printed")
     if crash_bundle:
         errors.append(f"expect no crash: crash bundle {Path(crash_bundle).name}")
@@ -1037,6 +1113,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=11558,
         help="VBlanks per seed when --soak-seeds is used",
+    )
+    p.add_argument(
+        "--collect",
+        action="store_true",
+        help="Run with ASan/UBSan halt_on_error=0, log to sanitizer.log, and deduplicate findings",
     )
     return p
 
@@ -1253,6 +1334,7 @@ def main(argv: list[str] | None = None) -> int:
                 watch=args.watch,
                 snapshot_override=snapshot_override,
                 timeout_sec=args.timeout,
+                collect=args.collect,
             )
             results.append(res)
             print(result_line(res))
@@ -1268,6 +1350,7 @@ def main(argv: list[str] | None = None) -> int:
                     watch=False,
                     snapshot_override=snapshot_override,
                     timeout_sec=args.timeout,
+                    collect=args.collect,
                 ): c
                 for c in selected
             }

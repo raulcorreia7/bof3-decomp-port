@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 51> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -79,11 +79,14 @@ constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
     {"--no-audio-output", 0, SetFlag<&Options::mute_audio>},
     {"--unthrottled", 0, SetFlag<&Options::unthrottled>},
     {"--fast-cd-load", 0, SetFlag<&Options::fast_cd_load>},
+    {"--fast-story", 0, SetFlag<&Options::fast_story>},
     {"--vanilla", 0, SetFlag<&Options::vanilla>},
+    {"--dev", 0, SetFlag<&Options::dev_mode>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
-    {"--ui-backend", 1, [](Options& o, std::span<const char* const> a)
-     { o.ui_backend = core::LowerAscii(a[0]) == "native" ? 1 : 0; }},
+    {"--ui-theme", 1, [](Options& o, std::span<const char* const> a)
+     { o.ui_theme = core::LowerAscii(a[0]) == "neutral" ? 1 : 0; }},
+    {"--ui-open", 1, [](Options& o, std::span<const char* const> a) { o.ui_open = a[0]; }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
     {"--load-only", 0, SetFlag<&Options::load_only>},
     {"--list-missing", 0, SetFlag<&Options::list_missing>},
@@ -410,6 +413,8 @@ constexpr HelpLine kHelp[] = {
     {"--offscreen", "Developer", "Use the SDL offscreen video driver (silent, no visible window)"},
     {"--no-audio-output", "Developer", "Alias for --mute-audio"},
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
+    {"--ui-open NAME", "Developer",
+     "Draw an overlay surface over gameplay (menu, saves, radial, console, toast)"},
     {"--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla"},
     {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},

@@ -1150,6 +1150,30 @@ void CheckRouteAnchorsAndNeutrality()
     }
 }
 
+void CheckWalkRouteHelper()
+{
+    static std::int32_t s_walk_x = 0;
+    static std::int32_t s_walk_y = 0;
+    s_walk_x = 0;
+    s_walk_y = 0;
+    const auto fake_pos = [](std::int32_t& x, std::int32_t& y)
+    {
+        x = s_walk_x;
+        y = s_walk_y;
+        return true;
+    };
+    InputScript walk_script;
+    std::string walk_err;
+    CHECK(ParseInputScript("walk up left until image etc/title timeout 600\n", walk_script,
+                           walk_err));
+    const auto up_left = static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft);
+    CHECK(SampleInputScript(walk_script, 0, TitleAt500, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 24, TitleAt500, fake_pos) == psx::PadBit::kUp);
+    s_walk_x = 0x10000;
+    CHECK(SampleInputScript(walk_script, 60, TitleAt500, fake_pos) == up_left);
+    CHECK(SampleInputScript(walk_script, 500, TitleAt500, fake_pos) == 0U);
+}
+
 void CheckControlsDocMatchesRegistry()
 {
     const fs::path doc =
@@ -1573,6 +1597,7 @@ void TestOptions()
     CheckStickAndTriggerRouting();
     CheckChordsAndLayers();
     CheckRouteAnchorsAndNeutrality();
+    CheckWalkRouteHelper();
     CheckControlsDocMatchesRegistry();
     CheckLog();
     CheckDiscSentence();

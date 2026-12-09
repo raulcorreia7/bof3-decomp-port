@@ -7,6 +7,7 @@
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
+#include "engine/ui/widgets.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"
 #include "machine/game.h"
@@ -247,7 +248,8 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
 }
 
 void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
-                     std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects)
+                     std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects,
+                     int focused, const theme::UiTheme& ui_theme)
 {
     const ui::InputState in = c.Input();
     for (std::size_t i = 0; i < buttons.size(); ++i)
@@ -258,13 +260,23 @@ void DrawBootButtons(const ui::Canvas& c, float x0, float y0, float f,
             x0 + btn_rects[i].x1,
             y0 + btn_rects[i].y1,
         };
+        const bool is_sel = std::cmp_equal(i, focused);
         const bool hot = r.Contains(in.mouse_pos);
-        c.Fill(r, ui::Color(hot ? theme::kCardActive : theme::kCardHover), f * kButtonRadiusEm);
-        c.Border(r, ui::Color(i == 0 ? theme::kAccent : theme::kBorder), 1.0F, f * kButtonRadiusEm);
+        c.Fill(r, ui::Color(hot || is_sel ? ui_theme.card_active : ui_theme.card),
+               f * kButtonRadiusEm);
+        if (is_sel)
+        {
+            ui::DrawFocusFrame(c, r, ui_theme, 1.0F, f * kButtonRadiusEm, true);
+            c.Note(ui::ProbeKind::Region, "focus", r);
+        }
+        else
+        {
+            c.Border(r, ui::Color(ui_theme.border), 1.0F, f * kButtonRadiusEm);
+        }
         const ui::Vec2 t = c.Measure(buttons[i].label, f, true);
         const float tx = r.x0 + ((r.W() - t.x) * kHalf);
         const float ty = r.y0 + ((r.H() - t.y) * kHalf);
-        c.Text(ui::Vec2(tx, ty), f, ui::Color(theme::kTextPrimary), buttons[i].label, true);
+        c.Text(ui::Vec2(tx, ty), f, ui::Color(ui_theme.text_primary), buttons[i].label, true);
         c.Note(ui::ProbeKind::Label, buttons[i].label,
                ui::Rect{
                    tx,
@@ -382,6 +394,32 @@ void HandleBootSDLEvent(const SDL_Event& event)
     }
 }
 
+void StepBootButtonNav(OverlayState& ov, const std::vector<BootButton>& buttons)
+{
+    if (buttons.empty())
+    {
+        return;
+    }
+    const int max_b = static_cast<int>(buttons.size()) - 1;
+    ov.boot.focused_btn = std::clamp(ov.boot.focused_btn, 0, max_b);
+    if ((ov.nav_fired & ui::Bit(ui::NavKey::Left)) != 0U)
+    {
+        ov.boot.focused_btn = std::max(0, ov.boot.focused_btn - 1);
+    }
+    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Right)) != 0U)
+    {
+        ov.boot.focused_btn = std::min(max_b, ov.boot.focused_btn + 1);
+    }
+    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
+    {
+        buttons[static_cast<std::size_t>(ov.boot.focused_btn)].run();
+    }
+    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
+    {
+        Dismiss();
+    }
+}
+
 void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal)
 {
@@ -403,6 +441,7 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
     const float inner = card_w - (pad * kDouble);
     auto lines = WrapLines(c, message, f, inner);
     const std::vector<BootButton> buttons = BootButtons(is_fatal);
+    StepBootButtonNav(ov, buttons);
     const BootButtonLayout btn_layout = LayoutBootButtons(c, buttons, f, inner);
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const float avail_h = frame.size.y - hint_h - (margin * kDouble) - (pad * kDouble) - head_h -
@@ -417,19 +456,19 @@ void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
                          (static_cast<float>(lines.size()) * f * kBodyLineStepEm) + f +
                          btn_layout.height;
     const float top = std::max(margin, (frame.size.y - hint_h - card_h) * kHalf);
-    const ui::Rect card{
-        (frame.size.x - card_w) * kHalf,
-        top,
-        (frame.size.x + card_w) * kHalf,
-        top + card_h,
-    };
-    c.Fill(card, ui::Color(theme::kCard), f * kCardRadiusEm);
-    c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(kAccentBarPx)},
-           ui::Color(is_fatal ? theme::kDanger : theme::kAccent));
-    c.Border(card, ui::Color(theme::kBorder), 1.0F, f * kCardRadiusEm);
+    const ui::Rect card{(frame.size.x - card_w) * kHalf, top, (frame.size.x + card_w) * kHalf,
+                        top + card_h};
+    const theme::UiTheme ui_theme = ActiveTheme();
+    ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
+    if (!ui_theme.HasSkin())
+    {
+        c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(kAccentBarPx)},
+               ui::Color(is_fatal ? theme::kDanger : ui_theme.accent));
+    }
     c.Note(ui::ProbeKind::Region, "boot", card);
     const float btn_y = DrawBootCardText(c, card, pad, inner, f, heading, subtitle, lines);
-    DrawBootButtons(c, card.x0 + pad, btn_y, f, buttons, btn_layout.rects);
+    DrawBootButtons(c, card.x0 + pad, btn_y, f, buttons, btn_layout.rects, ov.boot.focused_btn,
+                    ui_theme);
     DrawBootFooter(c, frame, margin, hint_h, f, is_fatal, ov);
 }
 

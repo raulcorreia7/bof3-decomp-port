@@ -48,7 +48,7 @@ struct Probe
 class Canvas
 {
 public:
-    Canvas(IBackend* backend, const UiFrame& frame, Probe* probe = nullptr,
+    Canvas(Backend* backend, const UiFrame& frame, Probe* probe = nullptr,
            Layer layer = Layer::Foreground)
         : m_backend(backend), m_frame(frame), m_probe(probe), m_layer(layer)
     {
@@ -77,13 +77,19 @@ public:
                   bool closed = false) const;
     void Image(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
                Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
+    void Image(TextureHandle texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
+               Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
+    void DrawNineSlice(TextureHandle texture, const Rect& dst, const NineSlice& ns,
+                       Color32 tint = kWhite) const;
+    void DrawTiled(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Vec2 tile_px,
+                   Color32 tint = kWhite) const;
     void PushClipRect(const Rect& r, bool intersect = true) const;
     void PopClipRect() const;
 
     void Note(ProbeKind kind, std::string_view name, const Rect& r) const;
 
 private:
-    IBackend* m_backend;
+    Backend* m_backend;
     UiFrame m_frame;
     Probe* m_probe;
     Layer m_layer;

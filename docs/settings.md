@@ -38,7 +38,7 @@ hud_opacity = 60  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
 debug_vram = false  # Show the full 1024x512 PS1 VRAM
-ui_backend = "imgui"  # Overlay draw backend (imgui or native)
+ui_theme = "game"  # Overlay visual theme (game or neutral)
 
 [gameplay]
 input_display = false  # On-screen controller input overlay
@@ -51,6 +51,7 @@ crash_backup_minutes = 5  # Rolling crash-recovery backup interval in minutes (0
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
 fast_story = false  # Display message text instantly and advance non-choice dialogue waits
 intro_fade = true  # Smoothly fade in the first frame on launch
+developer_mode = false  # Reveal the Developer tab and enable the debug console
 glyph_style = "auto"  # Controller button icon style
 turbo_confirm = false  # Rapid-fire confirm button while held
 

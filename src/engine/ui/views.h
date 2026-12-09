@@ -123,11 +123,9 @@ struct HudScene
     RewindBarViewData* rewind = nullptr;
     ui::Device device = ui::Device::Keyboard;
     const Keybindings* bindings = nullptr;
+    const theme::UiTheme* ui_theme = nullptr;
 };
 
 void DrawHudScene(const ui::Canvas& c, const HudScene& scene);
-
-void DrawDisplayPostEffects(const ui::Canvas& c, const psx::DisplayViewport& vp, int post_shader,
-                            float flash_damp_alpha);
 
 }

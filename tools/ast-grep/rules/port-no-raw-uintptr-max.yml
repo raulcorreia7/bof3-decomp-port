@@ -4,7 +4,7 @@ severity: error
 message: Raw UINTPTR_MAX check; use CORE_PTR32 from platform/platform.h.
 ignores:
   - "src/platform/platform.h"
-  - "src/game/bof3_port.h"
+  - "src/game/port.h"
   - "src/psx/psyq/**"
   - "src/psx/shaders/**"
 rule:

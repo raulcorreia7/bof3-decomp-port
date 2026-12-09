@@ -1,0 +1,20 @@
+id: no-raw-fopen-outside-platform
+language: cpp
+severity: error
+message: Use core::OpenFile (RAII UniqueFile + UTF-8 path handling) instead of raw fopen/std::fopen.
+files:
+  - "src/core/**"
+  - "src/psx/**"
+  - "src/engine/**"
+  - "src/game/**"
+ignores:
+  - "src/psx/psyq/**"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - kind: identifier
+        regex: '^fopen$'
+      - kind: qualified_identifier
+        regex: '^std::fopen$'

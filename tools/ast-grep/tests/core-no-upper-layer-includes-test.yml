@@ -1,0 +1,10 @@
+id: core-no-upper-layer-includes
+valid:
+  - '#include "core/fs.h"'
+  - '#include "platform/platform.h"'
+  - '#include <lz4.h>'
+invalid:
+  - '#include "psx/disc.h"'
+  - '#include "engine/clock.h"'
+  - '#include "game/port.h"'
+  - '#include <SDL3/SDL.h>'

@@ -480,7 +480,7 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
         if (r.kind == Row::Kind::Header)
         {
             c.Text(ImVec2(b.row.x0 + (f * 0.8F), text_y(r.label)), f * 0.85F, col(theme::kAccent), r.label, true);
-            c.Note(ProbeKind::Label, "header", Rect{b.label.x0, b.row.y0, b.row.x0 + (f * 0.8F) + c.Measure(r.label, f * 0.85F).x, b.row.y1});
+            c.Note(ProbeKind::Label, "header", Rect{b.row.x0 + (f * 0.8F), b.row.y0, b.row.x0 + (f * 0.8F) + c.Measure(r.label, f * 0.85F).x, b.row.y1});
             c.Dl()->AddLine(ImVec2(b.row.x0, b.row.y1 - 1.0F), ImVec2(b.row.x1, b.row.y1 - 1.0F),
                             col(theme::kBorder));
             continue;

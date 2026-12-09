@@ -9,6 +9,7 @@
 #include "ui_raster.h"
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -176,11 +177,255 @@ void TestNavigation()
     Gui::End();
 }
 
+struct Size
+{
+    float w;
+    float h;
+    float dpi;
+};
+
+std::string Describe(const ui::ProbeItem& it)
+{
+    return it.name + " [" + std::to_string(it.rect.x0) + "," + std::to_string(it.rect.y0) + " " +
+           std::to_string(it.rect.x1) + "," + std::to_string(it.rect.y1) + "]";
+}
+
+void CheckProbe(const ui::Probe& probe, const ui::Rect& window, const std::string& tag, bool regions_disjoint)
+{
+    constexpr float kSlack = 0.5F;
+    const ui::Rect win{window.x0 - kSlack, window.y0 - kSlack, window.x1 + kSlack, window.y1 + kSlack};
+    CHECK_MSG(!probe.items.empty(), tag + " drew nothing");
+    for (std::size_t i = 0; i < probe.items.size(); ++i)
+    {
+        const ui::ProbeItem& a = probe.items[i];
+        CHECK_MSG(a.rect.Inside(win), tag + " outside window: " + Describe(a));
+        for (std::size_t j = i + 1U; j < probe.items.size(); ++j)
+        {
+            const ui::ProbeItem& b = probe.items[j];
+            const bool leaves = a.kind != ui::ProbeKind::Region && b.kind != ui::ProbeKind::Region;
+            const bool regions = a.kind == ui::ProbeKind::Region && b.kind == ui::ProbeKind::Region;
+            if (((leaves) || (regions && regions_disjoint)) && a.rect.Overlaps(b.rect))
+            {
+                CHECK_MSG(false, tag + " overlap: " + Describe(a) + " vs " + Describe(b));
+            }
+        }
+    }
+}
+
+void TestLayoutMatrix()
+{
+    constexpr std::array<Size, 7> sizes = {{
+        {1280.0F, 720.0F, 1.0F},
+        {3840.0F, 2160.0F, 1.0F},
+        {3840.0F, 2160.0F, 2.0F},
+        {640.0F, 360.0F, 1.0F},
+        {480.0F, 270.0F, 1.0F},
+        {900.0F, 300.0F, 1.0F},
+        {420.0F, 760.0F, 1.0F},
+    }};
+    Gui gui;
+    const Keybindings bindings = DefaultKeybindings();
+    std::vector<OsdToast> toasts;
+    toasts.push_back({"Saved to slot 1", theme::kAccent, 2.0F, 3.0F});
+    toasts.push_back({"A rather long notification text that must be shortened to fit", theme::kAccent, 2.0F, 3.0F});
+    RuntimeMetrics metrics;
+    metrics.warn_audio = true;
+    for (const Size& sz : sizes)
+    {
+        const ImVec2 win(sz.w, sz.h);
+        const float pw = sz.h * 4.0F / 3.0F;
+        const ui::Rect game{std::max(0.0F, (sz.w - pw) * 0.5F), 0.0F, std::min(sz.w, (sz.w + pw) * 0.5F), sz.h};
+        const ui::UiFrame frame = ui::MakeFrame(win, sz.dpi, game);
+        const std::string size_tag = std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h)) + "@" + std::to_string(sz.dpi);
+        for (int tab = 0; tab < 4; ++tab)
+        {
+            for (int dialog = 0; dialog < 2; ++dialog)
+            {
+                gui.Begin(win);
+                ui::Probe probe;
+                const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, gui.fonts, &probe);
+                MenuFixture fx;
+                ui::MenuState st;
+                st.focus.fill(1);
+                st.tab = tab;
+                st.dialog = dialog != 0;
+                st.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
+                ui::Draw(canvas, fx.model, st, ui::Device::PlayStation, bindings, 1.0F, "Menu");
+                CheckProbe(probe, frame.Window(), size_tag + " menu tab " + std::to_string(tab) + (dialog != 0 ? " dialog" : ""), false);
+                Gui::End();
+            }
+        }
+        for (int level = 1; level <= 2; ++level)
+        {
+            for (int corner = 0; corner < 4; ++corner)
+            {
+                gui.Begin(win);
+                ui::Probe probe;
+                const ui::Canvas canvas(ImGui::GetForegroundDrawList(), frame, gui.fonts, &probe);
+                RewindBarViewData rewind;
+                rewind.frame_count = 50;
+                rewind.cursor = 20;
+                rewind.buffered_seconds = 12.0F;
+                HudScene scene;
+                scene.metrics = &metrics;
+                scene.level = level;
+                scene.corner = corner;
+                scene.banner = true;
+                scene.input_display = true;
+                scene.fast_forward = true;
+                scene.toasts = toasts;
+                scene.rewind = &rewind;
+                scene.bindings = &bindings;
+                DrawHudScene(canvas, scene);
+                CheckProbe(probe, frame.Window(), size_tag + " hud level " + std::to_string(level) + " corner " + std::to_string(corner), true);
+                Gui::End();
+            }
+        }
+    }
+}
+
+template <std::size_t N> void CheckHintTable(const std::array<ui::HintSpec, N>& table, const Keybindings& bindings, ui::Device device, const std::string& tag)
+{
+    for (const ui::HintSpec& h : table)
+    {
+        const std::vector<ui::Chip> chips = ui::HintChips(h, bindings, device);
+        CHECK_MSG(!chips.empty() || h.action != InputAction::Count || h.literal != nullptr, tag + " no chips for " + h.label);
+        for (const ui::Chip& c : chips)
+        {
+            CHECK_MSG(!c.text.empty(), tag + " empty chip text for " + h.label);
+        }
+        if (h.action != InputAction::Count)
+        {
+            const std::vector<ui::Chip> want = ui::BindingChips(bindings, h.action, device);
+            CHECK_MSG(chips.size() == want.size(), tag + " hint not from binding: " + h.label);
+            for (std::size_t i = 0; i < std::min(chips.size(), want.size()); ++i)
+            {
+                CHECK_MSG(chips[i].text == want[i].text, tag + " hint text differs from binding: " + h.label);
+            }
+        }
+        else if (h.nav[0] != ui::NavKey::Count && device != ui::Device::Keyboard)
+        {
+            const ui::Chip want = ui::PadChip(device, ui::kNavBindings[static_cast<std::size_t>(h.nav[0])].pad);
+            CHECK_MSG(chips[0].text == want.text, tag + " hint not from nav table: " + h.label);
+        }
+    }
+}
+
+void TestHintsAndGlyphs()
+{
+    struct Family
+    {
+        ui::Device device;
+        bool colored;
+    };
+    constexpr std::array<Family, 4> families = {{
+        {ui::Device::Keyboard, false},
+        {ui::Device::PlayStation, true},
+        {ui::Device::Xbox, true},
+        {ui::Device::Switch, false},
+    }};
+    const Keybindings bindings = DefaultKeybindings();
+    std::array<std::string, 4> confirm;
+    std::array<std::string, 4> back;
+    std::size_t i = 0;
+    for (const Family& fam : families)
+    {
+        const std::string tag = "device " + std::to_string(static_cast<int>(fam.device));
+        CheckHintTable(ui::kMenuHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kRewindHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kPauseHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kRadialHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kPickerHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kFatalHints, bindings, fam.device, tag);
+        if (fam.device != ui::Device::Keyboard)
+        {
+            const ui::Chip south = ui::PadChip(fam.device, PadToken::South);
+            const ui::Chip east = ui::PadChip(fam.device, PadToken::East);
+            const ImU32 neutral = ui::PadChip(fam.device, PadToken::LeftShoulder).color;
+            CHECK_MSG(south.text != east.text, tag + " face labels");
+            CHECK_MSG((south.color != neutral) == fam.colored, tag + " face colour family");
+            confirm[i] = south.text;
+            back[i] = east.text;
+        }
+        ++i;
+    }
+    CHECK(confirm[1] != confirm[2]);
+    CHECK(confirm[3] != back[3]);
+    CHECK(back[1] != back[2]);
+}
+
+constexpr std::uint32_t Act(InputAction a)
+{
+    return 1U << static_cast<unsigned>(a);
+}
+
+struct RadialFrame
+{
+    bool held;
+    std::uint32_t trigger;
+    bool close = false;
+};
+
+struct RadialCase
+{
+    const char* name;
+    std::vector<RadialFrame> frames;
+    std::string modes;
+};
+
+void TestRadialSequence()
+{
+    constexpr std::uint32_t kMenu = 1U << static_cast<unsigned>(InputAction::Menu);
+    const RadialFrame off{false, 0U};
+    const RadialFrame on{true, 0U};
+    const RadialFrame chord{true, kMenu};
+    const RadialFrame menu{false, kMenu};
+    const RadialFrame close{true, 0U, true};
+    const std::array<RadialCase, 5> cases = {{
+        {"tap does not open", {on, on, off, off}, "HHHH"},
+        {"hold opens once and release closes", {on, on, on, on, on, on, on, off, off}, "HHHHRRRHH"},
+        {"menu chord never flickers into radial", {on, on, chord, on, on, on, on, on, on, on, off, off}, "HHMMMMMMMMMM"},
+        {"menu key alone", {off, menu, off, off}, "HMMM"},
+        {"held through menu close stays hidden until re-press", {chord, on, on, close, on, on, on, on, on, on, off, on, on, on, on, on, on}, "MMMHHHHHHHHHHHHRR"},
+    }};
+    Settings settings;
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    for (const RadialCase& tc : cases)
+    {
+        controller.Install(config);
+        std::string modes;
+        for (const RadialFrame& f : tc.frames)
+        {
+            if (f.close)
+            {
+                overlay_detail::CloseAllMenus();
+            }
+            RouterOutput router;
+            router.radial_held = f.held;
+            router.shell_triggers = f.trigger;
+            router.shell_active = f.held ? Act(InputAction::Radial) : 0U;
+            controller.AfterVBlank(router, false, FrameSample{});
+            const OverlayMode mode = overlay_detail::Ov().mode;
+            modes += mode == OverlayMode::Radial ? 'R' : (mode == OverlayMode::MainMenu ? 'M' : 'H');
+        }
+        CHECK_MSG(modes == tc.modes.substr(0, modes.size()), std::string(tc.name) + ": " + modes + " expected " + tc.modes);
+        controller.Close();
+    }
+}
+
 }
 }
 
 int main()
 {
     engine::test::TestNavigation();
+    engine::test::TestLayoutMatrix();
+    engine::test::TestHintsAndGlyphs();
+    engine::test::TestRadialSequence();
     return engine::test::s_failures == 0 ? 0 : 1;
 }

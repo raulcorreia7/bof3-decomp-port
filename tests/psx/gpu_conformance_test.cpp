@@ -1751,6 +1751,112 @@ void TestLoadImageContentHashDedup()
     CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
 }
 
+struct PresentBorderCase
+{
+    int win_w;
+    int win_h;
+    psx::AspectMode mode;
+    int dst_x;
+    int dst_y;
+    int dst_w;
+    int dst_h;
+    bool cropped;
+};
+
+bool PixelMatches(const unsigned char* rgb, int stride_w, int x, int y, unsigned char r,
+                  unsigned char g, unsigned char b)
+{
+    const std::size_t off = GridIdx(x, y, stride_w) * 3U;
+    constexpr int kTol = 20;
+    return std::abs(static_cast<int>(rgb[off]) - static_cast<int>(r)) <= kTol &&
+           std::abs(static_cast<int>(rgb[off + 1U]) - static_cast<int>(g)) <= kTol &&
+           std::abs(static_cast<int>(rgb[off + 2U]) - static_cast<int>(b)) <= kTol;
+}
+
+void UploadBorderTestFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(8U, 8U, 8U));
+    for (int x = 0; x < kW; ++x)
+    {
+        frame[GridIdx(x, 0, kW)] = Rgb5551(31U, 0U, 0U);
+        frame[GridIdx(x, kH - 1, kW)] = Rgb5551(0U, 31U, 0U);
+        frame[GridIdx(x, 30, kW)] = Rgb5551(0U, 31U, 31U);
+        frame[GridIdx(x, 209, kW)] = Rgb5551(31U, 0U, 31U);
+    }
+    for (int y = 1; y < kH - 1; ++y)
+    {
+        frame[GridIdx(0, y, kW)] = Rgb5551(0U, 0U, 31U);
+        frame[GridIdx(kW - 1, y, kW)] = Rgb5551(31U, 31U, 0U);
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void CheckPresentBorderCase(const PresentBorderCase& c)
+{
+    psx::SetAspectMode(static_cast<int>(c.mode));
+    unsigned char* rgb = psx::AllocCapturedPresentFrame(c.win_w, c.win_h);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        return;
+    }
+    const int mid_x = c.win_w / 2;
+    const int mid_y = c.win_h / 2;
+    CHECK(PixelMatches(rgb, c.win_w, c.dst_x, mid_y, 0U, 0U, 248U));
+    CHECK(PixelMatches(rgb, c.win_w, c.dst_x + c.dst_w - 1, mid_y, 248U, 248U, 0U));
+    const unsigned char top_r = c.cropped ? 0U : 248U;
+    const unsigned char top_g = c.cropped ? 248U : 0U;
+    const unsigned char top_b = c.cropped ? 248U : 0U;
+    const unsigned char bot_r = c.cropped ? 248U : 0U;
+    const unsigned char bot_g = c.cropped ? 0U : 248U;
+    const unsigned char bot_b = c.cropped ? 248U : 0U;
+    CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y, top_r, top_g, top_b));
+    CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y + c.dst_h - 1, bot_r, bot_g, bot_b));
+    if (c.dst_x > 0)
+    {
+        CHECK(PixelMatches(rgb, c.win_w, c.dst_x - 1, mid_y, 0U, 0U, 0U));
+        CHECK(PixelMatches(rgb, c.win_w, c.dst_x + c.dst_w, mid_y, 0U, 0U, 0U));
+    }
+    if (c.dst_y > 0)
+    {
+        CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y - 1, 0U, 0U, 0U));
+        CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y + c.dst_h, 0U, 0U, 0U));
+    }
+    std::free(rgb);
+}
+
+void TestPresentAspectModes()
+{
+    psx::SetInternalResolution(1U);
+    psx::SetPresentShader(1);
+    UploadBorderTestFrame();
+    constexpr std::array<PresentBorderCase, 8> kCases = {{
+        {640, 360, psx::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, psx::AspectMode::Integer, 160, 60, 320, 240, false},
+        {640, 360, psx::AspectMode::Stretch, 0, 0, 640, 360, false},
+        {640, 360, psx::AspectMode::Crop16x9, 0, 0, 640, 360, true},
+        {1280, 720, psx::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {1280, 720, psx::AspectMode::Integer, 160, 0, 960, 720, false},
+        {1280, 720, psx::AspectMode::Stretch, 0, 0, 1280, 720, false},
+        {1280, 720, psx::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+    }};
+    for (const PresentBorderCase& c : kCases)
+    {
+        CheckPresentBorderCase(c);
+    }
+    psx::SetAspectMode(0);
+    psx::SetPresentShader(0);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -1776,6 +1882,7 @@ int RunGpuConformanceTest()
     TestLazyDstNxAllocation();
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
+    TestPresentAspectModes();
     ShutdownPlatform();
 
     if (s_failures != 0)

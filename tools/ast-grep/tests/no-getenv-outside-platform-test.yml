@@ -1,0 +1,6 @@
+id: no-getenv-outside-platform
+valid:
+  - 'const char* v = core::GetEnv("NO_COLOR");'
+invalid:
+  - 'const char* v = std::getenv("NO_COLOR");'
+  - 'const char* v = getenv("NO_COLOR");'

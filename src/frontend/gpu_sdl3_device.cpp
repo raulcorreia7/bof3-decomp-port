@@ -7,6 +7,7 @@
 #include "frontend/shaders/psx_spv.h"
 #include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -252,7 +253,7 @@ void ReleaseGpuResources()
 
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    const char* debug_env = std::getenv("BOF3_GPU_DEBUG");
+    const char* debug_env = core::GetEnv("BOF3_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
     ActiveGpu().device.reset(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
     if (!ActiveGpu().device)
@@ -554,8 +555,10 @@ std::uint32_t GetInternalResolution()
 
 void SetAspectMode(int mode)
 {
-    ActiveGpu().aspect_fill = (mode == kAspectFillMode);
-    ActiveGpu().aspect_mode = (mode == 1) ? PSYZ_ASPECT_SQUARE : PSYZ_ASPECT_DISPLAY;
+    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::Crop16x9);
+    const int clamped = std::clamp(mode, 0, kMaxAspectMode);
+    ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
+    ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
 }
 
 void SetPresentLinearFilter(bool linear)

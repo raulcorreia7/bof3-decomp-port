@@ -7,6 +7,7 @@
 #include "core/endian.h"
 #include "core/fs.h"
 #include "core/log.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -998,7 +999,7 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
 
 std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless)
 {
-    if (const char* env_dir = std::getenv("BOF3_SAVE_DIR");
+    if (const char* env_dir = core::GetEnv("BOF3_SAVE_DIR");
         env_dir != nullptr && env_dir[0] != '\0')
     {
         return {env_dir};

@@ -133,6 +133,10 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
                          std::string_view section_toml);
 
+[[nodiscard]] std::filesystem::path ResolveConfigPath(const Options& options,
+                                                      const std::filesystem::path& settings_dir,
+                                                      std::string_view config_name);
+
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings);
 
 [[nodiscard]] bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept;

@@ -72,7 +72,7 @@ bool ColorWanted()
     {
         return false;
     }
-    const char* no_color = std::getenv("NO_COLOR");
+    const char* no_color = core::GetEnv("NO_COLOR");
     return no_color == nullptr || *no_color == '\0';
 }
 

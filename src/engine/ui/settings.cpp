@@ -3,6 +3,7 @@
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/saves.h"
+#include "engine/settings_table.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/internal.h"
@@ -11,7 +12,6 @@
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/host.h"
-#include "frontend/video_sdl3.h"
 #include "machine/machine.h"
 #include "platform/platform.h"
 #include <SDL3/SDL_misc.h>
@@ -33,7 +33,6 @@ namespace engine::overlay_detail
 namespace
 {
 constexpr float kMinVisibleAlpha = 0.01F;
-constexpr int kPercent = 100;
 constexpr float kPercentF = 100.0F;
 constexpr int kPercentStep = 5;
 constexpr int kStickMaxPercent = 95;
@@ -50,7 +49,6 @@ constexpr unsigned kScale4x = 4U;
 constexpr int kPresentSharp = 0;
 constexpr int kPresentNearest = 1;
 constexpr int kPresentCrt = 2;
-constexpr std::array<unsigned, 5> kFfSpeeds = {2U, 3U, 4U, 8U, kUncappedFastForwardSpeed};
 
 void ExecuteSoftReset()
 {
@@ -135,12 +133,6 @@ std::string SlotDetail(int slot)
     return buf.data();
 }
 
-int FastForwardIndex(unsigned speed)
-{
-    const auto* const it = std::ranges::find(kFfSpeeds, speed);
-    return it == kFfSpeeds.end() ? 2 : static_cast<int>(it - kFfSpeeds.begin());
-}
-
 unsigned PresetInternalRes(int preset)
 {
     if (preset == kPresetCrt)
@@ -196,25 +188,108 @@ int PresetOf(const Settings& s)
     return kPresetCount;
 }
 
-ui::Row PercentSlider(std::string label, float& v)
+ui::Row ChoiceRowForSetting(const SettingSpec* p, Settings& st)
+{
+    std::vector<std::string> opts;
+    opts.reserve(p->choices.size());
+    for (const ChoiceOption& c : p->choices)
+    {
+        opts.emplace_back(c.label);
+    }
+    return ui::Choice(
+        std::string(p->label), std::move(opts),
+        [&st, p]
+        {
+            return ChoiceIndexForValue(*p, p->get_int != nullptr ? p->get_int(st) : p->default_int);
+        },
+        [&st, p](int idx)
+        {
+            if (p->set_int != nullptr)
+            {
+                p->set_int(st, ChoiceValueForIndex(*p, idx));
+            }
+        });
+}
+
+ui::Row FloatRowForSetting(const SettingSpec* p, Settings& st)
 {
     return ui::Slider(
-        std::move(label), 0, kPercent, kPercentStep, "%",
-        [&v] { return static_cast<int>(std::lround(v * kPercentF)); },
-        [&v](int p) { v = static_cast<float>(p) / kPercentF; });
+        std::string(p->label), static_cast<int>(std::lround(p->float_min * kPercentF)),
+        static_cast<int>(std::lround(p->float_max * kPercentF)),
+        static_cast<int>(std::lround(p->float_step * kPercentF)), std::string(p->unit),
+        [&st, p]
+        {
+            const float v = p->get_float != nullptr ? p->get_float(st) : p->default_float;
+            return static_cast<int>(std::lround(v * kPercentF));
+        },
+        [&st, p](int v)
+        {
+            if (p->set_float != nullptr)
+            {
+                p->set_float(st, static_cast<float>(v) / kPercentF);
+            }
+        });
 }
 
-ui::Row UnsignedChoice(std::string label, std::vector<std::string> options, unsigned& v)
+ui::Row BoolRowForSetting(const SettingSpec* p, Settings& st)
 {
     return ui::Choice(
-        std::move(label), std::move(options), [&v] { return static_cast<int>(v); },
-        [&v](int i) { v = static_cast<unsigned>(i); });
+        std::string(p->label), {"Off", "On"},
+        [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
+        [&st, p](int v)
+        {
+            if (p->set_bool != nullptr)
+            {
+                p->set_bool(st, v != 0);
+            }
+        });
 }
 
-ui::Row IntChoice(std::string label, std::vector<std::string> options, int& v)
+ui::Row IntRowForSetting(const SettingSpec* p, Settings& st)
 {
-    return ui::Choice(
-        std::move(label), std::move(options), [&v] { return v; }, [&v](int i) { v = i; });
+    return ui::Slider(
+        std::string(p->label), p->int_min, p->int_max, p->int_step, std::string(p->unit),
+        [&st, p] { return p->get_int != nullptr ? p->get_int(st) : p->default_int; },
+        [&st, p](int v)
+        {
+            if (p->set_int != nullptr)
+            {
+                p->set_int(st, v);
+            }
+        });
+}
+
+ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
+{
+    const SettingSpec* const p = &spec;
+    if (spec.type == SettingType::Bool)
+    {
+        return BoolRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::Choice)
+    {
+        return ChoiceRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::IntRange)
+    {
+        return IntRowForSetting(p, st);
+    }
+    if (spec.type == SettingType::FloatRange)
+    {
+        return FloatRowForSetting(p, st);
+    }
+    return ui::Header(std::string(spec.label));
+}
+
+void AppendSettingRows(ui::Tab& t, Settings& st, SettingPage page, SettingTier tier)
+{
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_page == page && spec.menu_tier == tier)
+        {
+            t.rows.push_back(RowForSetting(spec, st));
+        }
+    }
 }
 
 std::string Humanize(std::string_view name)
@@ -245,28 +320,13 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Action(
         "Delete State", [&ov] { DoDeleteSlot(ov.active_slot); }, {},
         "Delete the selected save state?"));
-    t.rows.push_back(ui::Choice(
-        "Fast-Forward Mode", {"Hold", "Toggle"}, [&st] { return st.fast_forward_toggle ? 1 : 0; },
-        [&st](int i) { st.fast_forward_toggle = i == 1; }));
-    t.rows.push_back(ui::Toggle("Mute During Fast-Forward", st.mute_fast_forward));
-    t.rows.push_back(ui::Toggle("Rewind History", st.rewind_enabled));
+    AppendSettingRows(t, st, SettingPage::Game, SettingTier::Advanced);
     t.rows.push_back(ui::Action("Open Rewind Timeline",
                                 []
                                 {
                                     CloseAllMenus();
                                     OpenRewindBar();
                                 }));
-    const std::array<std::pair<const char*, int*>, 3> mults = {{
-        {"EXP Multiplier", &st.cheats.exp_multiplier},
-        {"Zenny Multiplier", &st.cheats.zenny_multiplier},
-        {"Drop Rate Multiplier", &st.cheats.drop_rate_multiplier},
-    }};
-    for (const auto& [label, field] : mults)
-    {
-        t.rows.push_back(ui::Slider(
-            label, kMinCheatMultiplier, kMaxCheatMultiplier, 1, "x", [field] { return *field; },
-            [field](int v) { *field = v; }));
-    }
     t.rows.push_back(ui::Action("Restore Party HP / AP",
                                 [&ov]
                                 {
@@ -283,9 +343,6 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
                                         ov.cfg.cheats->RequestMaxZenny();
                                     }
                                 }));
-    t.rows.push_back(ui::Toggle("Suspend and Resume on Quit", st.suspend_on_quit));
-    t.rows.push_back(ui::Toggle("Fast CD Loading", st.fast_cd_load));
-    t.rows.push_back(ui::Toggle("Intro Fade-In", st.intro_fade));
     t.rows.push_back(ui::Action("Soft Reset", ExecuteSoftReset, {},
                                 "Restart the game from the beginning? Unsaved progress is lost."));
     t.rows.push_back(ui::Action("Exit Game", [] { psx::RequestQuit(); }, {}, "Exit the game?"));
@@ -304,11 +361,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Action(
         "Load State", [&ov] { DoLoadSlot(ov.active_slot); },
         [&ov] { return SlotDetail(ov.active_slot); }));
-    t.rows.push_back(ui::Choice(
-        "Fast-Forward Speed", {"2x", "3x", "4x", "8x", "Max"},
-        [&st] { return FastForwardIndex(st.fast_forward_speed); },
-        [&st](int i) { st.fast_forward_speed = kFfSpeeds[static_cast<std::size_t>(i)]; }));
-    t.rows.push_back(ui::Toggle("No Random Encounters", st.cheats.no_random_encounters));
+    AppendSettingRows(t, st, SettingPage::Game, SettingTier::Basic);
     AddGameAdvancedRows(ov, st, t);
 }
 
@@ -324,46 +377,17 @@ void AddDisplayTab(Settings& st, ui::Tab& t)
                 ApplyPreset(st, p);
             }
         }));
-    t.rows.push_back(UnsignedChoice("Internal Resolution",
-                                    {"Auto", "1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"},
-                                    st.internal_res));
-    t.rows.push_back(IntChoice("Aspect Ratio", {"4:3", "Native", "Fill"}, st.aspect_mode));
-    t.rows.push_back(ui::Toggle("Fullscreen", st.fullscreen));
-    t.rows.push_back(
-        IntChoice("Performance HUD", {"Off", "Simple", "Detailed"}, st.metrics_hud_mode));
+    AppendSettingRows(t, st, SettingPage::Display, SettingTier::Basic);
     t.rows.push_back(ui::Header("Advanced"));
-    t.rows.push_back(IntChoice("Present Shader",
-                               {"Sharp Bilinear", "Nearest", "CRT Scanline", "LCD Grid"},
-                               st.present_shader));
-    t.rows.push_back(IntChoice("3D Texture Filter", {"Nearest", "Bilinear", "Sharp Bilinear"},
-                               st.tex_3d_filter));
-    t.rows.push_back(IntChoice("Dithering", {"Auto", "Off", "On"}, st.dither_mode));
-    t.rows.push_back(ui::Toggle("24-bit Color", st.color_24bit));
-    t.rows.push_back(
-        IntChoice("Display Shader", {"Off", "Scanlines", "CRT", "LCD"}, st.post_shader));
-    t.rows.push_back(ui::Toggle("Flash Reduction", st.flash_reduction));
-    t.rows.push_back(IntChoice("VSync", {"Auto", "Off", "On"}, st.vsync_mode));
-    t.rows.push_back(ui::Slider(
-        "HUD Opacity", 0, kPercent, kPercentStep, "%", [&st] { return st.hud_opacity; },
-        [&st](int v) { st.hud_opacity = v; }));
-    t.rows.push_back(IntChoice(
-        "HUD Position", {"Top Left", "Top Right", "Bottom Left", "Bottom Right"}, st.hud_corner));
-    t.rows.push_back(ui::Toggle("Input Display", st.input_display));
+    AppendSettingRows(t, st, SettingPage::Display, SettingTier::Advanced);
 }
 
 void AddSoundTab(Settings& st, ui::Tab& t)
 {
     t.name = "Sound";
-    t.rows.push_back(PercentSlider("Master Volume", st.volume));
-    t.rows.push_back(PercentSlider("Music Volume", st.music_volume));
-    t.rows.push_back(PercentSlider("Effects Volume", st.sfx_volume));
-    t.rows.push_back(ui::Toggle("Mute", st.muted));
+    AppendSettingRows(t, st, SettingPage::Sound, SettingTier::Basic);
     t.rows.push_back(ui::Header("Advanced"));
-    t.rows.push_back(IntChoice("Latency Target",
-                               {"Low (25 ms)", "Balanced (35 ms)", "Safe (50 ms)"},
-                               st.audio_latency_mode));
-    t.rows.push_back(ui::Toggle("Mute When Unfocused", st.mute_on_focus_loss));
-    t.rows.push_back(ui::Toggle("Pause When Unfocused", st.pause_on_focus_loss));
+    AppendSettingRows(t, st, SettingPage::Sound, SettingTier::Advanced);
 }
 
 ui::Row StickSlider(OverlayState& ov, std::string label, float& v, int lo)
@@ -382,9 +406,7 @@ void AddControlsTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     t.name = "Controls";
     Keybindings& kb = ov.bindings;
-    t.rows.push_back(
-        IntChoice("Button Glyphs", {"Auto", "PlayStation", "Xbox", "Switch"}, st.glyph_style));
-    t.rows.push_back(ui::Toggle("Turbo Confirm", st.turbo_confirm));
+    AppendSettingRows(t, st, SettingPage::Controls, SettingTier::Basic);
     t.rows.push_back(StickSlider(ov, "Stick Dead Zone", kb.sticks.left_deadzone, 0));
     t.rows.push_back(ui::Action("Reset Controls to Defaults", ResetBindings, {},
                                 "Reset all key and button bindings to their defaults?"));
@@ -456,14 +478,11 @@ ui::Device ActiveDevice()
 ui::UiFrame CurrentFrame()
 {
     const OverlayState& ov = Ov();
-    const psx::DisplayViewport vp = psx::GetDisplayViewport();
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     return ui::MakeFrame(disp, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
-                         ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
-                                  static_cast<float>(vp.x + vp.w),
-                                  static_cast<float>(vp.y + vp.h)});
+                         ui::Rect{0.0F, 0.0F, disp.x, disp.y});
 }
 
 void OpenSoftResetDialog()

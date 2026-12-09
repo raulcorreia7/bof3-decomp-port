@@ -1,0 +1,1139 @@
+#include "engine/settings_table.h"
+
+#include "engine/cheats.h"
+#include "engine/options.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+namespace
+{
+
+template <bool Settings::* Field> bool GetBoolField(const Settings& s)
+{
+    return s.*Field;
+}
+
+template <bool Settings::* Field> void SetBoolField(Settings& s, bool v)
+{
+    s.*Field = v;
+}
+
+template <int Settings::* Field> int GetIntField(const Settings& s)
+{
+    return s.*Field;
+}
+
+template <int Settings::* Field> void SetIntField(Settings& s, int v)
+{
+    s.*Field = v;
+}
+
+template <unsigned Settings::* Field> int GetUIntField(const Settings& s)
+{
+    return static_cast<int>(s.*Field);
+}
+
+template <unsigned Settings::* Field> void SetUIntField(Settings& s, int v)
+{
+    s.*Field = v > 0 ? static_cast<unsigned>(v) : 0U;
+}
+
+template <float Settings::* Field> float GetFloatField(const Settings& s)
+{
+    return s.*Field;
+}
+
+template <float Settings::* Field> void SetFloatField(Settings& s, float v)
+{
+    s.*Field = v;
+}
+
+template <std::string Settings::* Field> std::string GetStrField(const Settings& s)
+{
+    return s.*Field;
+}
+
+template <std::string Settings::* Field> void SetStrField(Settings& s, std::string_view v)
+{
+    s.*Field = std::string(v);
+}
+
+template <std::filesystem::path Settings::* Field> std::string GetPathField(const Settings& s)
+{
+    return (s.*Field).generic_string();
+}
+
+template <std::filesystem::path Settings::* Field>
+void SetPathField(Settings& s, std::string_view v)
+{
+    s.*Field = std::filesystem::path(v);
+}
+
+template <bool CheatSettings::* Field> bool GetCheatBool(const Settings& s)
+{
+    return s.cheats.*Field;
+}
+
+template <bool CheatSettings::* Field> void SetCheatBool(Settings& s, bool v)
+{
+    s.cheats.*Field = v;
+}
+
+template <int CheatSettings::* Field> int GetCheatInt(const Settings& s)
+{
+    return s.cheats.*Field;
+}
+
+template <int CheatSettings::* Field> void SetCheatInt(Settings& s, int v)
+{
+    s.cheats.*Field = ClampCheatMultiplier(v);
+}
+
+int GetLinearFilterInt(const Settings& s)
+{
+    return s.linear_filter ? 1 : 0;
+}
+
+void SetLinearFilterInt(Settings& s, int v)
+{
+    s.linear_filter = (v != 0);
+}
+
+int GetFastForwardModeInt(const Settings& s)
+{
+    return s.fast_forward_toggle ? 1 : 0;
+}
+
+void SetFastForwardModeInt(Settings& s, int v)
+{
+    s.fast_forward_toggle = (v != 0);
+}
+
+int NormalizeInternalRes(std::int64_t raw)
+{
+    return static_cast<int>(
+        std::clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
+}
+
+int NormalizePositive(std::int64_t raw)
+{
+    return raw > 0 ? static_cast<int>(raw) : 0;
+}
+
+int NormalizeHudMode(std::int64_t raw)
+{
+    constexpr std::int64_t kMaxMetricsHudMode = 2;
+    return static_cast<int>(std::clamp<std::int64_t>(raw, 0, kMaxMetricsHudMode));
+}
+
+int NormalizeHudOpacity(std::int64_t raw)
+{
+    constexpr std::int64_t kMaxHudOpacity = 100;
+    return static_cast<int>(std::clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
+}
+
+int NormalizeFastForwardSpeedValue(std::int64_t value)
+{
+    constexpr unsigned kSpeed2x = 2U;
+    constexpr unsigned kSpeed3x = 3U;
+    constexpr unsigned kSpeed4x = 4U;
+    constexpr std::int64_t kSpeed4xMax = 6;
+    if (value <= 0)
+    {
+        return static_cast<int>(kUncappedFastForwardSpeed);
+    }
+    if (std::cmp_less_equal(value, kSpeed2x))
+    {
+        return static_cast<int>(kSpeed2x);
+    }
+    if (std::cmp_equal(value, kSpeed3x))
+    {
+        return static_cast<int>(kSpeed3x);
+    }
+    if (value <= kSpeed4xMax)
+    {
+        return static_cast<int>(kSpeed4x);
+    }
+    return static_cast<int>(kMaxFastForwardSpeed);
+}
+
+int NormalizeCheatMult(std::int64_t raw)
+{
+    return ClampCheatMultiplier(static_cast<int>(raw));
+}
+
+constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
+    {"0", "Auto", 0},
+    {"1", "1x", 1},
+    {"2", "2x", 2},
+    {"3", "3x", 3},
+    {"4", "4x", 4},
+    {"5", "5x", 5},
+    {"6", "6x", 6},
+    {"7", "7x", 7},
+    {"8", "8x", 8},
+}};
+
+constexpr std::array<ChoiceOption, 4> kAspectChoices = {{
+    {"display", "4:3", 0},
+    {"integer", "Integer", 1},
+    {"fill", "Stretch", 2},
+    {"crop_16_9", "16:9 Crop", 3},
+}};
+
+constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
+    {"nearest", "Nearest", 0},
+    {"bilinear", "Bilinear", 1},
+}};
+
+constexpr std::array<ChoiceOption, 4> kPresentShaderChoices = {{
+    {"sharp_bilinear", "Sharp Bilinear", 0},
+    {"nearest", "Nearest", 1},
+    {"crt_scanline", "CRT Scanline", 2},
+    {"lcd_grid", "LCD Grid", 3},
+}};
+
+constexpr std::array<ChoiceOption, 3> kTex3dFilterChoices = {{
+    {"nearest", "Nearest", 0},
+    {"bilinear", "Bilinear", 1},
+    {"sharp_bilinear", "Sharp Bilinear", 2},
+}};
+
+constexpr std::array<ChoiceOption, 3> kDitherChoices = {{
+    {"auto", "Auto", 0},
+    {"off", "Off", 1},
+    {"on", "On", 2},
+}};
+
+constexpr std::array<ChoiceOption, 4> kPostShaderChoices = {{
+    {"off", "Off", 0},
+    {"scanlines", "Scanlines", 1},
+    {"crt", "CRT", 2},
+    {"lcd", "LCD", 3},
+}};
+
+constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
+    {"auto", "Auto", 0},
+    {"off", "Off", 1},
+    {"on", "On", 2},
+}};
+
+constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
+    {"0", "Off", 0},
+    {"1", "Simple", 1},
+    {"2", "Detailed", 2},
+}};
+
+constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
+    {"top_left", "Top Left", 0},
+    {"top_right", "Top Right", 1},
+    {"bottom_left", "Bottom Left", 2},
+    {"bottom_right", "Bottom Right", 3},
+}};
+
+constexpr std::array<ChoiceOption, 2> kUiBackendChoices = {{
+    {"imgui", "ImGui", 0},
+    {"native", "Native", 1},
+}};
+
+constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
+    {"low", "Low (25 ms)", 0},
+    {"balanced", "Balanced (35 ms)", 1},
+    {"safe", "Safe (50 ms)", 2},
+}};
+
+constexpr std::array<ChoiceOption, 5> kFastForwardSpeedChoices = {{
+    {"2", "2x", 2},
+    {"3", "3x", 3},
+    {"4", "4x", 4},
+    {"8", "8x", 8},
+    {"0", "Max", 0},
+}};
+
+constexpr std::array<ChoiceOption, 2> kFastForwardModeChoices = {{
+    {"hold", "Hold", 0},
+    {"toggle", "Toggle", 1},
+}};
+
+constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
+    {"auto", "Auto", 0},
+    {"playstation", "PlayStation", 1},
+    {"xbox", "Xbox", 2},
+    {"switch", "Switch", 3},
+}};
+
+constexpr auto kSettingsTable = std::to_array<SettingSpec>({
+    {
+        .id = "disc.path",
+        .type = SettingType::Path,
+        .section = "disc",
+        .key = "path",
+        .cli_flag = "--disc",
+        .cli_usage = "--disc PATH",
+        .cli_group = "Play",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .save_in_bulk = false,
+        .help = "The same, as a switch",
+        .get_string = &GetPathField<&Settings::disc>,
+        .set_string = &SetPathField<&Settings::disc>,
+    },
+    {
+        .id = "window.width",
+        .type = SettingType::IntRange,
+        .section = "window",
+        .key = "width",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .save_in_bulk = false,
+        .help = "Saved window width in pixels",
+        .default_int = 0,
+        .int_min = 0,
+        .int_max = 16384,
+        .get_int = &GetUIntField<&Settings::window_width>,
+        .set_int = &SetUIntField<&Settings::window_width>,
+        .normalize_int = &NormalizePositive,
+    },
+    {
+        .id = "window.height",
+        .type = SettingType::IntRange,
+        .section = "window",
+        .key = "height",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .save_in_bulk = false,
+        .help = "Saved window height in pixels",
+        .default_int = 0,
+        .int_min = 0,
+        .int_max = 16384,
+        .get_int = &GetUIntField<&Settings::window_height>,
+        .set_int = &SetUIntField<&Settings::window_height>,
+        .normalize_int = &NormalizePositive,
+    },
+    {
+        .id = "log.level",
+        .type = SettingType::String,
+        .section = "log",
+        .key = "level",
+        .cli_flag = "--log-level",
+        .cli_usage = "--log-level LEVEL",
+        .cli_group = "Settings",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .save_in_bulk = false,
+        .help = "Log error, warn, info or debug and above (default: info; [log] level in the file)",
+        .get_string = &GetStrField<&Settings::log_level>,
+        .set_string = &SetStrField<&Settings::log_level>,
+    },
+    {
+        .id = "video.internal_res",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "internal_res",
+        .cli_flag = "--internal-res",
+        .cli_usage = "--internal-res N",
+        .cli_group = "Settings",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Internal Resolution",
+        .apply_mode = ApplyMode::Immediate,
+        .config_as_int = true,
+        .help = "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)",
+        .default_int = 1,
+        .choices = kInternalResChoices,
+        .get_int = &GetUIntField<&Settings::internal_res>,
+        .set_int = &SetUIntField<&Settings::internal_res>,
+        .normalize_int = &NormalizeInternalRes,
+    },
+    {
+        .id = "video.aspect",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "aspect",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Aspect Ratio",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Viewport aspect ratio (display, integer, fill, or crop_16_9)",
+        .default_int = 0,
+        .choices = kAspectChoices,
+        .get_int = &GetIntField<&Settings::aspect_mode>,
+        .set_int = &SetIntField<&Settings::aspect_mode>,
+    },
+    {
+        .id = "video.fullscreen",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "fullscreen",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Fullscreen",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Borderless fullscreen window",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::fullscreen>,
+        .set_bool = &SetBoolField<&Settings::fullscreen>,
+    },
+    {
+        .id = "video.metrics_hud_mode",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "metrics_hud_mode",
+        .cli_flag = "--hud-mode",
+        .cli_usage = "--hud-mode N",
+        .cli_group = "Developer",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Performance HUD",
+        .apply_mode = ApplyMode::Immediate,
+        .config_as_int = true,
+        .help = "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)",
+        .default_int = 0,
+        .choices = kMetricsHudChoices,
+        .get_int = &GetIntField<&Settings::metrics_hud_mode>,
+        .set_int = &SetIntField<&Settings::metrics_hud_mode>,
+        .normalize_int = &NormalizeHudMode,
+    },
+    {
+        .id = "video.filter",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "filter",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Output presentation filter (nearest or bilinear)",
+        .default_int = 0,
+        .choices = kFilterChoices,
+        .get_int = &GetLinearFilterInt,
+        .set_int = &SetLinearFilterInt,
+    },
+    {
+        .id = "video.present_shader",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "present_shader",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Present Shader",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Output presentation shader",
+        .default_int = 0,
+        .choices = kPresentShaderChoices,
+        .get_int = &GetIntField<&Settings::present_shader>,
+        .set_int = &SetIntField<&Settings::present_shader>,
+    },
+    {
+        .id = "video.tex_3d_filter",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "tex_3d_filter",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "3D Texture Filter",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Texture filter for 3D polygons",
+        .default_int = 0,
+        .choices = kTex3dFilterChoices,
+        .get_int = &GetIntField<&Settings::tex_3d_filter>,
+        .set_int = &SetIntField<&Settings::tex_3d_filter>,
+    },
+    {
+        .id = "video.dither",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "dither",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Dithering",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "PS1 15-bit dithering mode",
+        .default_int = 0,
+        .choices = kDitherChoices,
+        .get_int = &GetIntField<&Settings::dither_mode>,
+        .set_int = &SetIntField<&Settings::dither_mode>,
+    },
+    {
+        .id = "video.color_24bit",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "color_24bit",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "24-bit Color",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "24-bit color output instead of 15-bit PS1 RGB555",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::color_24bit>,
+        .set_bool = &SetBoolField<&Settings::color_24bit>,
+    },
+    {
+        .id = "video.post_shader",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "post_shader",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Display Shader",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Post-processing display shader",
+        .default_int = 0,
+        .choices = kPostShaderChoices,
+        .get_int = &GetIntField<&Settings::post_shader>,
+        .set_int = &SetIntField<&Settings::post_shader>,
+    },
+    {
+        .id = "video.flash_reduction",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "flash_reduction",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Flash Reduction",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Soften full-screen white flashes",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::flash_reduction>,
+        .set_bool = &SetBoolField<&Settings::flash_reduction>,
+    },
+    {
+        .id = "video.vsync",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "vsync",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "VSync",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Vertical sync mode",
+        .default_int = 0,
+        .choices = kVsyncChoices,
+        .get_int = &GetIntField<&Settings::vsync_mode>,
+        .set_int = &SetIntField<&Settings::vsync_mode>,
+    },
+    {
+        .id = "video.hud_opacity",
+        .type = SettingType::IntRange,
+        .section = "video",
+        .key = "hud_opacity",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "HUD Opacity",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "HUD background opacity percent",
+        .default_int = kDefaultHudOpacity,
+        .int_min = 0,
+        .int_max = 100,
+        .int_step = 5,
+        .unit = "%",
+        .get_int = &GetIntField<&Settings::hud_opacity>,
+        .set_int = &SetIntField<&Settings::hud_opacity>,
+        .normalize_int = &NormalizeHudOpacity,
+    },
+    {
+        .id = "video.hud_corner",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "hud_corner",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "HUD Position",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Corner for the performance HUD",
+        .default_int = 0,
+        .choices = kHudCornerChoices,
+        .get_int = &GetIntField<&Settings::hud_corner>,
+        .set_int = &SetIntField<&Settings::hud_corner>,
+    },
+    {
+        .id = "gameplay.input_display",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "input_display",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Input Display",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "On-screen controller input overlay",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::input_display>,
+        .set_bool = &SetBoolField<&Settings::input_display>,
+    },
+    {
+        .id = "video.show_fps",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "show_fps",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Legacy flag selecting the simple HUD when metrics_hud_mode is 0",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::show_fps>,
+        .set_bool = &SetBoolField<&Settings::show_fps>,
+    },
+    {
+        .id = "video.debug_vram",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "debug_vram",
+        .menu_page = SettingPage::Developer,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Debug VRAM View",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Show the full 1024x512 PS1 VRAM",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::debug_vram>,
+        .set_bool = &SetBoolField<&Settings::debug_vram>,
+    },
+    {
+        .id = "video.ui_backend",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "ui_backend",
+        .cli_flag = "--ui-backend",
+        .cli_usage = "--ui-backend NAME",
+        .cli_group = "Developer",
+        .menu_page = SettingPage::None,
+        .apply_mode = ApplyMode::Restart,
+        .help = "Overlay draw backend (imgui or native)",
+        .default_int = 0,
+        .choices = kUiBackendChoices,
+        .get_int = &GetIntField<&Settings::ui_backend>,
+        .set_int = &SetIntField<&Settings::ui_backend>,
+    },
+    {
+        .id = "audio.volume",
+        .type = SettingType::FloatRange,
+        .section = "audio",
+        .key = "volume",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Basic,
+        .label = "Master Volume",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Master output volume",
+        .default_float = 1.0F,
+        .float_min = 0.0F,
+        .float_max = 1.0F,
+        .float_step = 0.05F,
+        .unit = "%",
+        .get_float = &GetFloatField<&Settings::volume>,
+        .set_float = &SetFloatField<&Settings::volume>,
+    },
+    {
+        .id = "audio.music_volume",
+        .type = SettingType::FloatRange,
+        .section = "audio",
+        .key = "music_volume",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Basic,
+        .label = "Music Volume",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Music (BGM / XA) volume",
+        .default_float = 1.0F,
+        .float_min = 0.0F,
+        .float_max = 1.0F,
+        .float_step = 0.05F,
+        .unit = "%",
+        .get_float = &GetFloatField<&Settings::music_volume>,
+        .set_float = &SetFloatField<&Settings::music_volume>,
+    },
+    {
+        .id = "audio.sfx_volume",
+        .type = SettingType::FloatRange,
+        .section = "audio",
+        .key = "sfx_volume",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Basic,
+        .label = "Effects Volume",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Sound effects volume",
+        .default_float = 1.0F,
+        .float_min = 0.0F,
+        .float_max = 1.0F,
+        .float_step = 0.05F,
+        .unit = "%",
+        .get_float = &GetFloatField<&Settings::sfx_volume>,
+        .set_float = &SetFloatField<&Settings::sfx_volume>,
+    },
+    {
+        .id = "audio.muted",
+        .type = SettingType::Bool,
+        .section = "audio",
+        .key = "muted",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Basic,
+        .label = "Mute",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Silence all audio output",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::muted>,
+        .set_bool = &SetBoolField<&Settings::muted>,
+    },
+    {
+        .id = "audio.latency",
+        .type = SettingType::Choice,
+        .section = "audio",
+        .key = "latency",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Latency Target",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Audio output buffer latency target",
+        .default_int = 1,
+        .choices = kAudioLatencyChoices,
+        .get_int = &GetIntField<&Settings::audio_latency_mode>,
+        .set_int = &SetIntField<&Settings::audio_latency_mode>,
+    },
+    {
+        .id = "audio.mute_output",
+        .type = SettingType::Bool,
+        .section = "audio",
+        .key = "mute_output",
+        .cli_flag = "--mute-audio",
+        .cli_usage = "--mute-audio",
+        .cli_group = "Settings",
+        .menu_page = SettingPage::Developer,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Mute System Audio Output",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Mute system audio output while still running the SPU mixer and --audio-out "
+                "([audio] mute_output)",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::mute_output>,
+        .set_bool = &SetBoolField<&Settings::mute_output>,
+    },
+    {
+        .id = "audio.mute_on_focus_loss",
+        .type = SettingType::Bool,
+        .section = "audio",
+        .key = "mute_on_focus_loss",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Mute When Unfocused",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Mute audio when the window loses focus",
+        .default_bool = true,
+        .get_bool = &GetBoolField<&Settings::mute_on_focus_loss>,
+        .set_bool = &SetBoolField<&Settings::mute_on_focus_loss>,
+    },
+    {
+        .id = "audio.pause_on_focus_loss",
+        .type = SettingType::Bool,
+        .section = "audio",
+        .key = "pause_on_focus_loss",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Pause When Unfocused",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Pause simulation when the window loses focus",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::pause_on_focus_loss>,
+        .set_bool = &SetBoolField<&Settings::pause_on_focus_loss>,
+    },
+    {
+        .id = "gameplay.fast_forward_speed",
+        .type = SettingType::Choice,
+        .section = "gameplay",
+        .key = "fast_forward_speed",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Fast-Forward Speed",
+        .apply_mode = ApplyMode::Immediate,
+        .config_as_int = true,
+        .help = "Fast-forward speed multiplier (2, 3, 4, 8, or 0 for uncapped)",
+        .default_int = static_cast<int>(kDefaultFastForwardSpeed),
+        .choices = kFastForwardSpeedChoices,
+        .get_int = &GetUIntField<&Settings::fast_forward_speed>,
+        .set_int = &SetUIntField<&Settings::fast_forward_speed>,
+        .normalize_int = &NormalizeFastForwardSpeedValue,
+    },
+    {
+        .id = "cheats.no_random_encounters",
+        .type = SettingType::Bool,
+        .section = "cheats",
+        .key = "no_random_encounters",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "No Random Encounters",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Disable random battles on the field and world map",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::no_random_encounters>,
+        .set_bool = &SetCheatBool<&CheatSettings::no_random_encounters>,
+    },
+    {
+        .id = "gameplay.fast_forward_mode",
+        .type = SettingType::Choice,
+        .section = "gameplay",
+        .key = "fast_forward_mode",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Fast-Forward Mode",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Fast-forward activation mode (hold or toggle)",
+        .default_int = 0,
+        .choices = kFastForwardModeChoices,
+        .get_int = &GetFastForwardModeInt,
+        .set_int = &SetFastForwardModeInt,
+    },
+    {
+        .id = "gameplay.mute_fast_forward",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "mute_fast_forward",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Mute During Fast-Forward",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Silence audio while fast-forwarding",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::mute_fast_forward>,
+        .set_bool = &SetBoolField<&Settings::mute_fast_forward>,
+    },
+    {
+        .id = "gameplay.rewind_enabled",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "rewind_enabled",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Rewind History",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Record periodic snapshots for live rewind",
+        .default_bool = true,
+        .get_bool = &GetBoolField<&Settings::rewind_enabled>,
+        .set_bool = &SetBoolField<&Settings::rewind_enabled>,
+    },
+    {
+        .id = "cheats.exp_multiplier",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "exp_multiplier",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "EXP Multiplier",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Battle experience point multiplier",
+        .default_int = 1,
+        .int_min = kMinCheatMultiplier,
+        .int_max = kMaxCheatMultiplier,
+        .int_step = 1,
+        .unit = "x",
+        .get_int = &GetCheatInt<&CheatSettings::exp_multiplier>,
+        .set_int = &SetCheatInt<&CheatSettings::exp_multiplier>,
+        .normalize_int = &NormalizeCheatMult,
+    },
+    {
+        .id = "cheats.zenny_multiplier",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "zenny_multiplier",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Zenny Multiplier",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Battle zenny reward multiplier",
+        .default_int = 1,
+        .int_min = kMinCheatMultiplier,
+        .int_max = kMaxCheatMultiplier,
+        .int_step = 1,
+        .unit = "x",
+        .get_int = &GetCheatInt<&CheatSettings::zenny_multiplier>,
+        .set_int = &SetCheatInt<&CheatSettings::zenny_multiplier>,
+        .normalize_int = &NormalizeCheatMult,
+    },
+    {
+        .id = "cheats.drop_rate_multiplier",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "drop_rate_multiplier",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Drop Rate Multiplier",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Battle item drop rate multiplier",
+        .default_int = 1,
+        .int_min = kMinCheatMultiplier,
+        .int_max = kMaxCheatMultiplier,
+        .int_step = 1,
+        .unit = "x",
+        .get_int = &GetCheatInt<&CheatSettings::drop_rate_multiplier>,
+        .set_int = &SetCheatInt<&CheatSettings::drop_rate_multiplier>,
+        .normalize_int = &NormalizeCheatMult,
+    },
+    {
+        .id = "gameplay.suspend_on_quit",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "suspend_on_quit",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Suspend and Resume on Quit",
+        .apply_mode = ApplyMode::OnQuit,
+        .vanilla_off = true,
+        .help = "Save a suspend state on exit and resume on next launch",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::suspend_on_quit>,
+        .set_bool = &SetBoolField<&Settings::suspend_on_quit>,
+    },
+    {
+        .id = "gameplay.fast_cd_load",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "fast_cd_load",
+        .cli_flag = "--fast-cd-load",
+        .cli_usage = "--fast-cd-load",
+        .cli_group = "Settings",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Fast CD Loading",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Accelerate non-streaming CD loads within the game's sector buffer limit "
+                "([gameplay] fast_cd_load)",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::fast_cd_load>,
+        .set_bool = &SetBoolField<&Settings::fast_cd_load>,
+    },
+    {
+        .id = "gameplay.intro_fade",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "intro_fade",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Intro Fade-In",
+        .apply_mode = ApplyMode::Restart,
+        .vanilla_off = true,
+        .help = "Smoothly fade in the first frame on launch",
+        .default_bool = true,
+        .get_bool = &GetBoolField<&Settings::intro_fade>,
+        .set_bool = &SetBoolField<&Settings::intro_fade>,
+    },
+    {
+        .id = "gameplay.glyph_style",
+        .type = SettingType::Choice,
+        .section = "gameplay",
+        .key = "glyph_style",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Button Glyphs",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Controller button icon style",
+        .default_int = 0,
+        .choices = kGlyphStyleChoices,
+        .get_int = &GetIntField<&Settings::glyph_style>,
+        .set_int = &SetIntField<&Settings::glyph_style>,
+    },
+    {
+        .id = "gameplay.turbo_confirm",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "turbo_confirm",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Turbo Confirm",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Rapid-fire confirm button while held",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::turbo_confirm>,
+        .set_bool = &SetBoolField<&Settings::turbo_confirm>,
+    },
+});
+
+}
+
+std::span<const SettingSpec> SettingsTable() noexcept
+{
+    return kSettingsTable;
+}
+
+const SettingSpec* FindSetting(std::string_view id) noexcept
+{
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (spec.id == id)
+        {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+const SettingSpec* FindSettingByKey(std::string_view section, std::string_view key) noexcept
+{
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (spec.section == section && spec.key == key)
+        {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
+{
+    if (cli_flag.empty())
+    {
+        return nullptr;
+    }
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (spec.cli_flag == cli_flag)
+        {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+namespace
+{
+void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
+{
+    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    {
+        spec.set_bool(settings, false);
+    }
+    else if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
+             spec.set_int != nullptr)
+    {
+        spec.set_int(settings, spec.default_int);
+    }
+    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    {
+        spec.set_float(settings, spec.default_float);
+    }
+}
+}
+
+void ApplyVanillaSettings(Settings& settings) noexcept
+{
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (spec.vanilla_off)
+        {
+            ResetVanillaSetting(spec, settings);
+        }
+    }
+}
+
+int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
+{
+    for (std::size_t i = 0; i < spec.choices.size(); ++i)
+    {
+        if (spec.choices[i].value == value)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
+
+int ChoiceValueForIndex(const SettingSpec& spec, int index) noexcept
+{
+    if (spec.choices.empty())
+    {
+        return spec.default_int;
+    }
+    const auto idx = (index >= 0 && static_cast<std::size_t>(index) < spec.choices.size())
+                         ? static_cast<std::size_t>(index)
+                         : 0U;
+    return spec.choices[idx].value;
+}
+
+std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept
+{
+    if (spec.choices.empty())
+    {
+        return {};
+    }
+    const int idx = ChoiceIndexForValue(spec, value);
+    return spec.choices[static_cast<std::size_t>(idx)].config_name;
+}
+
+namespace
+{
+std::string FormatSettingDefault(const SettingSpec& spec)
+{
+    if (spec.type == SettingType::Bool)
+    {
+        return spec.default_bool ? "true" : "false";
+    }
+    if (spec.type == SettingType::Choice)
+    {
+        if (spec.config_as_int)
+        {
+            return std::to_string(spec.default_int);
+        }
+        return std::format("\"{}\"", ChoiceConfigName(spec, spec.default_int));
+    }
+    if (spec.type == SettingType::IntRange)
+    {
+        return std::to_string(spec.default_int);
+    }
+    if (spec.type == SettingType::FloatRange)
+    {
+        return std::format("{:.1f}", spec.default_float);
+    }
+    if (spec.id == "log.level")
+    {
+        return "\"info\"";
+    }
+    return "\"\"";
+}
+}
+
+std::string FormatSettingsTomlMarkdown()
+{
+    std::vector<std::string_view> sections;
+    for (const SettingSpec& spec : kSettingsTable)
+    {
+        if (std::ranges::find(sections, spec.section) == sections.end())
+        {
+            sections.push_back(spec.section);
+        }
+    }
+    std::string out = "```toml\n";
+    bool first_section = true;
+    for (const std::string_view section : sections)
+    {
+        if (!first_section)
+        {
+            out += '\n';
+        }
+        first_section = false;
+        out += std::format("[{}]\n", section);
+        for (const SettingSpec& spec : kSettingsTable)
+        {
+            if (spec.section == section)
+            {
+                out +=
+                    std::format("{} = {}  # {}\n", spec.key, FormatSettingDefault(spec), spec.help);
+            }
+        }
+    }
+    out += "```";
+    return out;
+}
+
+}

@@ -197,18 +197,41 @@ if(BOF3_BUILD_GAME AND BOF3_OVERLAYS AND NOT WIN32)
     endif()
 endif()
 
+if(BOF3_BUILD_GAME)
+    add_test(
+        NAME determinism_test
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py"
+            --mode self
+            --skip-without-disc
+            --port-bin "$<TARGET_FILE:bof3>"
+            --frames 2400
+            --min-vblanks 2000
+    )
+    set_tests_properties(
+        determinism_test
+        PROPERTIES
+            LABELS big
+            SKIP_RETURN_CODE 77
+            TIMEOUT 900
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+endif()
+
 if(BOF3_BUILD_GAME AND DEFINED ENV{BOF3_DISC} AND EXISTS "$ENV{BOF3_DISC}")
     add_test(
         NAME dauna_parity
         COMMAND
             "$<TARGET_FILE:bof3>"
             --disc "$ENV{BOF3_DISC}"
+            --vanilla
             --fast-cd-load
             --headless
             --mute-audio
-            --internal-res 1
-            --frames 4000
-            --input-script "${PROJECT_SOURCE_DIR}/tests/fixtures/dauna-exit.txt"
+            --frames 13300
+            --until image:emi/world00/area002/09
+            --input "${PROJECT_SOURCE_DIR}/tests/routes/dauna-exit.txt"
     )
     set_tests_properties(dauna_parity PROPERTIES LABELS big)
 endif()

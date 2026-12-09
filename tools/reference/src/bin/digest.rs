@@ -1,5 +1,6 @@
 //! `digest`: runs a PS1 disc in `psx-machine` and writes per-VBlank 64-bit FNV-1a state digests
-//! (RAM, scratchpad, VRAM, SPU RAM, audio PCM) as tab-separated lines matching `bof3 --digest-log`.
+//! (RAM, scratchpad, VRAM, SPU RAM, audio PCM) and the display-enable bit as tab-separated lines
+//! matching `bof3 --digest-log`.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -120,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         machine.load_memcard(0, mcr)?;
     }
     let mut out = BufWriter::new(File::create(&cfg.out_path)?);
-    writeln!(out, "frame\tram\tscratchpad\tvram\tspu_ram\taudio_pcm")?;
+    writeln!(out, "vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay")?;
 
     while machine.frame() < cfg.frames {
         let frame = machine.frame();
@@ -141,13 +142,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pcm_hash = fnv1a_64_i16_le(machine.last_vblank_pcm());
         writeln!(
             out,
-            "{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}",
+            "{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{}",
             machine.frame(),
             ram_hash,
             sp_hash,
             vram_hash,
             spu_hash,
-            pcm_hash
+            pcm_hash,
+            u8::from(machine.bus().gpu.status() & (1 << 23) == 0)
         )?;
     }
     out.flush()?;

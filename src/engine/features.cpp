@@ -257,25 +257,28 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
 
 void CVideoFiltersFeature::Disable()
 {
-    m_texture_filter = 0;
-    m_output_filter = 0;
-    m_post_filter = 0;
-    m_linear_filter = false;
+    m_state = VideoFilterState{};
     if (m_apply != nullptr)
     {
-        m_apply(0, 0, 0, false);
+        m_apply(m_state);
     }
 }
 
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
-    m_texture_filter = settings.tex_3d_filter;
-    m_output_filter = settings.present_shader;
-    m_post_filter = settings.post_filter;
-    m_linear_filter = settings.linear_filter;
+    m_state = VideoFilterState{
+        .texture_filter = settings.tex_3d_filter,
+        .output_filter = settings.present_shader,
+        .post_filter = settings.post_filter,
+        .aa_mode = settings.aa_mode,
+        .dither_mode = settings.dither_mode,
+        .color_24bit = settings.color_24bit,
+        .chroma_smooth = settings.chroma_smooth,
+        .linear_filter = settings.linear_filter,
+    };
     if (m_apply != nullptr)
     {
-        m_apply(m_texture_filter, m_output_filter, m_post_filter, m_linear_filter);
+        m_apply(m_state);
     }
 }
 
@@ -293,18 +296,20 @@ int CTextureScaleFeature::NormalizeScale(int scale) noexcept
 void CTextureScaleFeature::Disable()
 {
     m_scale = 0;
+    m_algo = 0;
     if (m_apply != nullptr)
     {
-        m_apply(0);
+        m_apply(0, 0);
     }
 }
 
 void CTextureScaleFeature::OnSettings(const Settings& settings)
 {
     m_scale = NormalizeScale(settings.texture_scale);
+    m_algo = settings.texture_scale_algo;
     if (m_apply != nullptr)
     {
-        m_apply(m_scale);
+        m_apply(m_scale, m_algo);
     }
 }
 

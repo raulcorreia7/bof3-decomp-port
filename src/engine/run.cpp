@@ -924,16 +924,21 @@ void ApplyWidescreenFeature(int aspect_mode, int extra_cols)
     psx::SetWidescreenExtraCols(extra_cols);
 }
 
-void ApplyVideoFiltersFeature(int texture_filter, int output_filter, int post_filter, bool linear)
+void ApplyVideoFiltersFeature(const VideoFilterState& state)
 {
-    psx::SetTextureFilter(texture_filter);
-    psx::SetOutputFilter(output_filter);
-    psx::SetPostFilter(post_filter);
-    psx::SetPresentLinearFilter(linear);
+    psx::SetTextureFilter(state.texture_filter);
+    psx::SetOutputFilter(state.output_filter);
+    psx::SetPostFilter(state.post_filter);
+    psx::SetAntiAliasMode(state.aa_mode);
+    psx::SetDitherMode(state.dither_mode);
+    psx::SetColor24Bit(state.color_24bit);
+    psx::SetChromaSmoothing(state.chroma_smooth);
+    psx::SetPresentLinearFilter(state.linear_filter);
 }
 
-void ApplyTextureScaleFeature(int scale)
+void ApplyTextureScaleFeature(int scale, int algo)
 {
+    psx::SetTextureScaleAlgo(algo);
     psx::SetTextureScale(scale);
 }
 

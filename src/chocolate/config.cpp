@@ -164,7 +164,10 @@ void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
     psx::SetPostFilter(static_cast<int>(psx::PostFilter::None));
     psx::SetDitherMode(0);
     psx::SetColor24Bit(false);
+    psx::SetChromaSmoothing(false);
+    psx::SetAntiAliasMode(0);
     psx::SetTextureFilter(static_cast<int>(psx::TextureFilter::Nearest));
+    psx::SetTextureScaleAlgo(0);
     psx::SetTextureScale(0);
     psx::SetFlashReduction(false);
     psx::SetVsyncMode(psx::kVsyncOff);

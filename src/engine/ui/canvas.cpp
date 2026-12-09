@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -225,6 +226,11 @@ Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect>
         y = top ? hit->y1 + m_gap : hit->y0 - m_gap - size.y;
     }
     return {};
+}
+
+std::unique_ptr<IBackend> CreateBackend(BackendKind kind)
+{
+    return kind == BackendKind::Native ? CreateNativeBackend() : CreateImGuiBackend();
 }
 
 } // namespace engine::ui

@@ -278,7 +278,7 @@ void CheckHudLayoutMatrix(ui::Vec2 win, const ui::UiFrame& frame, ui::IBackend* 
     }
 }
 
-void TestLayoutMatrix()
+void TestLayoutMatrixForBackend(ui::BackendKind kind, const char* tag_prefix)
 {
     constexpr std::array<Size, 7> kSizes = {{
         {1280.0F, 720.0F, 1.0F},
@@ -289,7 +289,7 @@ void TestLayoutMatrix()
         {900.0F, 300.0F, 1.0F},
         {420.0F, 760.0F, 1.0F},
     }};
-    Gui gui;
+    Gui gui(kind);
     const Keybindings bindings = DefaultKeybindings();
     std::vector<OsdToast> toasts;
     toasts.push_back({"Saved to slot 1", theme::kAccent, 2.0F, 3.0F});
@@ -304,12 +304,18 @@ void TestLayoutMatrix()
         const ui::Rect game{std::max(0.0F, (sz.w - pw) * 0.5F), 0.0F,
                             std::min(sz.w, (sz.w + pw) * 0.5F), sz.h};
         const ui::UiFrame frame = ui::MakeFrame(win, sz.dpi, game);
-        const std::string size_tag = std::to_string(static_cast<int>(sz.w)) + "x" +
-                                     std::to_string(static_cast<int>(sz.h)) + "@" +
-                                     std::to_string(sz.dpi);
+        const std::string size_tag =
+            std::string(tag_prefix) + " " + std::to_string(static_cast<int>(sz.w)) + "x" +
+            std::to_string(static_cast<int>(sz.h)) + "@" + std::to_string(sz.dpi);
         CheckMenuLayoutMatrix(win, frame, gui.backend.get(), bindings, size_tag);
         CheckHudLayoutMatrix(win, frame, gui.backend.get(), metrics, toasts, bindings, size_tag);
     }
+}
+
+void TestLayoutMatrix()
+{
+    TestLayoutMatrixForBackend(ui::BackendKind::ImGui, "imgui");
+    TestLayoutMatrixForBackend(ui::BackendKind::Native, "native");
 }
 
 template <std::size_t N>
@@ -555,6 +561,354 @@ void TakeScreenshots(const std::string& dir)
     controller.Close();
 }
 
+struct ParityStats
+{
+    std::size_t total_pixels = 0U;
+    std::size_t diff_pixels = 0U;
+    std::size_t diff_gt_aa = 0U;
+    int max_channel_diff = 0;
+    double mean_abs_diff = 0.0;
+};
+
+ParityStats CompareRasters(const ui_test::Raster& a, const ui_test::Raster& b, int aa_tol)
+{
+    ParityStats st{};
+    const auto pa = a.Pixels();
+    const auto pb = b.Pixels();
+    st.total_pixels = static_cast<std::size_t>(a.Width()) * static_cast<std::size_t>(a.Height());
+    double sum_abs = 0.0;
+    for (std::size_t i = 0U; i < st.total_pixels; ++i)
+    {
+        const std::size_t off = i * 4U;
+        const int dr = std::abs(static_cast<int>(pa[off + 0U]) - static_cast<int>(pb[off + 0U]));
+        const int dg = std::abs(static_cast<int>(pa[off + 1U]) - static_cast<int>(pb[off + 1U]));
+        const int db = std::abs(static_cast<int>(pa[off + 2U]) - static_cast<int>(pb[off + 2U]));
+        const int m = std::max({dr, dg, db});
+        sum_abs += static_cast<double>(dr + dg + db) / 3.0;
+        if (m > 0)
+        {
+            ++st.diff_pixels;
+        }
+        if (m > aa_tol)
+        {
+            ++st.diff_gt_aa;
+        }
+        st.max_channel_diff = std::max(st.max_channel_diff, m);
+    }
+    st.mean_abs_diff = st.total_pixels > 0U ? sum_abs / static_cast<double>(st.total_pixels) : 0.0;
+    return st;
+}
+
+bool SaveSideBySideCrop(const std::string& path, const ui_test::Raster& a, const ui_test::Raster& b,
+                        int cx, int cy, int cw, int ch)
+{
+    constexpr int kDivider = 4;
+    const int x0 = std::clamp(cx, 0, a.Width());
+    const int y0 = std::clamp(cy, 0, a.Height());
+    const int w = std::min(cw, a.Width() - x0);
+    const int h = std::min(ch, a.Height() - y0);
+    if (w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    const int out_w = (w * 2) + kDivider;
+    std::vector<std::uint8_t> out(
+        static_cast<std::size_t>(out_w) * static_cast<std::size_t>(h) * 4U, 255U);
+    const auto pa = a.Pixels();
+    const auto pb = b.Pixels();
+    for (int y = 0; y < h; ++y)
+    {
+        for (int x = 0; x < w; ++x)
+        {
+            const std::size_t src =
+                ((static_cast<std::size_t>(y0 + y) * static_cast<std::size_t>(a.Width())) +
+                 static_cast<std::size_t>(x0 + x)) *
+                4U;
+            const std::size_t dst_l =
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(out_w)) +
+                 static_cast<std::size_t>(x)) *
+                4U;
+            const std::size_t dst_r =
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(out_w)) +
+                 static_cast<std::size_t>(w + kDivider + x)) *
+                4U;
+            for (std::size_t c = 0U; c < 4U; ++c)
+            {
+                out[dst_l + c] = pa[src + c];
+                out[dst_r + c] = pb[src + c];
+            }
+        }
+        for (int x = 0; x < kDivider; ++x)
+        {
+            const std::size_t div =
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(out_w)) +
+                 static_cast<std::size_t>(w + x)) *
+                4U;
+            out[div + 0U] = 200U;
+            out[div + 1U] = 188U;
+            out[div + 2U] = 168U;
+            out[div + 3U] = 255U;
+        }
+    }
+    return ui_test::Raster::SaveRgba(path, out_w, h, out);
+}
+
+void DrawGeometryScene(const ui::Canvas& c)
+{
+    c.Fill(ui::Rect{20.0F, 20.0F, 180.0F, 100.0F}, ui::Color(theme::kCard));
+    c.Border(ui::Rect{20.0F, 20.0F, 180.0F, 100.0F}, ui::Color(theme::kAccent), 2.5F);
+    c.Fill(ui::Rect{200.0F, 20.0F, 360.0F, 100.0F}, ui::Color(theme::kCardActive), 10.0F);
+    c.Border(ui::Rect{200.0F, 20.0F, 360.0F, 100.0F}, ui::Color(theme::kBorder), 1.0F, 10.0F);
+    c.FillMultiColor(ui::Rect{380.0F, 20.0F, 540.0F, 100.0F}, ui::Color(theme::kAccent),
+                     ui::Color(theme::kDanger), ui::Color(theme::kRail), ui::Color(theme::kCard));
+    c.Line(ui::Vec2(20.0F, 130.0F), ui::Vec2(300.0F, 130.0F), ui::Color(theme::kAccent), 1.0F);
+    c.Line(ui::Vec2(20.0F, 150.0F), ui::Vec2(300.0F, 180.0F), ui::Color(theme::kDanger), 2.5F);
+    c.TriangleFilled(ui::Vec2(40.0F, 200.0F), ui::Vec2(120.0F, 220.0F), ui::Vec2(60.0F, 280.0F),
+                     ui::Color(theme::kAccent));
+    c.CircleFilled(ui::Vec2(220.0F, 240.0F), 42.0F, ui::Color(theme::kRail));
+    const std::array<ui::Vec2, 6> concave = {{
+        {320.0F, 190.0F},
+        {420.0F, 190.0F},
+        {420.0F, 290.0F},
+        {370.0F, 240.0F},
+        {320.0F, 290.0F},
+        {340.0F, 230.0F},
+    }};
+    c.ConcavePolyFilled(concave, ui::Color(theme::kCardHover));
+    const std::array<ui::Vec2, 4> poly = {{
+        {460.0F, 290.0F},
+        {510.0F, 270.0F},
+        {560.0F, 310.0F},
+        {610.0F, 275.0F},
+    }};
+    c.Polyline(poly, ui::Color(theme::kAccent), 2.5F, false);
+    c.PushClipRect(ui::Rect{460.0F, 180.0F, 560.0F, 260.0F}, true);
+    c.Fill(ui::Rect{440.0F, 160.0F, 600.0F, 300.0F}, ui::Color(theme::kDangerFill));
+    c.PopClipRect();
+}
+
+void TestGeometryParity()
+{
+    const ui::Vec2 win(640.0F, 360.0F);
+    const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
+    Gui imgui(ui::BackendKind::ImGui);
+    Gui native(ui::BackendKind::Native);
+
+    imgui.Begin(win);
+    DrawGeometryScene(ui::Canvas(imgui.backend.get(), frame));
+    imgui.End();
+    ui_test::Raster ra(640, 360, true);
+    ra.Draw(imgui.backend->CaptureDrawData());
+
+    native.Begin(win);
+    DrawGeometryScene(ui::Canvas(native.backend.get(), frame));
+    native.End();
+    ui_test::Raster rb(640, 360, true);
+    rb.Draw(native.backend->CaptureDrawData());
+
+    const ParityStats st = CompareRasters(ra, rb, 1);
+    if (const char* pdir = std::getenv("BOF3_UI_PARITY_DIR"))
+    {
+        (void)ra.Save(std::string(pdir) + "/geometry_imgui.png");
+        (void)rb.Save(std::string(pdir) + "/geometry_native.png");
+        std::printf("geometry 640x360: diff>0=%zu diff>1=%zu max_diff=%d mean=%.4f\n",
+                    st.diff_pixels, st.diff_gt_aa, st.max_channel_diff, st.mean_abs_diff);
+    }
+    CHECK_MSG(st.diff_gt_aa == 0U, "geometry parity diff>1=" + std::to_string(st.diff_gt_aa) +
+                                       " max_diff=" + std::to_string(st.max_channel_diff));
+}
+
+enum class ParityPage : std::uint8_t
+{
+    MenuGame,
+    MenuDisplay,
+    MenuSound,
+    MenuControls,
+    Radial,
+    HudSimple,
+    HudDetailed,
+    BootCard,
+    Toasts,
+};
+
+struct PageEntry
+{
+    ParityPage page;
+    const char* name;
+};
+
+void DrawParityHudOrToast(ui::IBackend* backend, ui::Vec2 win, const RuntimeMetrics& metrics,
+                          const Keybindings& bindings, ParityPage page)
+{
+    const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
+    const std::vector<OsdToast> toasts = {
+        {"Saved State — Slot 1", theme::kAccent, 2.0F, 3.0F},
+        {"Fast-Forward 4x", theme::kAccent, 1.8F, 3.0F},
+    };
+    const ui::Canvas canvas(backend, frame);
+    HudScene scene;
+    scene.toasts = toasts;
+    scene.bindings = &bindings;
+    if (page != ParityPage::Toasts)
+    {
+        scene.metrics = &metrics;
+        scene.level = page == ParityPage::HudSimple ? 1 : 2;
+        scene.corner = 1;
+        scene.opacity = 60;
+        scene.banner = page == ParityPage::HudDetailed;
+        scene.fast_forward = true;
+        scene.ff_speed = 4U;
+    }
+    DrawHudScene(canvas, scene);
+}
+
+void RenderParityPage(ui::IBackend* backend, ui::Vec2 win, OverlayState& ov,
+                      const RuntimeMetrics& metrics, const Keybindings& bindings, ParityPage page)
+{
+    ov.active_backend = backend;
+    backend->BeginFrame(win);
+    switch (page)
+    {
+    case ParityPage::MenuGame:
+    case ParityPage::MenuDisplay:
+    case ParityPage::MenuSound:
+    case ParityPage::MenuControls:
+        overlay_detail::OpenMenuOnTab(static_cast<OverlayTab>(static_cast<int>(page)));
+        ov.menu_alpha = 1.0F;
+        overlay_detail::DrawMainMenuShell();
+        break;
+    case ParityPage::Radial:
+        overlay_detail::CloseAllMenus();
+        overlay_detail::SetMode(OverlayMode::Radial);
+        overlay_detail::DrawRadialMode();
+        break;
+    case ParityPage::BootCard:
+        overlay_detail::CloseAllMenus();
+        overlay_detail::DrawBootCardFrame(
+            "Breath of Fire III", "USA (SLUS-00422)",
+            "Drop your Breath of Fire III (USA, SLUS-00422) disc image or extracted folder onto "
+            "this window.",
+            false);
+        break;
+    case ParityPage::HudSimple:
+    case ParityPage::HudDetailed:
+    case ParityPage::Toasts:
+        overlay_detail::CloseAllMenus();
+        DrawParityHudOrToast(backend, win, metrics, bindings, page);
+        break;
+    }
+    backend->EndFrame();
+}
+
+void SaveParityOutput(const char* out_dir, const std::string& stag, const PageEntry& pe, int w,
+                      const ui_test::Raster& ra, const ui_test::Raster& rb, const ParityStats& st,
+                      double diff_pct, double gt_pct)
+{
+    if (out_dir == nullptr)
+    {
+        return;
+    }
+    std::printf("| %s | %s | %zu (%.3f%%) | %zu (%.3f%%) | %d | %.4f |\n", stag.c_str(), pe.name,
+                st.diff_pixels, diff_pct, st.diff_gt_aa, gt_pct, st.max_channel_diff,
+                st.mean_abs_diff);
+    const std::string base = std::string(out_dir) + "/" + stag + "_" + pe.name;
+    CHECK_MSG(ra.Save(base + "_imgui.png"), "save " + base + "_imgui.png");
+    CHECK_MSG(rb.Save(base + "_native.png"), "save " + base + "_native.png");
+    if (w == 1280 && pe.page == ParityPage::MenuGame)
+    {
+        CHECK_MSG(SaveSideBySideCrop(std::string(out_dir) + "/crop_menu_game_1280x720.png", ra, rb,
+                                     140, 20, 480, 320),
+                  "save crop_menu_game");
+    }
+    else if (w == 1280 && pe.page == ParityPage::BootCard)
+    {
+        CHECK_MSG(SaveSideBySideCrop(std::string(out_dir) + "/crop_boot_card_1280x720.png", ra, rb,
+                                     340, 200, 560, 280),
+                  "save crop_boot_card");
+    }
+}
+
+void CheckParityCase(ui::IBackend* imgui_b, ui::IBackend* native_b, Size sz, const PageEntry& pe,
+                     OverlayState& ov, const RuntimeMetrics& metrics, const Keybindings& bindings,
+                     const char* out_dir)
+{
+    constexpr int kAaTolerance = 12;
+    constexpr double kMaxMeanAbsDiff = 0.15;
+    constexpr double kMaxDiffPct = 0.50;
+    const ui::Vec2 win(sz.w, sz.h);
+    const int w = static_cast<int>(sz.w);
+    const int h = static_cast<int>(sz.h);
+    const std::string stag = std::to_string(w) + "x" + std::to_string(h);
+
+    RenderParityPage(imgui_b, win, ov, metrics, bindings, pe.page);
+    ui_test::Raster ra(w, h, true);
+    ra.Draw(imgui_b->CaptureDrawData());
+
+    RenderParityPage(native_b, win, ov, metrics, bindings, pe.page);
+    ui_test::Raster rb(w, h, true);
+    rb.Draw(native_b->CaptureDrawData());
+
+    const ParityStats st = CompareRasters(ra, rb, kAaTolerance);
+    const double diff_pct =
+        100.0 * static_cast<double>(st.diff_pixels) / static_cast<double>(st.total_pixels);
+    const double gt_pct =
+        100.0 * static_cast<double>(st.diff_gt_aa) / static_cast<double>(st.total_pixels);
+    SaveParityOutput(out_dir, stag, pe, w, ra, rb, st, diff_pct, gt_pct);
+    CHECK_MSG(st.mean_abs_diff <= kMaxMeanAbsDiff && diff_pct <= kMaxDiffPct,
+              stag + " " + pe.name + " mean=" + std::to_string(st.mean_abs_diff) + " diff_pct=" +
+                  std::to_string(diff_pct) + " max_diff=" + std::to_string(st.max_channel_diff));
+}
+
+void TestBackendParity()
+{
+    constexpr std::array<Size, 3> kSizes = {{
+        {640.0F, 360.0F, 1.0F},
+        {1280.0F, 720.0F, 1.0F},
+        {1920.0F, 1080.0F, 1.0F},
+    }};
+    constexpr std::array<PageEntry, 9> kPages = {{
+        {ParityPage::MenuGame, "menu_game"},
+        {ParityPage::MenuDisplay, "menu_display"},
+        {ParityPage::MenuSound, "menu_sound"},
+        {ParityPage::MenuControls, "menu_controls"},
+        {ParityPage::Radial, "radial"},
+        {ParityPage::HudSimple, "hud_simple"},
+        {ParityPage::HudDetailed, "hud_detailed"},
+        {ParityPage::BootCard, "boot_card"},
+        {ParityPage::Toasts, "toasts"},
+    }};
+    const char* out_dir = std::getenv("BOF3_UI_PARITY_DIR");
+    Gui imgui(ui::BackendKind::ImGui);
+    Gui native(ui::BackendKind::Native);
+    Settings settings;
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    controller.Install(config);
+    OverlayState& ov = overlay_detail::Ov();
+    const Keybindings bindings = DefaultKeybindings();
+    RuntimeMetrics metrics;
+    metrics.summary.display_fps = 59.9F;
+    metrics.summary.avg_ms = 16.7F;
+    metrics.display_w = 320;
+    metrics.display_h = 240;
+    metrics.internal_res = 2;
+
+    for (const Size& sz : kSizes)
+    {
+        for (const PageEntry& pe : kPages)
+        {
+            CheckParityCase(imgui.backend.get(), native.backend.get(), sz, pe, ov, metrics,
+                            bindings, out_dir);
+        }
+    }
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
 }
 }
 
@@ -564,6 +918,8 @@ int main()
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();
     engine::test::TestRadialSequence();
+    engine::test::TestGeometryParity();
+    engine::test::TestBackendParity();
     if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
     {
         engine::test::TakeScreenshots(dir);

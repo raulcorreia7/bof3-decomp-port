@@ -191,6 +191,8 @@ public:
     virtual void PopClipRect() = 0;
 };
 
+[[nodiscard]] std::unique_ptr<IBackend> CreateImGuiBackend();
+[[nodiscard]] std::unique_ptr<IBackend> CreateNativeBackend();
 [[nodiscard]] std::unique_ptr<IBackend> CreateBackend(BackendKind kind);
 
 } // namespace engine::ui

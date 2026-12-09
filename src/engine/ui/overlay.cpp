@@ -220,6 +220,15 @@ void InitWindowSize(SDL_Window* window, OverlayState& ov)
     }
 }
 
+ui::BackendKind SelectedBackendKind(const OverlayState& ov) noexcept
+{
+    if (ov.cfg.settings != nullptr && ov.cfg.settings->ui_backend != 0)
+    {
+        return ui::BackendKind::Native;
+    }
+    return ui::BackendKind::ImGui;
+}
+
 void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
 {
     if (s_active_ov == nullptr)
@@ -227,19 +236,25 @@ void OnGpuInit(SDL_Window* window, SDL_GPUDevice* device)
         return;
     }
     OverlayState& ov = overlay_detail::Ov();
-    if (window == nullptr || device == nullptr || ov.gpu_ready)
+    const ui::BackendKind kind = SelectedBackendKind(ov);
+    if (device == nullptr || ov.gpu_ready || (kind == ui::BackendKind::ImGui && window == nullptr))
     {
         return;
     }
-    SDL_GPUTextureFormat target_format = SDL_GetGPUSwapchainTextureFormat(device, window);
+    SDL_GPUTextureFormat target_format = window != nullptr
+                                             ? SDL_GetGPUSwapchainTextureFormat(device, window)
+                                             : SDL_GPU_TEXTUREFORMAT_INVALID;
     if (target_format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
         target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     }
     ov.window = window;
     ov.device = device;
-    InitWindowSize(window, ov);
-    ov.backend = ui::CreateBackend(ui::BackendKind::ImGui);
+    if (window != nullptr)
+    {
+        InitWindowSize(window, ov);
+    }
+    ov.backend = ui::CreateBackend(kind);
     ov.active_backend = ov.backend.get();
     if (ov.backend && ov.backend->InitGpu(window, device, target_format))
     {

@@ -684,6 +684,10 @@ void ApplyRuntimeCliHints(Session& app)
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
+    if (app.options.ui_backend >= 0)
+    {
+        app.settings.ui_backend = std::clamp(app.options.ui_backend, 0, 1);
+    }
 }
 
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, psx::CSDL3Video& video)

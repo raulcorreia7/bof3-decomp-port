@@ -419,10 +419,4 @@ std::unique_ptr<IBackend> CreateImGuiBackend()
     return std::make_unique<CImGuiBackend>();
 }
 
-std::unique_ptr<IBackend> CreateBackend(BackendKind kind)
-{
-    (void)kind;
-    return CreateImGuiBackend();
-}
-
 } // namespace engine::ui

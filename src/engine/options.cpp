@@ -68,7 +68,7 @@ struct OptionSpec
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
 };
 
-constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
+constexpr std::array<OptionSpec, 48> kOptionSpecs = {{
     {"--help", 0, SetFlag<&Options::help>},
     {"-h", 0, SetFlag<&Options::help>},
     {"--help-all", 0, SetFlag<&Options::help_all>},
@@ -82,6 +82,8 @@ constexpr std::array<OptionSpec, 47> kOptionSpecs = {{
     {"--vanilla", 0, SetFlag<&Options::vanilla>},
     {"--hud-mode", 1, [](Options& o, std::span<const char* const> a)
      { o.hud_mode = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+    {"--ui-backend", 1, [](Options& o, std::span<const char* const> a)
+     { o.ui_backend = core::LowerAscii(a[0]) == "native" ? 1 : 0; }},
     {"--vram-dump", 0, SetFlag<&Options::vram_dump>},
     {"--load-only", 0, SetFlag<&Options::load_only>},
     {"--list-missing", 0, SetFlag<&Options::list_missing>},
@@ -236,6 +238,7 @@ constexpr std::array<std::string_view, 4> kPostShaderNames = {"off", "scanlines"
 constexpr std::array<std::string_view, 3> kAudioLatencyNames = {"low", "balanced", "safe"};
 constexpr std::array<std::string_view, 4> kHudCornerNames = {"top_left", "top_right", "bottom_left",
                                                              "bottom_right"};
+constexpr std::array<std::string_view, 2> kUiBackendNames = {"imgui", "native"};
 constexpr std::array<std::string_view, 4> kGlyphStyleNames = {"auto", "playstation", "xbox",
                                                               "switch"};
 
@@ -278,6 +281,7 @@ void ReadVideoSettings(const toml::table& table, Settings& out)
     out.hud_opacity = static_cast<int>(std::clamp<std::int64_t>(
         table["video"]["hud_opacity"].value_or(kDefaultHudOpacity), 0, kMaxHudOpacity));
     out.hud_corner = ParseChoice(table["video"]["hud_corner"], kHudCornerNames, 0);
+    out.ui_backend = ParseChoice(table["video"]["ui_backend"], kUiBackendNames, 0);
 }
 
 void ReadAudioAndGameplaySettings(const toml::table& table, Settings& out)
@@ -420,6 +424,7 @@ constexpr HelpLine kHelp[] = {
     {"--unthrottled", "Developer", "Run windowed simulation uncapped without 60 Hz frame pacing"},
     {"--hud-mode N", "Developer",
      "Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)"},
+    {"--ui-backend NAME", "Developer", "Overlay draw backend: imgui (default) or native"},
     {"--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla"},
     {"--frames N", "Developer", "Stop after N VBlanks (default: run until closed)"},
@@ -631,6 +636,7 @@ void WriteVideoAndAudioTable(toml::table& table, const Settings& settings)
     video.insert_or_assign("hud_opacity", static_cast<std::int64_t>(
                                               std::clamp(settings.hud_opacity, 0, kMaxHudOpacity)));
     video.insert_or_assign("hud_corner", NameOrFirst(kHudCornerNames, settings.hud_corner));
+    video.insert_or_assign("ui_backend", NameOrFirst(kUiBackendNames, settings.ui_backend));
 
     toml::table& audio = SubTable(table, "audio");
     audio.insert_or_assign("volume", static_cast<double>(std::clamp(settings.volume, 0.0F, 1.0F)));

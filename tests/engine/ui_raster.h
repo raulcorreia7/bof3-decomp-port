@@ -18,7 +18,8 @@ namespace engine::ui_test
 class Raster
 {
 public:
-    Raster(int w, int h) : m_w(w), m_h(h), m_px(static_cast<std::size_t>(w) * h * 4U, 0U)
+    Raster(int w, int h, bool bilinear = false)
+        : m_w(w), m_h(h), m_bilinear(bilinear), m_px(static_cast<std::size_t>(w) * h * 4U, 0U)
     {
         constexpr std::uint8_t kBgR = 24U;
         constexpr std::uint8_t kBgG = 40U;
@@ -65,6 +66,16 @@ public:
 
     [[nodiscard]] std::span<const std::uint8_t> Pixels() const noexcept { return m_px; }
 
+    [[nodiscard]] static bool SaveRgba(const std::string& path, int w, int h,
+                                       std::span<const std::uint8_t> rgba)
+    {
+        SDL_Surface* surf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<std::uint8_t*>(rgba.data()), w * 4);
+        const bool ok = surf != nullptr && SDL_SavePNG(surf, path.c_str());
+        SDL_DestroySurface(surf);
+        return ok;
+    }
+
 private:
     static float Edge(ui::Vec2 a, ui::Vec2 b, float px, float py) noexcept
     {
@@ -82,30 +93,60 @@ private:
                 static_cast<float>((c >> kShiftA) & kMask)};
     }
 
-    static void SampleTexture(const ui::CpuTextureView* tex, float u, float v, ui::Color4& col)
+    static ui::Color4 FetchTexel(const ui::CpuTextureView* tex, int tx, int ty) noexcept
     {
         constexpr float kByteMax = 255.0F;
-        if (tex == nullptr || tex->pixels == nullptr || tex->width <= 0 || tex->height <= 0)
-        {
-            return;
-        }
-        const int tx =
-            std::clamp(static_cast<int>(u * static_cast<float>(tex->width)), 0, tex->width - 1);
-        const int ty =
-            std::clamp(static_cast<int>(v * static_cast<float>(tex->height)), 0, tex->height - 1);
+        tx = std::clamp(tx, 0, tex->width - 1);
+        ty = std::clamp(ty, 0, tex->height - 1);
         const std::size_t stride = tex->alpha8 ? 1U : 4U;
         const std::uint8_t* t =
             tex->pixels + (((static_cast<std::size_t>(ty) * static_cast<std::size_t>(tex->width)) +
                             static_cast<std::size_t>(tx)) *
                            stride);
-        const float ta = tex->alpha8 ? static_cast<float>(t[0]) : static_cast<float>(t[3]);
-        col.a *= ta / kByteMax;
-        if (!tex->alpha8)
+        if (tex->alpha8)
         {
-            col.r *= static_cast<float>(t[0]) / kByteMax;
-            col.g *= static_cast<float>(t[1]) / kByteMax;
-            col.b *= static_cast<float>(t[2]) / kByteMax;
+            return {1.0F, 1.0F, 1.0F, static_cast<float>(t[0]) / kByteMax};
         }
+        return {static_cast<float>(t[0]) / kByteMax, static_cast<float>(t[1]) / kByteMax,
+                static_cast<float>(t[2]) / kByteMax, static_cast<float>(t[3]) / kByteMax};
+    }
+
+    void SampleTexture(const ui::CpuTextureView* tex, float u, float v, ui::Color4& col) const
+    {
+        if (tex == nullptr || tex->pixels == nullptr || tex->width <= 0 || tex->height <= 0)
+        {
+            return;
+        }
+        if (!m_bilinear)
+        {
+            const ui::Color4 s =
+                FetchTexel(tex, static_cast<int>(u * static_cast<float>(tex->width)),
+                           static_cast<int>(v * static_cast<float>(tex->height)));
+            col.r *= s.r;
+            col.g *= s.g;
+            col.b *= s.b;
+            col.a *= s.a;
+            return;
+        }
+        constexpr float kHalf = 0.5F;
+        const float fx = (u * static_cast<float>(tex->width)) - kHalf;
+        const float fy = (v * static_cast<float>(tex->height)) - kHalf;
+        const int x0 = static_cast<int>(std::floor(fx));
+        const int y0 = static_cast<int>(std::floor(fy));
+        const float tx = fx - static_cast<float>(x0);
+        const float ty = fy - static_cast<float>(y0);
+        const ui::Color4 s00 = FetchTexel(tex, x0, y0);
+        const ui::Color4 s10 = FetchTexel(tex, x0 + 1, y0);
+        const ui::Color4 s01 = FetchTexel(tex, x0, y0 + 1);
+        const ui::Color4 s11 = FetchTexel(tex, x0 + 1, y0 + 1);
+        const float w00 = (1.0F - tx) * (1.0F - ty);
+        const float w10 = tx * (1.0F - ty);
+        const float w01 = (1.0F - tx) * ty;
+        const float w11 = tx * ty;
+        col.r *= (s00.r * w00) + (s10.r * w10) + (s01.r * w01) + (s11.r * w11);
+        col.g *= (s00.g * w00) + (s10.g * w10) + (s01.g * w01) + (s11.g * w11);
+        col.b *= (s00.b * w00) + (s10.b * w10) + (s01.b * w01) + (s11.b * w11);
+        col.a *= (s00.a * w00) + (s10.a * w10) + (s01.a * w01) + (s11.a * w11);
     }
 
     void Triangle(const ui::DrawVertex* verts, const std::uint32_t* idx, const ui::Rect& clip,
@@ -164,20 +205,23 @@ private:
     void Blend(int x, int y, const ui::Color4& col)
     {
         constexpr float kByteMax = 255.0F;
+        constexpr float kRound = 0.5F;
         std::uint8_t* d = &m_px[((static_cast<std::size_t>(y) * static_cast<std::size_t>(m_w)) +
                                  static_cast<std::size_t>(x)) *
                                 4U];
         const float a = col.a / kByteMax;
-        d[0] = static_cast<std::uint8_t>(
-            std::clamp((col.r * a) + (static_cast<float>(d[0]) * (1.0F - a)), 0.0F, kByteMax));
-        d[1] = static_cast<std::uint8_t>(
-            std::clamp((col.g * a) + (static_cast<float>(d[1]) * (1.0F - a)), 0.0F, kByteMax));
-        d[2] = static_cast<std::uint8_t>(
-            std::clamp((col.b * a) + (static_cast<float>(d[2]) * (1.0F - a)), 0.0F, kByteMax));
+        const float bias = m_bilinear ? kRound : 0.0F;
+        d[0] = static_cast<std::uint8_t>(std::clamp(
+            (col.r * a) + (static_cast<float>(d[0]) * (1.0F - a)) + bias, 0.0F, kByteMax));
+        d[1] = static_cast<std::uint8_t>(std::clamp(
+            (col.g * a) + (static_cast<float>(d[1]) * (1.0F - a)) + bias, 0.0F, kByteMax));
+        d[2] = static_cast<std::uint8_t>(std::clamp(
+            (col.b * a) + (static_cast<float>(d[2]) * (1.0F - a)) + bias, 0.0F, kByteMax));
     }
 
     int m_w;
     int m_h;
+    bool m_bilinear = false;
     std::vector<std::uint8_t> m_px;
 };
 

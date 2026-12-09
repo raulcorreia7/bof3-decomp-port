@@ -1,10 +1,13 @@
 #pragma once
 
-#include "core/raii.h"
-#include <SDL3/SDL_gpu.h>
-
 #include <cstdint>
+#include <memory>
 #include <span>
+
+struct SDL_GPUCommandBuffer;
+struct SDL_GPUDevice;
+struct SDL_GPURenderPass;
+struct SDL_GPUTexture;
 
 namespace frontend
 {
@@ -33,14 +36,15 @@ struct Ui2dDrawCmd
 class Ui2dBatcher
 {
 public:
-    Ui2dBatcher() = default;
-
-    ~Ui2dBatcher() { Shutdown(); }
+    Ui2dBatcher();
+    ~Ui2dBatcher();
 
     Ui2dBatcher(const Ui2dBatcher&) = delete;
     Ui2dBatcher& operator=(const Ui2dBatcher&) = delete;
 
-    [[nodiscard]] bool Init(SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
+    // color_format is an SDL_GPUTextureFormat value; kept integer here so this
+    // public frontend header stays free of SDL3 header includes.
+    [[nodiscard]] bool Init(SDL_GPUDevice* device, int color_format);
     void Shutdown();
 
     [[nodiscard]] SDL_GPUTexture* CreateRgba8Texture(int width, int height);
@@ -54,28 +58,8 @@ public:
                 float display_h, float fb_w, float fb_h, std::span<const Ui2dDrawCmd> cmds);
 
 private:
-    using PipelineHandle =
-        core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
-    using SamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
-    using TextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-    using BufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
-    using TransferHandle =
-        core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
-
-    bool EnsureGeometryBuffers(std::uint32_t vtx_bytes, std::uint32_t idx_bytes);
-    void UploadWhiteTextureIfNeeded(SDL_GPUCommandBuffer* cmd);
-
-    SDL_GPUDevice* m_device = nullptr;
-    PipelineHandle m_pipeline;
-    SamplerHandle m_sampler;
-    TextureHandle m_white_tex;
-    bool m_white_uploaded = false;
-    BufferHandle m_vbuf;
-    BufferHandle m_ibuf;
-    TransferHandle m_transfer;
-    std::uint32_t m_vbuf_cap = 0U;
-    std::uint32_t m_ibuf_cap = 0U;
-    std::uint32_t m_transfer_cap = 0U;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace frontend

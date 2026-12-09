@@ -1,7 +1,11 @@
 #pragma once
 
+#include "machine/ui_skin.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 namespace psx
 {
@@ -47,5 +51,20 @@ private:
 bool InstallEmiLoader(engine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void ResetEmiPending();
+
+struct EmiTocEntry
+{
+    std::uint32_t size = 0U;
+    std::uint32_t load_arg = 0U;
+    std::uint32_t first_word = 0U;
+    std::uint16_t type = 0U;
+    std::uint32_t data_offset = 0U;
+};
+
+[[nodiscard]] bool ParseEmiToc(std::span<const std::uint8_t> archive,
+                               std::vector<EmiTocEntry>& out_entries);
+[[nodiscard]] bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi,
+                                    engine::BakedUiSkin& out);
+[[nodiscard]] const engine::IUiSkinProvider& Bof3UiSkinProvider();
 
 } // namespace bof3

@@ -6,7 +6,9 @@
 #include "engine/overlay.h"
 #include "engine/saves.h"
 #include "engine/ui/backend.h"
+#include "engine/ui/console.h"
 #include "engine/ui/menu.h"
+#include "engine/ui/skin_atlas.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "frontend/host.h"
@@ -38,18 +40,7 @@ enum class OverlayTab : std::uint8_t
     Display = 1,
     Sound = 2,
     Controls = 3,
-};
-
-enum class RadialAction : std::uint8_t
-{
-    QuickSave = 0,
-    QuickLoad = 1,
-    Rewind = 2,
-    FastForward = 3,
-    Cheats = 4,
-    Screenshot = 5,
-    Video = 6,
-    Menu = 7,
+    Developer = 4,
 };
 
 enum class OverlayMode : std::uint8_t
@@ -59,6 +50,7 @@ enum class OverlayMode : std::uint8_t
     RewindBar,
     Radial,
     QuickPause,
+    Console,
 };
 
 struct BootPromptState
@@ -70,6 +62,7 @@ struct BootPromptState
     std::mutex dialog_mutex;
     std::filesystem::path pending_path;
     const DiscCheck* check = nullptr;
+    int focused_btn = 0;
     bool accepted = false;
     bool dismissed = false;
 };
@@ -84,8 +77,10 @@ struct OverlayState
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    std::unique_ptr<ui::IBackend> backend;
-    ui::IBackend* active_backend = nullptr;
+    std::unique_ptr<ui::Backend> backend;
+    ui::Backend* active_backend = nullptr;
+    ui::SkinAtlas skin_atlas;
+    ui::ConsoleState console;
 
     OverlayMode mode = OverlayMode::Hidden;
     ui::MenuState menu;
@@ -168,7 +163,13 @@ void ApplyRewindView(const RewindBarViewData& bar);
 void MaybeCaptureRewindSnapshot();
 
 void DrawMainMenuShell();
+void BuildMenuModel(OverlayState& ov, ui::Model& model);
+void ApplyMenuChanges(OverlayState& ov);
 void OpenSoftResetDialog();
+void OpenConsole();
+void DrawConsoleMode();
+void EnsureSkinAtlasLoaded();
+[[nodiscard]] theme::UiTheme ActiveTheme();
 [[nodiscard]] ui::Device ActiveDevice();
 [[nodiscard]] ui::UiFrame CurrentFrame();
 

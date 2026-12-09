@@ -118,6 +118,15 @@ frames = 18000
 expect = { shots_not_black = true, scenes_change = true }
 
 [[cases]]
+id = "frontier-dauna-train"
+suite = "frontier"
+tier = "quick"
+description = "Crosses Dauna exterior through Boss 007 (crane), area031/13 and area001/13 (17 images) cleanly under sanitizers"
+route = "dauna-train"
+frames = 18000
+expect = { shots_not_black = true, scenes_change = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

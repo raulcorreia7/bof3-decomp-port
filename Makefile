@@ -20,7 +20,7 @@ MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 help:
 	@echo "Build:"
-	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro, ImGui and bof3-decomp submodules."
+	@echo "  setup        Fetch PsyZ, SDL3, toml++, minicoro and bof3-decomp submodules."
 	@echo "  update       Fast-forward repo and sync submodules to their pinned commits."
 	@echo "  decomp-bump  Sync and advance third_party/bof3-decomp to latest upstream branch."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."

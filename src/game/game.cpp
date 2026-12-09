@@ -106,6 +106,7 @@ const engine::Game& GameDescriptor()
         .resident_pointers = {bof3_resident_pointer_spans, bof3_resident_pointer_span_count},
         .on_boot = &OnBoot,
         .main = &RunMain,
+        .ui_skin = &Bof3UiSkinProvider(),
     };
     return kGame;
 }

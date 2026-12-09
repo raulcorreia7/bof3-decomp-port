@@ -11,6 +11,7 @@
 #endif
 
 #include <cstddef>
+#include <cstdint>
 
 extern "C"
 {
@@ -19,6 +20,7 @@ extern "C"
     void Bof3CheatGrantMaxZenny(void);
     void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult);
     void Bof3ApplyFastStory(int enabled);
+    int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
     // NOLINTBEGIN(readability-identifier-naming)
     std::size_t Psx_SndSnapshotSize(void);
     int Psx_SndCaptureSnapshot(void* dst, std::size_t size);
@@ -38,12 +40,18 @@ void ApplyFastStoryBridge(bool enabled)
     Bof3ApplyFastStory(enabled ? 1 : 0);
 }
 
+bool ReadPartyPosBridge(std::int32_t& x, std::int32_t& y)
+{
+    return Bof3ReadPartyPos(&x, &y) != 0;
+}
+
 constexpr engine::GameCheats kBof3Cheats{
     .set_no_encounters = &SetNoEncountersBridge,
     .restore_party_hp_ap = &Bof3CheatRestorePartyHpAp,
     .grant_max_zenny = &Bof3CheatGrantMaxZenny,
     .apply_multipliers = &Bof3CheatApplyMultipliers,
     .apply_fast_story = &ApplyFastStoryBridge,
+    .read_party_pos = &ReadPartyPosBridge,
 };
 } // namespace
 

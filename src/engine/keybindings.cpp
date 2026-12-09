@@ -624,6 +624,24 @@ struct RouteParser
         return Buttons(words, s.mask) && End(words) && Add(s);
     }
 
+    bool ParseWalk(Words words)
+    {
+        RouteStatement s{.op = RouteOp::Walk};
+        if (!Buttons(words, s.mask))
+        {
+            return false;
+        }
+        if (Keyword(words, "for"))
+        {
+            return Number(words, s.amount) && End(words) && Add(s);
+        }
+        if (!Keyword(words, "until"))
+        {
+            return Fail(R"(expected "for N" or "until image NAME")");
+        }
+        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+    }
+
     bool ParseStep(Words words)
     {
         std::string name;
@@ -645,13 +663,14 @@ struct RouteVerb
     bool (RouteParser::*parse)(Words);
 };
 
-constexpr std::array<RouteVerb, 7> kRouteVerbs = {{
+constexpr std::array<RouteVerb, 8> kRouteVerbs = {{
     {"at", &RouteParser::ParseAt},
     {"wait", &RouteParser::ParseWait},
     {"press", &RouteParser::ParsePress},
     {"release", &RouteParser::ParseRelease},
     {"hold", &RouteParser::ParseHold},
     {"tap", &RouteParser::ParseTap},
+    {"walk", &RouteParser::ParseWalk},
     {"step", &RouteParser::ParseStep},
 }};
 
@@ -1063,8 +1082,103 @@ void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteS
     cursor.result = cursor.held;
 }
 
+constexpr std::array<std::uint16_t, 8> kWalkCompassMasks = {
+    psx::PadBit::kUp,    static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kRight),
+    psx::PadBit::kRight, static_cast<std::uint16_t>(psx::PadBit::kDown | psx::PadBit::kRight),
+    psx::PadBit::kDown,  static_cast<std::uint16_t>(psx::PadBit::kDown | psx::PadBit::kLeft),
+    psx::PadBit::kLeft,  static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft),
+};
+constexpr std::uint16_t kWalkDirBits = static_cast<std::uint16_t>(
+    psx::PadBit::kUp | psx::PadBit::kRight | psx::PadBit::kDown | psx::PadBit::kLeft);
+constexpr std::array<int, 5> kWalkProbeOffsets = {0, 1, -1, 2, -2};
+constexpr std::int64_t kWalkCheckInterval = 24;
+constexpr std::int64_t kWalkNudgeVBlanks = 28;
+constexpr std::int32_t kWalkMinMoveFixed = 0x2000;
+
+std::uint16_t ResolveWalkMask(const InputScript& script, const RouteStatement& s,
+                              std::int64_t vblank, PartyPosFn party_pos)
+{
+    const auto base_dir = static_cast<std::uint16_t>(s.mask & kWalkDirBits);
+    const auto extra = static_cast<std::uint16_t>(s.mask & ~kWalkDirBits);
+    const auto* const it = std::ranges::find(kWalkCompassMasks, base_dir);
+    if (it == kWalkCompassMasks.end() || party_pos == nullptr)
+    {
+        return s.mask;
+    }
+    const int base_idx = static_cast<int>(it - kWalkCompassMasks.begin());
+    WalkNavState& nav = script.walk;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    if (party_pos(x, y))
+    {
+        if (nav.active_line != s.line || nav.last_check_vblank < 0 ||
+            vblank < nav.last_check_vblank)
+        {
+            nav = WalkNavState{.active_line = s.line,
+                               .last_check_vblank = vblank,
+                               .nudge_until_vblank = -1,
+                               .last_x = x,
+                               .last_y = y,
+                               .probe_index = 0};
+        }
+        else if (vblank - nav.last_check_vblank >= kWalkCheckInterval)
+        {
+            const std::int64_t dx =
+                std::abs(static_cast<std::int64_t>(x) - static_cast<std::int64_t>(nav.last_x));
+            const std::int64_t dy =
+                std::abs(static_cast<std::int64_t>(y) - static_cast<std::int64_t>(nav.last_y));
+            if (dx + dy < kWalkMinMoveFixed)
+            {
+                const int probe_count = static_cast<int>(kWalkProbeOffsets.size()) - 1;
+                nav.probe_index = (nav.probe_index % probe_count) + 1;
+                nav.nudge_until_vblank = vblank + kWalkNudgeVBlanks;
+            }
+            else if (nav.probe_index != 0 && vblank >= nav.nudge_until_vblank)
+            {
+                nav.probe_index = 0;
+            }
+            nav.last_x = x;
+            nav.last_y = y;
+            nav.last_check_vblank = vblank;
+        }
+    }
+    const int dir_count = static_cast<int>(kWalkCompassMasks.size());
+    const int offset = kWalkProbeOffsets[static_cast<std::size_t>(nav.probe_index)];
+    const int idx = ((base_idx + offset) % dir_count + dir_count) % dir_count;
+    return static_cast<std::uint16_t>(kWalkCompassMasks[static_cast<std::size_t>(idx)] | extra);
+}
+
+void StepWalk(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
+              std::int64_t vblank, std::optional<std::int64_t> at, PartyPosFn party_pos)
+{
+    if (s.event == 0)
+    {
+        if (vblank < cursor.now + s.amount)
+        {
+            cursor.result = static_cast<std::uint16_t>(
+                cursor.held | ResolveWalkMask(script, s, vblank, party_pos));
+            return;
+        }
+        cursor.now += s.amount;
+        return;
+    }
+    if (at && *at <= vblank)
+    {
+        cursor.now = std::max(cursor.now, *at);
+        return;
+    }
+    if (s.timeout > 0 && vblank - cursor.now >= s.timeout)
+    {
+        FailRoute(script, s, std::format("the event did not happen within {} VBlanks", s.timeout));
+        cursor.result = cursor.held;
+        return;
+    }
+    cursor.result =
+        static_cast<std::uint16_t>(cursor.held | ResolveWalkMask(script, s, vblank, party_pos));
+}
+
 void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
-          std::int64_t vblank, EventVBlankFn event_vblank)
+          std::int64_t vblank, EventVBlankFn event_vblank, PartyPosFn party_pos)
 {
     std::optional<std::int64_t> at;
     if (s.event != 0)
@@ -1101,12 +1215,15 @@ void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& 
             StepEveryUntil(script, cursor, s, vblank, at);
         }
         break;
+    case RouteOp::Walk:
+        StepWalk(script, cursor, s, vblank, at, party_pos);
+        break;
     }
 }
 }
 
 std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
-                                EventVBlankFn event_vblank)
+                                EventVBlankFn event_vblank, PartyPosFn party_pos)
 {
     RouteCursor cursor;
     for (const RouteStatement& s : script.statements)
@@ -1115,7 +1232,7 @@ std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
         {
             break;
         }
-        Step(script, cursor, s, vblank, event_vblank);
+        Step(script, cursor, s, vblank, event_vblank, party_pos);
         if (cursor.result)
         {
             return *cursor.result;

@@ -1,7 +1,7 @@
 id: machine-no-frontend
 language: cpp
 severity: error
-message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, imgui, SDL3, wall clocks, and SDL_Delay.
+message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, SDL3, wall clocks, and SDL_Delay.
 files:
   - "src/psx/**"
   - "src/machine/**"
@@ -14,9 +14,9 @@ rule:
         field: path
         any:
           - kind: string_literal
-            regex: '^"(engine|frontend)/|^"imgui'
+            regex: '^"(engine|frontend)/'
           - kind: system_lib_string
-            regex: '^<(SDL3/|imgui)'
+            regex: '^<SDL3/'
     - kind: namespace_identifier
       regex: '^(steady_clock|system_clock)$'
     - kind: type_identifier

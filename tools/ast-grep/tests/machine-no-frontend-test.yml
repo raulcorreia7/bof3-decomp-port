@@ -8,8 +8,6 @@ valid:
 invalid:
   - '#include "engine/clock.h"'
   - '#include "frontend/video_sdl3.h"'
-  - '#include "imgui.h"'
-  - '#include <imgui.h>'
   - '#include <SDL3/SDL.h>'
   - 'auto t = std::chrono::steady_clock::now();'
   - 'auto t = std::chrono::system_clock::now();'

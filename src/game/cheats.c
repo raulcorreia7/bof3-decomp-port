@@ -176,3 +176,14 @@ void Bof3ApplyFastStory(int enabled)
         g_UIMessageState.count = 0;
     }
 }
+
+int Bof3ReadPartyPos(s32* x, s32* y)
+{
+    if (x == 0 || y == 0)
+    {
+        return 0;
+    }
+    *x = g_PartyPos.x.fixed;
+    *y = g_PartyPos.y.fixed;
+    return 1;
+}

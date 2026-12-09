@@ -133,8 +133,8 @@ flowchart TD
 
 `bof3` keeps frame pacing steady with a three-thread split:
 
-1. **Main thread:** Owns the SDL3 window, GPU presentation, input polling, ImGui overlay, and the
-   cooperative game coroutine (`minicoro`), paced by the rational `FrameClock`.
+1. **Main thread:** Owns the SDL3 window, GPU presentation, input polling, native UI overlay, and
+   the cooperative game coroutine (`minicoro`), paced by the rational `FrameClock`.
 1. **Audio callback thread:** Pulls mixed SPU and XA-ADPCM samples from a lock-free ring buffer and
    applies Hermite resampling directly in SDL3's audio pull callback.
 1. **Disk worker thread (`DiskWorker`):** Flushes save states, PNG screenshots, and `.mcr` memory
@@ -145,7 +145,7 @@ flowchart TD
 The build uses CMake + Ninja driven by `CMakePresets.json` and thin `Makefile` wrappers.
 
 ```sh
-make setup      # fetch PsyZ, SDL3, toml++, minicoro, ImGui, and bof3-decomp submodules
+make setup      # fetch PsyZ, SDL3, toml++, minicoro, and bof3-decomp submodules
 make build      # build playable binary and verify public header sets (default: linux-x64)
 make test       # run unit tests (no disc required)
 make lint       # run clang-tidy, ruff, ripwire architecture rules, and ast-grep

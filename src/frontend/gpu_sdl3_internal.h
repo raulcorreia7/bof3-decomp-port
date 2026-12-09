@@ -452,6 +452,7 @@ void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);
 bool CreateBuffersAndTextures();
+bool EnsureDstNx();
 void ReleaseScaledTargets();
 void ApplyPendingInternalRes();
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,

@@ -722,7 +722,7 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     {
         ActiveGpu().vram_dirty = {0, 0, 0, 0};
     }
-    if (needs_dst && ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
+    if (needs_dst && ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && EnsureDstNx())
     {
         CopyTextureRegion(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(),
                           ScaleRect(dst_box, ActiveGpu().internal_res));
@@ -970,7 +970,8 @@ extern "C"
         }
 
         DrawBatchToTarget(cmd, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), 1U);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx &&
+            (!needs_dst || ActiveGpu().dst_nx))
         {
             DrawBatchToTarget(cmd, ActiveGpu().display_nx.Get(),
                               needs_dst ? ActiveGpu().dst_nx.Get() : ActiveGpu().vram_sample.Get(),

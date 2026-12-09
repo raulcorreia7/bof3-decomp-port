@@ -372,6 +372,22 @@ bool CreateBuffersAndTextures()
            ActiveGpu().vtx_transfer && ActiveGpu().upload_transfer && ActiveGpu().download_transfer;
 }
 
+bool EnsureDstNx()
+{
+    if (ActiveGpu().internal_res <= 1U)
+    {
+        return false;
+    }
+    if (ActiveGpu().dst_nx)
+    {
+        return true;
+    }
+    const unsigned w = static_cast<unsigned>(kVramWidth) * ActiveGpu().internal_res;
+    const unsigned h = static_cast<unsigned>(kVramHeight) * ActiveGpu().internal_res;
+    ActiveGpu().dst_nx = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    return static_cast<bool>(ActiveGpu().dst_nx);
+}
+
 void ReleaseScaledTargets()
 {
     ActiveGpu().display_nx.Reset();
@@ -428,8 +444,7 @@ void ApplyPendingInternalRes()
         const unsigned h = static_cast<unsigned>(kVramHeight) * next;
         ActiveGpu().display_nx = CreateVramTexture(
             w, h, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        ActiveGpu().dst_nx = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        if (!ActiveGpu().display_nx || !ActiveGpu().dst_nx)
+        if (!ActiveGpu().display_nx)
         {
             ReleaseScaledTargets();
             ActiveGpu().internal_res = 1U;
@@ -1083,7 +1098,7 @@ extern "C"
         const bool overlaps = RectsIntersect(src_r, {dx, dy, cw, ch});
         CopyMoveImageTarget(copy, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), src_r,
                             dx, dy, overlaps, 1);
-        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && ActiveGpu().dst_nx)
+        if (ActiveGpu().internal_res > 1U && ActiveGpu().display_nx && EnsureDstNx())
         {
             CopyMoveImageTarget(copy, ActiveGpu().display_nx.Get(), ActiveGpu().dst_nx.Get(), src_r,
                                 dx, dy, overlaps, static_cast<int>(ActiveGpu().internal_res));

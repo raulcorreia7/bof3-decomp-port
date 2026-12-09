@@ -1670,6 +1670,36 @@ void TestPs1RuleConformanceTable()
     }
 }
 
+void TestLazyDstNxAllocation()
+{
+    constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
+    BeginCanvas(1U);
+    const std::uint64_t bytes_1x = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_1x < 16ULL * kOneMiB);
+
+    BeginCanvas(8U);
+    auto* opaque = AllocPrim<POLY_F4>();
+    setPolyF4(opaque);
+    setRGB0(opaque, 0x80, 0x40, 0x20);
+    setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
+    SubmitPrim(opaque);
+    const std::uint64_t bytes_8x_opaque = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
+
+    auto* semi = AllocPrim<POLY_F4>();
+    setPolyF4(semi);
+    setSemiTrans(semi, 1);
+    setRGB0(semi, 0x40, 0x40, 0x40);
+    setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
+    SubmitPrim(semi);
+    const std::uint64_t bytes_8x_semi = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
+
+    BeginCanvas(1U);
+    const std::uint64_t bytes_back_1x = psx::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_back_1x == bytes_1x);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -1692,6 +1722,7 @@ int RunGpuConformanceTest()
     TestMaskBitControl();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
+    TestLazyDstNxAllocation();
     TestPs1RuleConformanceTable();
     ShutdownPlatform();
 

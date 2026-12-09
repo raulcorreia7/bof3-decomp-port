@@ -780,9 +780,12 @@ void ApplyGpuSnapshotPod(const GpuSnapshotPod& pod)
     ActiveGpu().set_mask = (pod.flags & kGpuFlagSetMask) != 0U;
     ActiveGpu().check_mask = (pod.flags & kGpuFlagCheckMask) != 0U;
     ActiveGpu().rgb24_dirty = true;
-    const int sw = std::max(1, ActiveGpu().area_end_x - ActiveGpu().area_start_x + 1);
-    const int sh = std::max(1, ActiveGpu().area_end_y - ActiveGpu().area_start_y + 1);
-    ActiveGpu().scissor = ClampToVram({ActiveGpu().area_start_x, ActiveGpu().area_start_y, sw, sh});
+    const int sw = ActiveGpu().area_end_x - ActiveGpu().area_start_x + 1;
+    const int sh = ActiveGpu().area_end_y - ActiveGpu().area_start_y + 1;
+    ActiveGpu().scissor =
+        (sw <= 0 || sh <= 0)
+            ? SDL_Rect{0, 0, 0, 0}
+            : ClampToVram({ActiveGpu().area_start_x, ActiveGpu().area_start_y, sw, sh});
 }
 
 }

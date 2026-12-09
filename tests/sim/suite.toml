@@ -45,6 +45,16 @@ until_image = "emi/world00/area002/09"
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "frontier-load-empty-slot"
+suite = "frontier"
+tier = "quick"
+description = "Title menu Continue with a 1-save memory card renders the save/load slot screen without faulting on empty NULL slots"
+route = "load-empty-slot"
+save_mcr = "tests/routes/one-slot-save.toml"
+frames = 3500
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "slice-no-disc"
 suite = "slice"
 tier = "quick"

@@ -412,6 +412,7 @@ void DrawGameOverlays()
         const float flash_damp = st->flash_reduction ? psx::GetFlashDampAlpha() : 0.0F;
         DrawDisplayPostEffects(psx::GetDisplayViewport(), st->post_shader, flash_damp);
     }
+    DrawIntroFade();
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial;
     if (!covered)
     {
@@ -426,7 +427,6 @@ void DrawGameOverlays()
             overlay_detail::ApplyRewindView(rewind);
         }
     }
-    DrawIntroFade();
 }
 
 void DrawActiveOverlayLayers()

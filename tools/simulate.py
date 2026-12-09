@@ -1005,6 +1005,14 @@ def _run_standard_case(
     timeout_sec: int,
 ) -> CaseResult:
     mcr_path = Path(case.save_mcr) if case.save_mcr else None
+    if mcr_path is not None and mcr_path.suffix == ".toml":
+        gen_mcr = case_dir / "card1.mcr"
+        subprocess.run(
+            [str(binary), "save", "import", str(gen_mcr), str(mcr_path), "--slot", "1"],
+            check=True,
+            capture_output=True,
+        )
+        mcr_path = gen_mcr
     cmd, audio_path = build_case_command(
         case, binary, disc, case_dir, watch=watch, snapshot_override=snapshot_override
     )

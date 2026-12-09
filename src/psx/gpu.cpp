@@ -63,6 +63,7 @@ constexpr unsigned kTexWindowOffYShift = 15U;
 constexpr std::uint32_t kTexWindow5Mask = 0x1FU;
 
 constexpr std::uint32_t kAreaCoordMask = 0x3FFU;
+constexpr std::uint32_t kAreaYMask = 0x1FFU;
 constexpr unsigned kAreaYShift = 10U;
 constexpr std::uint32_t kOffsetCoordMask = 0x7FFU;
 constexpr unsigned kOffsetYShift = 11U;
@@ -277,11 +278,11 @@ std::uint32_t DispatchGp0StateOp(std::uint8_t code, std::uint32_t op)
         return 1U;
     case kOpAreaStart:
         Draw_SetAreaStart(static_cast<int>(op & kAreaCoordMask),
-                          static_cast<int>((op >> kAreaYShift) & kAreaCoordMask));
+                          static_cast<int>((op >> kAreaYShift) & kAreaYMask));
         return 1U;
     case kOpAreaEnd:
         Draw_SetAreaEnd(static_cast<int>(op & kAreaCoordMask),
-                        static_cast<int>((op >> kAreaYShift) & kAreaCoordMask));
+                        static_cast<int>((op >> kAreaYShift) & kAreaYMask));
         return 1U;
     case kOpDrawOffset:
         Draw_SetOffset(SignExtend11(op), SignExtend11(op >> kOffsetYShift));

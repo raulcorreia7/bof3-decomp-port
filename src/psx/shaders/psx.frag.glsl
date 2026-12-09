@@ -79,7 +79,7 @@ void main()
         if ((tpage & 0x2000u) != 0u)
         {
             float extra = float(max(fragCtrl.w, 1u) - 1u);
-            stableUV = rawUV + vec2(0.5) - 0.5 * extra * (dFdx(rawUV) + dFdy(rawUV));
+            stableUV = rawUV + vec2(0.5 + 1.0 / 4096.0) - 0.5 * extra * (dFdx(rawUV) + dFdy(rawUV));
         }
         ivec2 nearestCoord = ivec2(floor(stableUV));
         texColor = fetchTexelAt(nearestCoord);

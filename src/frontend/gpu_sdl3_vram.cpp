@@ -350,7 +350,7 @@ void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GpuPacketWord* dst, std:
         const std::uint16_t hi = PackRgbaPixelToRgb5551(src + kRgbaBytesPerPixel);
         dst[i] =
             static_cast<GpuPacketWord>(lo) | (static_cast<GpuPacketWord>(hi) << kHalfWordShift);
-        src += kRgbaBytesPerPixel * 2U;
+        src += std::size_t{kRgbaBytesPerPixel} * 2U;
     }
     if ((pixels & 1U) != 0U)
     {

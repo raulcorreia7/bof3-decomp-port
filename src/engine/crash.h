@@ -45,6 +45,7 @@ struct CrashReporterConfig
     std::filesystem::path record_input_out{};
     int hang_timeout_seconds = kDefaultHangTimeoutSeconds;
     bool install_handlers = true;
+    bool capture_snapshots = true;
     void (*on_hang_exit)(int status, const char* reason) = nullptr;
     CrashRuntimeSettings settings{};
 };
@@ -81,6 +82,8 @@ public:
     void SetPaused(bool paused) noexcept;
     void SetLoadedImages(std::string_view summary) noexcept;
     void SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept;
+
+    [[nodiscard]] bool CapturesSnapshots() const noexcept { return m_capture_snapshots; }
 
     [[nodiscard]] std::vector<std::uint8_t>& NextSnapshotBuffer() noexcept;
     void PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept;
@@ -163,6 +166,7 @@ private:
 
     int m_hang_timeout_seconds = 0;
     bool m_handlers_installed = false;
+    bool m_capture_snapshots = false;
     void (*m_on_hang_exit)(int status, const char* reason) = nullptr;
     std::thread m_watchdog;
 };

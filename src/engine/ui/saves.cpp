@@ -199,6 +199,7 @@ void ConfirmRewindBar()
     ov.rewind.TruncateTo(ov.rewind_cursor + 1U);
     ov.last_rewind_vsync = vsync;
     ov.rewind_has_cancel = false;
+    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     CloseAllMenus();
     PushToast(std::format("Rewound -{:.1f}s", rewound_sec), theme::kAccent);
 }
@@ -463,6 +464,7 @@ void CancelRewindBar()
         (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, psx::DefaultVideo());
     }
     ov.rewind_has_cancel = false;
+    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     CloseAllMenus();
 }
 

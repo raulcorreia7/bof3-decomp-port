@@ -22,8 +22,9 @@ RewindBuffer::RewindBuffer(RewindConfig config) : m_config(config)
 
 void RewindBuffer::Clear()
 {
-    m_gops.clear();
-    m_active_keyframe.clear();
+    std::deque<Gop>().swap(m_gops);
+    std::vector<std::uint8_t>().swap(m_active_keyframe);
+    m_codec.ReleaseState();
     m_scratch_lease.Release();
     m_frame_count = 0;
     m_stored_bytes = 0;

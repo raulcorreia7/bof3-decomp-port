@@ -220,10 +220,18 @@ bool XorRleDecode(std::span<const std::uint8_t> base, std::span<const std::uint8
     return true;
 }
 
-CLZ4DeltaCodec::CLZ4DeltaCodec()
+void CLZ4DeltaCodec::EnsureState()
 {
-    const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
-    m_lz4_state.resize((state_bytes + sizeof(std::uint64_t) - 1U) / sizeof(std::uint64_t), 0U);
+    if (m_lz4_state.empty())
+    {
+        const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
+        m_lz4_state.resize((state_bytes + sizeof(std::uint64_t) - 1U) / sizeof(std::uint64_t), 0U);
+    }
+}
+
+void CLZ4DeltaCodec::ReleaseState()
+{
+    std::vector<std::uint64_t>().swap(m_lz4_state);
 }
 
 void CLZ4DeltaCodec::Reserve(std::size_t /*raw_bytes*/) {}
@@ -275,10 +283,11 @@ bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
     core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
                                          static_cast<std::uint32_t>(total));
 
-    const int written = LZ4_compress_fast_extState(
-        m_lz4_state.data(), reinterpret_cast<const char*>(xor_scratch.data()),
-        reinterpret_cast<char*>(compress_scratch.data() + kDeltaHeaderBytes),
-        static_cast<int>(total), max_dst, 1);
+    const int written =
+        (EnsureState(), LZ4_compress_fast_extState(
+                            m_lz4_state.data(), reinterpret_cast<const char*>(xor_scratch.data()),
+                            reinterpret_cast<char*>(compress_scratch.data() + kDeltaHeaderBytes),
+                            static_cast<int>(total), max_dst, 1));
     if (written <= 0)
     {
         out_delta.clear();
@@ -312,9 +321,10 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
     core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
                                          static_cast<std::uint32_t>(raw.size()));
     const int written =
-        LZ4_compress_fast_extState(m_lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
-                                   reinterpret_cast<char*>(compress_scratch.data() + kHeaderBytes),
-                                   static_cast<int>(raw.size()), max_dst, 1);
+        (EnsureState(),
+         LZ4_compress_fast_extState(m_lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
+                                    reinterpret_cast<char*>(compress_scratch.data() + kHeaderBytes),
+                                    static_cast<int>(raw.size()), max_dst, 1));
     if (written <= 0)
     {
         return false;

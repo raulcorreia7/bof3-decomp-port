@@ -834,7 +834,8 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, Machine& machine)
 
 void MaybeCaptureFlightSnapshot(Session& app, const Machine& machine, const VBlankStep& step)
 {
-    if (!step.presented || step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
+    if (!app.flight.CapturesSnapshots() || !step.presented ||
+        step.frame < app.next_flight_snapshot_frame || !machine.CanSnapshot())
     {
         return;
     }
@@ -1433,6 +1434,7 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
         .record_input_out = app.options.record_input,
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
+        .capture_snapshots = !app.options.vanilla,
         .on_hang_exit = &ObserveFinish,
     });
 }

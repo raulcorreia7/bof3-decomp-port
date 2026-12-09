@@ -334,7 +334,8 @@ void TestPerFrameIoLatency()
     CHECK(PsxBackend_Close(fd) == 0);
 
     ResetMemCardPacedVBlanks();
-    CHECK(my_format("bu00:") == 1);
+    std::array<char, 6> dev{'b', 'u', '0', '0', ':', '\0'};
+    CHECK(my_format(dev.data()) == 1);
     CHECK(MemCardPacedVBlanks() ==
           static_cast<std::uint64_t>(kMemCardFormatFrames * kMemCardWriteFrameVBlanks));
 }

@@ -3,12 +3,10 @@
 #include "psx/audio.h"
 #include "psx/cd.h"
 #include "psx/disc.h"
-#include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/pad_bits.h"
 #include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
-#include "psx/vsync.h"
 
 #include "audio_out.h"
 #include "core/arena.h"
@@ -355,10 +353,7 @@ void Shutdown(int status, const char* why)
         s_session->logo_skip.BindMachine(nullptr);
         s_session->features.DisableAll();
         s_session->overlay.Close();
-    }
-    psx::ShutdownKernel();
-    if (s_session != nullptr)
-    {
+        s_session->machine.reset();
         s_session->input.Close();
     }
     psx::SetMemCardStore(nullptr);
@@ -1338,8 +1333,8 @@ public:
 class CWindowHost final : public IHost
 {
 public:
-    CWindowHost(psx::CSDL3Video& video, std::chrono::steady_clock::time_point started)
-        : m_video(video), m_started(started), m_loop(psx::IsPalVideoMode())
+    CWindowHost(psx::CSDL3Video& video, bool is_pal, std::chrono::steady_clock::time_point started)
+        : m_video(video), m_started(started), m_loop(is_pal)
     {
     }
 
@@ -1621,7 +1616,7 @@ void RunGame(Session& app, psx::CSDL3Video& video, std::chrono::steady_clock::ti
 {
     if (Windowed(app.options))
     {
-        CWindowHost host(video, started);
+        CWindowHost host(video, app.game->is_pal, started);
         CApp(app, host).Run();
     }
     else

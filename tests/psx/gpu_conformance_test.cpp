@@ -326,6 +326,73 @@ void TestBof3SpriteAndWindowWrap()
     }
 }
 
+std::vector<std::uint16_t> BuildColumnTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                   static_cast<std::size_t>(kTexPageSize));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        for (int x = 0; x < kTexPageSize; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] =
+                Rgb5551(static_cast<unsigned>(x) & kChanMask, static_cast<unsigned>(x) >> 5U, 1U);
+        }
+    }
+    return tex;
+}
+
+std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
+{
+    std::vector<int> columns;
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = psx::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        return columns;
+    }
+    for (int x = 0; x < pixels * scale; ++x)
+    {
+        const std::size_t off = GridIdx(x, y * scale + (scale / 2), cw) * 3U;
+        columns.push_back((rgb[off] >> 3U) | ((rgb[off + 1U] >> 3U) << 5U));
+    }
+    std::free(rgb);
+    return columns;
+}
+
+void TestPolygonRoundsUvToNearest()
+{
+    const auto tex = BuildColumnTexture();
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    for (const std::uint32_t scale : {1U, 4U})
+    {
+        const int s = static_cast<int>(scale);
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        EmitFt4(0, 0, 34, 0, 0, 32, 34, 32, 135U, 0U, 103U, 31U, tpage);
+        auto row = CapturedColumnRow(10, s, 34);
+        CHECK(!row.empty());
+        if (!row.empty())
+        {
+            CHECK(std::ranges::count(row, 103) == 0);
+            CHECK(row.front() == 135);
+            CHECK(row.back() == 104);
+        }
+
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        EmitFt4(0, 0, 40, 0, 0, 32, 40, 32, 0U, 0U, 16U, 31U, tpage);
+        row = CapturedColumnRow(10, s, 40);
+        CHECK(!row.empty());
+        if (!row.empty())
+        {
+            CHECK(row.front() == 0);
+            CHECK(row.back() == 16);
+        }
+    }
+}
+
 void TestTextureWindowTilingAndOffset()
 {
     BeginCanvas(1U);
@@ -625,6 +692,7 @@ int main()
 
     psx::test::TestPolygonCornerSampling();
     psx::test::TestBof3SpriteAndWindowWrap();
+    psx::test::TestPolygonRoundsUvToNearest();
     psx::test::TestTextureWindowTilingAndOffset();
     psx::test::TestSemiTransparencyModes();
     psx::test::TestMaskBitControl();

@@ -127,7 +127,11 @@ void TestEmiSkinBaker()
     CHECK(skin.source_hash != 0U);
     // Corrupt tag must fail cleanly.
     std::vector<std::uint8_t> bad = emi;
-    bad[8] = 'X';
+    CHECK(bad.size() > 8U);
+    if (bad.size() > 8U)
+    {
+        bad[8U] = 'X';
+    }
     engine::BakedUiSkin bad_skin;
     CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
     if (const char* disc_env = std::getenv("BOF3_DISC"); disc_env != nullptr && disc_env[0] != '\0')

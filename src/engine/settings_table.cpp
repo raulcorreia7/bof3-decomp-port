@@ -197,7 +197,7 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kAspectChoices = {{
-    {"display", "4:3", 0},
+    {"display", "Native", 0},
     {"integer", "Integer", 1},
     {"fill", "Stretch", 2},
     {"crop_16_9", "16:9 Crop", 3},

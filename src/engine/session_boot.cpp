@@ -9,6 +9,7 @@
 #include "engine/crash.h"
 #include "engine/features.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/settings_table.h"
@@ -334,7 +335,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .disc = &disc,
         .settings = &app.settings,
         .cheats = &app.cheats,
-        .metrics = app.hud.Metrics(),
+        .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
         .input = &app.input,
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*

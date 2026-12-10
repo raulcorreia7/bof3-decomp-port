@@ -65,7 +65,7 @@ if(BOF3_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 add_library(bof3_warnings INTERFACE)
-target_compile_features(bof3_warnings INTERFACE cxx_std_20)
+target_compile_features(bof3_warnings INTERFACE cxx_std_23)
 if(MSVC)
     target_compile_options(
         bof3_warnings

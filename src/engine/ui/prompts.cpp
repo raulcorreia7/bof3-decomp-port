@@ -203,7 +203,7 @@ NavMask SampleStick(const PadDeviceState& pad, float deadzone) noexcept
 
 NavMask CancelOpposites(NavMask held) noexcept
 {
-    for (const auto [a, b] :
+    for (const auto& [a, b] :
          {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
     {
         if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)

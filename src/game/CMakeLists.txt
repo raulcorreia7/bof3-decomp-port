@@ -129,9 +129,9 @@ add_library(bof3_game_cheats OBJECT cheats.c)
 set_target_properties(
     bof3_game_cheats
     PROPERTIES
-        C_STANDARD 90
+        C_STANDARD 17
         C_STANDARD_REQUIRED ON
-        C_EXTENSIONS ON
+        C_EXTENSIONS OFF
 )
 target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
@@ -142,9 +142,9 @@ if(BOF3_SIM)
     set_target_properties(
         bof3_sim_glue
         PROPERTIES
-            C_STANDARD 90
+            C_STANDARD 17
             C_STANDARD_REQUIRED ON
-            C_EXTENSIONS ON
+            C_EXTENSIONS OFF
     )
     target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_sim_glue PRIVATE ${_port_game_c_args})
@@ -154,9 +154,9 @@ add_library(bof3_native_bindings OBJECT native_bindings.c)
 set_target_properties(
     bof3_native_bindings
     PROPERTIES
-        C_STANDARD 90
+        C_STANDARD 17
         C_STANDARD_REQUIRED ON
-        C_EXTENSIONS ON
+        C_EXTENSIONS OFF
 )
 target_link_libraries(bof3_native_bindings PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_bindings PRIVATE ${_port_game_c_args})

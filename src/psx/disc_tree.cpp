@@ -241,9 +241,8 @@ public:
         bound.reserve(sub_limit + 2);
         for (std::size_t i = 0; i < sub_limit; ++i)
         {
-            bound.push_back({.path = subfiles[i],
-                             .lba = slot_lbas[i],
-                             .size = m_index.at(subfiles[i])});
+            bound.push_back(
+                {.path = subfiles[i], .lba = slot_lbas[i], .size = m_index.at(subfiles[i])});
         }
         BindRoot(bound, m_index, "SYSTEM.CNF", slot_lbas[slot_lbas.size() - 2]);
         if (!m_boot_exe.empty())
@@ -320,15 +319,12 @@ public:
         return end_lba;
     }
 
-    [[nodiscard]] std::string Describe() const override
-    {
-        return m_source->Describe();
-    }
+    [[nodiscard]] std::string Describe() const override { return m_source->Describe(); }
 
 private:
     static void BindRoot(std::vector<TreeFile>& bound,
-                         const std::map<std::string, std::uint32_t>& index,
-                         std::string_view path, std::uint32_t lba)
+                         const std::map<std::string, std::uint32_t>& index, std::string_view path,
+                         std::uint32_t lba)
     {
         const auto found = index.find(std::string(path));
         if (found == index.end())

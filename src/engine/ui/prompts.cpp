@@ -6,6 +6,7 @@
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/widgets.h"
+#include "machine/ui_skin.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 

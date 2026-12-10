@@ -1,6 +1,6 @@
 # Building
 
-`bof3-decomp-port` builds as a native 64-bit executable using CMake 3.28 or newer, Ninja, a C++20
+`bof3-decomp-port` builds as a native 64-bit executable using CMake 3.28 or newer, Ninja, a C++23
 compiler (GCC, Clang, or MinGW-w64), Python 3.11 or newer, and `uv` (for pinned formatters). Run
 `make doctor` to check what is installed on your host.
 

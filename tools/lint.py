@@ -34,7 +34,7 @@ def run_lint(build: Path, jobs: int | None = None) -> int:
             capture_output=True,
             text=True,
         )
-        return res.returncode, res.stdout
+        return res.returncode, res.stdout + res.stderr
 
     with ThreadPoolExecutor(jobs) as pool:
         results = list(pool.map(tidy, sources))

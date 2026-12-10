@@ -70,7 +70,6 @@ public:
     void SetPaused(bool paused) noexcept;
     void RequestSingleStep() noexcept;
     void SetMaxFrameDtNs(std::int64_t max_frame_dt_ns) noexcept;
-    void SetMaxCatchupTicks(std::uint32_t max_catchup_ticks) noexcept;
     void Reset() noexcept;
 
     [[nodiscard]] StepPlan Advance(std::int64_t host_dt_ns) noexcept;
@@ -79,13 +78,7 @@ public:
 
     [[nodiscard]] SpeedRatio Speed() const noexcept { return m_speed; }
 
-    [[nodiscard]] double SpeedScale() const noexcept;
-
     [[nodiscard]] bool IsPaused() const noexcept { return m_paused; }
-
-    [[nodiscard]] std::int64_t MaxFrameDtNs() const noexcept { return m_max_frame_dt_ns; }
-
-    [[nodiscard]] std::uint32_t MaxCatchupTicks() const noexcept { return m_max_catchup_ticks; }
 
     [[nodiscard]] std::uint64_t TotalVBlanks() const noexcept { return m_total_vblanks; }
 

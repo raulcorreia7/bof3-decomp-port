@@ -321,6 +321,22 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
     return true;
 }
 
+bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settings& rhs)
+{
+    toml::table lhs_table;
+    toml::table rhs_table;
+    WriteSettingToToml(lhs_table, spec, lhs);
+    WriteSettingToToml(rhs_table, spec, rhs);
+    return lhs_table == rhs_table;
+}
+
+bool KeepsLaunchOverride(const SettingSpec& spec, const Settings& settings,
+                         const LaunchOverrides* overrides)
+{
+    return overrides != nullptr && !SameSettingValue(spec, overrides->file, overrides->launch) &&
+           SameSettingValue(spec, settings, overrides->launch);
+}
+
 }
 
 Settings ReadSettings(const std::filesystem::path& file)
@@ -376,7 +392,8 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                });
 }
 
-bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
+bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
+                  const LaunchOverrides* overrides)
 {
     Settings normalized = settings;
     constexpr int kMaxHudMode = 2;
@@ -390,7 +407,8 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings)
                               {
                                   for (const SettingSpec& spec : SettingsTable())
                                   {
-                                      if (spec.save_in_bulk)
+                                      if (spec.save_in_bulk &&
+                                          !KeepsLaunchOverride(spec, normalized, overrides))
                                       {
                                           WriteSettingToToml(table, spec, normalized);
                                       }
@@ -446,6 +464,10 @@ bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::s
     if (options.fullscreen_override.has_value())
     {
         settings.fullscreen = *options.fullscreen_override;
+    }
+    if (options.mute_audio)
+    {
+        settings.mute_output = true;
     }
     for (const std::string& assignment : options.set_overrides)
     {

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace engine::ui
 {
@@ -80,6 +81,31 @@ void DrawTiledTile(const Canvas& c, const Rect& inner, const machine::SkinUvRect
     c.DrawTiled(tex, inner, {tile.u0, tile.v0}, {tile.u1, tile.v1}, {tw, th}, tint);
 }
 
+NineSlice ScaleNineSlice(NineSlice ns, float scale) noexcept
+{
+    ns.border_l *= scale;
+    ns.border_t *= scale;
+    ns.border_r *= scale;
+    ns.border_b *= scale;
+    return ns;
+}
+
+void DrawSkinIcon(const Canvas& c, Vec2 pos, const machine::SkinUvRect& uv, int px_scale,
+                  TextureHandle tex, float alpha)
+{
+    if (!uv.Valid())
+    {
+        return;
+    }
+    const auto sf = static_cast<float>(std::max(1, px_scale));
+    const float x = std::floor(pos.x);
+    const float y = std::floor(pos.y);
+    c.Image(
+        tex,
+        {x, y, x + (static_cast<float>(uv.width) * sf), y + (static_cast<float>(uv.height) * sf)},
+        {uv.u0, uv.v0}, {uv.u1, uv.v1}, Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
+}
+
 void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiTheme& theme,
                            float scale, Color32 tint)
 {
@@ -90,30 +116,29 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiThe
     const float eh = static_cast<float>(wf.t.height) * scale;
     if (rect.W() < cw * kDouble || rect.H() < ch * kDouble)
     {
-        NineSlice scaled = theme.frame;
-        scaled.border_l *= scale;
-        scaled.border_t *= scale;
-        scaled.border_r *= scale;
-        scaled.border_b *= scale;
-        c.DrawNineSlice(theme.skin_tex, rect, scaled, tint);
+        c.DrawNineSlice(theme.skin_tex, rect, ScaleNineSlice(theme.frame, scale), tint);
         return;
     }
-    const Rect top_edge{rect.x0 + cw, rect.y0, rect.x1 - cw, rect.y0 + eh};
-    const Rect bot_edge{rect.x0 + cw, rect.y1 - eh, rect.x1 - cw, rect.y1};
-    const Rect left_edge{rect.x0, rect.y0 + ch, rect.x0 + ew, rect.y1 - ch};
-    const Rect right_edge{rect.x1 - ew, rect.y0 + ch, rect.x1, rect.y1 - ch};
-    DrawTiledTile(c, top_edge, wf.t, scale, tint, theme.skin_tex);
-    DrawTiledTile(c, bot_edge, wf.b, scale, tint, theme.skin_tex);
-    DrawTiledTile(c, left_edge, wf.l, scale, tint, theme.skin_tex);
-    DrawTiledTile(c, right_edge, wf.r, scale, tint, theme.skin_tex);
-    c.Image(theme.skin_tex, {rect.x0, rect.y0, rect.x0 + cw, rect.y0 + ch}, {wf.tl.u0, wf.tl.v0},
-            {wf.tl.u1, wf.tl.v1}, tint);
-    c.Image(theme.skin_tex, {rect.x1 - cw, rect.y0, rect.x1, rect.y0 + ch}, {wf.tr.u0, wf.tr.v0},
-            {wf.tr.u1, wf.tr.v1}, tint);
-    c.Image(theme.skin_tex, {rect.x0, rect.y1 - ch, rect.x0 + cw, rect.y1}, {wf.bl.u0, wf.bl.v0},
-            {wf.bl.u1, wf.bl.v1}, tint);
-    c.Image(theme.skin_tex, {rect.x1 - cw, rect.y1 - ch, rect.x1, rect.y1}, {wf.br.u0, wf.br.v0},
-            {wf.br.u1, wf.br.v1}, tint);
+    const std::array<std::pair<Rect, const machine::SkinUvRect*>, 4> edges = {{
+        {{rect.x0 + cw, rect.y0, rect.x1 - cw, rect.y0 + eh}, &wf.t},
+        {{rect.x0 + cw, rect.y1 - eh, rect.x1 - cw, rect.y1}, &wf.b},
+        {{rect.x0, rect.y0 + ch, rect.x0 + ew, rect.y1 - ch}, &wf.l},
+        {{rect.x1 - ew, rect.y0 + ch, rect.x1, rect.y1 - ch}, &wf.r},
+    }};
+    for (const auto& [er, uv] : edges)
+    {
+        DrawTiledTile(c, er, *uv, scale, tint, theme.skin_tex);
+    }
+    const std::array<std::pair<Rect, const machine::SkinUvRect*>, 4> corners = {{
+        {{rect.x0, rect.y0, rect.x0 + cw, rect.y0 + ch}, &wf.tl},
+        {{rect.x1 - cw, rect.y0, rect.x1, rect.y0 + ch}, &wf.tr},
+        {{rect.x0, rect.y1 - ch, rect.x0 + cw, rect.y1}, &wf.bl},
+        {{rect.x1 - cw, rect.y1 - ch, rect.x1, rect.y1}, &wf.br},
+    }};
+    for (const auto& [cr, uv] : corners)
+    {
+        c.Image(theme.skin_tex, cr, {uv->u0, uv->v0}, {uv->u1, uv->v1}, tint);
+    }
 }
 
 void DrawGameTextPass(const Canvas& c, Vec2 pos, int scale, Color32 col, std::string_view text,
@@ -257,7 +282,6 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
         return;
     }
     const auto scale = static_cast<float>(GamePixelScale(c));
-    // Only a window that is opening reads alpha as progress; HUD panels pass a fade or opacity.
     if (open_anim && alpha < kOpenOutlineCutoff)
     {
         const float t = std::clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
@@ -291,12 +315,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     }
     else
     {
-        NineSlice scaled = theme.frame;
-        scaled.border_l *= scale;
-        scaled.border_t *= scale;
-        scaled.border_r *= scale;
-        scaled.border_b *= scale;
-        c.DrawNineSlice(theme.skin_tex, rect, scaled, frame_tint);
+        c.DrawNineSlice(theme.skin_tex, rect, ScaleNineSlice(theme.frame, scale), frame_tint);
     }
 }
 
@@ -318,10 +337,12 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     }
     if (double_border)
     {
-        constexpr Color4 kMsgOuter{0.55F, 0.55F, 0.55F, 0.95F};
-        constexpr Color4 kMsgInner{0.82F, 0.82F, 0.78F, 1.0F};
-        c.Border(rect, Color(kMsgOuter, alpha), scale);
-        c.Border(rect.Inset(scale), Color(kMsgInner, alpha), scale);
+        constexpr Color4 kMsgDarkOuter{0.18F, 0.19F, 0.16F, 0.98F};
+        constexpr Color4 kMsgOuter{0.58F, 0.59F, 0.56F, 0.98F};
+        constexpr Color4 kMsgInner{0.86F, 0.86F, 0.82F, 1.0F};
+        c.Border(rect, Color(kMsgDarkOuter, alpha), scale);
+        c.Border(rect.Inset(scale), Color(kMsgOuter, alpha), scale);
+        c.Border(rect.Inset(scale * kDouble), Color(kMsgInner, alpha), scale);
     }
     else
     {
@@ -344,38 +365,39 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     }
 }
 
-void DrawGameIcon8(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
-                   const theme::UiTheme& theme, float alpha)
+void DrawUiBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+               float radius, bool focused, bool double_border)
 {
-    if (!theme.HasSkin() || icon_id >= theme.icons8.size() || !theme.icons8[icon_id].Valid())
+    if (rect.Empty())
     {
         return;
     }
-    const machine::SkinUvRect& uv = theme.icons8[icon_id];
-    const auto sf = static_cast<float>(std::max(1, px_scale));
-    const float x = std::floor(pos.x);
-    const float y = std::floor(pos.y);
-    c.Image(
-        theme.skin_tex,
-        {x, y, x + (static_cast<float>(uv.width) * sf), y + (static_cast<float>(uv.height) * sf)},
-        {uv.u0, uv.v0}, {uv.u1, uv.v1}, Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
+    if (theme.HasGameStyle())
+    {
+        DrawGameSubBox(c, rect, theme, alpha, focused, double_border);
+        return;
+    }
+    c.Fill(rect, Color(focused ? theme.card_active : theme.card, alpha), radius);
+    c.Border(rect, Color(focused ? theme.accent : theme.border, alpha),
+             focused ? c.Px(kFocusBorderPx) : 1.0F, radius);
+}
+
+void DrawGameIcon8(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
+                   const theme::UiTheme& theme, float alpha)
+{
+    if (theme.HasSkin() && icon_id < theme.icons8.size())
+    {
+        DrawSkinIcon(c, pos, theme.icons8[icon_id], px_scale, theme.skin_tex, alpha);
+    }
 }
 
 void DrawGameIcon16(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
                     const theme::UiTheme& theme, float alpha)
 {
-    if (!theme.HasSkin() || icon_id >= theme.icons16.size() || !theme.icons16[icon_id].Valid())
+    if (theme.HasSkin() && icon_id < theme.icons16.size())
     {
-        return;
+        DrawSkinIcon(c, pos, theme.icons16[icon_id], px_scale, theme.skin_tex, alpha);
     }
-    const machine::SkinUvRect& uv = theme.icons16[icon_id];
-    const auto sf = static_cast<float>(std::max(1, px_scale));
-    const float x = std::floor(pos.x);
-    const float y = std::floor(pos.y);
-    c.Image(
-        theme.skin_tex,
-        {x, y, x + (static_cast<float>(uv.width) * sf), y + (static_cast<float>(uv.height) * sf)},
-        {uv.u0, uv.v0}, {uv.u1, uv.v1}, Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
 }
 
 void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float visible_h,
@@ -423,15 +445,10 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const theme::UiTheme& th
         const float scale = std::max(1.0F, c.Frame().scale * kFrameBorderScale);
         const Color32 tile_tint = Color(Color4{1.0F, 1.0F, 1.0F, kTileBgTintAlpha}, alpha);
         const Color32 frame_tint = Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha);
-        NineSlice scaled = theme.frame;
-        scaled.border_l *= scale;
-        scaled.border_t *= scale;
-        scaled.border_r *= scale;
-        scaled.border_b *= scale;
+        const NineSlice scaled = ScaleNineSlice(theme.frame, scale);
         const float inset =
             std::min(scaled.border_l * kTileInsetFrac, std::min(rect.W(), rect.H()) * kHalf);
-        const Rect inner = rect.Inset(inset);
-        DrawTiledTile(c, inner, theme.panel_tile, scale, tile_tint, theme.skin_tex);
+        DrawTiledTile(c, rect.Inset(inset), theme.panel_tile, scale, tile_tint, theme.skin_tex);
         c.DrawNineSlice(theme.skin_tex, rect, scaled, frame_tint);
         return;
     }

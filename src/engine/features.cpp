@@ -150,17 +150,6 @@ void CFeatureRegistry::DisableAll()
     }
 }
 
-void CFeatureRegistry::OnInputAll(const FeatureInputContext& ctx)
-{
-    for (IFeature* feature : m_features)
-    {
-        if (feature->IsEnabled())
-        {
-            feature->OnInput(ctx);
-        }
-    }
-}
-
 void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
 {
     for (IFeature* feature : m_features)
@@ -168,17 +157,6 @@ void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
         if (feature->IsEnabled())
         {
             feature->OnVBlank(ctx);
-        }
-    }
-}
-
-void CFeatureRegistry::OnDrawAll()
-{
-    for (IFeature* feature : m_features)
-    {
-        if (feature->IsEnabled())
-        {
-            feature->OnDraw();
         }
     }
 }
@@ -300,16 +278,6 @@ void CHudFeature::OnSettings(const Settings& settings)
 std::size_t CHudFeature::HeapBytes() const noexcept
 {
     return m_metrics ? sizeof(MetricsTracker) : 0U;
-}
-#endif
-
-#if BOF3_FEATURE_FAST_FORWARD
-CFastForwardFeature::CFastForwardFeature() noexcept : m_speed(kDefaultFastForwardSpeed) {}
-
-void CFastForwardFeature::OnSettings(const Settings& settings)
-{
-    m_speed = settings.fast_forward_speed;
-    m_toggle = settings.fast_forward_toggle;
 }
 #endif
 
@@ -579,7 +547,6 @@ void CCrashBackupFeature::RecordCapture(std::uint64_t vsync, std::size_t image_c
     m_has_captured = true;
     m_pending_image_capture = false;
     m_last_capture_vsync = vsync;
-    m_last_image_count = image_count;
     m_seen_image_count = image_count;
 }
 #endif

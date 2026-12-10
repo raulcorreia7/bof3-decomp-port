@@ -931,6 +931,21 @@ void CheckCliOverridesAndConfigPath()
     CHECK(cli_applied.aspect_mode == kCropAspectMode);
 #endif
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
+
+    fs::create_directories(folder);
+    const fs::path file = folder / "launch.toml";
+    LaunchOverrides launch;
+    launch.file.volume = kHalfVolume;
+    CHECK(SaveSettings(file, launch.file));
+    launch.launch = launch.file;
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--mute-audio", "--set", "audio.volume=0.25"}),
+                                   launch.launch, &override_err));
+    Settings session = launch.launch;
+    session.volume = 1.0F;
+    CHECK(SaveSettings(file, session, &launch));
+    const Settings saved = ReadSettings(file);
+    CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
+    fs::remove_all(folder);
 }
 
 void CheckRewindScrub()
@@ -1782,6 +1797,31 @@ void CheckAreaAutoSaveAndBackup()
     fs::remove_all(tmp);
 }
 
+void CheckFaithfulLookPresetMatchesVanilla()
+{
+    Settings custom{};
+    custom.widescreen_mode = 2;
+    ApplyLookPreset(custom, static_cast<int>(LookPreset::Faithful));
+    Settings vanilla{};
+    vanilla.widescreen_mode = 2;
+    vanilla.internal_res = 4U;
+    vanilla.aa_mode = 2;
+    vanilla.post_filter = 5;
+    ApplyVanillaSettings(vanilla);
+    CHECK(custom.internal_res == vanilla.internal_res &&
+          custom.aspect_mode == vanilla.aspect_mode &&
+          custom.widescreen_mode == vanilla.widescreen_mode && custom.aa_mode == vanilla.aa_mode &&
+          custom.texture_scale == vanilla.texture_scale &&
+          custom.texture_scale_algo == vanilla.texture_scale_algo &&
+          custom.tex_3d_filter == vanilla.tex_3d_filter &&
+          custom.present_shader == vanilla.present_shader &&
+          custom.post_filter == vanilla.post_filter && custom.dither_mode == vanilla.dither_mode &&
+          custom.color_24bit == vanilla.color_24bit &&
+          custom.chroma_smooth == vanilla.chroma_smooth &&
+          custom.linear_filter == vanilla.linear_filter);
+    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Faithful));
+}
+
 void CheckFeatureBehaviors()
 {
     CheckCheatsAndFastStory();
@@ -1822,6 +1862,7 @@ void CheckFeatureBehaviors()
     ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
     custom.post_filter = 6;
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
+    CheckFaithfulLookPresetMatchesVanilla();
 }
 #endif
 

@@ -32,13 +32,6 @@ namespace engine
 struct Settings;
 class DiskWorker;
 
-struct FeatureInputContext
-{
-    std::uint16_t* port1 = nullptr;
-    std::int64_t frame = 0;
-    bool windowed = false;
-};
-
 struct FeatureVBlankContext
 {
     std::int64_t frame = 0;
@@ -76,11 +69,7 @@ public:
         }
     }
 
-    virtual void OnInput(const FeatureInputContext& ctx) { (void)ctx; }
-
     virtual void OnVBlank(const FeatureVBlankContext& ctx) { (void)ctx; }
-
-    virtual void OnDraw() {}
 
     virtual void OnSettings(const Settings& settings) { (void)settings; }
 
@@ -96,11 +85,7 @@ public:
 
     void DisableAll();
 
-    void OnInputAll(const FeatureInputContext& ctx);
-
     void OnVBlankAll(const FeatureVBlankContext& ctx);
-
-    void OnDrawAll();
 
     void OnSettingsAll(const Settings& settings, bool vanilla);
 
@@ -221,19 +206,7 @@ private:
 class CFastForwardFeature final : public CFlagFeature
 {
 public:
-    CFastForwardFeature() noexcept;
-
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_forward"; }
-
-    void OnSettings(const Settings& settings) override;
-
-    [[nodiscard]] unsigned Speed() const noexcept { return m_speed; }
-
-    [[nodiscard]] bool ToggleMode() const noexcept { return m_toggle; }
-
-private:
-    unsigned m_speed = 0U;
-    bool m_toggle = false;
 };
 #endif
 
@@ -284,10 +257,6 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    [[nodiscard]] int AspectMode() const noexcept { return m_aspect_mode; }
-
-    [[nodiscard]] int WidescreenMode() const noexcept { return m_widescreen_mode; }
-
     [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
 
 private:
@@ -332,16 +301,6 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    [[nodiscard]] int TextureFilter() const noexcept { return m_state.texture_filter; }
-
-    [[nodiscard]] int OutputFilter() const noexcept { return m_state.output_filter; }
-
-    [[nodiscard]] int PostFilter() const noexcept { return m_state.post_filter; }
-
-    [[nodiscard]] int AntiAliasMode() const noexcept { return m_state.aa_mode; }
-
-    [[nodiscard]] bool ChromaSmooth() const noexcept { return m_state.chroma_smooth; }
-
 private:
     ApplyFn m_apply = nullptr;
     VideoFilterState m_state{};
@@ -363,10 +322,6 @@ public:
     void Disable() override;
 
     void OnSettings(const Settings& settings) override;
-
-    [[nodiscard]] int Scale() const noexcept { return m_scale; }
-
-    [[nodiscard]] int Algo() const noexcept { return m_algo; }
 
     [[nodiscard]] static int NormalizeScale(int scale) noexcept;
 
@@ -396,8 +351,6 @@ public:
     void Disable() override;
 
     void OnSettings(const Settings& settings) override;
-
-    [[nodiscard]] bool LowPass() const noexcept { return m_low_pass; }
 
 private:
     ApplyFn m_apply = nullptr;
@@ -471,7 +424,6 @@ private:
     int m_interval_minutes = 0;
     std::uint64_t m_last_capture_vsync = 0U;
     std::uint64_t m_pending_image_vsync = 0U;
-    std::size_t m_last_image_count = 0U;
     std::size_t m_seen_image_count = 0U;
     bool m_has_captured = false;
     bool m_pending_image_capture = false;

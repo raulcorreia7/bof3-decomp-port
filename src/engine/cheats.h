@@ -35,12 +35,6 @@ struct CheatSettings
     int drop_rate_multiplier = 1;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
-
-    [[nodiscard]] constexpr bool IsVanilla() const noexcept
-    {
-        return !no_random_encounters && exp_multiplier == 1 && zenny_multiplier == 1 &&
-               drop_rate_multiplier == 1;
-    }
 };
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;

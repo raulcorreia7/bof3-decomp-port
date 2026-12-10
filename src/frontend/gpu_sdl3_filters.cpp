@@ -161,7 +161,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilte
     if (!g.display_rgb24 && g.dither_setting == static_cast<int>(DitherMode::Deband))
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h);
+                          cur.rect.w, cur.rect.h, static_cast<float>(ActiveRenderScale()));
     }
     if (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt)
     {

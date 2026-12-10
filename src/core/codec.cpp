@@ -253,8 +253,6 @@ void CLZ4DeltaCodec::ReleaseState()
     std::vector<std::uint64_t>().swap(m_lz4_state);
 }
 
-void CLZ4DeltaCodec::Reserve(std::size_t /*raw_bytes*/) {}
-
 namespace
 {
 bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std::uint8_t> raw,

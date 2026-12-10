@@ -364,6 +364,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
             SyncMemCardSelection(app);
         },
         .settings_file = app.settings_file,
+        .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
 #if BOF3_FEATURE_FAST_CD_LOAD
@@ -719,8 +720,10 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
     app.settings = app.options.vanilla ? VanillaSettings() : ReadSettings(settings_path);
+    app.launch_overrides.file = app.settings;
     std::string override_err;
     const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
+    app.launch_overrides.launch = app.settings;
     ConfigureLogging(app, exe_dir, settings_dir);
     if (!overrides_ok)
     {
@@ -858,8 +861,8 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& vi
 #endif
     frontend::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
-    app.live_audio.SetOutputMuted(app.options.mute_audio || app.options.headless ||
-                                  app.options.offscreen || app.settings.mute_output);
+    app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
+                                  app.settings.mute_output);
     frontend::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {

@@ -165,6 +165,7 @@ struct Session
     CAutoSaveAreaFeature auto_save_area;
 #endif
     Settings settings;
+    LaunchOverrides launch_overrides;
 #if BOF3_FEATURE_CRASH_RECORDER
     CCrashRecorderFeature flight;
 #endif

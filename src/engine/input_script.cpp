@@ -139,6 +139,19 @@ struct RouteParser
         return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
     }
 
+    bool ParseDurationOrUntil(Words words, RouteStatement& s)
+    {
+        if (Keyword(words, "for"))
+        {
+            return Number(words, s.amount) && End(words) && Add(s);
+        }
+        if (!Keyword(words, "until"))
+        {
+            return Fail(R"(expected "for N" or "until image NAME")");
+        }
+        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+    }
+
     bool ParsePress(Words words)
     {
         RouteStatement s{.op = RouteOp::Press};
@@ -155,15 +168,7 @@ struct RouteParser
         {
             return Fail("expected \"every\" with a period of at least 8");
         }
-        if (Keyword(words, "for"))
-        {
-            return Number(words, s.amount) && End(words) && Add(s);
-        }
-        if (!Keyword(words, "until"))
-        {
-            return Fail(R"(expected "for N" or "until image NAME")");
-        }
-        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+        return ParseDurationOrUntil(words, s);
     }
 
     bool ParseRelease(Words words)
@@ -188,19 +193,7 @@ struct RouteParser
     bool ParseWalk(Words words)
     {
         RouteStatement s{.op = RouteOp::Walk};
-        if (!Buttons(words, s.mask))
-        {
-            return false;
-        }
-        if (Keyword(words, "for"))
-        {
-            return Number(words, s.amount) && End(words) && Add(s);
-        }
-        if (!Keyword(words, "until"))
-        {
-            return Fail(R"(expected "for N" or "until image NAME")");
-        }
-        return Event(words, s) && Timeout(words, s) && End(words) && Add(s);
+        return Buttons(words, s.mask) && ParseDurationOrUntil(words, s);
     }
 
     bool ParseStep(Words words)

@@ -1,6 +1,7 @@
 #include "psx/audio.h"
 
 #include "psx/backend.h"
+#include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/spu.h"
 
@@ -17,10 +18,6 @@
 extern "C"
 {
     long GetVideoMode(void);
-    void PsxBackend_SpuFlushCdRing(void);
-    std::size_t PsxBackend_SpuSnapshotSize(void);
-    int PsxBackend_SpuCaptureSnapshot(void* dst, std::size_t size);
-    int PsxBackend_SpuRestoreSnapshot(const void* src, std::size_t size);
     void PsxBackend_SpuSetVoiceAttr(SpuVoiceAttr* arg);
     void PsxBackend_SpuGetVoiceAttr(SpuVoiceAttr* arg);
     void PsxBackend_SpuSetCommonAttr(SpuCommonAttr* attr);
@@ -73,7 +70,7 @@ void InitSpu()
 {
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
-    PsxBackend_SpuInit();
+    GlobalSpu().Init();
 }
 
 void ResetAudioClock() noexcept
@@ -83,12 +80,7 @@ void ResetAudioClock() noexcept
 
 void PullSpuSamples(std::int16_t* dst, int frames)
 {
-    PsxBackend_SpuPullSamples(dst, frames);
-}
-
-void FlushSpuCdRing()
-{
-    PsxBackend_SpuFlushCdRing();
+    GlobalSpu().PullSamples(dst, frames, XaPullSamples);
 }
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
@@ -116,10 +108,8 @@ std::uint32_t ActiveSpuVoices() noexcept
 
 bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 {
-    const std::size_t size = PsxBackend_SpuSnapshotSize();
-    spu_out.clear();
-    spu_out.resize(size);
-    if (PsxBackend_SpuCaptureSnapshot(spu_out.data(), spu_out.size()) == 0)
+    spu_out.assign(Spu::SnapshotSize(), 0U);
+    if (!GlobalSpu().CaptureSnapshot(spu_out.data(), spu_out.size()))
     {
         spu_out.clear();
         return false;
@@ -129,7 +119,7 @@ bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 
 bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
 {
-    return PsxBackend_SpuRestoreSnapshot(spu_in.data(), spu_in.size()) != 0;
+    return GlobalSpu().RestoreSnapshot(spu_in.data(), spu_in.size());
 }
 
 void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture_fn,
@@ -243,11 +233,10 @@ static_assert(sizeof(PsyqSpuVoiceAttr) == kPsyqSpuVoiceAttrSize);
 static_assert(sizeof(PsyqSpuCommonAttr) == kPsyqSpuCommonAttrSize);
 static_assert(sizeof(PsyqSpuReverbAttr) == kPsyqSpuReverbAttrSize);
 
-SpuVoiceAttr ToPsyzVoiceAttr(const PsyqSpuVoiceAttr& src) noexcept
+template <typename Dst, typename Src> void CopyVoiceAttr(const Src& src, Dst& dst) noexcept
 {
-    SpuVoiceAttr dst{};
-    dst.voice = src.voice;
-    dst.mask = src.mask;
+    dst.voice = static_cast<decltype(dst.voice)>(src.voice);
+    dst.mask = static_cast<decltype(dst.mask)>(src.mask);
     dst.volume = src.volume;
     dst.volmode = src.volmode;
     dst.volumex = src.volumex;
@@ -255,34 +244,8 @@ SpuVoiceAttr ToPsyzVoiceAttr(const PsyqSpuVoiceAttr& src) noexcept
     dst.note = src.note;
     dst.sample_note = src.sample_note;
     dst.envx = src.envx;
-    dst.addr = src.addr;
-    dst.loop_addr = src.loop_addr;
-    dst.a_mode = src.a_mode;
-    dst.s_mode = src.s_mode;
-    dst.r_mode = src.r_mode;
-    dst.ar = src.ar;
-    dst.dr = src.dr;
-    dst.sr = src.sr;
-    dst.rr = src.rr;
-    dst.sl = src.sl;
-    dst.adsr1 = src.adsr1;
-    dst.adsr2 = src.adsr2;
-    return dst;
-}
-
-void FromPsyzVoiceAttr(const SpuVoiceAttr& src, PsyqSpuVoiceAttr& dst) noexcept
-{
-    dst.voice = static_cast<std::uint32_t>(src.voice);
-    dst.mask = static_cast<std::uint32_t>(src.mask);
-    dst.volume = src.volume;
-    dst.volmode = src.volmode;
-    dst.volumex = src.volumex;
-    dst.pitch = src.pitch;
-    dst.note = src.note;
-    dst.sample_note = src.sample_note;
-    dst.envx = src.envx;
-    dst.addr = static_cast<std::uint32_t>(src.addr);
-    dst.loop_addr = static_cast<std::uint32_t>(src.loop_addr);
+    dst.addr = static_cast<decltype(dst.addr)>(src.addr);
+    dst.loop_addr = static_cast<decltype(dst.loop_addr)>(src.loop_addr);
     dst.a_mode = src.a_mode;
     dst.s_mode = src.s_mode;
     dst.r_mode = src.r_mode;
@@ -295,32 +258,9 @@ void FromPsyzVoiceAttr(const SpuVoiceAttr& src, PsyqSpuVoiceAttr& dst) noexcept
     dst.adsr2 = src.adsr2;
 }
 
-SpuCommonAttr ToPsyzCommonAttr(const PsyqSpuCommonAttr& src) noexcept
+template <typename Dst, typename Src> void CopyReverbAttr(const Src& src, Dst& dst) noexcept
 {
-    SpuCommonAttr dst{};
-    dst.mask = src.mask;
-    dst.mvol = src.mvol;
-    dst.mvolmode = src.mvolmode;
-    dst.mvolx = src.mvolx;
-    dst.cd = src.cd;
-    dst.ext = src.ext;
-    return dst;
-}
-
-SpuReverbAttr ToPsyzReverbAttr(const PsyqSpuReverbAttr& src) noexcept
-{
-    SpuReverbAttr dst{};
-    dst.mask = src.mask;
-    dst.mode = src.mode;
-    dst.depth = src.depth;
-    dst.delay = src.delay;
-    dst.feedback = src.feedback;
-    return dst;
-}
-
-void FromPsyzReverbAttr(const SpuReverbAttr& src, PsyqSpuReverbAttr& dst) noexcept
-{
-    dst.mask = static_cast<std::uint32_t>(src.mask);
+    dst.mask = static_cast<decltype(dst.mask)>(src.mask);
     dst.mode = src.mode;
     dst.depth = src.depth;
     dst.delay = src.delay;
@@ -338,7 +278,8 @@ extern "C"
         {
             return;
         }
-        SpuVoiceAttr native = ToPsyzVoiceAttr(*arg);
+        SpuVoiceAttr native{};
+        CopyVoiceAttr(*arg, native);
         PsxBackend_SpuSetVoiceAttr(&native);
     }
 
@@ -348,9 +289,10 @@ extern "C"
         {
             return;
         }
-        SpuVoiceAttr native = ToPsyzVoiceAttr(*arg);
+        SpuVoiceAttr native{};
+        CopyVoiceAttr(*arg, native);
         PsxBackend_SpuGetVoiceAttr(&native);
-        FromPsyzVoiceAttr(native, *arg);
+        CopyVoiceAttr(native, *arg);
     }
 
     void SpuSetCommonAttr(PsyqSpuCommonAttr* attr)
@@ -359,7 +301,14 @@ extern "C"
         {
             return;
         }
-        SpuCommonAttr native = ToPsyzCommonAttr(*attr);
+        SpuCommonAttr native{
+            .mask = attr->mask,
+            .mvol = attr->mvol,
+            .mvolmode = attr->mvolmode,
+            .mvolx = attr->mvolx,
+            .cd = attr->cd,
+            .ext = attr->ext,
+        };
         PsxBackend_SpuSetCommonAttr(&native);
     }
 
@@ -369,7 +318,8 @@ extern "C"
         {
             return -1;
         }
-        SpuReverbAttr native = ToPsyzReverbAttr(*attr);
+        SpuReverbAttr native{};
+        CopyReverbAttr(*attr, native);
         return static_cast<std::int32_t>(PsxBackend_SpuSetReverbModeParam(&native));
     }
 
@@ -379,9 +329,10 @@ extern "C"
         {
             return;
         }
-        SpuReverbAttr native = ToPsyzReverbAttr(*attr);
+        SpuReverbAttr native{};
+        CopyReverbAttr(*attr, native);
         PsxBackend_SpuGetReverbModeParam(&native);
-        FromPsyzReverbAttr(native, *attr);
+        CopyReverbAttr(native, *attr);
     }
 
     std::int32_t SpuSetReverbDepth(PsyqSpuReverbAttr* attr)
@@ -390,7 +341,8 @@ extern "C"
         {
             return -1;
         }
-        SpuReverbAttr native = ToPsyzReverbAttr(*attr);
+        SpuReverbAttr native{};
+        CopyReverbAttr(*attr, native);
         return static_cast<std::int32_t>(PsxBackend_SpuSetReverbDepth(&native));
     }
 }

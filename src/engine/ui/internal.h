@@ -138,43 +138,36 @@ namespace overlay_detail
 
 inline constexpr float kHalf = 0.5F;
 
-[[nodiscard]] OverlayState* ActiveOverlay() noexcept;
-[[nodiscard]] OverlayState& Ov() noexcept;
+[[nodiscard]] bool OverlayIsPaused(const OverlayState& ov) noexcept;
+[[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
+[[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;
+[[nodiscard]] PadDeviceState ActivePadState(const OverlayState& ov);
 
-[[nodiscard]] bool OverlayIsPaused();
-[[nodiscard]] bool IsInteractiveMode(OverlayMode mode);
-[[nodiscard]] const std::filesystem::path& OverlayDataDir();
-[[nodiscard]] PadDeviceState ActivePadState();
+void PushToast(OverlayState& ov, std::string text, ui::Color4 accent = theme::kAccent);
+void SyncEffectiveAudio(const OverlayState& ov);
+void SyncEffectiveVsync(const OverlayState& ov);
+void SaveCurrentSettings(OverlayState& ov);
+void SaveCurrentKeybindings(OverlayState& ov);
+void SetMode(OverlayState& ov, OverlayMode next);
+void OpenMenuOnTab(OverlayState& ov, OverlayTab tab);
+void CloseAllMenus(OverlayState& ov);
 
-void PushToast(std::string text, ui::Color4 accent = theme::kAccent);
-void SyncEffectiveAudio();
-void SyncEffectiveVsync();
-void SaveCurrentSettings();
-void SaveCurrentKeybindings();
-void SetMode(OverlayMode next);
-void OpenMenuOnTab(OverlayTab tab);
-void CloseAllMenus();
-
-void ReleaseSlotTextures();
-void RefreshSlotSummaries();
-void UploadDirtyThumbnails(SDL_GPUCommandBuffer* cmd);
-void DoSaveSlot(int slot);
-void DoLoadSlot(int slot);
-void DoDeleteSlot(int slot);
-void DoScreenshot();
-void OpenRewindBar();
-void CancelRewindBar();
-[[nodiscard]] RewindBarViewData RewindView();
-void ApplyRewindView(const RewindBarViewData& bar);
-void MaybeCaptureRewindSnapshot();
-/// The live rewind buffer (owned by the rewind feature), or null when rewind is off.
-[[nodiscard]] core::RewindBuffer* ActiveRewind();
-/// Frames held in the rewind buffer (0 when rewind is off).
-[[nodiscard]] std::size_t RewindFrameCount();
-/// Seconds between two vblank counts at the current video region's rate (0 when `to` < `from`).
-[[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to);
-/// Seconds of history the rewind buffer holds right now, read live from the buffer.
-[[nodiscard]] float RewindBufferedSeconds();
+void ReleaseSlotTextures(OverlayState& ov);
+void RefreshSlotSummaries(OverlayState& ov);
+void UploadDirtyThumbnails(OverlayState& ov, SDL_GPUCommandBuffer* cmd);
+void DoSaveSlot(OverlayState& ov, int slot);
+void DoLoadSlot(OverlayState& ov, int slot);
+void DoDeleteSlot(OverlayState& ov, int slot);
+void DoScreenshot(OverlayState& ov);
+void OpenRewindBar(OverlayState& ov);
+void CancelRewindBar(OverlayState& ov);
+[[nodiscard]] RewindBarViewData RewindView(OverlayState& ov);
+void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar);
+void MaybeCaptureRewindSnapshot(OverlayState& ov);
+[[nodiscard]] core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept;
+[[nodiscard]] std::size_t RewindFrameCount(const OverlayState& ov) noexcept;
+[[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept;
+[[nodiscard]] float RewindBufferedSeconds(const OverlayState& ov) noexcept;
 
 enum class OverlayCommand : std::uint8_t
 {
@@ -220,30 +213,30 @@ struct OverlayCommandInfo
 [[nodiscard]] std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept;
 [[nodiscard]] const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept;
 [[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
-void DispatchCommand(OverlayCommand cmd);
+void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
 
-void DrawMainMenuShell();
+void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
-void ExecuteSoftReset();
-void OpenSoftResetDialog();
-void OpenConsole();
-void DrawConsoleMode();
-void EnsureSkinAtlasLoaded();
-void TickSkinIdleEviction(float dt_sec);
-void PlayUiSfx(machine::SkinSfxId id);
-[[nodiscard]] theme::UiTheme ActiveTheme();
-[[nodiscard]] ui::Device ActiveDevice();
-[[nodiscard]] ui::UiFrame CurrentFrame();
+void ExecuteSoftReset(OverlayState& ov);
+void OpenSoftResetDialog(OverlayState& ov);
+void OpenConsole(OverlayState& ov);
+void DrawConsoleMode(OverlayState& ov);
+void EnsureSkinAtlasLoaded(OverlayState& ov);
+void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
+void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id);
+[[nodiscard]] theme::UiTheme ActiveTheme(const OverlayState& ov);
+[[nodiscard]] ui::Device ActiveDevice(const OverlayState& ov);
+[[nodiscard]] ui::UiFrame CurrentFrame(const OverlayState& ov);
 
-void DrawRadialMode();
-void HandleHotkeys(const RouterOutput& router);
-void UpdateFastForward(const RouterOutput& router);
-void UpdateRadial(const RouterOutput& router);
-void UpdateFastForwardAndRadial(const RouterOutput& router);
+void DrawRadialMode(OverlayState& ov);
+void HandleHotkeys(OverlayState& ov, const RouterOutput& router);
+void UpdateFastForward(OverlayState& ov, const RouterOutput& router);
+void UpdateRadial(OverlayState& ov, const RouterOutput& router);
+void UpdateFastForwardAndRadial(OverlayState& ov, const RouterOutput& router);
 
-void HandleBootSDLEvent(const SDL_Event& event);
-void DrawBootCardFrame(std::string_view heading, std::string_view subtitle,
+void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event);
+void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal);
 
 }

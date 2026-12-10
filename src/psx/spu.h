@@ -74,11 +74,7 @@ public:
     [[nodiscard]] std::uint16_t ReadReg(std::uint32_t reg_offset) const;
 
     void SetTransferAddr(std::uint32_t addr);
-
-    [[nodiscard]] std::uint32_t GetTransferAddr() const { return m_transfer_addr; }
-
     void FifoWrite(std::uint16_t word);
-    void FifoWriteBulk(const std::uint8_t* src, std::uint32_t size);
     void MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const;
     void MemWrite(std::uint32_t offset, const void* src, std::uint32_t size);
 

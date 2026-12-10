@@ -10,7 +10,6 @@
 #include <array>
 #include <cstdarg>
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <format>
 #include <span>
@@ -30,7 +29,6 @@ extern "C"
     void PsxBackend_GteRtv0(void);
     void PsxBackend_GteStsv(void* out);
     void PsxBackend_GteStlvnl(void* out);
-    std::intptr_t VSyncCallbacks(int ch, void (*f)());
     long GetVideoMode(void);
 }
 
@@ -98,16 +96,6 @@ void SetPadBuffer(int port, std::span<const char> buffer)
     PsxBackend_PadsSet(port, buffer.data(), static_cast<int>(buffer.size()));
 }
 
-void SetVSyncHook(void (*callback)())
-{
-    PsxBackend_SetVSyncCb(callback);
-}
-
-void SetVSyncChannelCallback(int channel, void (*callback)())
-{
-    VSyncCallbacks(channel, callback);
-}
-
 }
 
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
@@ -124,8 +112,6 @@ extern "C"
         psx::Stub("StCdInterrupt (video stream ring; the logo movie is played natively)");
     }
 
-    void SetInitPadFlag(void) {}
-
     int PsxBackend_QuitRequested(void)
     {
         return 0;
@@ -139,19 +125,14 @@ extern "C"
     PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
                    const char* fmt, ...)
     {
-        core::LogLevel mapped = core::LogLevel::Error;
-        if (level == 0U)
-        {
-            mapped = core::LogLevel::Debug;
-        }
-        else if (level == 1U)
-        {
-            mapped = core::LogLevel::Info;
-        }
-        else if (level == 2U)
-        {
-            mapped = core::LogLevel::Warn;
-        }
+        constexpr std::array<core::LogLevel, 4> kLevels = {
+            core::LogLevel::Debug,
+            core::LogLevel::Info,
+            core::LogLevel::Warn,
+            core::LogLevel::Error,
+        };
+        const core::LogLevel mapped =
+            level < kLevels.size() ? kLevels[level] : core::LogLevel::Error;
         if (mapped > core::Log::GetLevel())
         {
             return;

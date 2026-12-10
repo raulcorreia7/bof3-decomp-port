@@ -21,6 +21,7 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "engine/worker.h"
 #include "machine/machine.h"
 #include "machine/ui_skin.h"
 #include <SDL3/SDL_misc.h>
@@ -667,6 +668,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         PushToast(ov, "Memory card directory unavailable", theme::kDanger);
         return;
     }
+    SharedDiskWorker().Flush();
     std::vector<std::uint8_t> data;
     std::string dst_name;
     if (src_name.empty())
@@ -681,6 +683,11 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         NextFreeCardName(dir, std::filesystem::path(src_name).stem().generic_string() + "_copy");
     if (const auto bytes = core::ReadFileBytes(dir / src_name))
     {
+        if (!psx::IsMemCardImage(*bytes))
+        {
+            PushToast(ov, std::format("Invalid memory card image {}", src_name), theme::kDanger);
+            return;
+        }
         data = *bytes;
     }
     else
@@ -694,6 +701,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
 void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
                      const std::string& name)
 {
+    SharedDiskWorker().Flush();
     std::error_code ec;
     if (dir.empty() || !std::filesystem::remove(dir / name, ec))
     {

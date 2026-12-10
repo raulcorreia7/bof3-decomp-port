@@ -127,6 +127,51 @@ std::string SerializeToml(const SaveSlotFields& f)
     return oss.str();
 }
 
+std::string EscapeJsonString(std::string_view input)
+{
+    constexpr unsigned char kControlLimit = 0x20U;
+    std::string out;
+    out.reserve(input.size());
+    for (const unsigned char uc : input)
+    {
+        switch (uc)
+        {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (uc < kControlLimit)
+            {
+                out += std::format("\\u{:04x}", static_cast<unsigned>(uc));
+            }
+            else
+            {
+                out.push_back(static_cast<char>(uc));
+            }
+            break;
+        }
+    }
+    return out;
+}
+
 std::string SerializeJson(const SaveSlotFields& f)
 {
     return std::format("{{\n"
@@ -143,11 +188,11 @@ std::string SerializeJson(const SaveSlotFields& f)
                        "  \"play_time_seconds\": {},\n"
                        "  \"raw_hex\": \"{}\"\n"
                        "}}\n",
-                       f.slot, f.filename, f.checksum, f.checksum_valid ? "true" : "false",
-                       f.area.value_or(0U), f.zenny.value_or(0U), f.level.value_or(0U),
-                       f.exp.value_or(0U), f.play_time_hours.value_or(0U),
-                       f.play_time_minutes.value_or(0U), f.play_time_seconds.value_or(0U),
-                       f.raw_hex);
+                       f.slot, EscapeJsonString(f.filename), f.checksum,
+                       f.checksum_valid ? "true" : "false", f.area.value_or(0U),
+                       f.zenny.value_or(0U), f.level.value_or(0U), f.exp.value_or(0U),
+                       f.play_time_hours.value_or(0U), f.play_time_minutes.value_or(0U),
+                       f.play_time_seconds.value_or(0U), EscapeJsonString(f.raw_hex));
 }
 
 std::optional<std::uint32_t> ReadTomlU32(toml::node_view<const toml::node> node)
@@ -181,33 +226,205 @@ bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& er
     return true;
 }
 
-std::optional<std::string_view> FindJsonValue(std::string_view text, std::string_view key)
+bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
 {
-    const std::string needle = "\"" + std::string(key) + "\"";
-    const std::size_t pos = text.find(needle);
+    constexpr std::size_t kUnicodeDigits = 4U;
+    if (pos + kUnicodeDigits > text.size())
+    {
+        return false;
+    }
+    std::uint32_t cp = 0U;
+    for (std::size_t i = 0; i < kUnicodeDigits; ++i)
+    {
+        const int nib = HexNibble(text[pos++]);
+        if (nib < 0)
+        {
+            return false;
+        }
+        cp = (cp << kNibbleShift) | static_cast<std::uint32_t>(nib);
+    }
+    out.push_back(static_cast<char>(cp & kByteMask));
+    return true;
+}
+
+bool DecodeJsonEscape(std::string_view text, std::size_t& pos, std::string& out)
+{
+    if (pos >= text.size())
+    {
+        return false;
+    }
+    const char esc = text[pos++];
+    switch (esc)
+    {
+    case '"':
+    case '\\':
+    case '/':
+        out.push_back(esc);
+        return true;
+    case 'b':
+        out.push_back('\b');
+        return true;
+    case 'f':
+        out.push_back('\f');
+        return true;
+    case 'n':
+        out.push_back('\n');
+        return true;
+    case 'r':
+        out.push_back('\r');
+        return true;
+    case 't':
+        out.push_back('\t');
+        return true;
+    case 'u':
+        return DecodeJsonUnicodeEscape(text, pos, out);
+    default:
+        return false;
+    }
+}
+
+std::optional<std::string> ParseJsonString(std::string_view text, std::size_t& pos)
+{
+    if (pos >= text.size() || text[pos] != '"')
+    {
+        return std::nullopt;
+    }
+    ++pos;
+    std::string out;
+    while (pos < text.size())
+    {
+        const char ch = text[pos++];
+        if (ch == '"')
+        {
+            return out;
+        }
+        if (ch == '\\')
+        {
+            if (!DecodeJsonEscape(text, pos, out))
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
+        out.push_back(ch);
+    }
+    return std::nullopt;
+}
+
+void SkipJsonWhitespace(std::string_view text, std::size_t& pos) noexcept
+{
+    while (pos < text.size() &&
+           (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n'))
+    {
+        ++pos;
+    }
+}
+
+void SkipJsonBracketed(std::string_view text, std::size_t& pos)
+{
+    int depth = 0;
+    while (pos < text.size())
+    {
+        if (text[pos] == '"')
+        {
+            (void)ParseJsonString(text, pos);
+            continue;
+        }
+        if (text[pos] == '{' || text[pos] == '[')
+        {
+            ++depth;
+        }
+        else if ((text[pos] == '}' || text[pos] == ']') && --depth == 0)
+        {
+            ++pos;
+            return;
+        }
+        ++pos;
+    }
+}
+
+void SkipJsonValue(std::string_view text, std::size_t& pos)
+{
+    SkipJsonWhitespace(text, pos);
+    if (pos >= text.size())
+    {
+        return;
+    }
+    if (text[pos] == '"')
+    {
+        (void)ParseJsonString(text, pos);
+        return;
+    }
+    if (text[pos] == '{' || text[pos] == '[')
+    {
+        SkipJsonBracketed(text, pos);
+        return;
+    }
+    while (pos < text.size() && text[pos] != ',' && text[pos] != '}' && text[pos] != ']')
+    {
+        ++pos;
+    }
+}
+
+std::optional<std::string> ParseJsonNextKey(std::string_view text, std::size_t& pos)
+{
+    SkipJsonWhitespace(text, pos);
+    if (pos < text.size() && text[pos] == ',')
+    {
+        ++pos;
+        SkipJsonWhitespace(text, pos);
+    }
+    if (pos >= text.size() || text[pos] == '}')
+    {
+        return std::nullopt;
+    }
+    auto parsed_key = ParseJsonString(text, pos);
+    if (!parsed_key)
+    {
+        return std::nullopt;
+    }
+    SkipJsonWhitespace(text, pos);
+    if (pos >= text.size() || text[pos] != ':')
+    {
+        return std::nullopt;
+    }
+    ++pos;
+    SkipJsonWhitespace(text, pos);
+    if (pos >= text.size())
+    {
+        return std::nullopt;
+    }
+    return parsed_key;
+}
+
+std::optional<std::string> FindJsonValue(std::string_view text, std::string_view key)
+{
+    std::size_t pos = text.find('{');
     if (pos == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const std::size_t colon = text.find(':', pos + needle.size());
-    if (colon == std::string_view::npos)
+    ++pos;
+    while (pos < text.size())
     {
-        return std::nullopt;
+        const auto parsed_key = ParseJsonNextKey(text, pos);
+        if (!parsed_key)
+        {
+            return std::nullopt;
+        }
+        if (*parsed_key == key)
+        {
+            if (text[pos] == '"')
+            {
+                return ParseJsonString(text, pos);
+            }
+            const std::size_t end_tok = text.find_first_of(",}\r\n \t", pos);
+            return std::string(text.substr(
+                pos, end_tok == std::string_view::npos ? text.size() - pos : end_tok - pos));
+        }
+        SkipJsonValue(text, pos);
     }
-    std::string_view rest = core::TrimAscii(text.substr(colon + 1U));
-    if (rest.empty())
-    {
-        return std::nullopt;
-    }
-    if (rest.front() == '"')
-    {
-        rest.remove_prefix(1U);
-        const std::size_t end_q = rest.find('"');
-        return end_q != std::string_view::npos ? std::optional(rest.substr(0, end_q))
-                                               : std::nullopt;
-    }
-    const std::size_t end_tok = rest.find_first_of(",}\r\n \t");
-    return rest.substr(0, end_tok);
+    return std::nullopt;
 }
 
 std::optional<std::uint32_t> ReadJsonU32(std::string_view text, std::string_view key)

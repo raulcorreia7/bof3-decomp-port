@@ -71,7 +71,6 @@ struct ElfImageData
     std::string build_id;
     std::uintptr_t min_load_vaddr = 0U;
     bool has_load_vaddr = false;
-    bool is_pie = false;
     std::vector<ElfExecRange> exec_ranges;
     std::vector<ElfFuncSymbol> funcs;
     std::string strtab;
@@ -158,6 +157,16 @@ bool ReadFileSlice(std::ifstream& in, std::uint64_t file_size, std::uint64_t off
     return in.gcount() == static_cast<std::streamsize>(dst.size());
 }
 
+template <typename T>
+bool ReadVectorSlice(std::ifstream& in, std::uint64_t file_size, std::uint64_t offset,
+                     std::size_t count, std::vector<T>& out)
+{
+    out.resize(count);
+    return ReadFileSlice(
+        in, file_size, offset,
+        std::span<char>(reinterpret_cast<char*>(out.data()), out.size() * sizeof(T)));
+}
+
 std::string FormatHexLower(std::span<const char> bytes)
 {
     std::string out;
@@ -215,15 +224,12 @@ bool ValidateElfHeader(const ElfW(Ehdr) & ehdr) noexcept
 bool ReadElfSegments(std::ifstream& in, std::uint64_t file_size, const ElfW(Ehdr) & ehdr,
                      ElfImageData& out)
 {
-    out.is_pie = (ehdr.e_type == ET_DYN);
     if (ehdr.e_phnum == 0U || ehdr.e_phoff == 0U)
     {
         return true;
     }
-    std::vector<ElfW(Phdr)> phdrs(ehdr.e_phnum);
-    const std::span<char> raw(reinterpret_cast<char*>(phdrs.data()),
-                              phdrs.size() * sizeof(ElfW(Phdr)));
-    if (!ReadFileSlice(in, file_size, ehdr.e_phoff, raw))
+    std::vector<ElfW(Phdr)> phdrs;
+    if (!ReadVectorSlice(in, file_size, ehdr.e_phoff, ehdr.e_phnum, phdrs))
     {
         return false;
     }
@@ -258,10 +264,7 @@ bool ReadElfSectionHeaders(std::ifstream& in, std::uint64_t file_size, const Elf
         shdrs.clear();
         return true;
     }
-    shdrs.resize(ehdr.e_shnum);
-    const std::span<char> raw(reinterpret_cast<char*>(shdrs.data()),
-                              shdrs.size() * sizeof(ElfW(Shdr)));
-    return ReadFileSlice(in, file_size, ehdr.e_shoff, raw);
+    return ReadVectorSlice(in, file_size, ehdr.e_shoff, ehdr.e_shnum, shdrs);
 }
 
 std::string ReadElfBuildIdFromSections(std::ifstream& in, std::uint64_t file_size,
@@ -324,10 +327,8 @@ bool ReadElfFuncSymbols(std::ifstream& in, std::uint64_t file_size,
         return false;
     }
     const std::size_t sym_count = static_cast<std::size_t>(sym_sec->sh_size) / sizeof(ElfW(Sym));
-    std::vector<ElfW(Sym)> syms(sym_count);
-    const std::span<char> sym_raw(reinterpret_cast<char*>(syms.data()),
-                                  syms.size() * sizeof(ElfW(Sym)));
-    if (!ReadFileSlice(in, file_size, sym_sec->sh_offset, sym_raw))
+    std::vector<ElfW(Sym)> syms;
+    if (!ReadVectorSlice(in, file_size, sym_sec->sh_offset, sym_count, syms))
     {
         return false;
     }
@@ -535,12 +536,7 @@ ProcessBinaryInfo ReadProcessBinaryInfo()
     ProcessBinaryInfo info{};
     info.supported = true;
     info.executable_path = ReadProcSelfExePath();
-    MainModuleSearch search{};
-    dl_iterate_phdr(&FindMainModuleCallback, &search);
-    if (search.found)
-    {
-        info.module_base = search.module_base;
-    }
+    info.module_base = MainExecutableImageRange().begin;
     if (!info.executable_path.empty())
     {
         ElfImageData elf{};

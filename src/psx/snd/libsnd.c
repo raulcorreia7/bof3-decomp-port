@@ -133,52 +133,37 @@ extern unsigned int VBLANK_MINUS;
 extern int _snd_openflag;
 extern SPU_RXX* _svm_sreg;
 
-static void SetVoiceData(int nVoice, unsigned short* data) {
-    for (int i = 0; i < 8; i++) {
-        Psyz_SpuWrite(nVoice * 0x10 + i * 2, data[i]);
+static void WriteSpuWords(unsigned base, const unsigned short* data, unsigned count) {
+    for (unsigned i = 0; i < count; i++) {
+        Psyz_SpuWrite(base + i * 2, data[i]);
     }
 }
 
-static void SetStateData(unsigned short* data, unsigned nWords) {
-    for (unsigned i = 0; i < nWords; i++) {
-        Psyz_SpuWrite(0x180 + i * 2, data[i]);
-    }
-}
-
-static unsigned short default_voice[] = {0, 0, 0x1000, 0x3000, 0x00BF, 0, 0, 0};
-static unsigned short default_state[] = {
+static const unsigned short default_voice[] = {0, 0, 0x1000, 0x3000, 0x00BF, 0, 0, 0};
+static const unsigned short default_state[] = {
     0x3FFF, 0x3FFF, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000};
 
 void _SsInit(void) {
-    int i, j;
-
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
     Psx_SpuSetMusicVoiceMask(0);
-    for (i = 0; i < NUM_VOICES; i++) {
-        SetVoiceData(i, default_voice);
-        s_voice_damper_deferred[i] = 0;
+    for (int i = 0; i < NUM_VOICES; i++) {
+        WriteSpuWords((unsigned)i * 0x10, default_voice, LEN(default_voice));
     }
-    SetStateData(default_state, LEN(default_state));
-
+    WriteSpuWords(0x180, default_state, LEN(default_state));
     _SsVmInit(NUM_VOICES);
-    for (j = 0; j < LEN(_SsMarkCallback); j++) {
-        for (i = 0; i < LEN(*_SsMarkCallback); i++) {
-            _SsMarkCallback[j][i] = NULL;
-            s_nrpn[j][i].msb = 0;
-            s_nrpn[j][i].lsb = 0;
-            s_nrpn[j][i].has_msb = 0;
-            s_nrpn[j][i].has_lsb = 0;
-            s_nrpn[j][i].loop_count = 0;
-            s_nrpn[j][i].has_loop_count = 0;
-            s_damper_mask[j][i] = 0;
-        }
-    }
-
+    memset(_SsMarkCallback, 0, sizeof(_SsMarkCallback));
+    memset(s_nrpn, 0, sizeof(s_nrpn));
+    memset(s_damper_mask, 0, sizeof(s_damper_mask));
+    memset(s_voice_damper_deferred, 0, sizeof(s_voice_damper_deferred));
     VBLANK_MINUS = 60;
     _snd_openflag = 0;
     _snd_ev_flag = 0;
+}
+
+static int ValidScoreIndex(short access, short seq) {
+    return access >= 0 && access < 32 && seq >= 0 && seq < 16;
 }
 
 static struct SeqStruct* Score(short access, short seq) {
@@ -187,10 +172,27 @@ static struct SeqStruct* Score(short access, short seq) {
 
 static int ReadByte(struct SeqStruct* score) { return *score->seq_ptr++; }
 
+static void ApplyPan(unsigned char pan, unsigned* left, unsigned* right) {
+    if (pan < 64) {
+        *right = *right * pan / 63;
+    } else {
+        *left = *left * (127 - pan) / 63;
+    }
+}
+
+static void VoiceKeyOff(int i) {
+    s_voice_damper_deferred[i] = 0;
+    if (_svm_voice[i].vag_idx == NOISE_VAG) {
+        vmNoiseOff(i);
+    } else {
+        _svm_cur.voice = i;
+        _SsVmKeyOffNow(0);
+    }
+}
+
 static void ApplyLevels(int i, int volume, int pan) {
     struct SpuVoice* v = &_svm_voice[i];
     unsigned left, right, scale, tone;
-    unsigned char p;
 
     if (_SsVmVSetUp(v->vabId, v->prog)) {
         return;
@@ -204,24 +206,9 @@ static void ApplyLevels(int i, int volume, int pan) {
         left = scale * score->voll / 127;
         right = scale * score->volr / 127;
     }
-    p = _svm_tn[tone].pan;
-    if (p < 64) {
-        right = right * p / 63;
-    } else {
-        left = left * (127 - p) / 63;
-    }
-    p = _svm_pg[v->prog].mpan;
-    if (p < 64) {
-        right = right * p / 63;
-    } else {
-        left = left * (127 - p) / 63;
-    }
-    p = (unsigned char)pan;
-    if (p < 64) {
-        right = right * p / 63;
-    } else {
-        left = left * (127 - p) / 63;
-    }
+    ApplyPan(_svm_tn[tone].pan, &left, &right);
+    ApplyPan(_svm_pg[v->prog].mpan, &left, &right);
+    ApplyPan((unsigned char)pan, &left, &right);
     if (_svm_stereo_mono == 1) {
         left = right = left > right ? left : right;
     }
@@ -255,7 +242,7 @@ void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel) {
     int tone, i, tn;
 
     if (vel == 0) {
-        int damper_on = (access >= 0 && access < 32 && seq >= 0 && seq < 16) &&
+        int damper_on = ValidScoreIndex(access, seq) &&
                         ((s_damper_mask[access][seq] & (1u << channel)) != 0);
         for (i = 0; i < _SsVmMaxVoice; i++) {
             struct SpuVoice* v = &_svm_voice[i];
@@ -265,14 +252,8 @@ void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel) {
             }
             if (damper_on) {
                 s_voice_damper_deferred[i] = 1;
-                continue;
-            }
-            s_voice_damper_deferred[i] = 0;
-            if (v->vag_idx == NOISE_VAG) {
-                vmNoiseOff(i);
             } else {
-                _svm_cur.voice = i;
-                _SsVmKeyOffNow(0);
+                VoiceKeyOff(i);
             }
         }
         return;
@@ -379,23 +360,23 @@ static void Stop(short access, short seq) {
 }
 
 static int ControlSlot(int cc) {
-    switch (cc) {
-    case MIDI_CC_DATA_ENTRY:
-        return CC_DATAENTRY;
-    case MIDI_CC_MAIN_VOLUME:
-        return CC_MAINVOL;
-    case MIDI_CC_PAN:
-        return CC_PANPOT;
-    case MIDI_CC_DAMPER:
-        return CC_DAMPER;
-    case MIDI_CC_NRPN_LSB:
-        return CC_NRPN2;
-    case MIDI_CC_NRPN_MSB:
-        return CC_NRPN1;
-    case MIDI_CC_RPN_LSB:
-        return CC_RPN2;
-    case MIDI_CC_RPN_MSB:
-        return CC_RPN1;
+    static const struct {
+        unsigned char cc;
+        signed char slot;
+    } kSlots[] = {
+        {MIDI_CC_DATA_ENTRY, CC_DATAENTRY},
+        {MIDI_CC_MAIN_VOLUME, CC_MAINVOL},
+        {MIDI_CC_PAN, CC_PANPOT},
+        {MIDI_CC_DAMPER, CC_DAMPER},
+        {MIDI_CC_NRPN_LSB, CC_NRPN2},
+        {MIDI_CC_NRPN_MSB, CC_NRPN1},
+        {MIDI_CC_RPN_LSB, CC_RPN2},
+        {MIDI_CC_RPN_MSB, CC_RPN1},
+    };
+    for (int i = 0; i < LEN(kSlots); i++) {
+        if (kSlots[i].cc == cc) {
+            return kSlots[i].slot;
+        }
     }
     return -1;
 }
@@ -431,31 +412,27 @@ void _SsContPanpot(short access, short seq, unsigned char value) {
 
 void _SsContNrpn1(short access, short seq, unsigned char value) {
     struct SeqStruct* score = Score(access, seq);
+    SeqNrpnState* st = ValidScoreIndex(access, seq) ? &s_nrpn[access][seq] : NULL;
 
-    if (access >= 0 && access < 32 && seq >= 0 && seq < 16) {
-        s_nrpn[access][seq].msb = value;
-        s_nrpn[access][seq].has_msb = 1;
-        s_nrpn[access][seq].has_lsb = 0;
+    if (st != NULL) {
+        st->msb = value;
+        st->has_msb = 1;
+        st->has_lsb = 0;
     }
     if (value == NRPN_LOOP_START) {
         score->loop_pos = score->seq_ptr;
         score->unk21 = 0;
-        if (access >= 0 && access < 32 && seq >= 0 && seq < 16) {
-            s_nrpn[access][seq].has_loop_count = 0;
+        if (st != NULL) {
+            st->has_loop_count = 0;
         }
     } else if (value == NRPN_LOOP_END) {
-        if (access >= 0 && access < 32 && seq >= 0 && seq < 16 &&
-            s_nrpn[access][seq].has_loop_count) {
-            unsigned char count = s_nrpn[access][seq].loop_count;
+        if (st != NULL && st->has_loop_count) {
+            unsigned char count = st->loop_count;
             if (count == 0) {
                 return;
             }
-            if (count < 127) {
-                count--;
-                s_nrpn[access][seq].loop_count = count;
-                if (count == 0) {
-                    return;
-                }
+            if (count < 127 && --st->loop_count == 0) {
+                return;
             }
             score->seq_ptr = score->loop_pos;
         } else {
@@ -465,7 +442,7 @@ void _SsContNrpn1(short access, short seq, unsigned char value) {
 }
 
 void _SsContNrpn2(short access, short seq, unsigned char value) {
-    if (access >= 0 && access < 32 && seq >= 0 && seq < 16) {
+    if (ValidScoreIndex(access, seq)) {
         s_nrpn[access][seq].lsb = value;
         s_nrpn[access][seq].has_lsb = 1;
         s_nrpn[access][seq].has_msb = 0;
@@ -476,9 +453,8 @@ void _SsContDamper(short access, short seq, unsigned char value) {
     struct SeqStruct* score = Score(access, seq);
     int channel = score->channel_idx;
     short sep = SEQ_SEP(access, seq);
-    int i;
 
-    if (access < 0 || access >= 32 || seq < 0 || seq >= 16) {
+    if (!ValidScoreIndex(access, seq)) {
         return;
     }
     if (value >= 64) {
@@ -488,19 +464,9 @@ void _SsContDamper(short access, short seq, unsigned char value) {
     }
     s_damper_mask[access][seq] &= (unsigned short)~(1u << channel);
     _svm_damper = 0;
-    for (i = 0; i < _SsVmMaxVoice; i++) {
-        if (!s_voice_damper_deferred[i]) {
-            continue;
-        }
-        if (_svm_voice[i].seq_sep_no != sep || _svm_voice[i].pad4[0] != channel) {
-            continue;
-        }
-        s_voice_damper_deferred[i] = 0;
-        if (_svm_voice[i].vag_idx == NOISE_VAG) {
-            vmNoiseOff(i);
-        } else {
-            _svm_cur.voice = i;
-            _SsVmKeyOffNow(0);
+    for (int i = 0; i < _SsVmMaxVoice; i++) {
+        if (s_voice_damper_deferred[i] && IsChannelVoice(i, sep, channel)) {
+            VoiceKeyOff(i);
         }
     }
 }
@@ -509,7 +475,7 @@ void _SsContDataEntry(short access, short seq, unsigned char value) {
     struct SeqStruct* score = Score(access, seq);
     SeqNrpnState* st;
 
-    if (access < 0 || access >= 32 || seq < 0 || seq >= 16) {
+    if (!ValidScoreIndex(access, seq)) {
         return;
     }
     st = &s_nrpn[access][seq];
@@ -815,36 +781,27 @@ void vmNoiseOn(char voice) {
     _SsVmKeyOnNow(1, note2pitch2(_svm_cur.note, _svm_cur.fine));
 }
 
-static void StartRamp(short voice, short start, short end, short time, short* current, short* target,
+static void StartRamp(short start, short end, short time, short* current, short* target,
                       short* step, short* period, short* count, short* active) {
-    int ticks = time > 0 ? time : 1;
-    int delta = (end - start) / ticks;
+    int delta = (end - start) / (time > 0 ? time : 1);
     *current = start;
     *target = end;
     *step = (short)(delta ? delta : (end > start ? 1 : -1));
     *period = 0;
     *count = 0;
     *active = 1;
-    (void)voice;
-}
-
-static void StartVoiceRamp(short voice, short start, short end, short time, int is_vol) {
-    struct SpuVoice* v = &_svm_voice[voice];
-    if (is_vol) {
-        StartRamp(voice, start, end, time, &v->start_vol, &v->end_vol, &v->unk1e, &v->unk20,
-                  &v->unk22, &v->auto_vol);
-    } else {
-        StartRamp(voice, start, end, time, &v->start_pan, &v->end_pan, &v->unk2a, &v->unk2c,
-                  &v->unk2e, &v->auto_pan);
-    }
 }
 
 void SeAutoPan(short voice, short start, short end, short time) {
-    StartVoiceRamp(voice, start, end, time, 0);
+    struct SpuVoice* v = &_svm_voice[voice];
+    StartRamp(start, end, time, &v->start_pan, &v->end_pan, &v->unk2a, &v->unk2c, &v->unk2e,
+              &v->auto_pan);
 }
 
 void SeAutoVol(short voice, short start, short end, short time) {
-    StartVoiceRamp(voice, start, end, time, 1);
+    struct SpuVoice* v = &_svm_voice[voice];
+    StartRamp(start, end, time, &v->start_vol, &v->end_vol, &v->unk1e, &v->unk20, &v->unk22,
+              &v->auto_vol);
 }
 
 void SetAutoVol(short voice) {
@@ -869,7 +826,7 @@ void _SsSndStop(short sep_access_num, short seq_num) {
 
     score->flags &= ~(SEQ_FLAG_1 | SEQ_FLAG_2 | SEQ_FLAG_8 | SEQ_FLAG_400);
     score->flags |= SEQ_FLAG_4;
-    if (sep_access_num >= 0 && sep_access_num < 32 && seq_num >= 0 && seq_num < 16) {
+    if (ValidScoreIndex(sep_access_num, seq_num)) {
         s_damper_mask[sep_access_num][seq_num] = 0;
         s_nrpn[sep_access_num][seq_num].has_msb = 0;
         s_nrpn[sep_access_num][seq_num].has_lsb = 0;
@@ -970,155 +927,100 @@ typedef struct {
 
 size_t Psx_SndSnapshotSize(void) { return sizeof(PsxSndSnapshotPod); }
 
+static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
+#define SYNC_VAL(f, v) do { if (restore) { (v) = (f); } else { (f) = (v); } } while (0)
+#define SYNC_MEM(f, v) do { if (restore) { memcpy((v), (f), sizeof(f)); } else { memcpy((f), (v), sizeof(f)); } } while (0)
+#define SYNC_PTR(f, v, T) do { if (restore) { (v) = (T)bof3_host_ptr(f); } else { (f) = bof3_guest_addr(v); } } while (0)
+#define SYNC_FN(f, v, T) do { if (restore) { (v) = (T)(uintptr_t)bof3_host_ptr(f); } else { (f) = bof3_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
+
+    SYNC_VAL(pod->snd_openflag, _snd_openflag);
+    SYNC_VAL(pod->snd_ev_flag, _snd_ev_flag);
+    SYNC_VAL(pod->snd_seq_s_max, _snd_seq_s_max);
+    SYNC_VAL(pod->snd_seq_t_max, _snd_seq_t_max);
+    SYNC_VAL(pod->vblank_minus, VBLANK_MINUS);
+    for (int i = 0; i < 32; i++) {
+        SYNC_PTR(pod->score_ptrs[i], _ss_score[i], struct SeqStruct*);
+    }
+    for (int i = 0; i < NUM_VAB; i++) {
+        SYNC_VAL(pod->vab_used[i], _svm_vab_used[i]);
+        SYNC_PTR(pod->vab_vh[i], _svm_vab_vh[i], VabHdr*);
+        SYNC_PTR(pod->vab_pg[i], _svm_vab_pg[i], ProgAtr*);
+        SYNC_PTR(pod->vab_tn[i], _svm_vab_tn[i], VagAtr*);
+        SYNC_VAL(pod->vab_start[i], _svm_vab_start[i]);
+        SYNC_VAL(pod->vab_total[i], _svm_vab_total[i]);
+    }
+    SYNC_PTR(pod->cur_vh, _svm_vh, VabHdr*);
+    SYNC_PTR(pod->cur_pg, _svm_pg, ProgAtr*);
+    SYNC_PTR(pod->cur_tn, _svm_tn, VagAtr*);
+    SYNC_PTR(pod->cur_vg, _svm_vg, u_long*);
+    SYNC_VAL(pod->vab_count, _svm_vab_count);
+    SYNC_VAL(pod->stereo_mono, _svm_stereo_mono);
+    SYNC_VAL(pod->damper, _svm_damper);
+    SYNC_VAL(pod->okon1, _svm_okon1);
+    SYNC_VAL(pod->okon2, _svm_okon2);
+    SYNC_VAL(pod->okof1, _svm_okof1);
+    SYNC_VAL(pod->okof2, _svm_okof2);
+    SYNC_VAL(pod->orev1, _svm_orev1);
+    SYNC_VAL(pod->orev2, _svm_orev2);
+    SYNC_VAL(pod->vm_max_voice, _SsVmMaxVoice);
+    SYNC_VAL(pod->tick_mode, _snd_seq_tick_env.tick_mode);
+    SYNC_VAL(pod->manual_tick, _snd_seq_tick_env.manual_tick);
+    SYNC_FN(pod->tick_cb, _snd_seq_tick_env.tick_cb, void (*)(void));
+    SYNC_FN(pod->vsync_cb, _snd_seq_tick_env.vsync_cb, void (*)());
+    SYNC_VAL(pod->vsync_tick, _snd_seq_tick_env.vsync_tick);
+    SYNC_VAL(pod->tick_unk11, _snd_seq_tick_env.unk11);
+    SYNC_VAL(pod->alarm_tick, _snd_seq_tick_env.alarm_tick);
+    SYNC_VAL(pod->tick_unk14, _snd_seq_tick_env.unk14);
+    SYNC_VAL(pod->cur, _svm_cur);
+    SYNC_MEM(pod->voices, _svm_voice);
+    SYNC_MEM(pod->envx_hist, _svm_envx_hist);
+    SYNC_VAL(pod->rattr, _svm_rattr);
+    SYNC_MEM(pod->sreg_buf, _svm_sreg_buf);
+    SYNC_MEM(pod->sreg_dirty, _svm_sreg_dirty);
+    SYNC_MEM(pod->nrpn, s_nrpn);
+    SYNC_MEM(pod->damper_mask, s_damper_mask);
+    SYNC_MEM(pod->voice_damper_deferred, s_voice_damper_deferred);
+    for (int j = 0; j < 32; j++) {
+        for (int i = 0; i < 16; i++) {
+            SYNC_FN(pod->mark_cb[j][i], _SsMarkCallback[j][i], SndSsMarkCallbackProc);
+        }
+    }
+    SYNC_FN(pod->fcall_noteon, SsFCALL.noteon, sCb);
+    SYNC_FN(pod->fcall_programchange, SsFCALL.programchange, sCb);
+    SYNC_FN(pod->fcall_pitchbend, SsFCALL.pitchbend, sCb);
+    SYNC_FN(pod->fcall_metaevent, SsFCALL.metaevent, sCb);
+    for (int i = 0; i < 13; i++) {
+        SYNC_FN(pod->fcall_control[i], SsFCALL.control[i], sCb);
+    }
+    for (int i = 0; i < 20; i++) {
+        SYNC_FN(pod->fcall_ccentry[i], SsFCALL.ccentry[i], sCb);
+    }
+
+#undef SYNC_FN
+#undef SYNC_PTR
+#undef SYNC_MEM
+#undef SYNC_VAL
+}
+
 int Psx_SndCaptureSnapshot(void* dst, size_t size) {
     PsxSndSnapshotPod pod;
-    int i, j;
-
     if (dst == NULL || size != sizeof(pod)) {
         return 0;
     }
     memset(&pod, 0, sizeof(pod));
-    pod.snd_openflag = _snd_openflag;
-    pod.snd_ev_flag = _snd_ev_flag;
-    pod.snd_seq_s_max = _snd_seq_s_max;
-    pod.snd_seq_t_max = _snd_seq_t_max;
-    pod.vblank_minus = VBLANK_MINUS;
-    for (i = 0; i < 32; i++) {
-        pod.score_ptrs[i] = bof3_guest_addr(_ss_score[i]);
-    }
-    for (i = 0; i < NUM_VAB; i++) {
-        pod.vab_used[i] = _svm_vab_used[i];
-        pod.vab_vh[i] = bof3_guest_addr(_svm_vab_vh[i]);
-        pod.vab_pg[i] = bof3_guest_addr(_svm_vab_pg[i]);
-        pod.vab_tn[i] = bof3_guest_addr(_svm_vab_tn[i]);
-        pod.vab_start[i] = _svm_vab_start[i];
-        pod.vab_total[i] = _svm_vab_total[i];
-    }
-    pod.cur_vh = bof3_guest_addr(_svm_vh);
-    pod.cur_pg = bof3_guest_addr(_svm_pg);
-    pod.cur_tn = bof3_guest_addr(_svm_tn);
-    pod.cur_vg = bof3_guest_addr(_svm_vg);
-    pod.vab_count = _svm_vab_count;
-    pod.stereo_mono = _svm_stereo_mono;
-    pod.damper = _svm_damper;
-    pod.okon1 = _svm_okon1;
-    pod.okon2 = _svm_okon2;
-    pod.okof1 = _svm_okof1;
-    pod.okof2 = _svm_okof2;
-    pod.orev1 = _svm_orev1;
-    pod.orev2 = _svm_orev2;
-    pod.vm_max_voice = _SsVmMaxVoice;
-    pod.tick_mode = _snd_seq_tick_env.tick_mode;
-    pod.manual_tick = _snd_seq_tick_env.manual_tick;
-    pod.tick_cb = bof3_guest_addr((const void*)(uintptr_t)_snd_seq_tick_env.tick_cb);
-    pod.vsync_cb = bof3_guest_addr((const void*)(uintptr_t)_snd_seq_tick_env.vsync_cb);
-    pod.vsync_tick = _snd_seq_tick_env.vsync_tick;
-    pod.tick_unk11 = _snd_seq_tick_env.unk11;
-    pod.alarm_tick = _snd_seq_tick_env.alarm_tick;
-    pod.tick_unk14 = _snd_seq_tick_env.unk14;
-    pod.cur = _svm_cur;
-    memcpy(pod.voices, _svm_voice, sizeof(pod.voices));
-    memcpy(pod.envx_hist, _svm_envx_hist, sizeof(pod.envx_hist));
-    pod.rattr = _svm_rattr;
-    memcpy(pod.sreg_buf, _svm_sreg_buf, sizeof(pod.sreg_buf));
-    memcpy(pod.sreg_dirty, _svm_sreg_dirty, sizeof(pod.sreg_dirty));
-    memcpy(pod.nrpn, s_nrpn, sizeof(pod.nrpn));
-    memcpy(pod.damper_mask, s_damper_mask, sizeof(pod.damper_mask));
-    memcpy(pod.voice_damper_deferred, s_voice_damper_deferred,
-           sizeof(pod.voice_damper_deferred));
-    for (j = 0; j < 32; j++) {
-        for (i = 0; i < 16; i++) {
-            pod.mark_cb[j][i] =
-                bof3_guest_addr((const void*)(uintptr_t)_SsMarkCallback[j][i]);
-        }
-    }
-    pod.fcall_noteon = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.noteon);
-    pod.fcall_programchange = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.programchange);
-    pod.fcall_pitchbend = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.pitchbend);
-    pod.fcall_metaevent = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.metaevent);
-    for (i = 0; i < 13; i++) {
-        pod.fcall_control[i] = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.control[i]);
-    }
-    for (i = 0; i < 20; i++) {
-        pod.fcall_ccentry[i] = bof3_guest_addr((const void*)(uintptr_t)SsFCALL.ccentry[i]);
-    }
+    SyncSndSnapshot(&pod, 0);
     memcpy(dst, &pod, sizeof(pod));
     return 1;
 }
 
 int Psx_SndRestoreSnapshot(const void* src, size_t size) {
     PsxSndSnapshotPod pod;
-    int i, j;
-
     if (src == NULL || size != sizeof(pod)) {
         return 0;
     }
     memcpy(&pod, src, sizeof(pod));
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
-    _snd_openflag = pod.snd_openflag;
-    _snd_ev_flag = pod.snd_ev_flag;
-    _snd_seq_s_max = pod.snd_seq_s_max;
-    _snd_seq_t_max = pod.snd_seq_t_max;
-    VBLANK_MINUS = pod.vblank_minus;
-    for (i = 0; i < 32; i++) {
-        _ss_score[i] = (struct SeqStruct*)bof3_host_ptr(pod.score_ptrs[i]);
-    }
-    for (i = 0; i < NUM_VAB; i++) {
-        _svm_vab_used[i] = pod.vab_used[i];
-        _svm_vab_vh[i] = (VabHdr*)bof3_host_ptr(pod.vab_vh[i]);
-        _svm_vab_pg[i] = (ProgAtr*)bof3_host_ptr(pod.vab_pg[i]);
-        _svm_vab_tn[i] = (VagAtr*)bof3_host_ptr(pod.vab_tn[i]);
-        _svm_vab_start[i] = pod.vab_start[i];
-        _svm_vab_total[i] = pod.vab_total[i];
-    }
-    _svm_vh = (VabHdr*)bof3_host_ptr(pod.cur_vh);
-    _svm_pg = (ProgAtr*)bof3_host_ptr(pod.cur_pg);
-    _svm_tn = (VagAtr*)bof3_host_ptr(pod.cur_tn);
-    _svm_vg = (u_long*)bof3_host_ptr(pod.cur_vg);
-    _svm_vab_count = pod.vab_count;
-    _svm_stereo_mono = pod.stereo_mono;
-    _svm_damper = pod.damper;
-    _svm_okon1 = pod.okon1;
-    _svm_okon2 = pod.okon2;
-    _svm_okof1 = pod.okof1;
-    _svm_okof2 = pod.okof2;
-    _svm_orev1 = pod.orev1;
-    _svm_orev2 = pod.orev2;
-    _SsVmMaxVoice = pod.vm_max_voice;
-    _snd_seq_tick_env.tick_mode = pod.tick_mode;
-    _snd_seq_tick_env.manual_tick = pod.manual_tick;
-    _snd_seq_tick_env.tick_cb = (void (*)(void))(uintptr_t)bof3_host_ptr(pod.tick_cb);
-    _snd_seq_tick_env.vsync_cb = (void (*)())(uintptr_t)bof3_host_ptr(pod.vsync_cb);
-    _snd_seq_tick_env.vsync_tick = pod.vsync_tick;
-    _snd_seq_tick_env.unk11 = pod.tick_unk11;
-    _snd_seq_tick_env.alarm_tick = pod.alarm_tick;
-    _snd_seq_tick_env.unk14 = pod.tick_unk14;
-    _svm_cur = pod.cur;
-    memcpy(_svm_voice, pod.voices, sizeof(_svm_voice));
-    memcpy(_svm_envx_hist, pod.envx_hist, sizeof(_svm_envx_hist));
-    _svm_rattr = pod.rattr;
-    memcpy(_svm_sreg_buf, pod.sreg_buf, sizeof(_svm_sreg_buf));
-    memcpy(_svm_sreg_dirty, pod.sreg_dirty, sizeof(_svm_sreg_dirty));
-    memcpy(s_nrpn, pod.nrpn, sizeof(s_nrpn));
-    memcpy(s_damper_mask, pod.damper_mask, sizeof(s_damper_mask));
-    memcpy(s_voice_damper_deferred, pod.voice_damper_deferred,
-           sizeof(s_voice_damper_deferred));
-    for (j = 0; j < 32; j++) {
-        for (i = 0; i < 16; i++) {
-            _SsMarkCallback[j][i] =
-                (SndSsMarkCallbackProc)(uintptr_t)bof3_host_ptr(pod.mark_cb[j][i]);
-        }
-    }
-    SsFCALL.noteon = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_noteon);
-    SsFCALL.programchange = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_programchange);
-    SsFCALL.pitchbend = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_pitchbend);
-    SsFCALL.metaevent = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_metaevent);
-    for (i = 0; i < 13; i++) {
-        SsFCALL.control[i] = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_control[i]);
-    }
-    for (i = 0; i < 20; i++) {
-        SsFCALL.ccentry[i] = (sCb)(uintptr_t)bof3_host_ptr(pod.fcall_ccentry[i]);
-    }
+    SyncSndSnapshot(&pod, 1);
     return 1;
 }

@@ -79,6 +79,8 @@ class SimCase:
     mute_audio: bool
     snapshot: str | None
     save_mcr: str | None
+    save_route: str | None
+    save_frames: int
     until_image: str | None
     input_cfg: dict[str, Any]
     setup: dict[str, Any]
@@ -191,6 +193,8 @@ def expand_suite_toml(path: Path) -> list[SimCase]:
                     mute_audio=bool(merged.get("mute_audio", True)),
                     snapshot=merged.get("snapshot"),
                     save_mcr=merged.get("save_mcr"),
+                    save_route=merged.get("save_route"),
+                    save_frames=int(merged.get("save_frames", 0)),
                     until_image=merged.get("until_image"),
                     input_cfg=input_cfg,
                     setup=_build_setup_dict(merged),
@@ -762,6 +766,97 @@ def missing_need(case: SimCase, disc: Path | None, snapshot: Path | None) -> str
     return None
 
 
+def prepare_save_checkpoint(
+    save_route: str,
+    save_frames: int,
+    binary: Path,
+    disc: Path,
+    out_root: Path,
+    *,
+    timeout_sec: int = 300,
+    collect: bool = False,
+) -> tuple[Path | None, str | None]:
+    ckpt_dir = out_root / "_checkpoints" / save_route
+    save_dir = ckpt_dir / "saves"
+    if save_dir.exists():
+        shutil.rmtree(save_dir)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    route = load_route(save_route)
+    if route is None:
+        return None, f"save_route {save_route!r} not found"
+    flat = ckpt_dir / "route.txt"
+    flat.write_text(route.flat, encoding="utf-8")
+    requires_args = [routes.REQUIRES[name] for name in route.requires]
+    cmd = _build_base_cmd(
+        binary,
+        disc,
+        ckpt_dir,
+        extra_args=requires_args,
+        input_path=flat,
+        frames=save_frames or 65000,
+        headless=True,
+        mute_audio=True,
+    )
+    env = build_isolated_env(ckpt_dir, watch=False, collect=collect)
+    env["BOF3_SAVE_DIR"] = str(save_dir)
+    try:
+        proc = subprocess.run(
+            cmd, env=env, capture_output=True, text=True, check=False, timeout=timeout_sec
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"save_route {save_route!r} timed out after {timeout_sec}s"
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    game_log = ckpt_dir / "obs" / "log.txt"
+    if game_log.is_file():
+        combined += "\n" + game_log.read_text(encoding="utf-8", errors="replace")
+    (ckpt_dir / "run.log").write_text(combined, encoding="utf-8")
+    if proc.returncode != 0:
+        return (
+            None,
+            f"save_route {save_route!r} exited {proc.returncode} (log {ckpt_dir / 'run.log'})",
+        )
+    if not collect and any(marker in combined for marker in SANITIZER_MARKERS):
+        return None, f"save_route {save_route!r} hit sanitizer (log {ckpt_dir / 'run.log'})"
+    if ROUTE_FAILURE.search(combined):
+        return None, f"save_route {save_route!r} route failed (log {ckpt_dir / 'run.log'})"
+    card = save_dir / "card1.mcr"
+    if not card.is_file():
+        return None, f"save_route {save_route!r} did not write {card}"
+    return card, None
+
+
+def prepare_all_checkpoints(
+    selected: list[SimCase],
+    binary: Path,
+    disc: Path | None,
+    out_root: Path,
+    *,
+    snapshot_override: Path | None = None,
+    timeout_sec: int = 300,
+    collect: bool = False,
+) -> dict[tuple[str, int], tuple[Path | None, str | None]]:
+    checkpoints: dict[tuple[str, int], tuple[Path | None, str | None]] = {}
+    if disc is None:
+        return checkpoints
+    for case in selected:
+        if not case.save_route or missing_need(case, disc, snapshot_override) is not None:
+            continue
+        key = (case.save_route, case.save_frames)
+        if key in checkpoints:
+            continue
+        print(f"[PREP] Generating checkpoint card from route {case.save_route}...")
+        checkpoints[key] = prepare_save_checkpoint(
+            case.save_route,
+            case.save_frames,
+            binary,
+            disc,
+            out_root,
+            timeout_sec=timeout_sec,
+            collect=collect,
+        )
+    return checkpoints
+
+
 def run_case(
     case: SimCase,
     binary: Path,
@@ -772,6 +867,8 @@ def run_case(
     snapshot_override: Path | None = None,
     timeout_sec: int = 300,
     collect: bool = False,
+    checkpoint_mcr: Path | None = None,
+    checkpoint_error: str | None = None,
 ) -> CaseResult:
     case_dir = out_root / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
@@ -789,6 +886,10 @@ def run_case(
         res = _run_turbo_equivalence_case(case, binary, disc, case_dir)
     elif case.kind == "turbo_paced":
         res = _run_turbo_paced_case(case, binary, disc, case_dir)
+    elif checkpoint_error:
+        res = CaseResult(
+            case.case_id, case.suite, "FAIL", 1, 0.0, str(case_dir), "", error=checkpoint_error
+        )
     else:
         res = _run_standard_case(
             case,
@@ -800,6 +901,7 @@ def run_case(
             snapshot_override=snapshot_override,
             timeout_sec=timeout_sec,
             collect=collect,
+            checkpoint_mcr=checkpoint_mcr,
         )
     (case_dir / "result.json").write_text(
         json.dumps(asdict(res), indent=2) + "\n", encoding="utf-8"
@@ -880,8 +982,13 @@ def _run_standard_case(
     snapshot_override: Path | None,
     timeout_sec: int,
     collect: bool = False,
+    checkpoint_mcr: Path | None = None,
 ) -> CaseResult:
-    mcr_path = Path(case.save_mcr) if case.save_mcr else None
+    mcr_path = (
+        checkpoint_mcr
+        if checkpoint_mcr is not None
+        else (Path(case.save_mcr) if case.save_mcr else None)
+    )
     if mcr_path is not None and mcr_path.suffix == ".toml":
         gen_mcr = case_dir / "card1.mcr"
         subprocess.run(
@@ -1334,8 +1441,23 @@ def main(argv: list[str] | None = None) -> int:
     snapshot_override = args.snapshot.resolve() if args.snapshot is not None else None
 
     out_root.mkdir(parents=True, exist_ok=True)
+    checkpoints = prepare_all_checkpoints(
+        selected,
+        binary,
+        disc,
+        out_root,
+        snapshot_override=snapshot_override,
+        timeout_sec=args.timeout,
+        collect=args.collect,
+    )
+
+    def _ckpt_for(c: SimCase) -> tuple[Path | None, str | None]:
+        if not c.save_route:
+            return None, None
+        return checkpoints.get((c.save_route, c.save_frames), (None, None))
 
     def _run_serial(c: SimCase) -> CaseResult:
+        ckpt_mcr, ckpt_err = _ckpt_for(c)
         res = run_case(
             c,
             binary,
@@ -1345,6 +1467,8 @@ def main(argv: list[str] | None = None) -> int:
             snapshot_override=snapshot_override,
             timeout_sec=args.timeout,
             collect=args.collect,
+            checkpoint_mcr=ckpt_mcr,
+            checkpoint_error=ckpt_err,
         )
         print(result_line(res))
         return res
@@ -1368,6 +1492,8 @@ def main(argv: list[str] | None = None) -> int:
                         snapshot_override=snapshot_override,
                         timeout_sec=args.timeout,
                         collect=args.collect,
+                        checkpoint_mcr=_ckpt_for(c)[0],
+                        checkpoint_error=_ckpt_for(c)[1],
                     ): c
                     for c in parallel_cases
                 }

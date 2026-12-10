@@ -535,6 +535,33 @@ bool SaveVramPpm(const std::filesystem::path& path, int* width_out, int* height_
     return true;
 }
 
+namespace
+{
+constexpr std::int64_t kSpinSliceNs = 200'000;
+constexpr int kBackgroundWaitMs = 50;
+
+void SleepPacedNs(std::int64_t sleep_ns) noexcept
+{
+    if (sleep_ns <= 0)
+    {
+        return;
+    }
+    const std::int64_t spin_ns = IsWindowFocused() ? kSpinSliceNs : 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(sleep_ns);
+    if (sleep_ns > spin_ns)
+    {
+        SDL_DelayNS(static_cast<Uint64>(sleep_ns - spin_ns));
+    }
+    if (spin_ns > 0)
+    {
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            SDL_CPUPauseInstruction();
+        }
+    }
+}
+}
+
 PacedLoop::PacedLoop(bool is_pal) noexcept
     : m_clock(is_pal ? core::VideoStandard::Pal : core::VideoStandard::Ntsc),
       m_prev_clock_tp(std::chrono::steady_clock::now()), m_prev_frame_tp(m_prev_clock_tp)
@@ -549,11 +576,10 @@ void PacedLoop::ResetClock() noexcept
 
 PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
 {
-    constexpr Uint64 kBackgroundSleepNs = 4'000'000ULL;
     PacedPlan out{};
     if (IsHostInBackground())
     {
-        SDL_DelayNS(kBackgroundSleepNs);
+        (void)SDL_WaitEventTimeout(nullptr, kBackgroundWaitMs);
         ResetClock();
         out.slept = true;
         return out;
@@ -586,8 +612,8 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
     if (out.vblanks == 0U && !GetVideoStats().driver_vsync &&
         out.clock_plan.time_to_next_tick_ns > 0)
     {
-        SDL_DelayPrecise(static_cast<Uint64>(std::clamp<std::int64_t>(
-            out.clock_plan.time_to_next_tick_ns, 0, m_clock.VBlankDurationNs())));
+        SleepPacedNs(std::clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0,
+                                              m_clock.VBlankDurationNs()));
         out.slept = true;
     }
     return out;
@@ -608,7 +634,7 @@ PacedTickTiming PacedLoop::EndTick(CSDL3Video& video, const PacedPlan& plan, boo
             plan.clock_plan.time_to_next_tick_ns - spent_ns, 0, m_clock.VBlankDurationNs());
         if (sleep_ns > 0)
         {
-            SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+            SleepPacedNs(sleep_ns);
         }
     }
     const auto after_tp = std::chrono::steady_clock::now();

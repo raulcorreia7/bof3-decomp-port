@@ -1,0 +1,30 @@
+# Shared H3 start: Title -> Continue -> Load Slot 1 (Yraall Camp area090/13) -> exit to World Map (area033/13).
+require fast-cd-load
+include boot-to-title
+
+step "Title menu"
+wait vblanks 253
+hold start for 30
+wait vblanks 270
+hold start for 30
+wait image emi/etc/start/08 timeout 600
+wait vblanks 180
+
+step "Load Yraall Camp Slot 1 and exit Camp to Yraall World Map"
+hold right for 12
+wait vblanks 40
+hold cross for 12
+wait vblanks 120
+hold cross for 12
+wait vblanks 180
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait image emi/world02/area090/13 timeout 900
+wait vblanks 90
+# Exit Camp Tent -> walk down right past campfire to World Map area033/13
+hold down left for 90
+wait vblanks 90
+walk down right until image emi/world00/area033/13 timeout 600
+wait image emi/world00/area033/13
+wait vblanks 90

@@ -5,6 +5,7 @@
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -68,7 +69,7 @@ bool CreateVramAndSampler()
 
 unsigned ClampInternalRes(unsigned requested)
 {
-    unsigned scale = std::clamp(requested, 1U, kMaxInternalRes);
+    unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
     while (scale > 1U && static_cast<unsigned>(kVramWidth) * scale > kMaxTextureDim)
     {
         --scale;
@@ -526,10 +527,10 @@ SDL_Rect WideScissorRect(const SDL_Rect& sc, int extra_cols) noexcept
 SDL_Rect ClampToWide(const SDL_Rect& r) noexcept
 {
     const int max_w = WideLogicalWidth();
-    const int x0 = std::clamp(r.x, 0, max_w);
-    const int y0 = std::clamp(r.y, 0, kWideBaseHeight);
-    const int x1 = std::clamp(r.x + r.w, x0, max_w);
-    const int y1 = std::clamp(r.y + r.h, y0, kWideBaseHeight);
+    const int x0 = core::Clamp(r.x, 0, max_w);
+    const int y0 = core::Clamp(r.y, 0, kWideBaseHeight);
+    const int x1 = core::Clamp(r.x + r.w, x0, max_w);
+    const int y1 = core::Clamp(r.y + r.h, y0, kWideBaseHeight);
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
@@ -1456,14 +1457,14 @@ extern "C"
             return;
         }
         Draw_FlushBuffer();
-        const int sx = std::clamp(static_cast<int>(rect->x), 0, kVramWidth - 1);
-        const int sy = std::clamp(static_cast<int>(rect->y), 0, kVramHeight - 1);
-        const int dx = std::clamp(static_cast<int>(x), 0, kVramWidth - 1);
-        const int dy = std::clamp(static_cast<int>(y), 0, kVramHeight - 1);
+        const int sx = core::Clamp(static_cast<int>(rect->x), 0, kVramWidth - 1);
+        const int sy = core::Clamp(static_cast<int>(rect->y), 0, kVramHeight - 1);
+        const int dx = core::Clamp(static_cast<int>(x), 0, kVramWidth - 1);
+        const int dy = core::Clamp(static_cast<int>(y), 0, kVramHeight - 1);
         const int cw =
-            std::clamp(static_cast<int>(rect->w), 0, std::min(kVramWidth - sx, kVramWidth - dx));
+            core::Clamp(static_cast<int>(rect->w), 0, std::min(kVramWidth - sx, kVramWidth - dx));
         const int ch =
-            std::clamp(static_cast<int>(rect->h), 0, std::min(kVramHeight - sy, kVramHeight - dy));
+            core::Clamp(static_cast<int>(rect->h), 0, std::min(kVramHeight - sy, kVramHeight - dy));
         if (cw <= 0 || ch <= 0)
         {
             return;

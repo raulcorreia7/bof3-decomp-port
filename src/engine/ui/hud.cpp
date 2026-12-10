@@ -1,3 +1,4 @@
+#include "core/math.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
@@ -284,7 +285,7 @@ void DrawGraph(const ui::Canvas& c, const Hud& h, const Rect& r, const RuntimeMe
     }
     top = std::min(kGraphMaxMs, std::ceil(top / kGraphStepMs) * kGraphStepMs);
     const auto y_of = [&](float ms)
-    { return r.y1 - (std::clamp(ms / top, 0.0F, 1.0F) * (r.H() - kDouble)) - 1.0F; };
+    { return r.y1 - (core::Clamp(ms / top, 0.0F, 1.0F) * (r.H() - kDouble)) - 1.0F; };
     const float ty = y_of(target_ms);
     c.Line({r.x0, ty}, {r.x1, ty}, ui::Color(kGraphOutline), 1.0F + kGraphOutlinePadPx);
     c.Line({r.x0, ty}, {r.x1, ty}, ui::Color(kHudLabel, kTargetLineAlpha), 1.0F);
@@ -398,9 +399,9 @@ void DrawSimpleHud(const ui::Canvas& c, const RuntimeMetrics& m, const Hud& h, b
 
 float Fade(const OsdToast& t) noexcept
 {
-    const float out = std::clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
+    const float out = core::Clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
     const float in =
-        std::clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
+        core::Clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
     return std::min(in, out);
 }
 
@@ -470,7 +471,7 @@ void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& trac
     if (in.mouse_left_clicked &&
         Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(in.mouse_pos) && max_idx > 0U)
     {
-        const float u = std::clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
+        const float u = core::Clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
         d.cursor = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
         d.changed = true;
     }
@@ -595,8 +596,8 @@ void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, 
     const ui::UiFrame& fr = c.Frame();
     const float fh = std::max(fr.size.y / kHudFontHeightDiv, kHudMinFontPx * fr.dpi);
     const Hud h{fh, fh * kHudPadEm,
-                std::clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F)};
-    const ui::Anchor anchor = kHudCorners[static_cast<std::size_t>(std::clamp(s.corner, 0, 3))];
+                core::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F)};
+    const ui::Anchor anchor = kHudCorners[static_cast<std::size_t>(core::Clamp(s.corner, 0, 3))];
     const float zone_y = fr.game.y0 + (fr.game.H() * kGameAvoidTopFrac);
     const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
     const std::span<const Rect> avoid =
@@ -676,8 +677,8 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
     if (s.rewind != nullptr)
     {
         const float w = std::min(fr.size.x - (margin * kDouble),
-                                 std::clamp(fr.size.x * kRewindWidthFrac, c.Px(kRewindMinWidthPx),
-                                            c.Px(kRewindMaxWidthPx)));
+                                 core::Clamp(fr.size.x * kRewindWidthFrac, c.Px(kRewindMinWidthPx),
+                                             c.Px(kRewindMaxWidthPx)));
         if (const Rect r = placer.Place(ui::Anchor::BottomCenter,
                                         {w, (pad * kDouble) + (f * kRewindHeightEm)}, margin);
             !r.Empty())

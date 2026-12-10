@@ -3,6 +3,7 @@
 #include "psx/video.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "frontend/host.h"
 #include "frontend/shaders/psx_spv.h"
 #include "frontend/video_sdl3.h"
@@ -804,14 +805,14 @@ std::uint32_t GetInternalResolution()
 void SetAspectMode(int mode)
 {
     constexpr int kMaxAspectMode = static_cast<int>(AspectMode::ConsolePar);
-    const int clamped = std::clamp(mode, 0, kMaxAspectMode);
+    const int clamped = core::Clamp(mode, 0, kMaxAspectMode);
     ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
     ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
 }
 
 void SetWidescreenExtraCols(int extra_cols)
 {
-    const int clamped = std::clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
+    const int clamped = core::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
     if (psx::WidescreenHostExtraCols() == clamped)
     {
         return;
@@ -843,7 +844,7 @@ void SetPresentLinearFilter(bool linear)
 
 void SetOutputFilter(int mode)
 {
-    const int clamped = std::clamp(mode, 0, kOutputFilterMax);
+    const int clamped = core::Clamp(mode, 0, kOutputFilterMax);
     if (ActiveGpu().present_shader == clamped)
     {
         return;
@@ -859,7 +860,7 @@ void SetPresentShader(int preset)
 
 void SetPostFilter(int mode)
 {
-    const auto next = static_cast<PostFilter>(std::clamp(mode, 0, kPostFilterMax));
+    const auto next = static_cast<PostFilter>(core::Clamp(mode, 0, kPostFilterMax));
     if (ActiveGpu().post_filter == next)
     {
         return;
@@ -870,7 +871,7 @@ void SetPostFilter(int mode)
 
 void SetDitherMode(int mode)
 {
-    const int clamped = std::clamp(mode, 0, kDitherModeMax);
+    const int clamped = core::Clamp(mode, 0, kDitherModeMax);
     const bool next_force = (clamped == kDitherOnMode);
     const PsyzDitherMode next_mode =
         (clamped == kDitherOffMode || clamped == static_cast<int>(DitherMode::Deband))
@@ -914,7 +915,7 @@ void SetChromaSmoothing(bool enabled)
 
 void SetAntiAliasMode(int mode)
 {
-    const auto next = static_cast<AntiAliasMode>(std::clamp(mode, 0, kAntiAliasModeMax));
+    const auto next = static_cast<AntiAliasMode>(core::Clamp(mode, 0, kAntiAliasModeMax));
     if (ActiveGpu().aa_mode == next)
     {
         return;
@@ -933,7 +934,7 @@ int GetAntiAliasMode()
 
 void SetTextureFilter(int mode)
 {
-    const int clamped = std::clamp(mode, 0, kTextureFilterMax);
+    const int clamped = core::Clamp(mode, 0, kTextureFilterMax);
     if (ActiveGpu().tex_3d_filter == clamped)
     {
         return;
@@ -982,7 +983,7 @@ int GetTextureScale()
 
 void SetTextureScaleAlgo(int algo)
 {
-    const int clamped = std::clamp(algo, 0, kTextureScaleAlgoMax);
+    const int clamped = core::Clamp(algo, 0, kTextureScaleAlgoMax);
     if (ActiveGpu().texture_scale_algo == clamped)
     {
         return;

@@ -3,6 +3,7 @@
 #include "psx/spu.h"
 
 #include "../test_util.h"
+#include "core/math.h"
 
 #include <algorithm>
 #include <array>
@@ -326,12 +327,12 @@ void FeedXaSineSector(XaDecoder& dec, std::size_t& sample_idx, int& prev1, int& 
                 const double phase =
                     2.0 * std::numbers::pi * kFreq * static_cast<double>(sample_idx++) / kInRate;
                 const int pred = ((prev1 * 115) + (prev2 * -52) + 32) >> 6;
-                const int q = std::clamp(
+                const int q = core::Clamp(
                     static_cast<int>(std::lround(
                         ((ramp * kAmp * std::sin(phase)) - static_cast<double>(pred)) / 8.0)),
                     -128, 127);
                 grp[16U + (n * 4U) + b] = static_cast<std::uint8_t>(static_cast<std::int8_t>(q));
-                const int cur = std::clamp(pred + (q * 8), -32768, 32767);
+                const int cur = core::Clamp(pred + (q * 8), -32768, 32767);
                 prev2 = prev1;
                 prev1 = cur;
             }

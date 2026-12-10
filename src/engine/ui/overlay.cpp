@@ -8,6 +8,7 @@
 #if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
 #endif
+#include "core/math.h"
 #include "core/sys_stats.h"
 #include "engine/audio_out.h"
 #include "engine/features.h"
@@ -376,7 +377,7 @@ void DrawIntroFade(const OverlayState& ov)
     if (ov.intro_fade_elapsed_sec > kIntroHoldSec)
     {
         const float t =
-            std::clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
+            core::Clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
         alpha = (1.0F - t) * (1.0F - t);
     }
     const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
@@ -400,7 +401,7 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Setti
     bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
                      static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
             ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
-                                 std::clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
+                                 core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
 bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
@@ -595,7 +596,7 @@ ui::NavMask SampleHeldNav(const OverlayState& ov)
     constexpr float kNavDeadzoneMax = 0.9F;
     return ui::SampleNav(
         overlay_detail::ActivePadState(ov), keys, count,
-        std::clamp(ov.bindings.sticks.left_deadzone, kNavDeadzoneMin, kNavDeadzoneMax));
+        core::Clamp(ov.bindings.sticks.left_deadzone, kNavDeadzoneMin, kNavDeadzoneMax));
 }
 
 ui::Device PadDeviceForKind(PadKind k) noexcept
@@ -661,8 +662,8 @@ void OnOverlayFrame(OverlayState& ov)
     const std::uint64_t now_ns = SDL_GetTicksNS();
     const float dt = ov.last_tick_ns == 0U
                          ? kDefaultFrameDtSec
-                         : std::clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec, 0.0F,
-                                      kMaxFrameDtSec);
+                         : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
+                                       0.0F, kMaxFrameDtSec);
     ov.last_tick_ns = now_ns;
     TickTimersAndToasts(ov, dt);
     FlushPendingSettingsSave(ov, false, now_ns);
@@ -971,8 +972,8 @@ unsigned OverlayController::FastForwardSteps() const
     {
         return kUncappedFastForwardSubsteps;
     }
-    return std::clamp(m_state->cfg.settings->fast_forward_speed, kMinFastForwardSpeed,
-                      kMaxFastForwardSpeed);
+    return core::Clamp(m_state->cfg.settings->fast_forward_speed, kMinFastForwardSpeed,
+                       kMaxFastForwardSpeed);
 }
 
 bool OverlayController::IsUncappedFastForward() const
@@ -1091,7 +1092,7 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
 {
     constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
-    const auto lat_idx = static_cast<std::size_t>(std::clamp(settings.audio_latency_mode, 0, 2));
+    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
     ApplyRuntimeVideoSettings(settings);
 #if BOF3_FEATURE_FAST_CD_LOAD
     psx::SetFastCdLoad(settings.fast_cd_load);

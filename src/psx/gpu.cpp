@@ -3,6 +3,7 @@
 #include "psx/video.h"
 #include "psx/vsync.h"
 
+#include "core/math.h"
 #include "gpu_tag.h"
 
 #include <algorithm>
@@ -460,11 +461,11 @@ void ApplyDisplayRanges(const DISPENV& env, int video_mode)
     int h_end =
         h_start + (env.screen.w != 0 ? (env.screen.w * kScreenHorizScale) : kScreenHorizDefault);
     int v_end = v_start + (env.screen.h != 0 ? env.screen.h : kScreenVertDefault);
-    h_start = std::clamp(h_start, kScreenHorizMin, kScreenHorizMax);
-    h_end = std::clamp(h_end, h_start + kScreenHorizMinSpan, kScreenHorizMax);
+    h_start = core::Clamp(h_start, kScreenHorizMin, kScreenHorizMax);
+    h_end = core::Clamp(h_end, h_start + kScreenHorizMinSpan, kScreenHorizMax);
     const int v_max = is_pal ? kScreenVertPalMax : kScreenVertNtscMax;
-    v_start = std::clamp(v_start, kScreenVertNtscBase, v_max);
-    v_end = std::clamp(v_end, v_start + 2, v_max + 2);
+    v_start = core::Clamp(v_start, kScreenVertNtscBase, v_max);
+    v_end = core::Clamp(v_end, v_start + 2, v_max + 2);
     if (psx::IVideo* video = psx::ActiveVideo())
     {
         video->DisplayHorizontalRange(static_cast<unsigned int>(h_start),
@@ -593,8 +594,8 @@ extern "C"
             return -1;
         }
         RECT clamped = *rect;
-        clamped.w = static_cast<std::int16_t>(std::clamp<int>(clamped.w, 0, kVramWidth - 1));
-        clamped.h = static_cast<std::int16_t>(std::clamp<int>(clamped.h, 0, kVramHeight - 1));
+        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVramWidth - 1));
+        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVramHeight - 1));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             psx::NoteGpuCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *

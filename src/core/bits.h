@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/math.h"
+
 #include <algorithm>
 #include <bit>
 #include <concepts>
@@ -69,7 +71,7 @@ template <unsigned Bits>
 
 [[nodiscard]] constexpr std::int16_t Clamp16(std::int32_t value) noexcept
 {
-    return static_cast<std::int16_t>(std::clamp<std::int32_t>(
+    return static_cast<std::int16_t>(Clamp<std::int32_t>(
         value, std::numeric_limits<std::int16_t>::min(), std::numeric_limits<std::int16_t>::max()));
 }
 

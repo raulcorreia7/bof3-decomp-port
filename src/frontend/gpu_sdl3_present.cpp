@@ -2,6 +2,7 @@
 #include "psx/video.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "core/profile.h"
 #include "core/raii.h"
 #include "frontend/host.h"
@@ -74,7 +75,7 @@ PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
     if (display_aspect > 0.0F && display_aspect < kAspect16x9 && full_src.h > 0)
     {
         const float keep = display_aspect / kAspect16x9;
-        const int crop_h = std::clamp(
+        const int crop_h = core::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.h) * keep)), 1, full_src.h);
         src.y = full_src.y + ((full_src.h - crop_h) / 2);
         src.h = crop_h;

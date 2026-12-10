@@ -3,13 +3,13 @@
 #include "core/endian.h"
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/theme.h"
 #include "machine/ui_skin.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -450,7 +450,7 @@ void SkinAtlas::PlaySfx(machine::SkinSfxId id, float gain)
         (void)SDL_ResumeAudioStreamDevice(m_sfx_stream.get());
     }
     (void)SDL_ClearAudioStream(m_sfx_stream.get());
-    (void)SDL_SetAudioStreamGain(m_sfx_stream.get(), std::clamp(gain, 0.0F, 1.0F));
+    (void)SDL_SetAudioStreamGain(m_sfx_stream.get(), core::Clamp(gain, 0.0F, 1.0F));
     (void)SDL_PutAudioStreamData(m_sfx_stream.get(), clip.pcm.data(),
                                  static_cast<int>(clip.pcm.size() * sizeof(std::int16_t)));
 }

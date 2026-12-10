@@ -1,9 +1,9 @@
 #include "engine/cheats.h"
 
+#include "core/math.h"
 #include "engine/features.h"
 #include "engine/options.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +14,7 @@ namespace engine
 
 int ClampCheatMultiplier(int value) noexcept
 {
-    return std::clamp(value, kMinCheatMultiplier, kMaxCheatMultiplier);
+    return core::Clamp(value, kMinCheatMultiplier, kMaxCheatMultiplier);
 }
 
 std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_t frame,

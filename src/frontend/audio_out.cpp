@@ -4,6 +4,7 @@
 #include "psx/resampler.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -281,7 +282,7 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned
 
 void AudioOut::SetVolume(float volume)
 {
-    m_volume.store(std::clamp(volume, 0.0F, 1.0F), std::memory_order_release);
+    m_volume.store(core::Clamp(volume, 0.0F, 1.0F), std::memory_order_release);
 }
 
 void AudioOut::SetLatencyTargetMs(int target_ms)
@@ -383,7 +384,7 @@ float LowPassAlphaForRate(std::uint32_t sample_rate) noexcept
 {
     const float rate = static_cast<float>(std::max(sample_rate, 1U));
     const float omega = 2.0F * std::numbers::pi_v<float> * kLowPassCutoffHz / rate;
-    return std::clamp(1.0F - std::exp(-omega), 0.0F, 1.0F);
+    return core::Clamp(1.0F - std::exp(-omega), 0.0F, 1.0F);
 }
 
 void ApplyAudioLowPassFloat(std::span<float> stereo, float alpha,
@@ -405,9 +406,9 @@ void ApplyAudioLowPassS16(std::span<std::int16_t> stereo, float alpha,
     {
         state[0] += alpha * (static_cast<float>(stereo[i]) - state[0]);
         state[1] += alpha * (static_cast<float>(stereo[i + 1U]) - state[1]);
-        stereo[i] = static_cast<std::int16_t>(std::clamp(state[0], kMinS16Float, kMaxS16Float));
+        stereo[i] = static_cast<std::int16_t>(core::Clamp(state[0], kMinS16Float, kMaxS16Float));
         stereo[i + 1U] =
-            static_cast<std::int16_t>(std::clamp(state[1], kMinS16Float, kMaxS16Float));
+            static_cast<std::int16_t>(core::Clamp(state[1], kMinS16Float, kMaxS16Float));
     }
 }
 

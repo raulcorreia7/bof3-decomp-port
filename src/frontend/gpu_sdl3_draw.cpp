@@ -1,5 +1,6 @@
 #include "psx/video.h"
 
+#include "core/math.h"
 #include "core/profile.h"
 #include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
@@ -731,7 +732,7 @@ std::uint32_t LerpLineColor(std::uint32_t c0, std::uint32_t c1, int step, int st
         const std::int64_t inc = (da * kDdaOne) / steps;
         const std::int64_t val = (static_cast<std::int64_t>(a) * kDdaOne) + kDdaHalf + (inc * step);
         return static_cast<std::uint32_t>(
-            std::clamp<std::int64_t>(val >> kDdaShift, 0, kChannel8Max));
+            core::Clamp<std::int64_t>(val >> kDdaShift, 0, kChannel8Max));
     };
     const std::uint32_t r = interp(c0 & kByteMask, c1 & kByteMask);
     const std::uint32_t g = interp((c0 >> kShiftG) & kByteMask, (c1 >> kShiftG) & kByteMask);

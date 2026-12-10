@@ -25,6 +25,7 @@
 #include "machine/overlay_registry.h"
 #endif
 #if BOF3_FEATURE_SKIP_LOGO
+#include "core/math.h"
 #include "machine/machine.h"
 #endif
 
@@ -294,7 +295,7 @@ int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
     constexpr std::array<int, 4> kCols = {kExtraColsOff, kExtraCols16x10, kExtraCols16x9,
                                           kExtraCols21x9};
     const auto idx =
-        static_cast<std::size_t>(std::clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
+        static_cast<std::size_t>(core::Clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
     return kCols[idx];
 }
 
@@ -633,7 +634,7 @@ unsigned CBattleFastForwardFeature::ActiveSteps() const noexcept
     {
         return kMaxFastForwardSpeed;
     }
-    return std::clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
+    return core::Clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
 }
 
 bool CBattleFastForwardFeature::IsUncapped() const noexcept

@@ -1,5 +1,7 @@
 #include "engine/metrics.h"
 
+#include "core/math.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -222,7 +224,7 @@ double FrametimeRing::Percentile(double fraction) const noexcept
     {
         scratch[i] = SampleAt(i);
     }
-    const auto clamped = std::clamp(fraction, 0.0, 1.0);
+    const auto clamped = core::Clamp(fraction, 0.0, 1.0);
     const auto at = static_cast<std::size_t>(clamped * static_cast<double>(m_count - 1U));
     auto* const end_it = scratch.begin() + static_cast<std::ptrdiff_t>(m_count);
     std::nth_element(scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(at), end_it);

@@ -1,6 +1,7 @@
 #include "frontend/ui2d_sdl3.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "core/raii.h"
 #include "frontend/shaders/psx_spv.h"
 #include <SDL3/SDL_error.h>
@@ -135,10 +136,10 @@ std::uint32_t GrowCapacity(std::uint32_t current, std::uint32_t needed, std::uin
 bool ComputeScissor(const Ui2dDrawCmd& cmd, float scale_x, float scale_y, int max_w, int max_h,
                     SDL_Rect& out)
 {
-    const int x0 = std::clamp(static_cast<int>(std::floor(cmd.clip_x0 * scale_x)), 0, max_w);
-    const int y0 = std::clamp(static_cast<int>(std::floor(cmd.clip_y0 * scale_y)), 0, max_h);
-    const int x1 = std::clamp(static_cast<int>(std::ceil(cmd.clip_x1 * scale_x)), 0, max_w);
-    const int y1 = std::clamp(static_cast<int>(std::ceil(cmd.clip_y1 * scale_y)), 0, max_h);
+    const int x0 = core::Clamp(static_cast<int>(std::floor(cmd.clip_x0 * scale_x)), 0, max_w);
+    const int y0 = core::Clamp(static_cast<int>(std::floor(cmd.clip_y0 * scale_y)), 0, max_h);
+    const int x1 = core::Clamp(static_cast<int>(std::ceil(cmd.clip_x1 * scale_x)), 0, max_w);
+    const int y1 = core::Clamp(static_cast<int>(std::ceil(cmd.clip_y1 * scale_y)), 0, max_h);
     if (x1 <= x0 || y1 <= y0)
     {
         return false;

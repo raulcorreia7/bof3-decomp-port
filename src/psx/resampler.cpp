@@ -1,6 +1,7 @@
 #include "psx/resampler.h"
 
 #include "core/bits.h"
+#include "core/math.h"
 
 #include <algorithm>
 #include <array>
@@ -40,7 +41,7 @@ constexpr float kPercentScale = 100.0F;
 
 std::int16_t ClampSample(float v)
 {
-    const float clamped = std::clamp(v, kMinSample16, kMaxSample16);
+    const float clamped = core::Clamp(v, kMinSample16, kMaxSample16);
     return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
 }
 
@@ -52,8 +53,8 @@ void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame)
 
 void WriteStereoFrame(float* dst, const std::array<float, 2>& frame)
 {
-    dst[0] = std::clamp(frame[0] * kInvSample16Scale, -1.0F, 1.0F);
-    dst[1] = std::clamp(frame[1] * kInvSample16Scale, -1.0F, 1.0F);
+    dst[0] = core::Clamp(frame[0] * kInvSample16Scale, -1.0F, 1.0F);
+    dst[1] = core::Clamp(frame[1] * kInvSample16Scale, -1.0F, 1.0F);
 }
 
 float CatmullRom(float y0, float y1, float y2, float y3, float t)
@@ -75,8 +76,8 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_dev_frames = (dev_frames > 0U) ? dev_frames : kDefaultDevFrames;
     const auto dev_frames_at_44k = static_cast<std::uint32_t>(
         ((static_cast<std::uint64_t>(m_dev_frames) * kSourceRate) + m_dev_freq - 1U) / m_dev_freq);
-    const std::uint32_t target =
-        std::clamp<std::uint32_t>(dev_frames_at_44k * 2U, kMinTargetFill, kMaxTargetFill);
+    const auto target =
+        core::Clamp<std::uint32_t>(dev_frames_at_44k * 2U, kMinTargetFill, kMaxTargetFill);
     m_target_fill.store(target, std::memory_order_relaxed);
     m_base_step = static_cast<double>(kSourceRate) / static_cast<double>(m_dev_freq);
     m_hardware_period_ms =
@@ -113,11 +114,11 @@ void AudioRingResampler::SetLatencyTargetMs(int target_ms)
     constexpr int kMaxLatencyMs = 80;
     constexpr std::uint32_t kMinTargetCustom = 512U;
     constexpr std::uint32_t kMaxTargetCustom = 3072U;
-    const int clamped_ms = std::clamp(target_ms, kMinLatencyMs, kMaxLatencyMs);
+    const int clamped_ms = core::Clamp(target_ms, kMinLatencyMs, kMaxLatencyMs);
     const float ring_ms = std::max(0.0F, static_cast<float>(clamped_ms) - m_hardware_period_ms);
     const auto desired =
         static_cast<std::uint32_t>((ring_ms * static_cast<float>(kSourceRate)) / kMsPerSecondF);
-    const std::uint32_t target = std::clamp(desired, kMinTargetCustom, kMaxTargetCustom);
+    const std::uint32_t target = core::Clamp(desired, kMinTargetCustom, kMaxTargetCustom);
     m_target_fill.store(target, std::memory_order_relaxed);
 }
 
@@ -231,15 +232,15 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
     if (std::fabs(diff) <= kRateDeadbandFrames)
     {
         m_pi_integral *= (1.0 - kAvailEmaAlpha);
-        const double skew = std::clamp(m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
+        const double skew = core::Clamp(m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
         m_last_drc_ratio.store(static_cast<float>(1.0 + skew), std::memory_order_relaxed);
         return m_base_step * (1.0 + skew);
     }
     const double adjusted =
         diff > 0.0 ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
-    const double error = std::clamp(adjusted / static_cast<double>(target_fill), -1.0, 1.0);
-    m_pi_integral = std::clamp(m_pi_integral + (kPiKi * error), -kMaxIntegral, kMaxIntegral);
-    const double skew = std::clamp((kPiKp * error) + m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
+    const double error = core::Clamp(adjusted / static_cast<double>(target_fill), -1.0, 1.0);
+    m_pi_integral = core::Clamp(m_pi_integral + (kPiKi * error), -kMaxIntegral, kMaxIntegral);
+    const double skew = core::Clamp((kPiKp * error) + m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
     m_last_drc_ratio.store(static_cast<float>(1.0 + skew), std::memory_order_relaxed);
     return m_base_step * (1.0 + skew);
 }
@@ -247,7 +248,7 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
 AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float right,
                                                              float target_gain)
 {
-    m_cur_gain += std::clamp(target_gain - m_cur_gain, -kGainStep, kGainStep);
+    m_cur_gain += core::Clamp(target_gain - m_cur_gain, -kGainStep, kGainStep);
     m_last_sample[0] = left;
     m_last_sample[1] = right;
     return {left * m_cur_gain, right * m_cur_gain};

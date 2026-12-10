@@ -1,5 +1,6 @@
 #include "engine/ui/canvas.h"
 
+#include "core/math.h"
 #include "engine/ui/backend.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
@@ -24,7 +25,7 @@ constexpr std::uint8_t kOutlineAlpha = 215U;
 
 std::uint8_t FloatToByte(float v) noexcept
 {
-    return static_cast<std::uint8_t>((std::clamp(v, 0.0F, 1.0F) * kByteScale) + kHalf);
+    return static_cast<std::uint8_t>((core::Clamp(v, 0.0F, 1.0F) * kByteScale) + kHalf);
 }
 
 float AnchorX(const Rect& bounds, Anchor anchor, float width, float margin) noexcept
@@ -65,14 +66,14 @@ UiFrame MakeFrame(Vec2 size, float dpi, Rect game)
     f.size = Vec2(std::max(1.0F, size.x), std::max(1.0F, size.y));
     f.dpi = dpi > 0.0F ? dpi : 1.0F;
     f.game = game;
-    const float base = std::clamp(f.size.y / kRefHeight, kMinScale, kMaxScale) * f.dpi;
+    const float base = core::Clamp(f.size.y / kRefHeight, kMinScale, kMaxScale) * f.dpi;
     f.scale = std::min({base, f.size.y / kFitHeight, f.size.x / kFitWidth});
     return f;
 }
 
 Color32 Color(Color4 c, float alpha)
 {
-    c.a = std::clamp(c.a * alpha, 0.0F, 1.0F);
+    c.a = core::Clamp(c.a * alpha, 0.0F, 1.0F);
     return Rgba32(FloatToByte(c.r), FloatToByte(c.g), FloatToByte(c.b), FloatToByte(c.a));
 }
 

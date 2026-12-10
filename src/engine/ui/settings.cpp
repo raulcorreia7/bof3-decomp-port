@@ -7,6 +7,7 @@
 #if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
 #endif
+#include "core/math.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -539,7 +540,7 @@ void AddDeveloperTab(OverlayState& ov, Settings& st, ui::Tab& t)
         [] { return static_cast<int>(core::Log::GetLevel()); },
         [&st](int idx)
         {
-            const auto lvl = static_cast<core::LogLevel>(std::clamp(idx, 0, 3));
+            const auto lvl = static_cast<core::LogLevel>(core::Clamp(idx, 0, 3));
             core::Log::SetLevel(lvl);
             st.log_level = kLogNames[static_cast<std::size_t>(lvl)];
         },
@@ -790,7 +791,7 @@ void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
         static constexpr std::array<void (*)(OverlayState&, int), 3> kOps = {DoLoadSlot, DoSaveSlot,
                                                                              DoDeleteSlot};
         ov.active_slot = slot;
-        kOps[static_cast<std::size_t>(std::clamp(action, 0, 2))](ov, slot);
+        kOps[static_cast<std::size_t>(core::Clamp(action, 0, 2))](ov, slot);
     };
 }
 
@@ -929,7 +930,7 @@ void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
     {
         return;
     }
-    ov.skin_atlas.PlaySfx(id, st != nullptr ? std::clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
+    ov.skin_atlas.PlaySfx(id, st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
                                             : 1.0F);
 }
 

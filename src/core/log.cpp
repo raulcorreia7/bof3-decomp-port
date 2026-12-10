@@ -1,6 +1,7 @@
 #include "core/log.h"
 
 #include "core/fs.h"
+#include "core/math.h"
 #include "core/raii.h"
 #include "core/strings.h"
 #include "platform/platform.h"
@@ -525,8 +526,8 @@ Log::Level Log::Shift(Level level, int steps)
 {
     const int min_lvl = static_cast<int>(Level::Error);
     const int max_lvl = static_cast<int>(Level::Trace);
-    const int base = std::clamp(static_cast<int>(level), min_lvl, max_lvl);
-    return static_cast<Level>(std::clamp(base + steps, min_lvl, max_lvl));
+    const int base = core::Clamp(static_cast<int>(level), min_lvl, max_lvl);
+    return static_cast<Level>(core::Clamp(base + steps, min_lvl, max_lvl));
 }
 
 void Log::SetLevel(Level level)

@@ -55,14 +55,16 @@ struct OverlayConfig
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
-    std::function<MetricsTracker*()> metrics;
+    std::function<MetricsTracker*()> metrics = {};
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
-    std::function<machine::Machine*()> reset_machine;
+    std::function<machine::Machine*()> reset_machine = {};
+#if BOF3_FEATURE_REWIND
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
-    std::function<core::RewindBuffer*()> rewind_buffer;
-    std::function<void()> on_settings_changed;
+    std::function<core::RewindBuffer*()> rewind_buffer = {};
+#endif
+    std::function<void()> on_settings_changed = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;

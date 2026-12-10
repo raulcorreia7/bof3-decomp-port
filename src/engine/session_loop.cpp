@@ -2,13 +2,19 @@
 #include "psx/pad_bits.h"
 #include "psx/snapshot.h"
 
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include "core/arena.h"
+#endif
 #include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/profile.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -165,6 +171,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, machine::Machine& machine)
     }
 }
 
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter& writer,
                             const std::filesystem::path& path, DiskWorker* worker)
 {
@@ -183,6 +190,7 @@ bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter&
     }
     return writer.Commit(path, worker, view);
 }
+#endif
 
 void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machine,
                                      const machine::VBlankStep& step)
@@ -191,6 +199,7 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     {
         return;
     }
+#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* reporter = app.flight.Reporter();
         reporter != nullptr && reporter->CapturesSnapshots() &&
         step.frame >= app.next_flight_snapshot_frame)
@@ -201,6 +210,8 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
             app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
         }
     }
+#endif
+#if BOF3_FEATURE_CRASH_BACKUP
     const std::size_t img_count = machine.Images().Installed().size();
     if (app.crash_backup.ShouldCapture(step.vsync, img_count) &&
         CaptureMachineSnapshot(machine, app.crash_backup.Writer(), app.crash_backup.BackupPath(),
@@ -208,12 +219,16 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     {
         app.crash_backup.RecordCapture(step.vsync, img_count);
     }
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
     if (app.auto_save_area.ShouldCapture(step.vsync) &&
         CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
                                &SharedDiskWorker()))
     {
         app.auto_save_area.MarkCaptured();
     }
+#endif
+    (void)app;
 }
 
 void ObserveVBlank(Session& app, const machine::Machine& machine, const machine::VBlankStep& step)
@@ -240,22 +255,29 @@ void ObserveVBlank(Session& app, const machine::Machine& machine, const machine:
 
 unsigned TurboSpeed(const Session& app)
 {
+#if BOF3_FEATURE_FAST_FORWARD
     if (app.options.vanilla || app.options.turbo < kMinFastForwardSpeed)
     {
         return 0U;
     }
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
+#else
+    (void)app;
+    return 0U;
+#endif
 }
 
 machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
                                   const machine::Pads& pads, unsigned audio_factor)
 {
     UpdateFlightRuntimeSettings(app);
+#if BOF3_FEATURE_CRASH_RECORDER
     CCrashReporter* reporter = app.flight.Reporter();
     if (reporter != nullptr)
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
+#endif
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
     const machine::VBlankStep step = machine.RunVBlank(pads);
@@ -270,10 +292,12 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
         app.audio_out.Write(pcm);
         MaybeApplyStartSnapshotAndSimSetup(app, machine);
     }
+#if BOF3_FEATURE_CRASH_RECORDER
     if (reporter != nullptr)
     {
         reporter->NoteFrame(step.frame);
     }
+#endif
     if (step.running)
     {
         ObserveVBlank(app, machine, step);
@@ -297,13 +321,24 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
 unsigned FastForwardSpeed(const Session& app)
 {
     const unsigned turbo = TurboSpeed(app);
-    return turbo != 0U ? turbo
-                       : std::max(app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps());
+    if (turbo != 0U)
+    {
+        return turbo;
+    }
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+    return std::max(app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps());
+#else
+    return app.overlay.FastForwardSteps();
+#endif
 }
 
 bool IsFastForwardUncapped(const Session& app)
 {
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
     return app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped();
+#else
+    return app.overlay.IsUncappedFastForward();
+#endif
 }
 
 unsigned AudioDecimationFor(const Session& app, bool uncapped)
@@ -410,10 +445,12 @@ public:
     bool HandlePaused(Session& app) override
     {
         const bool paused = app.overlay.IsPaused();
+#if BOF3_FEATURE_CRASH_RECORDER
         if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
         {
             reporter->SetPaused(paused);
         }
+#endif
         m_loop.SetPaused(paused);
         if (!paused)
         {
@@ -510,7 +547,7 @@ private:
     bool m_ff_vsync_overridden = false;
     bool m_uncapped_ff = false;
     unsigned m_audio_factor = 1U;
-    int m_saved_vsync_mode = frontend::kVsyncAuto;
+    int m_saved_vsync_mode = frontend::kVsyncOff;
 };
 
 class CHeadlessHost final : public IHost
@@ -579,7 +616,9 @@ public:
         }
         if (m_host.HandlePaused(m_app))
         {
+#if BOF3_FEATURE_CHEATS
             m_turbo_confirm.Reset();
+#endif
             return true;
         }
         if (!m_app.machine)
@@ -615,9 +654,11 @@ private:
         for (unsigned s = 0; s < vblanks; ++s)
         {
             machine::Pads step_pads = m_host.PollInput(m_app);
+#if BOF3_FEATURE_CHEATS
             step_pads.port1 = m_turbo_confirm.Apply(
                 step_pads.port1, Windowed(m_app.options) && m_app.settings.turbo_confirm,
                 m_app.frame, psx::PadBit::kCross);
+#endif
             m_app.features.OnVBlankAll(FeatureVBlankContext{
                 .frame = m_app.frame,
                 .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
@@ -647,7 +688,9 @@ private:
 
     Session& m_app;
     IHost& m_host;
+#if BOF3_FEATURE_CHEATS
     TurboConfirm m_turbo_confirm{};
+#endif
 };
 
 } // namespace

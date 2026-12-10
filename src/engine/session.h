@@ -3,7 +3,9 @@
 #include "psx/memcard.h"
 
 #include "audio_out.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
 #include "engine/features.h"
 #include "engine/input_sdl.h"
 #include "engine/keybindings.h"
@@ -107,34 +109,66 @@ struct Session
     std::uint64_t load_snapshot_min_vsync = 0U;
     OverlayController overlay;
     SpuLogger spu_log;
+#if BOF3_FEATURE_HUD
     CHudFeature hud;
+#endif
+#if BOF3_FEATURE_INPUT_DISPLAY
     CInputDisplayFeature input_display;
+#endif
+#if BOF3_FEATURE_SCREENSHOT
     CScreenshotFeature screenshot;
+#endif
+#if BOF3_FEATURE_WIDESCREEN
     CWidescreenFeature widescreen;
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
     CVideoFiltersFeature video_filters;
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
     CTextureScaleFeature texture_scale;
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
     CAudioFiltersFeature audio_filters;
+#endif
     AudioRecorder audio_out;
     CFeatureRegistry features;
+#if BOF3_FEATURE_FAST_FORWARD
     CFastForwardFeature fast_forward;
+#endif
+#if BOF3_FEATURE_REWIND
     CRewindFeature rewind;
+#endif
     std::filesystem::path executable;
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     std::vector<bool> dumped;
+#if BOF3_FEATURE_CHEATS
     CCheats cheats;
+#endif
+#if BOF3_FEATURE_FAST_STORY
     CFastStoryFeature fast_story;
+#endif
     CDigestLogFeature digest_log;
     CAsyncCardStore async_card_store;
     InputScript script;
+#if BOF3_FEATURE_CRASH_BACKUP
     CCrashBackupFeature crash_backup;
+#endif
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
     CBattleFastForwardFeature battle_ff;
+#endif
+#if BOF3_FEATURE_SKIP_LOGO
     CLogoSkipFeature logo_skip;
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
     CAutoSaveAreaFeature auto_save_area;
+#endif
     Settings settings;
     LaunchOverrides launch_overrides;
+#if BOF3_FEATURE_CRASH_RECORDER
     CCrashRecorderFeature flight;
+#endif
     SessionObserver observer;
     Options options;
     CSDLInput input;

@@ -2845,6 +2845,8 @@ void TestFaithfulMatchesOff()
 int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    frontend::RegisterPostFilters();
+    frontend::RegisterTextureUpscaler();
     frontend::SetHeadlessMode(true);
     if (!InitPlatform())
     {

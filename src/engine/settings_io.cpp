@@ -29,10 +29,13 @@ namespace
 
 int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
+#if BOF3_FEATURE_VIDEO_FILTERS
     if (spec.id == "video.filter" && lower == "linear")
     {
         return 1;
     }
+#endif
+#if BOF3_FEATURE_WIDESCREEN
     if (spec.id == "video.aspect")
     {
         if (lower == "native")
@@ -44,6 +47,7 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
             return 2;
         }
     }
+#endif
     for (const ChoiceOption& opt : spec.choices)
     {
         if (opt.config_name == lower)
@@ -357,11 +361,13 @@ Settings ReadSettings(const std::filesystem::path& file)
     {
         ReadSettingFromToml(table, spec, out);
     }
+#if BOF3_FEATURE_HUD
     if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
     {
         out.metrics_hud_mode = out.show_fps ? 1 : 0;
     }
     out.show_fps = (out.metrics_hud_mode > 0);
+#endif
     return out;
 }
 

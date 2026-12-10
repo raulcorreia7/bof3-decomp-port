@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/raii.h"
+#if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
+#endif
 #include "engine/keybindings.h"
 #include "engine/overlay.h"
 #include "engine/saves.h"
@@ -116,10 +118,12 @@ struct OverlayState
     RuntimeMetrics metrics{};
     std::vector<OsdToast> toasts;
 
+#if BOF3_FEATURE_REWIND
     std::uint64_t last_rewind_vsync = 0;
     std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;
     std::size_t rewind_cursor = 0;
+#endif
 
     std::uint64_t last_tick_ns = 0;
     bool last_input_gamepad = false;

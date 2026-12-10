@@ -185,6 +185,8 @@ void SetAntiAliasMode(int mode);
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
 void SetTextureScale(int scale);
+void RegisterPostFilters() noexcept;
+void RegisterTextureUpscaler() noexcept;
 [[nodiscard]] int GetTextureScale();
 void SetTextureScaleAlgo(int algo);
 [[nodiscard]] int GetTextureScaleAlgo();

@@ -5,8 +5,12 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -277,12 +281,14 @@ void ApplyRuntimeCliHints(Session& app)
     {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     }
+#if BOF3_FEATURE_HUD
     if (app.options.hud_mode >= 0)
     {
         constexpr int kMaxHudMode = 4;
         app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
+#endif
     if (app.options.dev_mode)
     {
         app.settings.developer_mode = true;
@@ -294,8 +300,12 @@ void OnSessionImagesChanged(const machine::OverlayRegistry& registry, void* user
     if (auto* app = static_cast<Session*>(user); app != nullptr)
     {
         app->observer.OnImagesChanged(registry);
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
         app->battle_ff.OnImagesChanged(registry);
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
         app->auto_save_area.OnImagesChanged(registry);
+#endif
     }
 }
 
@@ -334,13 +344,19 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .machine = app.machine.get(),
         .disc = &disc,
         .settings = &app.settings,
+#if BOF3_FEATURE_CHEATS
         .cheats = &app.cheats,
+#endif
+#if BOF3_FEATURE_HUD
         .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
+#endif
         .input = &app.input,
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+#if BOF3_FEATURE_REWIND
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
+#endif
         .on_settings_changed =
             [&app]()
         {
@@ -351,13 +367,16 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
         .data_dir = app.data_dir,
+#if BOF3_FEATURE_FAST_CD_LOAD
         .force_fast_cd_load = app.options.fast_cd_load,
+#endif
         .offscreen = app.options.offscreen,
         .vanilla = app.options.vanilla,
         .initial_surface = app.options.ui_open,
     });
 }
 
+#if BOF3_FEATURE_CRASH_BACKUP
 bool PromptResumeBeforeCrash()
 {
     constexpr SDL_MessageBoxButtonData kButtons[] = {
@@ -393,18 +412,18 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
     core::Log::Info("state", "scheduled crash backup restore from \"{}\"",
                     app.crash_backup.BackupPath().string());
 }
+#endif
 
-void BindFeatureCallbacks(Session& app)
+void BindVideoAudioFeatureCallbacks(Session& app)
 {
-    const machine::GameCheats* hooks =
-        app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
-    app.cheats.BindHooks(hooks);
-    app.fast_story.BindHooks(hooks);
+#if BOF3_FEATURE_WIDESCREEN
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  frontend::SetAspectMode(aspect_mode);
                                  frontend::SetWidescreenExtraCols(extra_cols);
                              });
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
     app.video_filters.BindApply(+[](const VideoFilterState& state)
                                 {
                                     frontend::SetTextureFilter(state.texture_filter);
@@ -416,11 +435,15 @@ void BindFeatureCallbacks(Session& app)
                                     frontend::SetColor24Bit(state.color_24bit);
                                     frontend::SetChromaSmoothing(state.chroma_smooth);
                                 });
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
     app.texture_scale.BindApply(+[](int scale, int algo)
                                 {
                                     frontend::SetTextureScaleAlgo(algo);
                                     frontend::SetTextureScale(scale);
                                 });
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, const std::string& device)
         {
@@ -431,49 +454,139 @@ void BindFeatureCallbacks(Session& app)
             }
         },
         &app.live_audio);
+#endif
+    (void)app;
+}
+
+void BindFeatureCallbacks(Session& app)
+{
+#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
+    const machine::GameCheats* hooks =
+        app.game != nullptr && !app.options.vanilla ? app.game->cheats : nullptr;
+#endif
+#if BOF3_FEATURE_CHEATS
+    app.cheats.BindHooks(hooks);
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    app.fast_story.BindHooks(hooks);
+#endif
+    BindVideoAudioFeatureCallbacks(app);
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD || BOF3_FEATURE_AUTO_SAVE_AREA
     if (app.game != nullptr)
     {
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
         app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
         app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+#endif
     }
+#endif
+}
+
+void RegisterGameplayFeatures(Session& app)
+{
+#if BOF3_FEATURE_CHEATS
+    app.features.Register(app.cheats);
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    app.features.Register(app.fast_story);
+#endif
+#if BOF3_FEATURE_REWIND
+    app.features.Register(app.rewind);
+#endif
+#if BOF3_FEATURE_FAST_FORWARD
+    app.features.Register(app.fast_forward);
+#endif
+#if BOF3_FEATURE_CRASH_BACKUP
+    app.features.Register(app.crash_backup);
+#endif
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+    app.features.Register(app.battle_ff);
+#endif
+#if BOF3_FEATURE_SKIP_LOGO
+    app.features.Register(app.logo_skip);
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+    app.features.Register(app.auto_save_area);
+#endif
+    (void)app;
+}
+
+void RegisterDisplayAndToolFeatures(Session& app)
+{
+#if BOF3_FEATURE_HUD
+    app.features.Register(app.hud);
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
+    app.features.Register(app.flight);
+#endif
+#if BOF3_FEATURE_INPUT_DISPLAY
+    app.features.Register(app.input_display);
+#endif
+    app.features.Register(app.digest_log);
+#if BOF3_FEATURE_SCREENSHOT
+    app.features.Register(app.screenshot);
+#endif
+#if BOF3_FEATURE_WIDESCREEN
+    app.features.Register(app.widescreen);
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
+    app.features.Register(app.video_filters);
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    app.features.Register(app.texture_scale);
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
+    app.features.Register(app.audio_filters);
+#endif
 }
 
 void RegisterAndEnableFeatures(Session& app)
 {
     BindFeatureCallbacks(app);
-    for (IFeature* f : std::array<IFeature*, 17>{
-             &app.cheats, &app.fast_story, &app.rewind, &app.fast_forward, &app.hud, &app.flight,
-             &app.input_display, &app.digest_log, &app.screenshot, &app.widescreen,
-             &app.video_filters, &app.texture_scale, &app.audio_filters, &app.crash_backup,
-             &app.battle_ff, &app.logo_skip, &app.auto_save_area})
-    {
-        app.features.Register(*f);
-    }
+    RegisterGameplayFeatures(app);
+    RegisterDisplayAndToolFeatures(app);
+#if BOF3_FEATURE_FAST_FORWARD
     if (!app.options.vanilla)
     {
-        app.cheats.Enable();
         app.fast_forward.Enable();
     }
+#endif
+#if BOF3_FEATURE_SCREENSHOT
     if (!app.options.shots.empty() || app.options.vram_dump)
     {
         app.screenshot.Enable();
     }
+#endif
+#if BOF3_FEATURE_FAST_STORY
     if (app.options.fast_story && !app.options.vanilla)
     {
         app.settings.fast_story = true;
     }
+#endif
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
-    if (app.crash_backup.IsEnabled() || app.auto_save_area.IsEnabled())
+    bool need_disk_worker = false;
+#if BOF3_FEATURE_CRASH_BACKUP
+    need_disk_worker = need_disk_worker || app.crash_backup.IsEnabled();
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+    need_disk_worker = need_disk_worker || app.auto_save_area.IsEnabled();
+#endif
+    if (need_disk_worker)
     {
         SharedDiskWorker().Start();
     }
+#if BOF3_FEATURE_CRASH_BACKUP
     if (app.crash_backup.IsEnabled())
     {
         app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
         MaybePromptAndRestoreCrashBackup(app);
     }
+#endif
 }
 
+#if BOF3_FEATURE_CRASH_RECORDER
 [[noreturn]] void FinishOnHang(int status, const char* reason, void* user)
 {
     if (auto* observer = static_cast<SessionObserver*>(user); observer != nullptr)
@@ -496,7 +609,9 @@ std::filesystem::path ResolveCrashRoot(const Session& app)
     }
     return !app.data_dir.empty() ? (app.data_dir / "crashes") : std::filesystem::path("crashes");
 }
+#endif
 
+#if BOF3_FEATURE_CRASH_BACKUP
 std::filesystem::path ResolveBackupDir(const Session& app)
 {
     if (!app.options.out_dir.empty())
@@ -506,6 +621,7 @@ std::filesystem::path ResolveBackupDir(const Session& app)
     const auto exe_dir = ExecutableDir();
     return !exe_dir.empty() ? exe_dir : app.data_dir;
 }
+#endif
 
 } // namespace
 
@@ -650,14 +766,19 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
 
 void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
 {
+    std::filesystem::path backup_path;
+#if BOF3_FEATURE_CRASH_BACKUP
     app.crash_backup.Configure(ResolveBackupDir(app));
+    backup_path = app.crash_backup.BackupPath();
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
     const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
     app.flight.Configure(CrashReporterConfig{
         .crash_root = ResolveCrashRoot(app),
         .executable = app.executable,
         .disc = disc_path,
         .record_input_out = app.options.record_input,
-        .backup_state_path = app.crash_backup.BackupPath(),
+        .backup_state_path = backup_path,
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
         .capture_snapshots = !app.options.vanilla,
@@ -665,11 +786,18 @@ void StartFlightRecorder(Session& app, const psx::IDiscSource& disc)
         .on_hang_exit_user = &app.observer,
     });
     app.flight.Enable();
+#else
+    (void)app;
+    (void)disc;
+    (void)backup_path;
+#endif
 }
 
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
+#if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(nullptr);
+#endif
     app.machine.reset();
     app.machine = machine::Machine::Create(disc, *app.game, video);
     if (!app.machine)
@@ -678,7 +806,9 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::CSDL3V
     }
     app.machine->SetOnImagesChanged(&OnSessionImagesChanged, &app);
     OnSessionImagesChanged(app.machine->Images(), &app);
+#if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(app.machine.get());
+#endif
     psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
     {
@@ -716,11 +846,19 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
 
 bool PrepareToRun(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
+#if BOF3_FEATURE_VIDEO_FILTERS
+    frontend::RegisterPostFilters();
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    frontend::RegisterTextureUpscaler();
+#endif
     ApplyRuntimeCliHints(app);
+#if BOF3_FEATURE_VIDEO_FILTERS
     if (app.options.internal_res_given)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
+#endif
     frontend::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
@@ -806,12 +944,17 @@ void FatalSessionError(const Session& app, std::string_view sentence)
 
 void UpdateFlightRuntimeSettings(Session& app) noexcept
 {
+#if BOF3_FEATURE_CRASH_RECORDER
     CCrashReporter* reporter = app.flight.Reporter();
     if (reporter == nullptr)
     {
         return;
     }
+#if BOF3_FEATURE_CHEATS
     const CheatSettings cheats = app.cheats.Settings();
+#else
+    const CheatSettings cheats{};
+#endif
     reporter->SetRuntimeSettings(CrashRuntimeSettings{
         .internal_res = frontend::GetInternalResolution(),
         .fast_cd_load = psx::IsFastCdLoadEnabled(),
@@ -825,6 +968,9 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
         .cheat_zenny_mult = cheats.zenny_multiplier,
         .cheat_drop_mult = cheats.drop_rate_multiplier,
     });
+#else
+    (void)app;
+#endif
 }
 
 } // namespace engine

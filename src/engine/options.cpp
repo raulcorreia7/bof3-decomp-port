@@ -115,10 +115,12 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--ui-open", "", "--ui-open NAME", "Developer",
      "Draw an overlay surface over gameplay (menu, saves, radial, console, toast)", 1,
      [](Options& o, std::span<const char* const> a) { o.ui_open = a[0]; }},
+#if BOF3_FEATURE_FAST_FORWARD
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)
      { o.turbo = static_cast<unsigned>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
+#endif
     {"--frames", "", "--frames N", "Developer", "Stop after N VBlanks (default: run until closed)",
      1, [](Options& o, std::span<const char* const> a)
      { o.frames = std::strtol(a[0], nullptr, kDecimalBase); }},
@@ -163,10 +165,12 @@ constexpr OptionSpec kOptionSpecs[] = {
      1, SetPath<&Options::digest_log>},
     {"--report", "", "--report FILE", "Developer", "Write a JSON summary of the run", 1,
      SetPath<&Options::report>},
+#if BOF3_FEATURE_CRASH_RECORDER
     {"--crash-dir", "", "--crash-dir DIR", "Developer", "Folder for flight-recorder crash bundles",
      1, SetPath<&Options::crash_dir>},
     {"--decode-crash", "", "--decode-crash PATH", "Developer",
      "Decode a crash bundle or backtrace.txt using symbols", 1, SetPath<&Options::decode_crash>},
+#endif
     {"--record-input", "", "--record-input FILE", "Developer",
      "Save the session's VBlank pad input script on clean exit", 1,
      SetPath<&Options::record_input>},
@@ -177,10 +181,12 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--sim-setup", "", "--sim-setup FILE", "Developer",
      "Apply a TOML simulation setup file after boot (non-Release builds only)", 1,
      SetPath<&Options::sim_setup>},
+#if BOF3_FEATURE_CRASH_RECORDER
     {"--hang-timeout", "", "--hang-timeout N", "Developer",
      "Seconds without a VBlank before dumping a hang bundle (default: 20, 0 disables)", 1,
      [](Options& o, std::span<const char* const> a)
      { o.hang_timeout = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+#endif
     {"--list-missing", "", "--list-missing", "Developer",
      "List game functions with no native code, then exit", 0, SetFlag<&Options::list_missing>},
     {"--load-only", "", "--load-only", "Developer", "Stop after loading the executable", 0,
@@ -542,17 +548,29 @@ std::filesystem::path ResolveConfigPath(const Options& options,
 
 unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
 {
+#if !BOF3_FEATURE_VIDEO_FILTERS
+    (void)options;
+    (void)settings;
+    return 1U;
+#else
     if (options.internal_res_given)
     {
         return options.internal_res;
     }
 
     return !options.dump_at.empty() || options.headless ? 1U : settings.internal_res;
+#endif
 }
 
 bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept
 {
+#if !BOF3_FEATURE_FAST_CD_LOAD
+    (void)options;
+    (void)settings;
+    return false;
+#else
     return options.fast_cd_load || settings.fast_cd_load;
+#endif
 }
 
 std::vector<std::filesystem::path> DiscCandidates(const Options& options, const Settings& settings,

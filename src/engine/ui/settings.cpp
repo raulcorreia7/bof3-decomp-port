@@ -4,7 +4,9 @@
 #include "core/log.h"
 #include "core/rewind.h"
 #include "engine/audio_out.h"
+#if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
+#endif
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -64,10 +66,12 @@ void ResetAllSettings(OverlayState& ov)
         const std::filesystem::path saved_disc = ov.cfg.settings->disc;
         *ov.cfg.settings = Settings{};
         ov.cfg.settings->disc = saved_disc;
+#if BOF3_FEATURE_CHEATS
         if (ov.cfg.cheats != nullptr)
         {
             ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
         }
+#endif
         SaveCurrentSettings(ov);
     }
     ResetBindings(ov);
@@ -108,10 +112,12 @@ void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toas
             CopySettingValue(spec, defaults, st);
         }
     }
+#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr)
     {
         ov.cfg.cheats->SetSettings(st.cheats);
     }
+#endif
     SaveCurrentSettings(ov);
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
 }
@@ -351,22 +357,28 @@ ui::Row MakeSubRow(OverlayState& ov, const char* label, ui::SubViewKind kind,
 
 void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
 {
+#if BOF3_FEATURE_REWIND
     static constexpr CmdRowSpec kRewind{"Rewind Timeline", OverlayCommand::OpenRewind, "",
                                         "Scrub backward through recent gameplay frames."};
-    static constexpr std::array<CmdRowSpec, 2> kAdvCmds = {{
+#endif
+    static constexpr auto kAdvCmds = std::to_array<CmdRowSpec>({
+#if BOF3_FEATURE_SCREENSHOT
         {"Screenshot", OverlayCommand::TakeScreenshot, "",
          "Capture a clean screenshot of the game viewport."},
+#endif
         {"Soft Reset", OverlayCommand::SoftReset,
          "Restart the game from the beginning? Unsaved progress is lost.",
          "Restart the emulated console from boot."},
-    }};
+    });
     t.rows.push_back(ui::Action(
         "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
         "Reset every setting and binding to the defaults?",
         "Restore all port settings and bindings to defaults."));
     if (!ov.cfg.vanilla)
     {
+#if BOF3_FEATURE_REWIND
         t.rows.push_back(MakeCommandRow(ov, kRewind));
+#endif
         t.rows.push_back(MakeSubRow(
             ov, "Memory Cards", ui::SubViewKind::MemoryCards, [&st]
             { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
@@ -395,6 +407,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             "Open the 2x5 save-state grid to load, save, or delete slots."));
     }
     AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Basic, vanilla, true);
+#if BOF3_FEATURE_CHEATS
     if (!vanilla)
     {
         t.rows.push_back(MakeSubRow(
@@ -408,6 +421,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             },
             "Optional gameplay multipliers, encounter toggle, and party recovery."));
     }
+#endif
     t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Game,
                                      "Reveal reset, rewind, CD speed, and developer options."));
     if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Game)])
@@ -825,12 +839,14 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
 
 void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
+#if BOF3_FEATURE_CHEATS
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
         {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
          "Refill active party members' HP and AP immediately."},
         {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
          "Set party Zenny to the maximum value."},
     }};
+#endif
     m.sub_title.clear();
     m.sub_rows.clear();
     switch (ov.menu.sub_view)
@@ -839,12 +855,14 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         BuildSaveStatesSubView(ov, m);
         break;
     case ui::SubViewKind::Boosters:
+#if BOF3_FEATURE_CHEATS
         m.sub_title = "Boosters & Cheats";
         AppendSectionRows(m.sub_rows, st, "cheats");
         for (const CmdRowSpec& c : kBoosterCmds)
         {
             m.sub_rows.push_back(MakeCommandRow(ov, c));
         }
+#endif
         break;
     case ui::SubViewKind::GamepadBindings:
     case ui::SubViewKind::KeyboardBindings:
@@ -956,10 +974,12 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
 
 void ApplyMenuChanges(OverlayState& ov)
 {
+#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr && ov.cfg.settings != nullptr)
     {
         ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
     }
+#endif
     SaveCurrentSettings(ov);
     if (std::exchange(ov.bindings_dirty, false))
     {
@@ -1003,6 +1023,7 @@ void ExecuteSoftReset(OverlayState& ov)
         {
             ov.cfg.audio->ArmSmoothRamp();
         }
+#if BOF3_FEATURE_REWIND
         if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
         {
             rewind->Clear();
@@ -1010,6 +1031,7 @@ void ExecuteSoftReset(OverlayState& ov)
         ov.last_rewind_vsync = 0;
         ov.rewind_has_cancel = false;
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+#endif
         CloseAllMenus(ov);
         PushToast(ov, "Game Soft Reset", ActiveTheme(ov).accent);
         return;

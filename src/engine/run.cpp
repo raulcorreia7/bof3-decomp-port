@@ -7,7 +7,9 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "engine/build_info.h"
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
 #include "engine/doctor.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -56,6 +58,7 @@ bool CaptureAndWriteSnapshot(const machine::Machine& machine, const std::filesys
     return WriteSnapshotBytes(path, std::move(bytes), nullptr, error_out);
 }
 
+#if BOF3_FEATURE_CRASH_RECORDER
 int RunDecodeCrashCli(const std::filesystem::path& path)
 {
     std::string status;
@@ -74,6 +77,7 @@ int RunDecodeCrashCli(const std::filesystem::path& path)
     }
     return 0;
 }
+#endif
 
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
@@ -182,13 +186,17 @@ void TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
+#if BOF3_FEATURE_CRASH_BACKUP
     if (status == 0)
     {
         app.crash_backup.EndSession();
     }
+#endif
     psx::ReportStubs();
     app.observer.WriteReport(status, why);
+#if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(nullptr);
+#endif
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
@@ -234,10 +242,12 @@ int Run(int argc, char** argv, const machine::Game& game)
     {
         return RunSaveCli(app->options, game.save_codec);
     }
+#if BOF3_FEATURE_CRASH_RECORDER
     if (!app->options.decode_crash.empty())
     {
         return RunDecodeCrashCli(app->options.decode_crash);
     }
+#endif
     if (app->options.doctor)
     {
         return RunDoctor(app->options, game);

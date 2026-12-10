@@ -1,9 +1,6 @@
 set(_engine_sources
     build_info.cpp
     worker.cpp
-    cheats.cpp
-    crash.cpp
-    crash_symbolize.cpp
     features.cpp
     input_script.cpp
     keybindings.cpp
@@ -14,6 +11,13 @@ set(_engine_sources
     settings_io.cpp
     settings_table.cpp
 )
+
+if(BOF3_FEATURE_CHEATS)
+    list(APPEND _engine_sources cheats.cpp)
+endif()
+if(BOF3_FEATURE_CRASH_RECORDER)
+    list(APPEND _engine_sources crash.cpp crash_symbolize.cpp)
+endif()
 
 set(_engine_headers run.h)
 
@@ -58,7 +62,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_engine
-    PUBLIC bof3_machine bof3_psx bof3_core
+    PUBLIC bof3_machine bof3_psx bof3_core bof3_feature_flags
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -87,6 +91,12 @@ set_source_files_properties(
 )
 if(BOF3_HAS_SDL)
     target_link_libraries(bof3_engine PUBLIC bof3_frontend PRIVATE SDL3::SDL3-static bof3_stb)
+    if(BOF3_FEATURE_VIDEO_FILTERS)
+        target_link_libraries(bof3_engine PRIVATE bof3_post_filters)
+    endif()
+    if(BOF3_FEATURE_TEXTURE_SCALE)
+        target_link_libraries(bof3_engine PRIVATE bof3_tex_upscale)
+    endif()
 endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(

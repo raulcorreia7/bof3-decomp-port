@@ -1019,4 +1019,20 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
     }
 }
 
+namespace gpu_detail
+{
+using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                             int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
+                             int reg_h, std::span<std::uint32_t> dst);
+using UpscaleRgbaFn = void (*)(std::span<const std::uint32_t> src, int w, int h, int scale,
+                               const TexWindowParams& twin, std::span<std::uint32_t> dst,
+                               TextureScaleAlgo algo, std::span<std::uint32_t> scratch);
+void SetTextureUpscaler(DecodePsxFn decode_fn, UpscaleRgbaFn upscale_fn) noexcept;
+}
+
+void RegisterTextureUpscaler() noexcept
+{
+    gpu_detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &UpscaleTextureRgba);
+}
+
 }

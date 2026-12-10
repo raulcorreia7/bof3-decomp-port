@@ -256,9 +256,21 @@ void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args,
 {
     PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, clear, "
                    "close");
-    PushOutput(st, "actions: save, load, rewind, fast_forward, fast_story, screenshot, "
-                   "no_encounters, heal_party, max_zenny, cycle_exp_multiplier, "
-                   "cycle_zenny_multiplier, cycle_drop_rate_multiplier, soft_reset");
+    std::string actions = "actions:";
+    for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
+    {
+        if (info.radial_assignable || info.id == overlay_detail::OverlayCommand::SoftReset)
+        {
+            actions += ' ';
+            actions += info.name;
+            actions += ',';
+        }
+    }
+    if (actions.ends_with(','))
+    {
+        actions.pop_back();
+    }
+    PushOutput(st, std::move(actions));
 }
 
 struct BuiltinCmd

@@ -73,6 +73,7 @@ struct SettingSpec
     std::string_view label{};
     ApplyMode apply_mode = ApplyMode::Immediate;
     bool vanilla_off = false;
+    bool needs_refactored_game = false;
     bool save_in_bulk = true;
     bool config_as_int = false;
     std::string_view help{};

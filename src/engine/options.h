@@ -87,6 +87,8 @@ std::string HelpText(bool all, const machine::Game& game);
 
 Options ParseOptions(int argc, char** argv);
 
+inline constexpr int kDefaultAspectMode = 4;
+
 struct Settings
 {
     std::filesystem::path disc;
@@ -97,10 +99,10 @@ struct Settings
     std::string log_channels = {};
 
     bool fullscreen = false;
-    int aspect_mode = 0;
+    int aspect_mode = kDefaultAspectMode;
     int widescreen_mode = 0;
     bool linear_filter = false;
-    int present_shader = 0;
+    int present_shader = 1;
     int tex_3d_filter = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;
@@ -110,7 +112,7 @@ struct Settings
     bool chroma_smooth = false;
     int post_filter = 0;
     bool flash_reduction = false;
-    int vsync_mode = 0;
+    int vsync_mode = 1;
     int metrics_hud_mode = 0;
     bool show_fps = false;
     bool debug_vram = false;
@@ -124,7 +126,7 @@ struct Settings
     bool audio_low_pass = false;
     bool muted = false;
     bool mute_output = false;
-    bool mute_on_focus_loss = true;
+    bool mute_on_focus_loss = false;
     bool pause_on_focus_loss = false;
     std::string audio_device = {};
 
@@ -132,17 +134,17 @@ struct Settings
     bool fast_forward_toggle = false;
     bool battle_fast_forward = false;
     bool mute_fast_forward = false;
-    bool rewind_enabled = true;
+    bool rewind_enabled = false;
     int glyph_style = 0;
     bool turbo_confirm = false;
     bool input_display = false;
     bool suspend_on_quit = false;
     bool auto_save_area = false;
     bool skip_logo = false;
-    int crash_backup_minutes = 5;
+    int crash_backup_minutes = 0;
     bool fast_cd_load = false;
     bool fast_story = false;
-    bool intro_fade = true;
+    bool intro_fade = false;
     bool developer_mode = false;
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";

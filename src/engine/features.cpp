@@ -1,16 +1,32 @@
 #include "engine/features.h"
 
+#if BOF3_FEATURE_CRASH_BACKUP
 #include "core/fs.h"
+#endif
+#if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
+#endif
+#if BOF3_FEATURE_HUD
 #include "engine/metrics.h"
+#endif
 #include "engine/options.h"
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include "engine/saves.h"
 #include "engine/worker.h"
+#endif
+#if BOF3_FEATURE_FAST_STORY
 #include "machine/game.h"
+#endif
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD || BOF3_FEATURE_AUTO_SAVE_AREA
 #include "machine/images.h"
-#include "machine/machine.h"
 #include "machine/overlay_registry.h"
+#endif
+#if BOF3_FEATURE_SKIP_LOGO
+#include "machine/machine.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -43,7 +59,75 @@ void ForEachAllowed(const std::vector<IFeature*>& features, bool vanilla, Fn&& f
         fn(*feature);
     }
 }
-} // namespace
+
+std::string PadColumn(std::string_view text, std::size_t width)
+{
+    std::string out(text);
+    if (out.size() < width)
+    {
+        out.append(width - out.size(), ' ');
+    }
+    return out;
+}
+
+constexpr FeatureModuleEntry kCompiledFeatures[] = {
+#if BOF3_FEATURE_HUD
+    {"hud", "BOF3_FEATURE_HUD", false, false},
+#endif
+#if BOF3_FEATURE_INPUT_DISPLAY
+    {"input_display", "BOF3_FEATURE_INPUT_DISPLAY", true, false},
+#endif
+#if BOF3_FEATURE_SCREENSHOT
+    {"screenshot", "BOF3_FEATURE_SCREENSHOT", false, false},
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
+    {"crash_recorder", "BOF3_FEATURE_CRASH_RECORDER", false, false},
+#endif
+#if BOF3_FEATURE_REWIND
+    {"rewind", "BOF3_FEATURE_REWIND", true, false},
+#endif
+#if BOF3_FEATURE_FAST_FORWARD
+    {"fast_forward", "BOF3_FEATURE_FAST_FORWARD", true, false},
+#endif
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+    {"battle_fast_forward", "BOF3_FEATURE_BATTLE_FAST_FORWARD", true, false},
+#endif
+#if BOF3_FEATURE_CRASH_BACKUP
+    {"crash_backup", "BOF3_FEATURE_CRASH_BACKUP", true, false},
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+    {"auto_save_area", "BOF3_FEATURE_AUTO_SAVE_AREA", true, false},
+#endif
+#if BOF3_FEATURE_WIDESCREEN
+    {"widescreen", "BOF3_FEATURE_WIDESCREEN", true, false},
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
+    {"video_filters", "BOF3_FEATURE_VIDEO_FILTERS", true, false},
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    {"texture_scale", "BOF3_FEATURE_TEXTURE_SCALE", true, false},
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
+    {"audio_filters", "BOF3_FEATURE_AUDIO_FILTERS", true, false},
+#endif
+#if BOF3_FEATURE_SKIP_LOGO
+    {"skip_logo", "BOF3_FEATURE_SKIP_LOGO", true, false},
+#endif
+#if BOF3_FEATURE_FAST_CD_LOAD
+    {"fast_cd_load", "BOF3_FEATURE_FAST_CD_LOAD", true, false},
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    {"fast_story", "BOF3_FEATURE_FAST_STORY", true, false},
+#endif
+#if BOF3_FEATURE_CHEATS
+    {"cheats", "BOF3_FEATURE_CHEATS", true, false},
+#endif
+    {"", "", false, false},
+};
+
+constexpr std::size_t kCompiledFeatureCount =
+    (sizeof(kCompiledFeatures) / sizeof(kCompiledFeatures[0])) - 1U;
+}
 
 void CFeatureRegistry::Register(IFeature& feature)
 {
@@ -118,6 +202,7 @@ std::size_t CFeatureRegistry::TotalHeapBytes() const noexcept
     return total;
 }
 
+#if BOF3_FEATURE_REWIND
 void CRewindFeature::Enable()
 {
     if (!m_buffer)
@@ -144,7 +229,9 @@ std::size_t CRewindFeature::HeapBytes() const noexcept
     }
     return sizeof(core::RewindBuffer) + m_buffer->MemoryBytes();
 }
+#endif
 
+#if BOF3_FEATURE_CRASH_RECORDER
 void CCrashRecorderFeature::Enable()
 {
     if (!m_reporter)
@@ -167,7 +254,9 @@ std::size_t CCrashRecorderFeature::HeapBytes() const noexcept
 {
     return m_reporter ? sizeof(CCrashReporter) : 0U;
 }
+#endif
 
+#if BOF3_FEATURE_HUD
 void CHudFeature::Enable()
 {
     if (!m_metrics)
@@ -190,12 +279,16 @@ std::size_t CHudFeature::HeapBytes() const noexcept
 {
     return m_metrics ? sizeof(MetricsTracker) : 0U;
 }
+#endif
 
+#if BOF3_FEATURE_INPUT_DISPLAY
 void CInputDisplayFeature::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.input_display);
 }
+#endif
 
+#if BOF3_FEATURE_WIDESCREEN
 int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
 {
     constexpr std::array<int, 4> kCols = {kExtraColsOff, kExtraCols16x10, kExtraCols16x9,
@@ -207,11 +300,11 @@ int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
 
 void CWidescreenFeature::Disable()
 {
-    m_aspect_mode = 0;
+    m_aspect_mode = kDefaultAspectMode;
     m_widescreen_mode = 0;
     if (m_apply != nullptr)
     {
-        m_apply(0, 0);
+        m_apply(kDefaultAspectMode, 0);
     }
 }
 
@@ -224,7 +317,9 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
         m_apply(m_aspect_mode, ExtraCols());
     }
 }
+#endif
 
+#if BOF3_FEATURE_VIDEO_FILTERS
 void CVideoFiltersFeature::Disable()
 {
     m_state = VideoFilterState{};
@@ -251,7 +346,9 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
         m_apply(m_state);
     }
 }
+#endif
 
+#if BOF3_FEATURE_TEXTURE_SCALE
 int CTextureScaleFeature::NormalizeScale(int scale) noexcept
 {
     constexpr int kScale2x = 2;
@@ -282,7 +379,9 @@ void CTextureScaleFeature::OnSettings(const Settings& settings)
         m_apply(m_scale, m_algo);
     }
 }
+#endif
 
+#if BOF3_FEATURE_AUDIO_FILTERS
 void CAudioFiltersFeature::Disable()
 {
     m_low_pass = false;
@@ -302,7 +401,9 @@ void CAudioFiltersFeature::OnSettings(const Settings& settings)
         m_apply(m_apply_user, m_low_pass, m_device);
     }
 }
+#endif
 
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 std::size_t SnapshotFileWriter::HeapBytes() const noexcept
 {
     if (!m_scratch)
@@ -348,7 +449,9 @@ bool SnapshotFileWriter::CommitScratch(const std::filesystem::path& path, DiskWo
     DiscardScratch();
     return ok;
 }
+#endif
 
+#if BOF3_FEATURE_CRASH_BACKUP
 void CCrashBackupFeature::Configure(std::filesystem::path dir)
 {
     m_dir = std::move(dir);
@@ -446,7 +549,9 @@ void CCrashBackupFeature::RecordCapture(std::uint64_t vsync, std::size_t image_c
     m_last_capture_vsync = vsync;
     m_seen_image_count = image_count;
 }
+#endif
 
+#if BOF3_FEATURE_FAST_STORY
 void CFastStoryFeature::Disable()
 {
     const bool was_enabled = IsEnabled();
@@ -471,7 +576,9 @@ void CFastStoryFeature::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.fast_story);
 }
+#endif
 
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
 void CBattleFastForwardFeature::ConfigurePrefixes(std::string_view battle_prefix,
                                                   std::string_view boss_prefix) noexcept
 {
@@ -533,7 +640,9 @@ bool CBattleFastForwardFeature::IsUncapped() const noexcept
 {
     return IsBattleActive() && m_speed == kUncappedFastForwardSpeed;
 }
+#endif
 
+#if BOF3_FEATURE_SKIP_LOGO
 void CLogoSkipFeature::BindMachine(machine::Machine* machine) noexcept
 {
     m_machine = machine;
@@ -565,7 +674,9 @@ void CLogoSkipFeature::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.skip_logo);
 }
+#endif
 
+#if BOF3_FEATURE_AUTO_SAVE_AREA
 void CAutoSaveAreaFeature::Configure(const std::filesystem::path& data_dir,
                                      std::string_view area_prefix)
 {
@@ -627,6 +738,63 @@ bool CAutoSaveAreaFeature::ShouldCapture(std::uint64_t vsync) noexcept
         m_settle_target_vsync = vsync + kAreaSettleVBlanks;
     }
     return vsync >= m_settle_target_vsync;
+}
+#endif
+
+std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept
+{
+    return {kCompiledFeatures, kCompiledFeatureCount};
+}
+
+std::string FormatFeaturesMarkdown()
+{
+    constexpr std::size_t kCols = 4U;
+    constexpr std::array<std::string_view, kCols> kHeaders = {"feature", "cmake option", "default",
+                                                              "vanilla"};
+    std::array<std::size_t, kCols> widths{};
+    for (std::size_t c = 0U; c < kCols; ++c)
+    {
+        widths[c] = kHeaders[c].size();
+    }
+    const auto catalog = CompiledFeatureCatalog();
+    std::vector<std::array<std::string, kCols>> rows;
+    rows.reserve(catalog.size());
+    for (const FeatureModuleEntry& entry : catalog)
+    {
+        std::array<std::string, kCols> row = {
+            std::string(entry.name),
+            std::string("`") + std::string(entry.cmake_option) + "`",
+            std::string("Off"),
+            std::string(entry.vanilla_off ? "Disabled" : "Diagnostic"),
+        };
+        for (std::size_t c = 0U; c < kCols; ++c)
+        {
+            widths[c] = std::max(widths[c], row[c].size());
+        }
+        rows.push_back(std::move(row));
+    }
+    auto format_line = [&](const auto& cols)
+    {
+        std::string line = "|";
+        for (std::size_t c = 0U; c < kCols; ++c)
+        {
+            line += " " + PadColumn(cols[c], widths[c]) + " |";
+        }
+        line += '\n';
+        return line;
+    };
+    std::string out = format_line(kHeaders);
+    std::array<std::string, kCols> sep{};
+    for (std::size_t c = 0U; c < kCols; ++c)
+    {
+        sep[c] = std::string(widths[c], '-');
+    }
+    out += format_line(sep);
+    for (const auto& row : rows)
+    {
+        out += format_line(row);
+    }
+    return out;
 }
 
 }

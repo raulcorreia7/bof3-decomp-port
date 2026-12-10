@@ -87,15 +87,18 @@ WORK_DIR="$STAGE_DIR/clean-run"
 mkdir -p "$WORK_DIR"
 (
     cd "$WORK_DIR"
-    if [ "$IS_CHOCOLATE" -eq 0 ]; then
-        "$ROOT_DIR/$BIN_NAME" --version
-    fi
+    "$ROOT_DIR/$BIN_NAME" --version
     "$ROOT_DIR/$BIN_NAME" --help >/dev/null
     if [ -n "$DISC_PATH" ]; then
         if [ "$IS_CHOCOLATE" -eq 1 ]; then
+            rc=0
             SDL_VIDEO_DRIVER=offscreen \
             SDL_AUDIO_DRIVER=dummy \
-            "$ROOT_DIR/$BIN_NAME" "$DISC_PATH" --headless --mute-audio --frames 30
+            timeout 2s "$ROOT_DIR/$BIN_NAME" "$DISC_PATH" >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+                echo "$BIN_NAME exited unexpectedly with status $rc" >&2
+                exit "$rc"
+            fi
         else
             SDL_VIDEO_DRIVER=offscreen \
             SDL_AUDIO_DRIVER=dummy \

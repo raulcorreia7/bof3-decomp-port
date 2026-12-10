@@ -61,6 +61,6 @@ target_link_libraries(
 
 set(_chocolate_link_args "")
 if(NOT MSVC AND NOT APPLE)
-    list(APPEND _chocolate_link_args -static-libstdc++ -static-libgcc)
+    list(APPEND _chocolate_link_args -static-libstdc++ -static-libgcc $<$<BOOL:${MINGW}>:-static>)
 endif()
 target_link_options(bof3-chocolate PRIVATE ${_chocolate_link_args})

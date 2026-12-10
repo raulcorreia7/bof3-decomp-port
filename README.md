@@ -45,4 +45,5 @@ bof3 --vanilla                      # Play without cheats, fast-forward, rewind,
 - [Building from source](docs/building.md)
 - [Architecture](docs/architecture.md)
 - [Changelog](CHANGELOG.md)
+- [Releasing](docs/releasing.md)
 - [Third-party notices](NOTICE)

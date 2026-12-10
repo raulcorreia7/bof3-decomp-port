@@ -118,6 +118,7 @@ struct PadChipSpec
 {
     std::uint16_t bit = 0;
     std::string_view label;
+    PadToken token = PadToken::None;
 };
 
 struct StickConfig

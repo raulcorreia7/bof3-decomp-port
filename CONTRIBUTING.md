@@ -8,6 +8,8 @@ and the rules for game code are in [docs/architecture.md](docs/architecture.md).
   visual one.
 - Add one line to `CHANGELOG.md` under `[Unreleased]` for each change a player can see, under Added,
   Changed, Fixed or Removed, in the player's words. Build, test and documentation changes get no
-  line.
+  line. `make changelog` drafts bullets from the commits since the last tag
+  ([git-cliff](https://git-cliff.org)), and CI runs `make release-check`
+  ([python-kacl](https://github.com/mschmieder/python-kacl)).
 - Never commit game data. The port compiles the decomp's C unmodified; a change to the game itself
   goes to the decomp.

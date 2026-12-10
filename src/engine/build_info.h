@@ -5,6 +5,7 @@ namespace engine
 
 struct BuildInfo
 {
+    const char* version;
     const char* git_commit;
     const char* build_type;
     const char* compiler;

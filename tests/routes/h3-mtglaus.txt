@@ -1,0 +1,56 @@
+include h3-start
+
+step "Enter area096/13, reach upper fence dirt road, and head UP-LEFT to x=1, y=17 exit!"
+hold right for 110
+hold up right for 140
+hold up left for 400
+hold up for 300
+hold down left for 40
+hold left for 200
+hold down left for 250
+hold up right for 500
+wait vblanks 30
+hold cross for 12
+wait image emi/world02/area096/13 timeout 300
+wait vblanks 120
+hold up right for 200
+wait image emi/battle/battle/03 timeout 600
+wait vblanks 180
+press cross every 15 for 3500
+# Proven path to upper forest fence (shot-26661):
+hold up left for 45
+hold up right for 400
+hold down right for 350
+hold up right for 350
+hold up left for 350
+hold up right for 450
+press cross every 15 for 3000
+hold down right for 350
+hold up right for 150
+wait vblanks 180
+press cross every 15 for 4500
+hold left for 350
+hold down left for 80
+hold up left for 450
+press cross every 15 for 3500
+hold left for 500
+# Now at shot-27261: follow the cliff line UP-RIGHT to the open gap at top-right, then UP-LEFT onto the upper forest!
+hold up right for 140
+hold up for 60
+hold up right for 350
+shot mtglaus_gap_1
+hold up left for 800
+shot mtglaus_gap_2
+hold triangle for 12
+press cross every 15 for 4500
+hold up left for 800
+wait vblanks 90
+# Now at shot-32823: walk up-left to the corner, then down-left to the spur at the base of Mt. Glaus!
+hold up left for 80
+hold down left for 200
+wait vblanks 30
+shot at_mtglaus_spur
+hold cross for 12
+wait vblanks 180
+shot after_mtglaus_spur_cross
+expect no crash

@@ -1,0 +1,401 @@
+# Spam Defend (down + cross) 100 times (~3200 VBlanks) so the party wipes before batl_ovr/00.
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16

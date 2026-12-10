@@ -1,0 +1,144 @@
+# McNeil Village -> Yraall World Map Camp Tent -> Save Diary writes Slot 1 of Memory Card 1 ->
+# Mt. Glaus battle lost on purpose -> Game Over -> Title Continue loads Slot 1 back into Camp Tent.
+require fast-cd-load
+include h3-camp-save
+
+step "Leave the camp for the Yraall world map"
+hold up left for 30
+hold down left for 90
+wait vblanks 90
+hold down right for 200
+wait vblanks 120
+
+step "Enter Mt. Glaus and lose the first battle"
+hold right for 110
+hold up right for 140
+hold up left for 400
+hold up for 300
+hold down left for 40
+hold left for 200
+hold down left for 250
+hold up right for 500
+wait vblanks 30
+hold cross for 12
+wait image emi/world02/area096/13 timeout 300
+wait vblanks 120
+hold up right for 200
+wait vblanks 240
+include defend-wipe
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+hold down for 6
+wait vblanks 4
+hold cross for 6
+wait vblanks 16
+wait image emi/battle/batl_ovr/00 timeout 2000
+wait vblanks 120
+shot game_over
+wait vblanks 630
+hold start for 30
+wait vblanks 650
+
+step "Title Continue loads slot 1 back into the camp"
+hold start for 30
+wait vblanks 120
+hold start for 30
+wait vblanks 240
+hold right for 12
+wait vblanks 40
+hold cross for 12
+wait vblanks 120
+shot load_menu
+hold cross for 12
+wait vblanks 180
+shot load_slot_list
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 600
+shot loaded_camp
+expect image emi/world02/area096/13 loaded
+expect image emi/battle/batl_ovr/00 loaded
+expect no crash

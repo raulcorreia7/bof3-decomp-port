@@ -2,6 +2,9 @@ name: check
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   pull_request:
   schedule:
     - cron: "17 4 * * *"
@@ -12,91 +15,96 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Skip PR-covered legs on push to main when the squash-merged PR already passed both `linux`
-  # and `windows` gates on its head commit. Sanitizers and macOS still run on push/nightly.
-  checked:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      checks: read
-      pull-requests: read
-    outputs:
-      skip: ${{ steps.pr.outputs.skip }}
-    steps:
-      - id: pr
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          skip=false
-          number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty') || number=
-          if [ -n "$number" ]; then
-            head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select((.name == "linux" or .name == "windows") and .conclusion == "success")] | map(.name) | unique | length == 2')
-            if [ "$passed" = true ]; then
-              skip=true
-            fi
-          fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
-
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
+      full_ci: ${{ steps.filter.outputs.full_ci }}
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
           fetch-depth: 2
-      - name: Classify changed paths
+      - name: Classify changed paths and CI tier
         id: filter
-        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           python3 - <<'PY'
-          import os, re, subprocess
+          import json, os, re, subprocess
 
-          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          event = os.environ.get("EVENT_NAME", "")
           out_path = os.environ["GITHUB_OUTPUT"]
+          labels = set(json.loads(os.environ.get("LABELS_JSON") or "[]"))
 
-          def write_out(docs_only: bool) -> None:
-              print(f"docs_only={str(docs_only).lower()}")
+          def write_out(docs_only: bool, full_ci: bool) -> None:
+              print(f"docs_only={str(docs_only).lower()} full_ci={str(full_ci).lower()}")
               with open(out_path, "a", encoding="utf-8") as f:
                   f.write(f"docs_only={str(docs_only).lower()}\n")
+                  f.write(f"full_ci={str(full_ci).lower()}\n")
 
           if event != "pull_request":
-              write_out(False)
+              write_out(False, True)
               raise SystemExit(0)
 
+          full_ci = "full-ci" in labels
           try:
               subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD^2"], check=True)
               files = subprocess.check_output(
                   ["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True
               ).splitlines()
           except subprocess.CalledProcessError:
-              write_out(False)
+              write_out(False, full_ci)
               raise SystemExit(0)
 
           files = [p.strip() for p in files if p.strip()]
           print("Changed files:", files)
           if not files:
-              write_out(False)
+              write_out(False, full_ci)
               raise SystemExit(0)
 
           doc_re = re.compile(r"^(docs/.*|.*\.md)$")
-          write_out(all(doc_re.match(p) for p in files))
+          docs_only = all(doc_re.match(p) for p in files)
+          write_out(docs_only, full_ci and not docs_only)
           PY
 
-  linux-build:
-    needs: [checked, changes]
-    if: ${{ !cancelled() && needs.checked.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
+  linux-static:
+    needs: [changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Format, changelog, Python, and architecture checks
+        run: |
+          make format CHECK=1
+          make release-check
+          uvx --quiet ruff@0.17.6 check tools
+          if command -v ast-grep >/dev/null 2>&1; then
+            ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
+            ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/
+          fi
+          if command -v ripwire >/dev/null 2>&1; then
+            ripwire . --arch=arch_rules.txt
+          fi
+
+  linux-build:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,23 +128,12 @@ jobs:
           restore-keys: |
             ccache-linux-build-${{ steps.pin.outputs.rev }}-
             ccache-linux-build-
-            ccache-linux-x64-
-      - name: Build, test, and package (linux-x64 + linux-x64-release)
-        env:
-          SDL_VIDEO_DRIVER: offscreen
-          SDL_AUDIO_DRIVER: dummy
-          RELEASE_PRESET: linux-x64-release
+      - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
-          make package RELEASE_PRESET="$RELEASE_PRESET" CMAKE_ARGS="-DBOF3_GAME=ON"
-          PKG_BASE="$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$/\1/p' "build/$RELEASE_PRESET/CPackConfig.cmake")"
-          DIST_DIR="build/$RELEASE_PRESET/dist"
-          tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
-          tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
-      # Upload lint's configure context before the Clang leg so a Clang failure does not hide lint.
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \
@@ -149,14 +146,6 @@ jobs:
           name: linux-lint-context
           path: lint-context.tar.gz
           retention-days: 1
-      - name: Build every target and test bof3-chocolate (linux-x64-clang)
-        env:
-          SDL_VIDEO_DRIVER: offscreen
-          SDL_AUDIO_DRIVER: dummy
-        run: |
-          cmake --preset linux-x64-clang -DBOF3_GAME=ON
-          cmake --build --preset linux-x64-clang
-          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -164,10 +153,10 @@ jobs:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   linux-lint:
-    needs: [checked, changes, linux-build]
-    if: ${{ !cancelled() && needs.checked.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
+    needs: [changes, linux-build]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,25 +170,16 @@ jobs:
       - name: Extract configure context from linux-build
         run: tar -xzf lint-context.tar.gz
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Format and fast static checks
+        with:
+          enable-cache: true
+      - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
         run: |
-          make format CHECK=1
-          if command -v ast-grep >/dev/null 2>&1; then
-            ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
-            ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/
-          fi
-          uvx --quiet ruff@0.17.6 check tools
-          if command -v ripwire >/dev/null 2>&1; then
-            ripwire . --arch=arch_rules.txt
-          fi
-      - name: Run clang-tidy (changed files on PR, full tree on push/nightly)
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64
             exit 0
           fi
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, subprocess, sys
           from concurrent.futures import ThreadPoolExecutor
           from pathlib import Path
 
@@ -262,16 +242,13 @@ jobs:
 
   linux:
     if: ${{ !cancelled() }}
-    needs: [checked, changes, linux-build, linux-lint]
+    needs: [changes, linux-static, linux-build, linux-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          if [ "${{ needs.checked.outputs.skip }}" = "true" ]; then
-            echo "Commit already passed as a PR: skipping Linux build and lint."
-            exit 0
-          fi
           test "${{ needs.changes.result }}" = success
+          test "${{ needs.linux-static.result }}" = success
           if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
             echo "Docs-only PR: skipping C/C++ build and lint."
             exit 0
@@ -279,8 +256,60 @@ jobs:
           test "${{ needs.linux-build.result }}" = success
           test "${{ needs.linux-lint.result }}" = success
 
+  linux-release-clang:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-
+            ccache-linux-rel-clang-
+            ccache-linux-build-${{ steps.pin.outputs.rev }}-
+      - name: Package & verify Release LTO (linux-x64-release)
+        run: |
+          make package RELEASE_PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
+          PKG_BASE="$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$/\1/p' build/linux-x64-release/CPackConfig.cmake)"
+          DIST_DIR="build/linux-x64-release/dist"
+          tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
+          tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
+      - name: Build and test Clang (linux-x64-clang)
+        run: |
+          cmake --preset linux-x64-clang -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-clang
+          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
   linux-asan:
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -322,8 +351,8 @@ jobs:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   windows-build:
-    needs: [checked, changes]
-    if: ${{ !cancelled() && needs.checked.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: windows-latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -378,24 +407,25 @@ jobs:
 
   windows:
     if: ${{ !cancelled() }}
-    needs: [checked, changes, windows-build]
+    needs: [changes, windows-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          if [ "${{ needs.checked.outputs.skip }}" = "true" ]; then
-            echo "Commit already passed as a PR: skipping Windows C/C++ build."
-            exit 0
-          fi
           test "${{ needs.changes.result }}" = success
           if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
             echo "Docs-only PR: skipping Windows C/C++ build."
             exit 0
           fi
+          if [ "${{ needs.changes.outputs.full_ci }}" != "true" ]; then
+            echo "Fast PR gate: Windows runs on main, nightly, or PRs labeled full-ci."
+            exit 0
+          fi
           test "${{ needs.windows-build.result }}" = success
 
   macos:
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: macos-latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache

@@ -37,6 +37,7 @@ namespace engine
 {
 using frontend::AudioOut;
 class CCheats;
+class COverlayBridge;
 class IInput;
 struct OverlayState;
 
@@ -92,8 +93,13 @@ public:
     void PollFastForward(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
+    [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
+
+    [[nodiscard]] const OverlayState& State() const noexcept { return *m_state; }
+
 private:
     std::unique_ptr<OverlayState> m_state;
+    std::unique_ptr<COverlayBridge> m_bridge;
 };
 
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);

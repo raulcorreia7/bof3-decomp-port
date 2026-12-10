@@ -101,7 +101,7 @@ void FlushPendingSettingsSave(bool force, std::uint64_t now_ns)
         return;
     }
     ov.settings_save_dirty = false;
-    (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings);
+    (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
 }
 
 std::string_view CurrentActiveOverlayName()
@@ -1197,6 +1197,7 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
         audio->SetVolume(settings.volume);
         audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
         audio->SetMuted(settings.muted);
+        audio->SetOutputMuted(settings.mute_output);
     }
     psx::SetFastCdLoad(settings.fast_cd_load);
 }

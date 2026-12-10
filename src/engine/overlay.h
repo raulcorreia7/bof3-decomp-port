@@ -63,6 +63,7 @@ struct OverlayConfig
     std::function<core::RewindBuffer*()> rewind_buffer;
     std::function<void()> on_settings_changed;
     std::filesystem::path settings_file;
+    const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     bool force_fast_cd_load = false;

@@ -133,6 +133,7 @@ struct Session
     CLogoSkipFeature logo_skip;
     CAutoSaveAreaFeature auto_save_area;
     Settings settings;
+    LaunchOverrides launch_overrides;
     CCrashRecorderFeature flight;
     SessionObserver observer;
     Options options;

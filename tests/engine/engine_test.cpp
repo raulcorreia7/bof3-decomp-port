@@ -779,6 +779,21 @@ void CheckCliOverridesAndConfigPath()
     CHECK(cli_applied.fullscreen && cli_applied.aspect_mode == kCropAspectMode &&
           std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
+
+    fs::create_directories(folder);
+    const fs::path file = folder / "launch.toml";
+    LaunchOverrides launch;
+    launch.file.volume = kHalfVolume;
+    CHECK(SaveSettings(file, launch.file));
+    launch.launch = launch.file;
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--mute-audio", "--set", "audio.volume=0.25"}),
+                                   launch.launch, &override_err));
+    Settings session = launch.launch;
+    session.volume = 1.0F;
+    CHECK(SaveSettings(file, session, &launch));
+    const Settings saved = ReadSettings(file);
+    CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
+    fs::remove_all(folder);
 }
 
 void CheckRewindScrub()

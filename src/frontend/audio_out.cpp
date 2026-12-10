@@ -187,12 +187,12 @@ void AudioOut::MixUiSfxFloat(std::span<float> stereo, bool muted) noexcept
         }
         if (!muted)
         {
-            const std::size_t next = std::min(idx + 1U, src_frames - 1U);
-            const float frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
+            const auto next = std::min(idx + 1U, src_frames - 1U);
+            const auto frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
             for (std::size_t ch = 0U; ch < kChannels; ++ch)
             {
-                const float s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
-                const float s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
+                const auto s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
+                const auto s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
                 const float mixed =
                     stereo[(i * kChannels) + ch] + ((s0 + ((s1 - s0) * frac)) * scale);
                 stereo[(i * kChannels) + ch] = std::clamp(mixed, -1.0F, 1.0F);
@@ -228,12 +228,12 @@ void AudioOut::MixUiSfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
         }
         if (!muted)
         {
-            const std::size_t next = std::min(idx + 1U, src_frames - 1U);
-            const float frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
+            const auto next = std::min(idx + 1U, src_frames - 1U);
+            const auto frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
             for (std::size_t ch = 0U; ch < kChannels; ++ch)
             {
-                const float s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
-                const float s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
+                const auto s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
+                const auto s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
                 const float mixed = static_cast<float>(stereo[(i * kChannels) + ch]) +
                                     ((s0 + ((s1 - s0) * frac)) * m_ui_sfx.gain);
                 stereo[(i * kChannels) + ch] =

@@ -156,6 +156,11 @@ bool ComputeScissor(const Ui2dDrawCmd& cmd, float scale_x, float scale_y, int ma
     return true;
 }
 
+bool UsesPixelArtAA(const Ui2dDrawCmd& c)
+{
+    return c.filter == UiTexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
+}
+
 } // namespace
 
 struct Ui2dBatcher::Impl
@@ -396,8 +401,7 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
         SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
         SDL_GPUSampler* samp = c.filter == UiTexFilter::Nearest ? m_impl->nearest_sampler.Get()
                                                                 : m_impl->sampler.Get();
-        const bool pixel_aa =
-            c.filter == UiTexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
+        const bool pixel_aa = UsesPixelArtAA(c);
         const Ui2dFragUbo fubo{c.tex_w, c.tex_h, pixel_aa ? 1.0F : 0.0F, 0.0F};
         SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
         const SDL_GPUTextureSamplerBinding sbind{tex, samp};

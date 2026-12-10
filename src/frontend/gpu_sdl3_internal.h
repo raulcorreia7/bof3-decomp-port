@@ -512,6 +512,7 @@ struct GpuContext
     Uint32 tex_scale_transfer_used = 0U;
     bool tex_scale_transfer_cycle = true;
     std::vector<std::uint32_t> tex_scale_src_scratch;
+    std::vector<std::uint32_t> tex_scale_mid_scratch;
     std::vector<std::uint32_t> tex_scale_dst_scratch;
     std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
 
@@ -630,8 +631,11 @@ void ReleaseTexScaleCache();
 void ResetTexScaleTransferCursor() noexcept;
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
+bool EnsureRgb24Shadow();
+void ReleaseRgb24Shadow() noexcept;
 bool CreateBuffersAndTextures();
 bool EnsureDstNx();
+void ReleaseDisplayTargets();
 void ReleaseScaledTargets();
 [[nodiscard]] int WideLogicalWidth() noexcept;
 [[nodiscard]] bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept;

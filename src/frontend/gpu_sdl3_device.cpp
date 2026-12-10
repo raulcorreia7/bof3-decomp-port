@@ -238,8 +238,7 @@ void ReleaseGpuResources()
     ActiveGpu().download_transfer.Reset();
     ActiveGpu().upload_used = 0;
     ActiveGpu().upload_needs_cycle = true;
-    ActiveGpu().rgb24_shadow.clear();
-    ActiveGpu().rgb24_shadow_valid = false;
+    ReleaseRgb24Shadow();
 }
 
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
@@ -825,6 +824,11 @@ void SetWidescreenExtraCols(int extra_cols)
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(clamped);
+    if (clamped == 0)
+    {
+        ActiveGpu().display_target_dirty = true;
+        ApplyPendingInternalRes();
+    }
 }
 
 int GetWidescreenExtraCols()
@@ -959,6 +963,14 @@ void SetTextureScale(int scale)
     ActiveGpu().tex_scale_misses = 0U;
     ActiveGpu().tex_scale_evictions = 0U;
     ActiveGpu().tex_scale_upload_us = 0.0;
+    if (normalized > 0)
+    {
+        (void)EnsureRgb24Shadow();
+    }
+    else if (!ActiveGpu().display_rgb24)
+    {
+        ReleaseRgb24Shadow();
+    }
     ActiveGpu().display_target_dirty = true;
     ApplyPendingInternalRes();
 }
@@ -1078,7 +1090,16 @@ void SetVsyncMode(int mode)
 
 void SetDebugShowVram(bool show)
 {
+    if (ActiveGpu().debug_show_vram == show)
+    {
+        return;
+    }
     ActiveGpu().debug_show_vram = show;
+    if (show && !HasDisplayTarget())
+    {
+        ActiveGpu().display_target_dirty = true;
+        ApplyPendingInternalRes();
+    }
 }
 
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
@@ -1193,17 +1214,17 @@ void ResetGpuForSoftReset()
     ActiveGpu().disp_on = false;
     ActiveGpu().display_rgb24 = false;
     ActiveGpu().rgb24_dirty = true;
-    if (ActiveGpu().rgb24_shadow.size() == kVramPixels)
+    if (ActiveGpu().texture_scale > 0 && ActiveGpu().rgb24_shadow.size() == kVramPixels)
     {
         std::fill(ActiveGpu().rgb24_shadow.begin(), ActiveGpu().rgb24_shadow.end(),
                   static_cast<std::uint16_t>(0U));
         ActiveGpu().rgb24_shadow_valid = true;
+        MarkShadowTilesValid({0, 0, kVramWidth, kVramHeight});
     }
     else
     {
-        ActiveGpu().rgb24_shadow_valid = false;
+        ReleaseRgb24Shadow();
     }
-    MarkShadowTilesValid({0, 0, kVramWidth, kVramHeight});
     ActiveGpu().draw_offset_x = 0;
     ActiveGpu().draw_offset_y = 0;
     ActiveGpu().area_start_x = 0;

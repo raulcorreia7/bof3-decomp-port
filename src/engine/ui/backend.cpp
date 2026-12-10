@@ -302,7 +302,7 @@ struct ManagedNativeTexture
     std::vector<std::uint8_t> rgba;
     SDL_GPUTexture* gpu_tex = nullptr;
     bool uploaded = false;
-    bool nearest = false;
+    Backend::TexFilter filter = Backend::TexFilter::Linear;
 };
 
 struct NativeDrawList
@@ -562,12 +562,16 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
     for (const NativeCmd& c : list.cmds)
     {
-        bool is_nearest = false;
+        auto filter = frontend::UiTexFilter::Linear;
+        float tex_w = 0.0F;
+        float tex_h = 0.0F;
         if (c.managed_tex != kInvalidTexture)
         {
             if (const auto it = textures.find(c.managed_tex); it != textures.end())
             {
-                is_nearest = it->second.nearest;
+                filter = static_cast<frontend::UiTexFilter>(it->second.filter);
+                tex_w = static_cast<float>(it->second.width);
+                tex_h = static_cast<float>(it->second.height);
             }
         }
         cmds.push_back(frontend::Ui2dDrawCmd{
@@ -579,7 +583,9 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
             .texture = ResolveNativeGpuTexture(c, atlas_tex, textures),
-            .nearest = is_nearest,
+            .tex_w = tex_w,
+            .tex_h = tex_h,
+            .filter = filter,
         });
     }
 }
@@ -740,10 +746,13 @@ struct Backend::Impl
             {
                 m_display_size = {static_cast<float>(w), static_cast<float>(h)};
             }
+            const float scale = SDL_GetWindowDisplayScale(m_window);
+            m_dpi = scale > 0.0F ? scale : 1.0F;
         }
         else if (display_size.x > 0.0F && display_size.y > 0.0F)
         {
             m_display_size = display_size;
+            m_dpi = 1.0F;
         }
         m_frame_wheel = m_pending_wheel;
         m_pending_wheel = 0.0F;
@@ -865,7 +874,8 @@ struct Backend::Impl
     }
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
-                                                   std::span<const std::uint8_t> rgba, bool nearest)
+                                                   std::span<const std::uint8_t> rgba,
+                                                   Backend::TexFilter filter)
     {
         constexpr std::size_t kRgbaBytes = 4U;
         const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
@@ -878,7 +888,7 @@ struct Backend::Impl
         ManagedNativeTexture tex;
         tex.width = width;
         tex.height = height;
-        tex.nearest = nearest;
+        tex.filter = filter;
         tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
         m_textures.emplace(handle, std::move(tex));
         return handle;
@@ -990,11 +1000,11 @@ struct Backend::Impl
             return;
         }
         NativeDrawList& dl = ActiveList();
-        const float baked_size = FontAtlas::QuantizeSize(size);
+        const float baked_size = FontAtlas::QuantizeSize(size * m_dpi);
         const float scale = size / baked_size;
-        const float origin_x = std::trunc(pos.x);
+        const float origin_x = std::round(pos.x * m_dpi) / m_dpi;
         float x = origin_x;
-        float y = std::trunc(pos.y);
+        float y = std::round(pos.y * m_dpi) / m_dpi;
         std::size_t idx = 0U;
         while (idx < text.size())
         {
@@ -1171,6 +1181,7 @@ private:
     Layer m_layer = Layer::Foreground;
 
     Vec2 m_display_size{kDefaultDisplayW, kDefaultDisplayH};
+    float m_dpi = 1.0F;
     Vec2 m_mouse_pos{-1.0F, -1.0F};
     float m_pending_wheel = 0.0F;
     float m_frame_wheel = 0.0F;
@@ -1269,9 +1280,9 @@ DrawFrameData Backend::CaptureDrawData()
 }
 
 TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba,
-                                          bool nearest)
+                                          TexFilter filter)
 {
-    return m_impl->CreateTextureRgba8(width, height, rgba, nearest);
+    return m_impl->CreateTextureRgba8(width, height, rgba, filter);
 }
 
 void Backend::DestroyTexture(TextureHandle handle)

@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -38,6 +39,7 @@ public:
     void Close();
 
     void PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned ff_substeps = 1U);
+    void PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
 
     void SetVolume(float volume);
     void SetLatencyTargetMs(int target_ms);
@@ -62,20 +64,35 @@ public:
 private:
     bool OpenStream();
     void PullIntoStream(SDL_AudioStream* stream, int additional_amount);
-    template <typename Sample, typename PullFn, typename LowPassFn>
+    template <typename Sample, typename PullFn, typename LowPassFn, typename MixFn>
     void PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
-                             PullFn pull, LowPassFn low_pass_fn, bool low_pass);
+                             PullFn pull, LowPassFn low_pass_fn, MixFn mix_sfx_fn, bool low_pass);
+    void MixUiSfxFloat(std::span<float> stereo, bool muted) noexcept;
+    void MixUiSfxS16(std::span<std::int16_t> stereo, bool muted) noexcept;
     bool HandleAppEvent(std::uint32_t event_type);
     static void OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                                int total_amount);
+
+    struct UiSfxState
+    {
+        std::vector<std::int16_t> pcm;
+        double pos = 0.0;
+        double step = 1.0;
+        float gain = 1.0F;
+        bool active = false;
+    };
 
     UniqueAudioStream m_stream;
     std::string m_device_name;
     std::array<float, 2> m_lp_state{0.0F, 0.0F};
     float m_lp_alpha = 1.0F;
+    std::uint32_t m_out_rate = psx::kAudioSampleRate;
     bool m_use_float = false;
     bool m_event_watch_installed = false;
     bool m_initialized = false;
+
+    std::mutex m_ui_sfx_mutex;
+    UiSfxState m_ui_sfx;
 
     std::atomic<float> m_volume{1.0F};
     std::atomic<bool> m_muted{false};

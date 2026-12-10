@@ -31,7 +31,7 @@ public:
                       const std::filesystem::path& cache_dir);
     bool LoadFromBaked(Backend* backend, const machine::BakedUiSkin& baked);
     void Release(Backend* backend);
-    void PlaySfx(machine::SkinSfxId id, float gain);
+    void PlaySfx(AudioOut* audio, machine::SkinSfxId id, float gain) const;
 
     [[nodiscard]] bool Loaded() const noexcept { return m_texture != kInvalidTexture; }
 
@@ -130,8 +130,6 @@ private:
     std::array<machine::SkinUvRect, machine::kSkinIcon8Count> m_icons8{};
     std::array<machine::SkinUvRect, machine::kSkinIcon16Count> m_icons16{};
     std::array<machine::SkinSfxClip, machine::kSkinSfxCount> m_sfx{};
-    UniqueAudioStream m_sfx_stream;
-    bool m_sfx_open_failed = false;
 };
 
 [[nodiscard]] std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,

@@ -203,9 +203,16 @@ public:
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] DrawFrameData CaptureDrawData();
 
+    enum class TexFilter : std::uint8_t
+    {
+        Linear = 0,
+        Nearest = 1,
+        PixelArtAA = 2,
+    };
+
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
                                                    std::span<const std::uint8_t> rgba,
-                                                   bool nearest = false);
+                                                   TexFilter filter = TexFilter::Linear);
     void DestroyTexture(TextureHandle handle);
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding);

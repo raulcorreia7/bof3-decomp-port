@@ -21,6 +21,7 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "frontend/video_sdl3.h"
 #include "machine/machine.h"
 #include "machine/ui_skin.h"
 #include <SDL3/SDL_misc.h>
@@ -930,8 +931,9 @@ void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
     {
         return;
     }
-    ov.skin_atlas.PlaySfx(id, st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
-                                            : 1.0F);
+    ov.skin_atlas.PlaySfx(ov.cfg.audio, id,
+                          st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
+                                        : 1.0F);
 }
 
 theme::UiTheme ActiveTheme(const OverlayState& ov)
@@ -1007,8 +1009,29 @@ ui::UiFrame CurrentFrame(const OverlayState& ov)
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
-    return ui::MakeFrame(disp, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
-                         {0.0F, 0.0F, disp.x, disp.y});
+    const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
+    ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
+    if (const frontend::DisplayViewport vp = frontend::GetDisplayViewport(); vp.w > 0 && vp.h > 0)
+    {
+        float sx = dpi > 0.0F ? dpi : 1.0F;
+        float sy = sx;
+        if (ov.window != nullptr && disp.x > 0.0F && disp.y > 0.0F)
+        {
+            int px_w = 0;
+            int px_h = 0;
+            SDL_GetWindowSizeInPixels(ov.window, &px_w, &px_h);
+            if (px_w > 0 && px_h > 0)
+            {
+                sx = static_cast<float>(px_w) / disp.x;
+                sy = static_cast<float>(px_h) / disp.y;
+            }
+        }
+        const float x0 = static_cast<float>(vp.x) / sx;
+        const float y0 = static_cast<float>(vp.y) / sy;
+        game_rect = ui::Rect{x0, y0, x0 + (static_cast<float>(vp.w) / sx),
+                             y0 + (static_cast<float>(vp.h) / sy)};
+    }
+    return ui::MakeFrame(disp, dpi, game_rect);
 }
 
 void ExecuteSoftReset(OverlayState& ov)

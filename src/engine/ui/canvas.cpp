@@ -66,7 +66,7 @@ UiFrame MakeFrame(Vec2 size, float dpi, Rect game)
     f.size = Vec2(std::max(1.0F, size.x), std::max(1.0F, size.y));
     f.dpi = dpi > 0.0F ? dpi : 1.0F;
     f.game = game;
-    const float base = core::Clamp(f.size.y / kRefHeight, kMinScale, kMaxScale) * f.dpi;
+    const float base = core::Clamp(f.size.y / kRefHeight, kMinScale, kMaxScale);
     f.scale = std::min({base, f.size.y / kFitHeight, f.size.x / kFitWidth});
     return f;
 }

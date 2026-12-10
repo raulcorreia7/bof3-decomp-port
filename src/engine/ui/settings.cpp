@@ -125,10 +125,12 @@ void ResetSettingsPage(SettingPage page, std::string_view toast)
             CopySettingValue(spec, defaults, st);
         }
     }
+#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr)
     {
         ov.cfg.cheats->SetSettings(st.cheats);
     }
+#endif
     SaveCurrentSettings();
     PushToast(std::string(toast), ActiveTheme().accent);
 }

@@ -18,7 +18,8 @@ class Raster
 {
 public:
     Raster(int w, int h, bool bilinear = false)
-        : m_w(w), m_h(h), m_bilinear(bilinear), m_px(static_cast<std::size_t>(w) * h * 4U, 0U)
+        : m_w(w), m_h(h), m_bilinear(bilinear),
+          m_px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U, 0U)
     {
         constexpr std::uint8_t kBgR = 24U;
         constexpr std::uint8_t kBgG = 40U;

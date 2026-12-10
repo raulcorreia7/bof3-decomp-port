@@ -1,6 +1,7 @@
 #include "psx/disc.h"
 
 #include "core/rewind.h"
+#include "engine/features.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -147,6 +148,41 @@ void RunNavStep(const ui::Canvas& canvas, MenuFixture& fx, ui::MenuState& st, co
     CHECK_MSG(fx.choice == step.choice, tag + " choice");
     CHECK_MSG(fx.flag == step.flag, tag + " flag");
     CHECK_MSG(res == step.result, tag + " result");
+}
+
+void TestMouseHover()
+{
+    Gui gui;
+    gui.Begin(ui::Vec2(1280.0F, 720.0F));
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}));
+    MenuFixture fx;
+    ui::MenuState st;
+    st.focus.fill(0);
+    (void)ui::Update(canvas, fx.model, st, 0U, ui::Mouse{});
+    const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
+    bool found = false;
+    for (const ui::RowBox& b : lay.rows)
+    {
+        if (b.index != 6)
+        {
+            continue;
+        }
+        found = true;
+        ui::Mouse m;
+        m.pos = ui::Vec2((b.row.x0 + b.row.x1) * 0.5F, (b.row.y0 + b.row.y1) * 0.5F);
+        (void)ui::Update(canvas, fx.model, st, 0U, m);
+        CHECK_MSG(st.focus[0] == 6, "hover focuses the row under the mouse");
+        m.clicked = true;
+        (void)ui::Update(canvas, fx.model, st, 0U, m);
+        CHECK_MSG(fx.ran == 10, "click runs the hovered row's action");
+    }
+    CHECK_MSG(found, "row 6 is laid out");
+    const ui::Rect tab1 = lay.tabs[1];
+    ui::Mouse over_tab;
+    over_tab.pos = ui::Vec2((tab1.x0 + tab1.x1) * 0.5F, (tab1.y0 + tab1.y1) * 0.5F);
+    (void)ui::Update(canvas, fx.model, st, 0U, over_tab);
+    CHECK_MSG(st.tab == 1 && st.in_tabs, "hovering a tab focuses and shows it");
+    gui.End();
 }
 
 void TestNavigation()
@@ -432,19 +468,20 @@ std::string RunRadialCase(OverlayController& controller, const OverlayConfig& co
                           const RadialCase& tc)
 {
     controller.Install(config);
+    OverlayState& ov = controller.State();
     std::string modes;
     for (const RadialFrame& f : tc.frames)
     {
         if (f.close)
         {
-            overlay_detail::CloseAllMenus();
+            overlay_detail::CloseAllMenus(ov);
         }
         RouterOutput router;
         router.radial_held = f.held;
         router.shell_triggers = f.trigger;
         router.shell_active = f.held ? Act(InputAction::Radial) : 0U;
         controller.AfterVBlank(router, false, FrameSample{});
-        modes += ModeChar(overlay_detail::Ov().mode);
+        modes += ModeChar(ov.mode);
     }
     controller.Close();
     return modes;
@@ -484,6 +521,36 @@ void TestRadialSequence()
     }
 }
 
+// F8 cycles the HUD through Off, which frees the tracker; the overlay must follow the live one.
+void TestMetricsHudCycleFollowsLiveTracker()
+{
+    Settings settings;
+    settings.metrics_hud_mode = 1;
+    CHudFeature hud;
+    hud.OnSettings(settings);
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    config.metrics = [&hud]() -> MetricsTracker* { return hud.Metrics(); };
+    config.on_settings_changed = [&hud, &settings]() { hud.OnSettings(settings); };
+    controller.Install(config);
+    RouterOutput press;
+    press.shell_triggers = Act(InputAction::MetricsHud);
+    const RouterOutput idle;
+    for (int i = 0; i < 3; ++i)
+    {
+        controller.AfterVBlank(press, true, FrameSample{});
+        controller.AfterVBlank(idle, true, FrameSample{});
+    }
+    CHECK_MSG(settings.metrics_hud_mode == 1, "F8 x3 returns to Simple");
+    CHECK_MSG(hud.Metrics() != nullptr && hud.Metrics()->Count() > 0U,
+              "re-enabled HUD tracker receives samples");
+    controller.Close();
+}
+
 void Shot(const std::string& dir, const std::string& name, ui::Backend* backend, ui::Vec2 size)
 {
     backend->EndFrame();
@@ -502,18 +569,18 @@ void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& o
         std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h));
     for (int t = 0; t < 4; ++t)
     {
-        overlay_detail::OpenMenuOnTab(static_cast<OverlayTab>(t));
+        overlay_detail::OpenMenuOnTab(ov, static_cast<OverlayTab>(t));
         ov.menu_alpha = 1.0F;
         backend->BeginFrame(win);
-        overlay_detail::DrawMainMenuShell();
+        overlay_detail::DrawMainMenuShell(ov);
         Shot(dir, tag + "_menu_" + kTabs[static_cast<std::size_t>(t)], backend, win);
     }
-    overlay_detail::CloseAllMenus();
-    overlay_detail::SetMode(OverlayMode::Radial);
+    overlay_detail::CloseAllMenus(ov);
+    overlay_detail::SetMode(ov, OverlayMode::Radial);
     backend->BeginFrame(win);
-    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode(ov);
     Shot(dir, tag + "_radial", backend, win);
-    overlay_detail::CloseAllMenus();
+    overlay_detail::CloseAllMenus(ov);
     const ui::UiFrame frame = ui::MakeFrame(win, 1.0F, {});
     std::vector<OsdToast> toasts = {{"Saved to slot 1", theme::kAccent, 2.0F, 3.0F}};
     for (int level = 1; level <= 2; ++level)
@@ -546,7 +613,7 @@ void TakeScreenshots(const std::string& dir)
     config.settings = &settings;
     config.input = &input;
     controller.Install(config);
-    OverlayState& ov = overlay_detail::Ov();
+    OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
     const Keybindings bindings = DefaultKeybindings();
     RuntimeMetrics metrics;
@@ -641,7 +708,7 @@ void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& 
     CHECK(provider.bake_calls == 1);
 
     ov.mode = OverlayMode::Hidden;
-    overlay_detail::TickSkinIdleEviction(31.0F);
+    overlay_detail::TickSkinIdleEviction(ov, 31.0F);
     CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded());
 
     CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
@@ -671,7 +738,7 @@ void TestLazySkinAtlas()
     cfg.data_dir = tmp_dir;
     cfg.offscreen = true;
     controller.Install(cfg);
-    OverlayState& ov = overlay_detail::Ov();
+    OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();
     CheckSkinEvictionCycle(ov, native.backend.get(), disc, provider, tmp_dir / "cache");
     ov.skin_atlas.Release(native.backend.get());
@@ -698,14 +765,14 @@ void StepMenuPad(const ui::Canvas& canvas, OverlayState& ov, ui::NavMask keys)
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
     const ui::Result res =
-        ui::Update(canvas, model, ov.menu, keys, ui::Mouse{}, overlay_detail::ActiveTheme());
+        ui::Update(canvas, model, ov.menu, keys, ui::Mouse{}, overlay_detail::ActiveTheme(ov));
     if (res == ui::Result::Changed)
     {
         overlay_detail::ApplyMenuChanges(ov);
     }
     else if (res == ui::Result::Close)
     {
-        overlay_detail::CloseAllMenus();
+        overlay_detail::CloseAllMenus(ov);
     }
 }
 
@@ -753,7 +820,7 @@ void CheckRadialAndVanillaPad(OverlayState& ov, Settings& settings)
 {
     // 1-press Back closes menu and re-collapses Advanced.
     ov.menu.advanced_open[0] = true;
-    overlay_detail::CloseAllMenus();
+    overlay_detail::CloseAllMenus(ov);
     CHECK(ov.mode == OverlayMode::Hidden);
     CHECK(!ov.menu.advanced_open[0]);
 
@@ -762,20 +829,20 @@ void CheckRadialAndVanillaPad(OverlayState& ov, Settings& settings)
     r.radial_held = true;
     for (int i = 0; i < 5; ++i)
     {
-        overlay_detail::UpdateRadial(r);
+        overlay_detail::UpdateRadial(ov, r);
     }
     CHECK(ov.mode == OverlayMode::Radial);
     ov.nav_fired = ui::Bit(ui::NavKey::TabNext) | ui::Bit(ui::NavKey::Right);
-    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode(ov);
     CHECK(ov.active_slot == 2);
     CHECK(ov.radial.hovered == 0);
     ov.nav_fired = ui::Bit(ui::NavKey::Right);
-    overlay_detail::DrawRadialMode();
-    overlay_detail::DrawRadialMode();
-    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode(ov);
+    overlay_detail::DrawRadialMode(ov);
+    overlay_detail::DrawRadialMode(ov);
     CHECK(ov.radial.hovered == 3);
     r.radial_held = false;
-    overlay_detail::UpdateRadial(r);
+    overlay_detail::UpdateRadial(ov, r);
     CHECK(ov.mode == OverlayMode::Hidden);
     CHECK(ov.fast_forward_active);
 
@@ -783,12 +850,12 @@ void CheckRadialAndVanillaPad(OverlayState& ov, Settings& settings)
     r.radial_held = true;
     for (int i = 0; i < 5; ++i)
     {
-        overlay_detail::UpdateRadial(r);
+        overlay_detail::UpdateRadial(ov, r);
     }
     CHECK(ov.mode == OverlayMode::Radial);
     ov.radial.hovered = 4;
     r.radial_held = false;
-    overlay_detail::UpdateRadial(r);
+    overlay_detail::UpdateRadial(ov, r);
     CHECK(settings.fast_story);
 
     // Vanilla mode hides non-vanilla rows.
@@ -990,12 +1057,12 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     r.radial_held = true;
     for (int i = 0; i < 5; ++i)
     {
-        overlay_detail::UpdateRadial(r);
+        overlay_detail::UpdateRadial(ov, r);
     }
     CHECK(ov.mode == OverlayMode::Radial);
     ov.radial.hovered = 0;
     r.radial_held = false;
-    overlay_detail::UpdateRadial(r);
+    overlay_detail::UpdateRadial(ov, r);
     CHECK(settings.cheats.no_random_encounters);
 
     ui::ExecuteConsoleCommand(ov.console, "no_encounters", ov);
@@ -1041,7 +1108,7 @@ void RunPadOnlySimulation()
     cfg.input = &input;
     cfg.offscreen = true;
     controller.Install(cfg);
-    OverlayState& ov = overlay_detail::Ov();
+    OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();
     ov.last_input_gamepad = true;
     ov.pad_device = ui::Device::PlayStation;
@@ -1050,7 +1117,7 @@ void RunPadOnlySimulation()
     const ui::Vec2 win(1280.0F, 720.0F);
     native.Begin(win);
     const ui::Canvas canvas(native.backend.get(), ui::MakeFrame(win, 1.0F, {}));
-    overlay_detail::OpenMenuOnTab(OverlayTab::Game);
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Game);
     ov.menu_alpha = 1.0F;
 
     ui::Model model;
@@ -1163,14 +1230,14 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
 
     backend->BeginFrame(win);
     ov.radial.hovered = 0;
-    overlay_detail::DrawRadialMode();
+    overlay_detail::DrawRadialMode(ov);
     backend->EndFrame();
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "radial");
 
     backend->BeginFrame(win);
     ov.boot.editing_path = false;
     ov.boot.focused_btn = 2;
-    overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
+    overlay_detail::DrawBootCardFrame(ov, "Breath of Fire III", "USA (SLUS-00422)",
                                       "Drop disc image here.", false);
     backend->EndFrame();
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot");
@@ -1178,7 +1245,7 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     backend->BeginFrame(win);
     ov.boot.editing_path = true;
     ov.boot.path_input = "/games/bof3/Breath of Fire III (USA).cue";
-    overlay_detail::DrawBootCardFrame("Breath of Fire III", "USA (SLUS-00422)",
+    overlay_detail::DrawBootCardFrame(ov, "Breath of Fire III", "USA (SLUS-00422)",
                                       "Drop disc image here.", false);
     backend->EndFrame();
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot_path_input");
@@ -1241,7 +1308,7 @@ void TestStructuralThemes()
     cfg.settings = &settings;
     cfg.input = &input;
     controller.Install(cfg);
-    OverlayState& ov = overlay_detail::Ov();
+    OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();
     CHECK(ov.skin_atlas.LoadFromBaked(native.backend.get(), MakeTestBakedSkin()));
     const Keybindings bindings = DefaultKeybindings();
@@ -1282,19 +1349,19 @@ void TestRewindSecondsReadLiveBuffer()
     config.settings = &settings;
     config.rewind_buffer = [&buffer]() { return buffer.get(); };
     controller.Install(config);
-    // Rewind off: the feature holds no buffer and every reader copes with that.
-    CHECK(overlay_detail::ActiveRewind() == nullptr);
-    CHECK(overlay_detail::RewindFrameCount() == 0U);
-    CHECK(overlay_detail::RewindBufferedSeconds() == 0.0F);
+    const OverlayState& ov = controller.State();
+    CHECK(overlay_detail::ActiveRewind(ov) == nullptr);
+    CHECK(overlay_detail::RewindFrameCount(ov) == 0U);
+    CHECK(overlay_detail::RewindBufferedSeconds(ov) == 0.0F);
     buffer = std::make_unique<core::RewindBuffer>();
-    CHECK(overlay_detail::ActiveRewind() == buffer.get());
+    CHECK(overlay_detail::ActiveRewind(ov) == buffer.get());
     const std::vector<std::uint8_t> snap(4096U, 0x5AU);
     for (std::uint64_t vsync : {600U, 780U, 960U})
     {
         CHECK(buffer->Push(vsync, snap));
     }
-    CHECK(overlay_detail::RewindFrameCount() == 3U);
-    CHECK(std::fabs(overlay_detail::RewindBufferedSeconds() - (360.0F / 59.94F)) < 0.01F);
+    CHECK(overlay_detail::RewindFrameCount(ov) == 3U);
+    CHECK(std::fabs(overlay_detail::RewindBufferedSeconds(ov) - (360.0F / 59.94F)) < 0.01F);
     CHECK(overlay_detail::VBlankSpanSeconds(960U, 600U) == 0.0F);
     CHECK(std::fabs(overlay_detail::VBlankSpanSeconds(0U, 5994U) - 100.0F) < 0.01F);
     controller.Close();
@@ -1309,9 +1376,11 @@ int main()
     engine::test::TestFrameTargetFollowsRegion();
     engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();
+    engine::test::TestMouseHover();
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();
     engine::test::TestRadialSequence();
+    engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
     engine::test::TestPadOnlySimulation();
     engine::test::TestStructuralThemes();

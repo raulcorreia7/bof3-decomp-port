@@ -92,14 +92,10 @@ struct FixedWriter
         }
     }
 
-    void PutInt(std::int64_t value) noexcept { PutNum(value); }
-
-    void PutUint(std::uint64_t value) noexcept { PutNum(value); }
-
     void PutPress(const RoutePress& press) noexcept
     {
         Put("at ");
-        PutInt(press.from);
+        PutNum(press.from);
         Put(" hold");
         for (std::size_t i = 0; i < kPadButtonCount; ++i)
         {
@@ -111,7 +107,7 @@ struct FixedWriter
             }
         }
         Put(" for ");
-        PutInt(press.until - press.from);
+        PutNum(press.until - press.from);
         Put("\n");
     }
 
@@ -128,6 +124,18 @@ struct FixedWriter
     }
 
     void PutBool(bool value) noexcept { Put(value ? "true" : "false"); }
+
+    void PutField(std::string_view prefix, std::string_view value) noexcept
+    {
+        Put(prefix);
+        Put(value);
+    }
+
+    template <typename T> void PutNumField(std::string_view prefix, T value) noexcept
+    {
+        Put(prefix);
+        PutNum(value);
+    }
 
     [[nodiscard]] std::string_view View() const noexcept { return {data, len}; }
 };
@@ -163,12 +171,9 @@ void FormatBundleDirRaw(std::span<char> out, std::string_view root, std::string_
             w.Put("/");
         }
     }
-    w.Put("crash-");
-    w.Put(reason.empty() ? "fault" : reason);
-    w.Put("-f");
-    w.PutInt(frame);
-    w.Put("-v");
-    w.PutUint(vsync);
+    w.PutField("crash-", reason.empty() ? "fault" : reason);
+    w.PutNumField("-f", frame);
+    w.PutNumField("-v", vsync);
 }
 
 void AppendSpeedValue(FixedWriter& w, bool unthrottled, bool ff_active, bool ff_uncapped,
@@ -186,8 +191,7 @@ void AppendSpeedValue(FixedWriter& w, bool unthrottled, bool ff_active, bool ff_
             w.Put("ff max");
             return;
         }
-        w.Put("ff ");
-        w.PutUint(ff_speed);
+        w.PutNumField("ff ", ff_speed);
         w.Put("x");
         return;
     }
@@ -197,7 +201,7 @@ void AppendSpeedValue(FixedWriter& w, bool unthrottled, bool ff_active, bool ff_
         w.Put("max)");
         return;
     }
-    w.PutUint(ff_speed);
+    w.PutNum(ff_speed);
     w.Put("x)");
 }
 
@@ -216,13 +220,26 @@ void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, int exp_mult, 
     }
     w.Put("no_encounters=");
     w.PutBool(no_enc);
-    w.Put(", exp=");
-    w.PutInt(exp_mult);
-    w.Put("x, zenny=");
-    w.PutInt(zenny_mult);
-    w.Put("x, drop=");
-    w.PutInt(drop_mult);
+    w.PutNumField(", exp=", exp_mult);
+    w.PutNumField("x, zenny=", zenny_mult);
+    w.PutNumField("x, drop=", drop_mult);
     w.Put("x");
+}
+
+template <typename Fn>
+void VisitRecordedSpans(std::span<const RoutePress> ring, std::size_t total,
+                        std::span<const RoutePress, 2> open_bufs, int open_slot, Fn&& fn) noexcept
+{
+    const std::size_t count = std::min(total, ring.size());
+    const std::size_t start = total - count;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        fn(ring[(start + i) % ring.size()]);
+    }
+    if (open_slot == 0 || open_slot == 1)
+    {
+        fn(open_bufs[static_cast<std::size_t>(open_slot)]);
+    }
 }
 
 }
@@ -446,25 +463,15 @@ void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) no
 std::string CCrashReporter::FormatInputScript() const
 {
     std::string out;
-    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
-    const std::size_t count = std::min(total, kSpanRingCapacity);
-    const std::size_t start = total - count;
     std::array<char, kSpanLineBufSize> buf{};
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        const RoutePress& press = m_spans[(start + i) % kSpanRingCapacity];
-        FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutPress(press);
-        out.append(w.View());
-    }
-    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
-    if (open_slot == 0 || open_slot == 1)
-    {
-        const RoutePress& open = m_open_span_bufs[static_cast<std::size_t>(open_slot)];
-        FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-        w.PutPress(open);
-        out.append(w.View());
-    }
+    VisitRecordedSpans(m_spans, m_span_write_index.load(std::memory_order_acquire),
+                       m_open_span_bufs, m_open_span_slot.load(std::memory_order_acquire),
+                       [&](const RoutePress& press)
+                       {
+                           FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
+                           w.PutPress(press);
+                           out.append(w.View());
+                       });
     return out;
 }
 
@@ -538,19 +545,10 @@ void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
     WithRawFile(dir, "input.txt",
                 [this](int fd)
                 {
-                    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
-                    const std::size_t count = std::min(total, kSpanRingCapacity);
-                    const std::size_t start = total - count;
-                    for (std::size_t i = 0; i < count; ++i)
-                    {
-                        WritePressLineRaw(fd, m_spans[(start + i) % kSpanRingCapacity]);
-                    }
-                    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
-                    if (open_slot == 0 || open_slot == 1)
-                    {
-                        WritePressLineRaw(fd,
-                                          m_open_span_bufs[static_cast<std::size_t>(open_slot)]);
-                    }
+                    VisitRecordedSpans(
+                        m_spans, m_span_write_index.load(std::memory_order_acquire),
+                        m_open_span_bufs, m_open_span_slot.load(std::memory_order_acquire),
+                        [fd](const RoutePress& press) noexcept { WritePressLineRaw(fd, press); });
                 });
 }
 
@@ -590,34 +588,23 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
 {
     FixedWriter w{.data = buf, .cap = cap, .len = 0U};
     const BuildInfo& build = GetBuildInfo();
-    w.Put("reason: ");
-    w.Put(reason != nullptr ? reason : "fault");
-    w.Put("\nframe: ");
-    w.PutInt(m_last_frame.load(std::memory_order_acquire));
-    w.Put("\nvsync: ");
-    w.PutUint(m_last_vsync.load(std::memory_order_acquire));
-    const int snap_slot = m_snap_active.load(std::memory_order_acquire);
-    if (snap_slot == 0 || snap_slot == 1)
+    w.PutField("reason: ", reason != nullptr ? reason : "fault");
+    w.PutNumField("\nframe: ", m_last_frame.load(std::memory_order_acquire));
+    w.PutNumField("\nvsync: ", m_last_vsync.load(std::memory_order_acquire));
+    if (const int snap_slot = m_snap_active.load(std::memory_order_acquire);
+        snap_slot == 0 || snap_slot == 1)
     {
-        w.Put("\nsnapshot_frame: ");
-        w.PutInt(m_snap_frames[static_cast<std::size_t>(snap_slot)]);
-        w.Put("\nsnapshot_vsync: ");
-        w.PutUint(m_snap_vsyncs[static_cast<std::size_t>(snap_slot)]);
+        w.PutNumField("\nsnapshot_frame: ", m_snap_frames[static_cast<std::size_t>(snap_slot)]);
+        w.PutNumField("\nsnapshot_vsync: ", m_snap_vsyncs[static_cast<std::size_t>(snap_slot)]);
     }
-    w.Put("\ncommit: ");
-    w.Put(build.git_commit);
-    w.Put("\nbuild_type: ");
-    w.Put(build.build_type);
-    w.Put("\ncompiler: ");
-    w.Put(build.compiler);
-    w.Put("\nbuild_id: ");
-    w.Put(std::string_view(m_build_id.data()));
+    w.PutField("\ncommit: ", build.git_commit);
+    w.PutField("\nbuild_type: ", build.build_type);
+    w.PutField("\ncompiler: ", build.compiler);
+    w.PutField("\nbuild_id: ", std::string_view(m_build_id.data()));
     w.Put("\nmodule_base: ");
     w.PutHexPtr(m_module_base.load(std::memory_order_acquire));
-    w.Put("\nexecutable: ");
-    w.Put(std::string_view(m_binary_path.data()));
-    w.Put("\ninternal_res: ");
-    w.PutUint(m_internal_res.load(std::memory_order_relaxed));
+    w.PutField("\nexecutable: ", std::string_view(m_binary_path.data()));
+    w.PutNumField("\ninternal_res: ", m_internal_res.load(std::memory_order_relaxed));
     w.Put("x\nfast_cd_load: ");
     w.PutBool(m_fast_cd_load.load(std::memory_order_relaxed));
     w.Put("\nspeed: ");
@@ -661,14 +648,12 @@ std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcep
     cmd.Put(std::string_view(m_executable.data()));
     if (m_disc[0] != '\0')
     {
-        cmd.Put(" --disc \"");
-        cmd.Put(std::string_view(m_disc.data()));
+        cmd.PutField(" --disc \"", std::string_view(m_disc.data()));
         cmd.Put("\"");
     }
-    cmd.Put(" --headless --input \"");
-    cmd.Put(dir);
-    cmd.Put("/input.txt\" --frames ");
-    cmd.PutInt(m_last_frame.load(std::memory_order_acquire) + kReplayTrailingFrames);
+    cmd.PutField(" --headless --input \"", dir);
+    cmd.PutNumField("/input.txt\" --frames ",
+                    m_last_frame.load(std::memory_order_acquire) + kReplayTrailingFrames);
     return cmd.View();
 }
 
@@ -693,16 +678,11 @@ void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
 {
     std::array<char, kReplayBufSize> msg{};
     FixedWriter w{.data = msg.data(), .cap = msg.size(), .len = 0U};
-    w.Put("\n[flight-recorder] fault (");
-    w.Put(reason != nullptr ? reason : "fault");
-    w.Put(") at frame ");
-    w.PutInt(m_last_frame.load(std::memory_order_acquire));
-    w.Put(" (vsync ");
-    w.PutUint(m_last_vsync.load(std::memory_order_acquire));
-    w.Put(")\n[flight-recorder] bundle: ");
-    w.Put(dir);
-    w.Put("\n[flight-recorder] replay: ");
-    w.Put(cmd);
+    w.PutField("\n[flight-recorder] fault (", reason != nullptr ? reason : "fault");
+    w.PutNumField(") at frame ", m_last_frame.load(std::memory_order_acquire));
+    w.PutNumField(" (vsync ", m_last_vsync.load(std::memory_order_acquire));
+    w.PutField(")\n[flight-recorder] bundle: ", dir);
+    w.PutField("\n[flight-recorder] replay: ", cmd);
     w.Put("\n");
     core::WriteStderrRaw(w.View());
 }

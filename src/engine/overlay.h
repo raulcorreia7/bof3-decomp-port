@@ -37,6 +37,7 @@ namespace engine
 {
 using frontend::AudioOut;
 class CCheats;
+class COverlayBridge;
 class IInput;
 struct OverlayState;
 
@@ -54,7 +55,7 @@ struct OverlayConfig
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
-    MetricsTracker* metrics = nullptr;
+    std::function<MetricsTracker*()> metrics;
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
     std::function<machine::Machine*()> reset_machine;
@@ -63,6 +64,7 @@ struct OverlayConfig
     std::function<core::RewindBuffer*()> rewind_buffer;
     std::function<void()> on_settings_changed;
     std::filesystem::path settings_file;
+    const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     bool force_fast_cd_load = false;
@@ -91,8 +93,13 @@ public:
     void PollFastForward(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample);
 
+    [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
+
+    [[nodiscard]] const OverlayState& State() const noexcept { return *m_state; }
+
 private:
     std::unique_ptr<OverlayState> m_state;
+    std::unique_ptr<COverlayBridge> m_bridge;
 };
 
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);

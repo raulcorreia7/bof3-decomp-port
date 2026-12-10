@@ -30,6 +30,7 @@ void ShutdownKernel();
 bool ResumeGame();
 
 void YieldAtVSync();
+void YieldOneVBlank();
 
 [[nodiscard]] bool IsInGameFiber() noexcept;
 

@@ -7,6 +7,7 @@
 #include "engine/save_cli.h"
 #include "machine/save_codec.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -173,11 +174,61 @@ void TestSaveCliRoundTrips()
     }
 }
 
+void TestCodecAndMultiBlockHardening()
+{
+    const auto& codec = bof3::Bof3SaveSlotCodec();
+    std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
+    int slot = 1;
+    std::string filename;
+    std::string err;
+    CHECK(codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", machine::SaveFormat::Toml, block,
+                            slot, filename, err));
+    CHECK(codec.ImportBlock("{\"slot\": 1, \"filename\": \"TEST\"}", machine::SaveFormat::Json,
+                            block, slot, filename, err));
+
+    const std::string escaped_json =
+        codec.ExportBlock(block, 1, R"(BASLUS-"QUOTED"\01)", machine::SaveFormat::Json);
+    std::vector<std::uint8_t> decoded(psx::kMemCardBlockSize, 0U);
+    int dec_slot = 0;
+    std::string dec_name;
+    CHECK(codec.ImportBlock(escaped_json, machine::SaveFormat::Json, decoded, dec_slot, dec_name,
+                            err));
+    CHECK(dec_name == "BASLUS-\"QUOTED\"\\01");
+
+    const fs::path dir = test_util::MakeTempDir("bof3-save-cli-multiblock");
+    const fs::path mcr = dir / "multi.mcr";
+    const fs::path exported = dir / "slot2.toml";
+    CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
+    CHECK(ExportMcrSlot(codec, mcr, exported, 2, machine::SaveFormat::Toml, err));
+
+    psx::ConfigureMemCards(dir);
+    std::vector<std::uint8_t> multi_card;
+    psx::FormatBlankMemCard(multi_card);
+    psx::WriteMemCardSlotEntry(multi_card, 1, "MULTI-HEAD");
+    multi_card[psx::kMemCardFrameSize + 8U] = 1U;
+    multi_card[psx::kMemCardFrameSize + 9U] = 0U;
+    multi_card[psx::kMemCardFrameSize + 127U] =
+        psx::MemCardFrameChecksum(std::span<const std::uint8_t, psx::kMemCardFrameSize>(
+            multi_card.data() + psx::kMemCardFrameSize, psx::kMemCardFrameSize));
+    std::array<std::uint8_t, psx::kMemCardFrameSize> cont{};
+    core::WriteLe32(cont.data(), 0x53U);
+    cont[8] = 0xFFU;
+    cont[9] = 0xFFU;
+    cont[127] = psx::MemCardFrameChecksum(cont);
+    std::ranges::copy(cont, multi_card.begin() + (2 * psx::kMemCardFrameSize));
+    CHECK(core::WriteFileAtomic(mcr, multi_card, &err));
+    CHECK(!ImportMcrSlot(codec, mcr, exported, 1, machine::SaveFormat::Toml, err));
+    CHECK(!ImportMcrSlot(codec, mcr, exported, 2, machine::SaveFormat::Toml, err));
+    psx::ConfigureMemCards({});
+    fs::remove_all(dir);
+}
+
 } // namespace
 
 int RunSaveCliTest()
 {
     TestSaveCliRoundTrips();
+    TestCodecAndMultiBlockHardening();
     return g_failures == 0 ? 0 : 1;
 }
 

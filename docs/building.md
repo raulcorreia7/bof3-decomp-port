@@ -16,7 +16,8 @@ From a clean clone:
 make setup                        # fetch PsyZ, SDL3, toml++, minicoro, and bof3-decomp submodules
 make build                        # build build/linux-x64/bof3 (playable Debug, -Og -g3)
 make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
-make package                      # package a standalone release archive under build/linux-x64-release/dist/
+make package                      # package bof3 and bof3-chocolate archives under build/linux-x64-release/dist/
+make package FLAVOR=chocolate     # package one flavour: vanilla or chocolate
 ```
 
 Run the game with your disc ([README](../README.md#quick-start)):

@@ -1,5 +1,8 @@
 #include "psx/kernel.h"
 
+#include "psx/console.h"
+#include "psx/vsync.h"
+
 #include "core/log.h"
 #include "core/raii.h"
 
@@ -274,6 +277,14 @@ void YieldAtVSync()
 {
     s_kernel.at_vsync = true;
     YieldCurrentFiber();
+}
+
+void YieldOneVBlank()
+{
+    EventKernel& events = ActiveConsole()->events;
+    events.SetPendingVBlanks(1);
+    events.SetLastYieldMode(0);
+    YieldAtVSync();
 }
 
 bool IsInGameFiber() noexcept

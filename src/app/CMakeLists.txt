@@ -30,8 +30,9 @@ target_link_libraries(
         bof3_warnings
 )
 
+# MinGW links fully static (winpthread too) so a release needs no MSYS2 DLLs.
 set(_bof3_link_args "")
 if(NOT MSVC AND NOT APPLE)
-    list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc)
+    list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc $<$<BOOL:${MINGW}>:-static>)
 endif()
 target_link_options(bof3 PRIVATE ${_bof3_link_args})

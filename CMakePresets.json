@@ -85,6 +85,17 @@
             }
         },
         {
+            "name": "linux-x64-coverage",
+            "displayName": "Linux x86_64 (GCC gcov coverage)",
+            "inherits": "linux-x64",
+            "cacheVariables": {
+                "CMAKE_C_FLAGS_DEBUG": "-Og -g --coverage -fprofile-update=atomic",
+                "CMAKE_CXX_FLAGS_DEBUG": "-Og -g --coverage -fprofile-update=atomic",
+                "CMAKE_EXE_LINKER_FLAGS": "--coverage",
+                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON"
+            }
+        },
+        {
             "name": "windows-x64-mingw",
             "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
             "inherits": "base",
@@ -202,6 +213,10 @@
             "configurePreset": "linux-x64-clang"
         },
         {
+            "name": "linux-x64-coverage",
+            "configurePreset": "linux-x64-coverage"
+        },
+        {
             "name": "windows-x64-mingw",
             "configurePreset": "windows-x64-mingw"
         },
@@ -258,6 +273,11 @@
             "name": "linux-x64-clang",
             "inherits": "test-base",
             "configurePreset": "linux-x64-clang"
+        },
+        {
+            "name": "linux-x64-coverage",
+            "inherits": "test-base",
+            "configurePreset": "linux-x64-coverage"
         },
         {
             "name": "windows-x64-mingw",

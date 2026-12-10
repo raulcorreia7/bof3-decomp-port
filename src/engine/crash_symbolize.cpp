@@ -79,24 +79,18 @@ void ParseBacktraceHeaderLine(std::string_view line, ParsedBacktrace& out)
     }
 }
 
-void ParseStackAddressLines(std::string_view text, std::vector<std::uintptr_t>& out)
+template <typename Fn> void ForEachLine(std::string_view text, Fn&& fn)
 {
     std::size_t pos = 0U;
     while (pos < text.size())
     {
         const std::size_t nl = text.find('\n', pos);
         const std::size_t end = (nl == std::string_view::npos) ? text.size() : nl;
-        const std::string_view line = TrimLineEnd(text.substr(pos, end - pos));
-        pos = (nl == std::string_view::npos) ? text.size() : (nl + 1U);
-        if (line.empty())
+        if (!fn(TrimLineEnd(text.substr(pos, end - pos))))
         {
             break;
         }
-        std::uintptr_t addr = 0U;
-        if (ParseHexUintPtr(line, addr))
-        {
-            out.push_back(addr);
-        }
+        pos = (nl == std::string_view::npos) ? text.size() : (nl + 1U);
     }
 }
 
@@ -113,19 +107,27 @@ ParsedBacktrace ParseBacktraceText(std::string_view text)
     const std::size_t stack_pos = text.find("\nStack:\n");
     const std::string_view header =
         (stack_pos == std::string_view::npos) ? text : text.substr(0U, stack_pos);
-    std::size_t pos = 0U;
-    while (pos < header.size())
-    {
-        const std::size_t nl = header.find('\n', pos);
-        const std::size_t end = (nl == std::string_view::npos) ? header.size() : nl;
-        const std::string_view line = TrimLineEnd(header.substr(pos, end - pos));
-        pos = (nl == std::string_view::npos) ? header.size() : (nl + 1U);
-        ParseBacktraceHeaderLine(line, out);
-    }
+    ForEachLine(header,
+                [&out](std::string_view line)
+                {
+                    ParseBacktraceHeaderLine(line, out);
+                    return true;
+                });
     if (stack_pos != std::string_view::npos)
     {
-        ParseStackAddressLines(text.substr(stack_pos + std::string_view("\nStack:\n").size()),
-                               out.stack);
+        ForEachLine(text.substr(stack_pos + std::string_view("\nStack:\n").size()),
+                    [&out](std::string_view line)
+                    {
+                        if (line.empty())
+                        {
+                            return false;
+                        }
+                        if (std::uintptr_t addr = 0U; ParseHexUintPtr(line, addr))
+                        {
+                            out.stack.push_back(addr);
+                        }
+                        return true;
+                    });
     }
     return out;
 }
@@ -214,26 +216,9 @@ bool CanAutoSymbolizePending(const std::filesystem::path& bt_path,
     {
         return false;
     }
-    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    bool build_id_matches = false;
-    std::size_t pos = 0U;
-    while (pos < text.size())
-    {
-        const std::size_t nl = text.find('\n', pos);
-        const std::size_t end = (nl == std::string_view::npos) ? text.size() : nl;
-        const std::string_view sv = TrimLineEnd(text.substr(pos, end - pos));
-        pos = end + 1U;
-        if (sv == "Symbols:")
-        {
-            return false;
-        }
-        if (sv.starts_with("build_id: "))
-        {
-            build_id_matches =
-                (sv.substr(std::string_view("build_id: ").size()) == expected_build_id);
-        }
-    }
-    return build_id_matches;
+    const ParsedBacktrace parsed = ParseBacktraceText(
+        std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+    return !parsed.has_symbols && parsed.build_id == expected_build_id;
 }
 
 }

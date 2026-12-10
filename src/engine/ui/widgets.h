@@ -26,6 +26,8 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
                     int style_idx = 0, bool open_anim = true);
 void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
                     bool focused = false, bool double_border = false);
+void DrawUiBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+               float radius, bool focused = false, bool double_border = false);
 void DrawGameIcon8(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
                    const theme::UiTheme& theme, float alpha);
 void DrawGameIcon16(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,

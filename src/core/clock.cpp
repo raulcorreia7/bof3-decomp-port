@@ -100,20 +100,10 @@ void FrameClock::SetMaxFrameDtNs(std::int64_t max_frame_dt_ns) noexcept
     m_max_frame_dt_ns = std::max<std::int64_t>(0, max_frame_dt_ns);
 }
 
-void FrameClock::SetMaxCatchupTicks(std::uint32_t max_catchup_ticks) noexcept
-{
-    m_max_catchup_ticks = std::max<std::uint32_t>(1, max_catchup_ticks);
-}
-
 void FrameClock::Reset() noexcept
 {
     m_accum = 0;
     m_pending_single_steps = 0;
-}
-
-double FrameClock::SpeedScale() const noexcept
-{
-    return static_cast<double>(m_speed.num) / static_cast<double>(m_speed.den);
 }
 
 std::int64_t FrameClock::VBlankDurationNs() const noexcept

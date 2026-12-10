@@ -34,7 +34,7 @@ struct BatchTargetSpec
 std::uint32_t DitherOverrideBits() noexcept
 {
     const int mode = ActiveGpu().dither_setting;
-    if (mode == static_cast<int>(DitherMode::Off) || mode == static_cast<int>(DitherMode::Deband))
+    if (mode == static_cast<int>(DitherMode::Off))
     {
         return 1U;
     }

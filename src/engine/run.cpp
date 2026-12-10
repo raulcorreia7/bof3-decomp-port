@@ -220,8 +220,8 @@ int Run(int argc, char** argv, const machine::Game& game)
     if (app->options.version)
     {
         const BuildInfo& build = GetBuildInfo();
-        const std::string ver =
-            std::format("{} ({} {})\n", game.config_name, build.git_commit, build.build_type);
+        const std::string ver = std::format("{} {} ({} {})\n", game.config_name, build.version,
+                                            build.git_commit, build.build_type);
         std::fputs(ver.c_str(), stdout);
         return 0;
     }

@@ -1,0 +1,55 @@
+# McNeil Village -> Yraall World Map -> Camp Tent (area090/13) -> Save Diary writes Slot 1
+# to Memory Card 1. Used directly as the H3 checkpoint generator and included by save-and-load.
+require fast-cd-load
+include mcneil-shop
+
+step "Exit McNeil Village to Yraall World Map and enter Camp Tent"
+hold up left for 450
+hold up right for 30
+hold up left for 300
+wait vblanks 90
+hold up left for 40
+hold up right for 180
+wait vblanks 30
+hold start for 6
+wait image emi/world02/area090/13 timeout 300
+wait vblanks 90
+hold up right for 90
+wait vblanks 90
+
+step "Talk to Save Diary and save to Memory Card Slot 1"
+# Actor 0 (Save Diary) sits at (64.0, 13.5); approach left side of table and face down-right (FACING_RIGHT).
+hold up right for 55
+hold down right for 30
+hold down left for 20
+hold down right for 12
+wait vblanks 10
+hold cross for 12
+wait vblanks 120
+hold cross for 12
+wait vblanks 90
+shot diary_choices
+# Select Save (2nd choice) -> open Memory Card Save menu
+hold down for 6
+wait vblanks 30
+hold cross for 12
+wait vblanks 240
+shot save_menu_open
+# Confirm Memory card 1 -> scan card -> "Save to which file?"
+hold cross for 12
+wait vblanks 120
+hold cross for 12
+wait vblanks 240
+shot save_slot_list
+# Pick Slot 1 -> "Create file? Yes / No" (defaults to No)
+hold cross for 12
+wait vblanks 90
+shot create_file_prompt
+# Move left to Yes and write Slot 1
+hold left for 6
+wait vblanks 20
+hold cross for 12
+wait vblanks 300
+shot save_slot1_done
+expect image emi/world02/area090/13 loaded
+expect no crash

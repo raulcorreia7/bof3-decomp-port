@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,6 +61,8 @@ constexpr std::array<HintSpec, 4> kConsoleHints = {{
     {"Quick Cmd", {NavKey::Left, NavKey::Right}},
 }};
 
+using Args = std::vector<std::string>;
+
 void PushOutput(ConsoleState& st, std::string line)
 {
     st.output.push_back(std::move(line));
@@ -69,9 +72,9 @@ void PushOutput(ConsoleState& st, std::string line)
     }
 }
 
-std::vector<std::string> SplitArgs(std::string_view line)
+Args SplitArgs(std::string_view line)
 {
-    std::vector<std::string> out;
+    Args out;
     std::size_t i = 0U;
     while (i < line.size())
     {
@@ -110,11 +113,7 @@ std::string FormatSettingValue(const SettingSpec& spec, const Settings& s)
     {
         return std::format("{:.2f}", spec.get_float(s));
     }
-    if (spec.get_string != nullptr)
-    {
-        return spec.get_string(s);
-    }
-    return "?";
+    return spec.get_string != nullptr ? spec.get_string(s) : std::string("?");
 }
 
 bool ApplyChoiceSetting(const SettingSpec& spec, Settings& s, std::string_view lower)
@@ -145,8 +144,7 @@ bool ApplySettingText(const SettingSpec& spec, Settings& s, std::string_view val
     if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
     {
         const long parsed = std::strtol(std::string(val).c_str(), nullptr, kDecimalBase);
-        const int clamped = static_cast<int>(std::clamp<long>(parsed, spec.int_min, spec.int_max));
-        spec.set_int(s, clamped);
+        spec.set_int(s, static_cast<int>(std::clamp<long>(parsed, spec.int_min, spec.int_max)));
         return true;
     }
     if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
@@ -163,7 +161,7 @@ bool ApplySettingText(const SettingSpec& spec, Settings& s, std::string_view val
     return false;
 }
 
-void HandleGetSet(ConsoleState& st, const std::vector<std::string>& args, OverlayState& ov)
+void HandleGetSet(ConsoleState& st, const Args& args, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr || args.size() < 2U)
     {
@@ -188,78 +186,106 @@ void HandleGetSet(ConsoleState& st, const std::vector<std::string>& args, Overla
         PushOutput(st, "invalid value for " + std::string(spec->id));
         return;
     }
-    overlay_detail::SaveCurrentSettings();
+    overlay_detail::SaveCurrentSettings(ov);
     PushOutput(st, std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
 }
 
-void HandleHudCmd(ConsoleState& st, const std::vector<std::string>& args, Settings& s)
-{
-    if (args.size() < 2U)
-    {
-        overlay_detail::DispatchCommand(overlay_detail::OverlayCommand::CycleMetricsHud);
-        PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
-        return;
-    }
-    constexpr int kHudModes = 3;
-    s.metrics_hud_mode = std::clamp(
-        static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0, kHudModes - 1);
-    s.show_fps = s.metrics_hud_mode > 0;
-    overlay_detail::SaveCurrentSettings();
-    PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
-}
-
-void HandleToggleShortCmds(ConsoleState& st, const std::vector<std::string>& args, OverlayState& ov)
+void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
     {
         return;
     }
     Settings& s = *ov.cfg.settings;
-    if (args[0] == "hud")
+    if (args.size() < 2U)
     {
-        HandleHudCmd(st, args, s);
-        return;
+        overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::CycleMetricsHud);
     }
-    if (args[0] == "vram")
+    else
     {
-        s.debug_vram = !s.debug_vram;
-        overlay_detail::SaveCurrentSettings();
-        PushOutput(st, std::string("debug_vram = ") + (s.debug_vram ? "true" : "false"));
+        constexpr int kHudModes = 3;
+        s.metrics_hud_mode =
+            std::clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
+                       kHudModes - 1);
+        s.show_fps = s.metrics_hud_mode > 0;
+        overlay_detail::SaveCurrentSettings(ov);
     }
+    PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
 }
 
-void HandleStatusCmd(ConsoleState& st, const OverlayState& ov)
+void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    ov.cfg.settings->debug_vram = !ov.cfg.settings->debug_vram;
+    overlay_detail::SaveCurrentSettings(ov);
+    PushOutput(st, std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
+}
+
+void HandleStatusCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
 {
     const Settings* s = ov.cfg.settings;
     PushOutput(st, std::format("skin={} slot={} hud={}", ov.skin_atlas.Loaded() ? "loaded" : "none",
                                ov.active_slot, s != nullptr ? s->metrics_hud_mode : 0));
 }
 
-void HandleLogCmd(ConsoleState& st, const std::vector<std::string>& args, OverlayState& ov)
+void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 {
-    const auto lvl = core::Log::ParseLevel(args[1]);
+    const auto lvl = args.size() >= 2U ? core::Log::ParseLevel(args[1]) : std::nullopt;
     if (!lvl)
     {
         PushOutput(st, "log levels: error, warn, info, debug");
         return;
     }
     core::Log::SetLevel(*lvl);
+    const std::string lower = core::LowerAscii(args[1]);
     if (ov.cfg.settings != nullptr)
     {
-        ov.cfg.settings->log_level = core::LowerAscii(args[1]);
-        overlay_detail::SaveCurrentSettings();
+        ov.cfg.settings->log_level = lower;
+        overlay_detail::SaveCurrentSettings(ov);
     }
-    PushOutput(st, "log.level = " + core::LowerAscii(args[1]));
+    PushOutput(st, "log.level = " + lower);
 }
+
+void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args,
+                   [[maybe_unused]] OverlayState& ov)
+{
+    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, clear, "
+                   "close");
+    PushOutput(st, "actions: save, load, rewind, fast_forward, fast_story, screenshot, "
+                   "no_encounters, heal_party, max_zenny, cycle_exp_multiplier, "
+                   "cycle_zenny_multiplier, cycle_drop_rate_multiplier, soft_reset");
+}
+
+struct BuiltinCmd
+{
+    std::string_view name;
+    void (*run)(ConsoleState&, const Args&, OverlayState&);
+};
+
+constexpr std::array<BuiltinCmd, 9> kBuiltinCmds = {{
+    {"help", HandleHelpCmd},
+    {"clear", [](ConsoleState& st, const Args&, OverlayState&) { st.output.clear(); }},
+    {"close", [](ConsoleState&, const Args&, OverlayState& ov)
+     { overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::Resume); }},
+    {"status", HandleStatusCmd},
+    {"hud", HandleHudCmd},
+    {"vram", HandleVramCmd},
+    {"log", HandleLogCmd},
+    {"get", HandleGetSet},
+    {"set", HandleGetSet},
+}};
 
 std::vector<std::string> CollectLines(const ConsoleState& st)
 {
     std::vector<std::string> lines;
     std::string tail(kLogTailBytes, '\0');
-    const std::size_t n = core::Log::CopyTailUnsafe(tail);
-    tail.resize(n);
-    std::size_t pos = 0U;
-    while (pos < tail.size())
+    tail.resize(core::Log::CopyTailUnsafe(tail));
+    for (std::size_t pos = 0U; pos < tail.size();)
     {
         const std::size_t nl = tail.find('\n', pos);
         const std::size_t end = nl == std::string::npos ? tail.size() : nl;
@@ -267,11 +293,7 @@ std::vector<std::string> CollectLines(const ConsoleState& st)
         {
             lines.push_back(tail.substr(pos, end - pos));
         }
-        if (nl == std::string::npos)
-        {
-            break;
-        }
-        pos = nl + 1U;
+        pos = nl == std::string::npos ? tail.size() : nl + 1U;
     }
     lines.insert(lines.end(), st.output.begin(), st.output.end());
     return lines;
@@ -284,69 +306,35 @@ void HandleHistoryNav(ConsoleState& st, int dir)
         return;
     }
     const int n = static_cast<int>(st.history.size());
-    if (st.history_cursor < 0)
-    {
-        st.history_cursor = dir < 0 ? n - 1 : -1;
-    }
-    else
-    {
-        st.history_cursor = std::clamp(st.history_cursor + dir, 0, n);
-    }
+    const int initial = dir < 0 ? n - 1 : -1;
+    st.history_cursor = st.history_cursor < 0 ? initial : std::clamp(st.history_cursor + dir, 0, n);
     st.input = (st.history_cursor >= 0 && st.history_cursor < n)
                    ? st.history[static_cast<std::size_t>(st.history_cursor)]
                    : std::string{};
 }
 
-bool HandleSimpleCmd(ConsoleState& st, std::string_view cmd)
+void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
 {
-    if (cmd == "help")
+    const int h_dir = ((nav_fired & Bit(NavKey::Right)) != 0U ? 1 : 0) -
+                      ((nav_fired & Bit(NavKey::Left)) != 0U ? 1 : 0);
+    if (h_dir == 0)
     {
-        PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, style, hud, "
-                       "vram, clear, close");
-        PushOutput(st, "actions: save, load, rewind, fast_forward, fast_story, screenshot, "
-                       "no_encounters, heal_party, max_zenny, cycle_exp_multiplier, "
-                       "cycle_zenny_multiplier, cycle_drop_rate_multiplier, soft_reset");
-        return true;
+        return;
     }
-    if (cmd == "clear")
+    const int next = std::clamp(st.quick_focus + h_dir, 0, static_cast<int>(kQuickCmdCount) - 1);
+    if (next != st.quick_focus)
     {
-        st.output.clear();
-        return true;
+        st.quick_focus = next;
+        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Move);
     }
-    if (cmd == "close")
-    {
-        overlay_detail::DispatchCommand(overlay_detail::OverlayCommand::Resume);
-        return true;
-    }
-    return false;
 }
 
-bool AppendTypedChars(ConsoleState& st, std::string_view text)
+void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
+                      OverlayState& ov)
 {
-    constexpr unsigned char kAsciiPrintableMin = 0x20U;
-    for (const char ch : text)
+    if (text_ev.up || text_ev.down)
     {
-        if (ch == '`' || ch == '~')
-        {
-            return true;
-        }
-        if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin)
-        {
-            st.input.push_back(ch);
-        }
-    }
-    return false;
-}
-
-void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired)
-{
-    if (text_ev.up)
-    {
-        HandleHistoryNav(st, -1);
-    }
-    else if (text_ev.down)
-    {
-        HandleHistoryNav(st, 1);
+        HandleHistoryNav(st, text_ev.up ? -1 : 1);
     }
     if (text_ev.page_up || (nav_fired & Bit(NavKey::Up)) != 0U)
     {
@@ -356,41 +344,23 @@ void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask n
     {
         st.scroll = std::max(0, st.scroll - 1);
     }
-    if ((nav_fired & Bit(NavKey::Left)) != 0U)
-    {
-        const int next = std::max(0, st.quick_focus - 1);
-        if (next != st.quick_focus)
-        {
-            st.quick_focus = next;
-            overlay_detail::PlayUiSfx(machine::SkinSfxId::Move);
-        }
-    }
-    if ((nav_fired & Bit(NavKey::Right)) != 0U)
-    {
-        const int next = std::min(static_cast<int>(kQuickCmdCount) - 1, st.quick_focus + 1);
-        if (next != st.quick_focus)
-        {
-            st.quick_focus = next;
-            overlay_detail::PlayUiSfx(machine::SkinSfxId::Move);
-        }
-    }
+    StepQuickFocus(st, nav_fired, ov);
 }
 
 void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box, float f,
                     const theme::UiTheme& ui_theme)
 {
     const std::vector<std::string> lines = CollectLines(st);
+    const bool gs = ui_theme.HasGameStyle();
     const float line_f =
-        ui_theme.HasGameStyle() ? static_cast<float>(std::max(1, GamePixelScale(c))) * 12.0F : f;
-    const float step = line_f * (ui_theme.HasGameStyle() ? 1.15F : kLineStepFrac);
+        gs ? (static_cast<float>(std::max(1, GamePixelScale(c))) * kGameGlyphBaseH) : f;
+    const float step = line_f * (gs ? 1.15F : kLineStepFrac);
     const int vis = std::max(1, static_cast<int>(log_box.H() / step));
-    const int max_scroll = std::max(0, static_cast<int>(lines.size()) - vis);
-    const int scroll = std::clamp(st.scroll, 0, max_scroll);
-    const int end_idx = static_cast<int>(lines.size()) - scroll;
-    const int start_idx = std::max(0, end_idx - vis);
+    const int end_idx = static_cast<int>(lines.size()) -
+                        std::clamp(st.scroll, 0, std::max(0, static_cast<int>(lines.size()) - vis));
     c.PushClipRect(log_box, true);
     float y = log_box.y0;
-    for (int i = start_idx; i < end_idx; ++i)
+    for (int i = std::max(0, end_idx - vis); i < end_idx; ++i)
     {
         const std::string fit =
             FitUiText(c, lines[static_cast<std::size_t>(i)], line_f, log_box.W(), ui_theme);
@@ -400,10 +370,9 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
     c.PopClipRect();
 }
 
-float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, const char* label,
-                           bool sel, const theme::UiTheme& ui_theme)
+float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, float sf,
+                           const char* label, bool sel, const theme::UiTheme& ui_theme)
 {
-    const auto sf = static_cast<float>(GamePixelScale(c));
     const float cf = kGameGlyphBaseH * sf;
     const Vec2 sz = MeasureUiText(c, label, cf, ui_theme, true);
     const float pad_x = sf * kGameQuickPadPx;
@@ -428,13 +397,14 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
     constexpr float kQuickBorderPx = 1.5F;
     constexpr float kQuickRadiusFrac = 0.35F;
     const bool gs = ui_theme.HasGameStyle();
+    const auto sf = static_cast<float>(GamePixelScale(c));
     float qx = quick_bar.x0;
     for (std::size_t i = 0U; i < kQuickCmdCount && qx <= quick_bar.x1; ++i)
     {
         const bool sel = std::cmp_equal(i, st.quick_focus);
         if (gs)
         {
-            qx = DrawQuickCmdGameItem(c, quick_bar, qx, kQuickCmds[i], sel, ui_theme);
+            qx = DrawQuickCmdGameItem(c, quick_bar, qx, sf, kQuickCmds[i], sel, ui_theme);
             continue;
         }
         const Rect pill = DrawPillBadge(c, {qx, quick_bar.y0}, kQuickCmds[i], f,
@@ -449,73 +419,59 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
     }
 }
 
-bool HandleCatalogCmd(ConsoleState& st, std::string_view cmd, const OverlayState& ov)
+bool AppendTypedChars(ConsoleState& st, std::string_view text)
 {
-    const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
-    if (info == nullptr)
+    constexpr unsigned char kAsciiPrintableMin = 0x20U;
+    for (const char ch : text)
     {
-        return false;
+        if (ch == '`' || ch == '~')
+        {
+            return true;
+        }
+        if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin)
+        {
+            st.input.push_back(ch);
+        }
     }
-    if (ov.cfg.vanilla && info->vanilla_disabled)
-    {
-        PushOutput(st, "disabled in vanilla mode: " + std::string(cmd));
-    }
-    else
-    {
-        overlay_detail::DispatchCommand(info->id);
-        PushOutput(st, "ran: " + std::string(info->label));
-    }
-    return true;
-}
-
-bool HandleShortToggleDispatch(ConsoleState& st, std::string_view cmd,
-                               const std::vector<std::string>& args, OverlayState& ov)
-{
-    if (cmd != "hud" && cmd != "vram")
-    {
-        return false;
-    }
-    HandleToggleShortCmds(st, args, ov);
-    overlay_detail::PlayUiSfx(machine::SkinSfxId::Confirm);
-    return true;
+    return false;
 }
 
 }
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)
 {
-    const std::vector<std::string> args = SplitArgs(raw_line);
+    const Args args = SplitArgs(raw_line);
     if (args.empty())
     {
         return;
     }
     PushOutput(st, "> " + std::string(raw_line));
     const std::string cmd = core::LowerAscii(args[0]);
-    if (HandleSimpleCmd(st, cmd) || HandleShortToggleDispatch(st, cmd, args, ov))
+    for (const BuiltinCmd& b : kBuiltinCmds)
     {
+        if (b.name == cmd)
+        {
+            b.run(st, args, ov);
+            return;
+        }
+    }
+    if (const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
+        info != nullptr)
+    {
+        if (ov.cfg.vanilla && info->vanilla_disabled)
+        {
+            PushOutput(st, "disabled in vanilla mode: " + cmd);
+        }
+        else
+        {
+            overlay_detail::DispatchCommand(ov, info->id);
+            PushOutput(st, "ran: " + std::string(info->label));
+        }
+        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Decide);
         return;
     }
-    if (cmd == "status")
-    {
-        HandleStatusCmd(st, ov);
-    }
-    else if (cmd == "log" && args.size() >= 2U)
-    {
-        HandleLogCmd(st, args, ov);
-    }
-    else if (cmd == "get" || cmd == "set")
-    {
-        HandleGetSet(st, args, ov);
-    }
-    else if (HandleCatalogCmd(st, cmd, ov))
-    {
-        overlay_detail::PlayUiSfx(machine::SkinSfxId::Decide);
-    }
-    else
-    {
-        PushOutput(st, "unknown command: " + cmd + " (try 'help')");
-        overlay_detail::PlayUiSfx(machine::SkinSfxId::Error);
-    }
+    PushOutput(st, "unknown command: " + cmd + " (try 'help')");
+    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Error);
 }
 
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
@@ -530,11 +486,10 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
     {
         st.input.pop_back();
     }
-    HandleConsoleNav(st, text_ev, nav_fired);
+    HandleConsoleNav(st, text_ev, nav_fired, ov);
     if (text_ev.enter)
     {
-        const std::string cmd = st.input;
-        st.input.clear();
+        const std::string cmd = std::exchange(st.input, {});
         st.history_cursor = -1;
         if (!cmd.empty())
         {
@@ -552,24 +507,24 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                  const Keybindings& bindings, const theme::UiTheme& ui_theme)
 {
+    constexpr float kMinConsoleEm = 14.0F;
     const UiFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float f = gs ? (12.0F * sf) : c.Px(kFontPx);
+    const float f = gs ? (kGameGlyphBaseH * sf) : c.Px(kFontPx);
     const float m = c.Px(kMarginPx);
     const float pad = gs ? (sf * 10.0F) : c.Px(kPadPx);
     const float radius = f * kRadiusFrac;
-    constexpr float kMinConsoleEm = 14.0F;
     const float h = std::max(f * kMinConsoleEm, fr.size.y * kConsoleHeightFrac);
     const Rect panel{m, m, fr.size.x - m, std::min(fr.size.y - m, m + h)};
     c.Fill(fr.Window(), Color(Color4{0.0F, 0.0F, 0.0F, kScrimAlpha}));
     DrawThemedPanel(c, panel, ui_theme, kPanelAlpha, radius);
     c.Note(ProbeKind::Region, "console", panel);
 
+    constexpr float kGameTitleInsetPx = 16.0F;
     const float header_h = f * (gs ? 1.4F : kHeaderHeightFrac);
-    const float title_x = panel.x0 + (gs ? (sf * 16.0F) : pad);
-    DrawUiText(c, {title_x, panel.y0 + pad}, f, ui_theme.accent, 1.0F, "Developer Console",
-               ui_theme, true);
+    DrawUiText(c, {panel.x0 + (gs ? (sf * kGameTitleInsetPx) : pad), panel.y0 + pad}, f,
+               ui_theme.accent, 1.0F, "Developer Console", ui_theme, true);
     c.Line({panel.x0 + pad, panel.y0 + pad + header_h}, {panel.x1 - pad, panel.y0 + pad + header_h},
            Color(ui_theme.border));
 
@@ -583,17 +538,8 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                        input_box.y0 - (pad * kHalf)};
 
     DrawConsoleLog(c, st, log_box, f, ui_theme);
-    if (gs)
-    {
-        DrawGameSubBox(c, input_box, ui_theme, kPanelAlpha, true, false);
-    }
-    else
-    {
-        c.Fill(input_box, Color(ui_theme.card), radius * kHalf);
-        c.Border(input_box, Color(ui_theme.accent), 1.0F, radius * kHalf);
-    }
-    const std::string prompt = "> " + st.input + "_";
-    const std::string fit_p = FitUiText(c, prompt, f, input_box.W() - f, ui_theme);
+    DrawUiBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
+    const std::string fit_p = FitUiText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
     DrawUiText(c,
                {input_box.x0 + (f * kHalf),
                 input_box.y0 + ((input_box.H() - MeasureUiText(c, fit_p, f, ui_theme).y) * kHalf)},

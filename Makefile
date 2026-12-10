@@ -8,6 +8,7 @@ BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 JOBS ?=
+FLAVOR ?= all
 
 CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h')
 PY_SOURCES = tools
@@ -15,9 +16,12 @@ MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8
 RUFF = uvx --quiet ruff@0.17.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
+GIT_CLIFF = uvx --quiet git-cliff@2.10.1
+KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
+CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build pgo package chocolate-psx run test format lint check slice sim soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build pgo package chocolate-psx changelog release-check release-notes release-prepare run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
@@ -28,7 +32,7 @@ help:
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  pgo      Train PGO on suite routes and build PGO-optimized Release binary."
 	@echo "  build    Alias for debug."
-	@echo "  package       Package the standalone bof3 release archive via CPack (default $(RELEASE_PRESET))."
+	@echo "  package       Package release archives via CPack, FLAVOR=all|vanilla|chocolate (default $(RELEASE_PRESET))."
 	@echo "  chocolate-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
@@ -45,6 +49,12 @@ help:
 	@echo "  lint     Run clang-tidy, cppcheck, architecture rules and ast-grep."
 	@echo "  check    Run format, build, lint, tests, and slice when BOF3_DISC is set."
 	@echo ""
+	@echo "Release (docs/releasing.md):"
+	@echo "  changelog        Draft CHANGELOG bullets from commits since the last tag (SINCE=ref)."
+	@echo "  release-prepare  Cut [Unreleased] into VERSION=X.Y.Z (default: suggested) and set the CMake version."
+	@echo "  release-check    Validate CHANGELOG.md, and TAG=vX.Y.Z readiness."
+	@echo "  release-notes    Print the release notes for VERSION (default Unreleased)."
+	@echo ""
 	@echo "Tools:"
 	@echo "  doctor   Report host tools, submodules, decomp and disc status."
 	@echo ""
@@ -52,7 +62,7 @@ help:
 	@echo "  PRESET=$(PRESET) (native 64-bit playable default)"
 	@echo "  RELEASE_PRESET=$(RELEASE_PRESET) (default CPack release preset)"
 	@echo "  BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR)"
-	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=..."
+	@echo "  DISC=<path>  JOBS=<n>  CHECK=1  CMAKE_ARGS=...  FLAVOR=$(FLAVOR)"
 
 # ------------------------------------------------------------------------------
 # Build
@@ -101,14 +111,38 @@ pgo:
 
 package:
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
-	rm -rf $(PACKAGE_DIST_DIR)
-	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR)
-	@base=$$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$$/\1/p' $(PACKAGE_DIR)/CPackConfig.cmake); \
-	choc="bof3-chocolate-$${base#bof3-}"; \
-	cpack --config $(PACKAGE_DIR)/CPackConfig.cmake -B $(PACKAGE_DIST_DIR) -D CPACK_PACKAGE_NAME=bof3-chocolate -D CPACK_PACKAGE_FILE_NAME="$$choc" -D CPACK_INSTALL_CMAKE_PROJECTS="$(abspath $(PACKAGE_DIR));bof3-port;chocolate;/"
+	tools/package.sh $(PACKAGE_DIR) $(FLAVOR)
 
 chocolate-psx:
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
+
+# ------------------------------------------------------------------------------
+# Release
+# ------------------------------------------------------------------------------
+changelog:
+	@$(GIT_CLIFF) --unreleased --strip all $(if $(SINCE),-- $(SINCE)..HEAD)
+
+release-check:
+	$(KACL) verify
+ifneq ($(TAG),)
+	@v="$(patsubst v%,%,$(TAG))"; base="$${v%%-*}"; \
+	if [ "$(CMAKE_VERSION)" != "$$base" ]; then \
+		echo "CMakeLists.txt VERSION is $(CMAKE_VERSION); $(TAG) needs $$base (make release-prepare VERSION=$$base)" >&2; exit 1; \
+	fi; \
+	if [ "$$v" = "$$base" ] && ! $(KACL) get "$$base" >/dev/null 2>&1; then \
+		echo "CHANGELOG.md has no [$$base] section (make release-prepare VERSION=$$base)" >&2; exit 1; \
+	fi; \
+	echo "$(TAG) is ready to tag"
+endif
+
+release-notes:
+	@$(KACL) get $(or $(VERSION),unreleased) | tail -n +2
+
+release-prepare:
+	$(eval NEXT := $(or $(VERSION),$(patsubst v%,%,$(shell $(GIT_CLIFF) --bumped-version 2>/dev/null))))
+	$(KACL) release $(NEXT) --modify --auto-link
+	perl -pi -e 's/^(project\(bof3-port VERSION )[0-9.]+/$${1}$(NEXT)/' CMakeLists.txt
+	$(MAKE) release-check TAG=v$(NEXT)
 
 # ------------------------------------------------------------------------------
 # Run & Test
@@ -136,6 +170,9 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja
+	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
+		bash tools/build_shaders.sh --check; \
+	fi
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
 		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \

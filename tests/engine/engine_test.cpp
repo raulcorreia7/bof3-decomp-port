@@ -662,7 +662,8 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           def.metrics_hud_mode == 0 && !def.show_fps && !def.audio_low_pass &&
           !def.mute_on_focus_loss && !def.rewind_enabled && def.crash_backup_minutes == 0 &&
           !def.fast_cd_load && !def.fast_story && !def.intro_fade && !def.battle_fast_forward &&
-          !def.skip_logo && !def.auto_save_area && !def.turbo_confirm && def.cheats.IsVanilla());
+          !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
+          def.cheats == CheatSettings{});
 
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();

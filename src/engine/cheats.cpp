@@ -58,7 +58,7 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     {
         m_hooks->set_no_encounters(false);
     }
-    m_enabled = !m_settings.IsVanilla() || m_restore_party_pending || m_max_zenny_pending;
+    m_enabled = !(m_settings == CheatSettings{}) || m_restore_party_pending || m_max_zenny_pending;
 }
 
 void CCheats::BeforeFrame()
@@ -96,7 +96,7 @@ void CCheats::BeforeFrame()
         m_hooks->apply_multipliers(m_settings.exp_multiplier, m_settings.zenny_multiplier,
                                    m_settings.drop_rate_multiplier);
     }
-    if (m_settings.IsVanilla())
+    if (m_settings == CheatSettings{})
     {
         m_enabled = false;
     }

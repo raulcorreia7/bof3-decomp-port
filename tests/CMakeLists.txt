@@ -55,6 +55,7 @@ set(_psx_test_sources
     psx/snapshot_test.cpp
     psx/audio_test.cpp
     psx/disc_test.cpp
+    psx/psyq_libc_test.cpp
 )
 set(_psx_test_libs bof3_psx)
 if(BOF3_HAS_SDL)

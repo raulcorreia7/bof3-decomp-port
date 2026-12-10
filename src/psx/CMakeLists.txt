@@ -9,6 +9,7 @@ target_include_directories(
 set(_psx_sources
     address_space.cpp
     arena.cpp
+    psyq_libc.cpp
     resampler.cpp
     cd.cpp
     cd_xa.cpp
@@ -30,6 +31,7 @@ set(_psx_headers
     console.h
     disc.h
     memcard.h
+    psyq_libc.h
     pad_bits.h
     snapshot.h
     spu.h

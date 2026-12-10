@@ -1004,34 +1004,40 @@ ui::Device ActiveDevice(const OverlayState& ov)
                : ov.pad_device;
 }
 
+ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
+{
+    ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
+    if (vp.w <= 0 || vp.h <= 0)
+    {
+        return game_rect;
+    }
+    float sx = dpi > 0.0F ? dpi : 1.0F;
+    float sy = sx;
+    if (window != nullptr && disp.x > 0.0F && disp.y > 0.0F)
+    {
+        int px_w = 0;
+        int px_h = 0;
+        SDL_GetWindowSizeInPixels(window, &px_w, &px_h);
+        if (px_w > 0 && px_h > 0)
+        {
+            sx = static_cast<float>(px_w) / disp.x;
+            sy = static_cast<float>(px_h) / disp.y;
+        }
+    }
+    const float x0 = static_cast<float>(vp.x) / sx;
+    const float y0 = static_cast<float>(vp.y) / sy;
+    return ui::Rect{x0, y0, x0 + (static_cast<float>(vp.w) / sx),
+                    y0 + (static_cast<float>(vp.h) / sy)};
+}
+
 ui::UiFrame CurrentFrame(const OverlayState& ov)
 {
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
-    ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
-    if (const frontend::DisplayViewport vp = frontend::GetDisplayViewport(); vp.w > 0 && vp.h > 0)
-    {
-        float sx = dpi > 0.0F ? dpi : 1.0F;
-        float sy = sx;
-        if (ov.window != nullptr && disp.x > 0.0F && disp.y > 0.0F)
-        {
-            int px_w = 0;
-            int px_h = 0;
-            SDL_GetWindowSizeInPixels(ov.window, &px_w, &px_h);
-            if (px_w > 0 && px_h > 0)
-            {
-                sx = static_cast<float>(px_w) / disp.x;
-                sy = static_cast<float>(px_h) / disp.y;
-            }
-        }
-        const float x0 = static_cast<float>(vp.x) / sx;
-        const float y0 = static_cast<float>(vp.y) / sy;
-        game_rect = ui::Rect{x0, y0, x0 + (static_cast<float>(vp.w) / sx),
-                             y0 + (static_cast<float>(vp.h) / sy)};
-    }
-    return ui::MakeFrame(disp, dpi, game_rect);
+    return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window));
 }
 
 void ExecuteSoftReset(OverlayState& ov)

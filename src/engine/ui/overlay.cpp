@@ -1058,8 +1058,10 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     frontend::SetInternalResolution(settings.internal_res);
     frontend::SetPresentLinearFilter(settings.linear_filter);
     frontend::SetOutputFilter(settings.present_shader);
-    frontend::SetPostFilter(settings.post_filter);
+    frontend::SetPostAaMode(settings.post_aa_mode);
+    frontend::SetDisplayEffect(settings.display_effect);
     frontend::SetTextureFilter(settings.tex_3d_filter);
+    frontend::SetTexturePolicy(settings.texture_policy);
     frontend::SetDitherMode(settings.dither_mode);
     frontend::SetColor24Bit(settings.color_24bit);
 #else
@@ -1068,6 +1070,7 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
     frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
     frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTexturePolicy(0);
     frontend::SetDitherMode(0);
     frontend::SetColor24Bit(false);
 #endif

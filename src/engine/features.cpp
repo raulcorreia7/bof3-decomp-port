@@ -334,8 +334,10 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
     m_state = VideoFilterState{
         .texture_filter = settings.tex_3d_filter,
+        .texture_policy = settings.texture_policy,
         .output_filter = settings.present_shader,
-        .post_filter = settings.post_filter,
+        .post_aa_mode = settings.post_aa_mode,
+        .display_effect = settings.display_effect,
         .aa_mode = settings.aa_mode,
         .dither_mode = settings.dither_mode,
         .color_24bit = settings.color_24bit,

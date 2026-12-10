@@ -134,6 +134,9 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Settings given on the command line (`--set`, `--fullscreen`, `--mute-audio`) last for that run
+  only; changing any option in the menu no longer writes them into `config.toml`. Mute Output in the
+  menu takes effect at once.
 - Cycling the performance HUD to Off with F8 no longer crashes, and a HUD turned on after starting
   with it off shows its numbers.
 - Toasts and the input display draw their whole panel while fading instead of a grey inset box.

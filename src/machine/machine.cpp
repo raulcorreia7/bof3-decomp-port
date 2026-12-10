@@ -393,7 +393,7 @@ psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Consol
         return err_cd;
     }
     const auto err_mc =
-        AddIfCaptured(sink, console.CaptureMemCardSnapshot(scratch), psx::kChunkMemCard, scratch);
+        AddIfCaptured(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard, scratch);
     if (err_mc != psx::SnapshotError::Ok)
     {
         return err_mc;
@@ -464,7 +464,7 @@ void RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& cons
     }
     if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard); mcrd.has_value())
     {
-        (void)console.RestoreMemCardSnapshot(mcrd->data);
+        (void)console.memcards.RestoreSnapshot(mcrd->data);
     }
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel); krnl.has_value())
     {

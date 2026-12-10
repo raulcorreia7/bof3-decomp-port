@@ -14,11 +14,8 @@ class EventKernel
 public:
     static constexpr std::size_t kEventCount = 16U;
     static constexpr std::size_t kCounterCount = 3U;
-    static constexpr std::size_t kAutoAckCount = 4U;
-    static constexpr std::size_t kVSyncChCount = 8U;
     static constexpr std::size_t kDmaChCount = 7U;
     static constexpr std::size_t kPendingCap = 32U;
-    static constexpr std::size_t kPostedCap = 16U;
     static constexpr int kIrqCount = 11;
     static constexpr std::size_t kPadPortCount = 2U;
 
@@ -62,7 +59,6 @@ public:
     void DmaComplete(int channel);
     void* DmaCallback(int channel, CallbackFn callback);
     void Raise(std::uint32_t desc, std::uint32_t spec);
-    void Post(CallbackFn fn);
     void Poll();
     void VBlank();
 
@@ -78,21 +74,12 @@ public:
     std::int32_t TestEvent(std::int32_t event);
     std::int32_t WaitEvent(std::int32_t event);
     void DeliverEvent(std::uint32_t ev1, std::uint32_t ev2);
-    void UnDeliverEvent(std::uint32_t ev1, std::uint32_t ev2);
 
     std::int32_t SetRCnt(std::int32_t spec, std::uint16_t target, std::int32_t mode);
-    std::int32_t GetRCnt(std::int32_t spec) const;
     std::int32_t ResetRCnt(std::int32_t spec);
-    std::int32_t StartRCnt(std::int32_t spec);
-    std::int32_t StopRCnt(std::int32_t spec);
-    std::int32_t ChangeClearRCnt(std::int32_t t, std::int32_t flag);
 
-    std::intptr_t VSyncCallbacks(int ch, CallbackFn f);
     std::intptr_t VSyncCallback(CallbackFn f);
     void* InterruptCallback(int irq, CallbackFn cb);
-    int SetIntrMask(int mask);
-
-    [[nodiscard]] int GetIntrMask() const noexcept { return static_cast<int>(m_irq_mask); }
 
     int ResetCallback();
     int StopCallback();
@@ -100,7 +87,6 @@ public:
 
     [[nodiscard]] int CheckCallback() const noexcept { return m_in_interrupt ? 1 : 0; }
 
-    [[nodiscard]] static std::size_t VSyncSnapshotSize() noexcept;
     [[nodiscard]] static bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
     [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data);
@@ -139,22 +125,17 @@ private:
     EventSlot* EventAt(std::int32_t event);
     std::int32_t SetEventStatus(std::int32_t event, std::int32_t status);
     void DeliverNow(std::uint32_t desc, std::uint32_t spec);
-    void DispatchVSyncCallbacks();
     void DispatchDmaCallbacks();
     void ServiceLine(int line);
-    void DrainPosted();
     void ServicePending();
     void ServiceSingleTimer(std::size_t idx, std::uint32_t now);
     void ServiceTimers();
 
     std::array<EventSlot, kEventCount> m_events{};
     std::array<RootCounter, kCounterCount> m_counters{};
-    std::array<std::int32_t, kAutoAckCount> m_rcnt_auto_ack = {1, 1, 1, 1};
     std::array<PendingEvent, kPendingCap> m_pending{};
     std::size_t m_pending_len = 0;
-    std::array<CallbackFn, kPostedCap> m_posted{};
-    std::size_t m_posted_len = 0;
-    std::array<CallbackFn, kVSyncChCount> m_vsync_callbacks{};
+    CallbackFn m_vsync_callback = nullptr;
     std::array<CallbackFn, kIrqCount> m_irq_callbacks{};
     std::array<CallbackFn, kDmaChCount> m_dma_callbacks{};
     bool m_default_vsync_dispatch = true;
@@ -199,8 +180,6 @@ inline constexpr std::size_t kPadBufferSize = 34;
 
 [[nodiscard]] bool IsPalVideoMode();
 void SetPadBuffer(int port, std::span<const char> buffer);
-void SetVSyncHook(void (*callback)());
-void SetVSyncChannelCallback(int channel, void (*callback)());
 
 [[nodiscard]] bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
 

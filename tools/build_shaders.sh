@@ -3,9 +3,29 @@ set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 out="src/frontend/shaders/psx_spv.h"
+check_only=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check)
+            check_only=1
+            shift
+            ;;
+        --out)
+            out="$2"
+            shift 2
+            ;;
+        *)
+            echo "usage: $0 [--check] [--out PATH]" >&2
+            exit 2
+            ;;
+    esac
+done
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+gen="$tmp/psx_spv.h"
 {
     echo "// clang-format off"
     echo "#pragma once"
@@ -52,4 +72,15 @@ trap 'rm -rf "$tmp"' EXIT
         echo ""
     done
     echo "}"
-} > "$out"
+} > "$gen"
+
+if [ "$check_only" -eq 1 ]; then
+    if ! cmp -s "$out" "$gen"; then
+        echo "error: $out is stale; run 'bash tools/build_shaders.sh' to regenerate from .glsl sources" >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+mkdir -p "$(dirname "$out")"
+mv "$gen" "$out"

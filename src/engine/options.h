@@ -158,7 +158,14 @@ bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::p
 
 bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned height);
 
-bool SaveSettings(const std::filesystem::path& file, const Settings& settings);
+struct LaunchOverrides
+{
+    Settings file;
+    Settings launch;
+};
+
+bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
+                  const LaunchOverrides* overrides = nullptr);
 
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
                          std::string_view section_toml);

@@ -161,6 +161,9 @@ else
 endif
 
 lint: $(BUILD_DIR)/build.ninja
+	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
+		bash tools/build_shaders.sh --check; \
+	fi
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
 		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \

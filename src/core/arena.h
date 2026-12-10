@@ -197,8 +197,6 @@ public:
     void Acquire() noexcept;
     void Release() noexcept;
 
-    [[nodiscard]] bool Held() const noexcept { return m_held; }
-
 private:
     bool m_held = false;
 };

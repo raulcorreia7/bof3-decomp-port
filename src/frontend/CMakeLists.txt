@@ -39,6 +39,23 @@ target_link_libraries(
         bof3_warnings
 )
 target_include_directories(bof3_frontend PUBLIC "${PROJECT_SOURCE_DIR}/src")
+find_program(BOF3_GLSLANG_VALIDATOR glslangValidator)
+find_program(BOF3_XXD xxd)
+if(BOF3_GLSLANG_VALIDATOR AND BOF3_XXD)
+    file(GLOB BOF3_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl")
+    set(BOF3_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
+    set(BOF3_GENERATED_SPV_HEADER "${BOF3_GENERATED_SPV_DIR}/frontend/shaders/psx_spv.h")
+    add_custom_command(
+        OUTPUT "${BOF3_GENERATED_SPV_HEADER}"
+        COMMAND
+            bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${BOF3_GENERATED_SPV_HEADER}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${BOF3_SHADER_GLSL_SOURCES}
+        COMMENT "Compiling GLSL shaders to SPIR-V header"
+        VERBATIM
+    )
+    target_sources(bof3_frontend PRIVATE "${BOF3_GENERATED_SPV_HEADER}")
+    target_include_directories(bof3_frontend BEFORE PRIVATE "${BOF3_GENERATED_SPV_DIR}")
+endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
 endif()

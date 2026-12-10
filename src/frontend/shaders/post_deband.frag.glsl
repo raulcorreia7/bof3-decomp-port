@@ -24,12 +24,12 @@ void main()
     vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
     vec2 pos = srcRect.xy + vUv * srcRect.zw;
 
-    vec2 stepPx = max(srcRect.zw / max(vec2(params.z, params.y), vec2(1.0)), vec2(1.0));
+    vec2 stepPx = vec2(max(params.w, 1.0));
     vec3 center = SampleClamped(pos, minTexel, maxTexel);
 
-    const float threshold = 13.0 / 255.0;
-    vec3 acc = center * 2.0;
-    float wSum = 2.0;
+    const float threshold = 11.0 / 255.0;
+    vec3 acc = center * 4.0;
+    float wSum = 4.0;
 
     for (int dy = -1; dy <= 1; ++dy)
     {
@@ -44,31 +44,12 @@ void main()
             float maxDiff = max(diff.r, max(diff.g, diff.b));
             if (maxDiff <= threshold)
             {
-                float spatial = (dx == 0 || dy == 0) ? 1.0 : 0.7;
-                float range = 1.0 - (maxDiff / threshold);
-                float w = spatial * (0.35 + 0.65 * range);
+                float w = (dx == 0 || dy == 0) ? 2.0 : 1.0;
                 acc += s * w;
                 wSum += w;
             }
         }
     }
 
-    vec3 wideAcc = acc;
-    float wideW = wSum;
-    const vec2 wideOffsets[4] = vec2[4](
-        vec2(-2.0, 0.0), vec2(2.0, 0.0), vec2(0.0, -2.0), vec2(0.0, 2.0));
-    for (int i = 0; i < 4; ++i)
-    {
-        vec3 s = SampleClamped(pos + wideOffsets[i] * stepPx, minTexel, maxTexel);
-        vec3 diff = abs(s - center);
-        float maxDiff = max(diff.r, max(diff.g, diff.b));
-        if (maxDiff <= threshold)
-        {
-            float w = 0.5 * (1.0 - maxDiff / threshold);
-            wideAcc += s * w;
-            wideW += w;
-        }
-    }
-
-    FragColor = vec4(clamp(wideAcc / max(wideW, 1e-4), 0.0, 1.0), 1.0);
+    FragColor = vec4(clamp(acc / max(wSum, 1e-4), 0.0, 1.0), 1.0);
 }

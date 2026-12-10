@@ -1608,6 +1608,31 @@ void CheckAreaAutoSaveAndBackup()
     fs::remove_all(tmp);
 }
 
+void CheckFaithfulLookPresetMatchesVanilla()
+{
+    Settings custom{};
+    custom.widescreen_mode = 2;
+    ApplyLookPreset(custom, static_cast<int>(LookPreset::Faithful));
+    Settings vanilla{};
+    vanilla.widescreen_mode = 2;
+    vanilla.internal_res = 4U;
+    vanilla.aa_mode = 2;
+    vanilla.post_filter = 5;
+    ApplyVanillaSettings(vanilla);
+    CHECK(custom.internal_res == vanilla.internal_res &&
+          custom.aspect_mode == vanilla.aspect_mode &&
+          custom.widescreen_mode == vanilla.widescreen_mode && custom.aa_mode == vanilla.aa_mode &&
+          custom.texture_scale == vanilla.texture_scale &&
+          custom.texture_scale_algo == vanilla.texture_scale_algo &&
+          custom.tex_3d_filter == vanilla.tex_3d_filter &&
+          custom.present_shader == vanilla.present_shader &&
+          custom.post_filter == vanilla.post_filter && custom.dither_mode == vanilla.dither_mode &&
+          custom.color_24bit == vanilla.color_24bit &&
+          custom.chroma_smooth == vanilla.chroma_smooth &&
+          custom.linear_filter == vanilla.linear_filter);
+    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Faithful));
+}
+
 void CheckFeatureBehaviors()
 {
     CheckCheatsAndFastStory();
@@ -1648,6 +1673,7 @@ void CheckFeatureBehaviors()
     ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
     custom.post_filter = 6;
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
+    CheckFaithfulLookPresetMatchesVanilla();
 }
 
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,

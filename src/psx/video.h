@@ -82,6 +82,11 @@ struct VideoRect
 using Gp0PacketObserverFn = void (*)(std::span<const std::uint32_t> words);
 
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
+void ResetGpuGlobals() noexcept;
+[[nodiscard]] std::size_t GpuGlobalsSnapshotSize() noexcept;
+[[nodiscard]] bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out);
+[[nodiscard]] bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 
 class IVideo
 {

@@ -13,6 +13,8 @@ struct StubHit
 
 void Stub(const char* name);
 void ReportStubs();
+void ResetStubs() noexcept;
+void SetPalVideoMode(bool pal);
 
 std::span<const StubHit> StubHits();
 

@@ -9,6 +9,7 @@
 #include "psx/kernel.h"
 #include "psx/memcard.h"
 #include "psx/movie.h"
+#include "psx/psyq_ext.h"
 #include "psx/snapshot.h"
 #include "psx/spu.h"
 #include "psx/video.h"
@@ -27,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -102,13 +104,15 @@ constexpr std::uint64_t kResidentRelocVersion = 2U;
 constexpr std::uint64_t kRelocPtrMagic = 0xB0F30000ULL;
 constexpr unsigned kRelocPtrShift = 32U;
 constexpr std::uint64_t kRelocGuestMask = 0xFFFFFFFFULL;
+constexpr std::uint64_t kGpuTagTermMask = 0x00FFFFFFFFFFFFFFULL;
+constexpr unsigned kGuestAddrShift = 32U;
 
 std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexcept
 {
     std::size_t total = 0U;
     for (const StateRegion& region : regions)
     {
-        total += region.size;
+        total += region.ResolvedSize();
     }
     return total;
 }
@@ -125,7 +129,7 @@ ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
         layout_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
     for (const StateRegion& region : regions)
     {
-        const auto sz = static_cast<std::uint64_t>(region.size);
+        const auto sz = static_cast<std::uint64_t>(region.ResolvedSize());
         layout_hash = core::Fnv1a64Update(layout_hash,
                                           {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
     }
@@ -155,13 +159,14 @@ void ZeroBindingInRegions(std::span<const StateRegion> regions,
     for (std::size_t i = 0; i < regions.size(); ++i)
     {
         const StateRegion& region = regions[i];
-        if (region.ptr == nullptr || region.size == 0U)
+        const void* const rptr = region.ResolvedPtr();
+        const std::size_t rsize = region.ResolvedSize();
+        if (rptr == nullptr || rsize == 0U)
         {
             continue;
         }
-        const auto base = reinterpret_cast<std::uintptr_t>(region.ptr);
-        if (dest_addr >= base && dest_addr - base <= region.size &&
-            bsize <= region.size - (dest_addr - base))
+        const auto base = reinterpret_cast<std::uintptr_t>(rptr);
+        if (dest_addr >= base && dest_addr - base <= rsize && bsize <= rsize - (dest_addr - base))
         {
             const auto rel = static_cast<std::size_t>(dest_addr - base);
             std::memset(out.data() + region_offsets[i] + rel, 0, bsize);
@@ -187,18 +192,36 @@ void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
     }
 }
 
-void PackResidentPointerSlot(std::uint8_t* slot) noexcept
+bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
+{
+    if (raw == 0U || raw == std::numeric_limits<std::uintptr_t>::max())
+    {
+        return true;
+    }
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        if ((raw & kGpuTagTermMask) == kGpuTagTermMask)
+        {
+            return true;
+        }
+        return (raw >> kGuestAddrShift) == 0U &&
+               psx::HostPointer(static_cast<std::uint32_t>(raw)) != nullptr;
+    }
+    return false;
+}
+
+bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
 {
     std::uintptr_t raw = 0U;
     std::memcpy(&raw, slot, sizeof(raw));
-    if (raw == 0U)
+    if (IsPassThroughResidentSlotValue(raw))
     {
-        return;
+        return true;
     }
     const std::uint32_t guest = psx::PackableGuestAddress(reinterpret_cast<const void*>(raw));
     if (guest == 0U)
     {
-        return;
+        return false;
     }
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
     {
@@ -211,6 +234,7 @@ void PackResidentPointerSlot(std::uint8_t* slot) noexcept
         const auto narrowed = static_cast<std::uintptr_t>(guest);
         std::memcpy(slot, &narrowed, sizeof(narrowed));
     }
+    return true;
 }
 
 void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
@@ -245,7 +269,32 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
     }
 }
 
-void CaptureResidentStateInto(std::span<const StateRegion> regions,
+bool PackResidentPointerSpan(std::span<const StateRegion> regions,
+                             std::span<const std::size_t> offsets, const StatePointerSpan& span,
+                             std::vector<std::uint8_t>& out) noexcept
+{
+    if (span.region_index >= regions.size())
+    {
+        return true;
+    }
+    const std::size_t region_size = regions[span.region_index].ResolvedSize();
+    const std::size_t region_off = offsets[span.region_index];
+    for (std::uint32_t k = 0; k < span.count; ++k)
+    {
+        const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
+                                (static_cast<std::size_t>(k) * span.stride);
+        if (rel + sizeof(std::uintptr_t) <= region_size)
+        {
+            if (!PackResidentPointerSlot(out.data() + region_off + rel))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool CaptureResidentStateInto(std::span<const StateRegion> regions,
                               std::span<const StatePointerSpan> pointers,
                               const OverlayRegistry& overlays, std::vector<std::uint8_t>& out)
 {
@@ -257,32 +306,23 @@ void CaptureResidentStateInto(std::span<const StateRegion> regions,
     for (std::size_t i = 0; i < regions.size(); ++i)
     {
         offsets[i] = offset;
-        const StateRegion& region = regions[i];
-        if (region.ptr != nullptr && region.size > 0U)
+        const void* const rptr = regions[i].ResolvedPtr();
+        const std::size_t rsize = regions[i].ResolvedSize();
+        if (rptr != nullptr && rsize > 0U)
         {
-            std::memcpy(out.data() + offset, region.ptr, region.size);
+            std::memcpy(out.data() + offset, rptr, rsize);
         }
-        offset += region.size;
+        offset += rsize;
     }
     ZeroInstalledDataBindings(regions, offsets, overlays, out);
     for (const StatePointerSpan& span : pointers)
     {
-        if (span.region_index >= regions.size())
+        if (!PackResidentPointerSpan(regions, offsets, span, out))
         {
-            continue;
-        }
-        const std::size_t region_size = regions[span.region_index].size;
-        const std::size_t region_off = offsets[span.region_index];
-        for (std::uint32_t k = 0; k < span.count; ++k)
-        {
-            const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
-                                    (static_cast<std::size_t>(k) * span.stride);
-            if (rel + sizeof(std::uintptr_t) <= region_size)
-            {
-                PackResidentPointerSlot(out.data() + region_off + rel);
-            }
+            return false;
         }
     }
+    return true;
 }
 
 bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
@@ -313,16 +353,18 @@ void UnpackResidentPointerSpan(std::span<const StateRegion> regions,
         return;
     }
     const StateRegion& region = regions[span.region_index];
-    if (region.ptr == nullptr)
+    void* const rptr = region.ResolvedPtr();
+    const std::size_t rsize = region.ResolvedSize();
+    if (rptr == nullptr)
     {
         return;
     }
-    auto* const base = static_cast<std::uint8_t*>(region.ptr);
+    auto* const base = static_cast<std::uint8_t*>(rptr);
     for (std::uint32_t k = 0; k < span.count; ++k)
     {
         const std::size_t rel = static_cast<std::size_t>(span.base_offset) +
                                 (static_cast<std::size_t>(k) * span.stride);
-        if (rel + sizeof(std::uintptr_t) <= region.size)
+        if (rel + sizeof(std::uintptr_t) <= rsize)
         {
             UnpackResidentPointerSlot(base + rel);
         }
@@ -340,11 +382,13 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
     std::size_t offset = kResidentGuardBytes;
     for (const StateRegion& region : regions)
     {
-        if (region.ptr != nullptr && region.size > 0U)
+        void* const rptr = region.ResolvedPtr();
+        const std::size_t rsize = region.ResolvedSize();
+        if (rptr != nullptr && rsize > 0U)
         {
-            std::memcpy(region.ptr, in.data() + offset, region.size);
+            std::memcpy(rptr, in.data() + offset, rsize);
         }
-        offset += region.size;
+        offset += rsize;
     }
     for (const StatePointerSpan& span : pointers)
     {
@@ -357,6 +401,37 @@ psx::SnapshotError AddIfCaptured(psx::SnapshotWriter& sink, bool captured, const
                                  const std::vector<std::uint8_t>& buf)
 {
     return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::Ok;
+}
+
+psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
+                                         std::vector<std::uint8_t>& scratch)
+{
+    if (const auto err =
+            AddIfCaptured(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (const auto err =
+            AddIfCaptured(sink, psx::CaptureSndSnapshot(scratch), psx::kChunkSnd, scratch);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (const auto err =
+            AddIfCaptured(sink, psx::CaptureCdSnapshot(scratch), psx::kChunkCd, scratch);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (const auto err =
+            AddIfCaptured(sink, console.xa.CaptureSnapshot(scratch), psx::kChunkXa, scratch);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    return AddIfCaptured(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard,
+                         scratch);
 }
 
 psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
@@ -374,35 +449,31 @@ psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Consol
             return err;
         }
     }
-    const auto err_spu =
-        AddIfCaptured(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
-    if (err_spu != psx::SnapshotError::Ok)
+    if (!psx::CaptureGpuGlobalsSnapshot(scratch))
     {
-        return err_spu;
+        return psx::SnapshotError::InvalidPayload;
     }
-    const auto err_snd =
-        AddIfCaptured(sink, psx::CaptureSndSnapshot(scratch), psx::kChunkSnd, scratch);
-    if (err_snd != psx::SnapshotError::Ok)
+    if (const auto err = sink.AddChunk(psx::kChunkGpuExt, scratch); err != psx::SnapshotError::Ok)
     {
-        return err_snd;
+        return err;
     }
-    const auto err_cd =
-        AddIfCaptured(sink, psx::CaptureCdSnapshot(scratch), psx::kChunkCd, scratch);
-    if (err_cd != psx::SnapshotError::Ok)
+    if (const auto err = AppendAudioCdChunksTo(sink, console, scratch);
+        err != psx::SnapshotError::Ok)
     {
-        return err_cd;
-    }
-    const auto err_mc =
-        AddIfCaptured(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard, scratch);
-    if (err_mc != psx::SnapshotError::Ok)
-    {
-        return err_mc;
+        return err;
     }
     if (!psx::CaptureVSyncSnapshot(scratch))
     {
         return psx::SnapshotError::InvalidPayload;
     }
     return sink.AddChunk(psx::kChunkKernel, scratch);
+}
+
+bool ValidateChunkSize(const psx::SnapshotReader& reader, const psx::ChunkId& id,
+                       std::size_t expected) noexcept
+{
+    const auto chunk = reader.FindChunk(id);
+    return !chunk.has_value() || chunk->data.size() == expected;
 }
 
 bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
@@ -413,8 +484,16 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
     {
         return false;
     }
-    if (const auto spu = reader.FindChunk(psx::kChunkSpu);
-        spu.has_value() && spu->data.size() != psx::Spu::SnapshotSize())
+    if (!ValidateChunkSize(reader, psx::kChunkLowRam, psx::LowGuestRam().size()) ||
+        !ValidateChunkSize(reader, psx::kChunkSpu, psx::Spu::SnapshotSize()) ||
+        !ValidateChunkSize(reader, psx::kChunkCd, psx::CdDrive::SnapshotSize()) ||
+        !ValidateChunkSize(reader, psx::kChunkXa, psx::XaDecoder::SnapshotSize()) ||
+        !ValidateChunkSize(reader, psx::kChunkMemCard, psx::MemoryCards::SnapshotSize()))
+    {
+        return false;
+    }
+    if (const auto gext = reader.FindChunk(psx::kChunkGpuExt);
+        gext.has_value() && !psx::ValidateGpuGlobalsSnapshot(gext->data))
     {
         return false;
     }
@@ -423,18 +502,8 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
     {
         return false;
     }
-    if (const auto cd = reader.FindChunk(psx::kChunkCd);
-        cd.has_value() && cd->data.size() != psx::CdDrive::SnapshotSize())
-    {
-        return false;
-    }
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel);
         krnl.has_value() && !psx::ValidateVSyncSnapshot(krnl->data))
-    {
-        return false;
-    }
-    if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard);
-        mcrd.has_value() && mcrd->data.size() != psx::MemoryCards::SnapshotSize())
     {
         return false;
     }
@@ -444,11 +513,19 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
 void RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
                            psx::IVideo& video)
 {
+    if (const auto lram = reader.FindChunk(psx::kChunkLowRam); lram.has_value())
+    {
+        (void)psx::RestoreLowGuestRam(lram->data);
+    }
     const auto vram = reader.FindChunk(psx::kChunkVram);
     const auto gpu = reader.FindChunk(psx::kChunkGpu);
     if (vram.has_value() && gpu.has_value())
     {
         (void)video.RestoreSnapshot(vram->data, gpu->data);
+    }
+    if (const auto gext = reader.FindChunk(psx::kChunkGpuExt); gext.has_value())
+    {
+        (void)psx::RestoreGpuGlobalsSnapshot(gext->data);
     }
     if (const auto spu = reader.FindChunk(psx::kChunkSpu); spu.has_value())
     {
@@ -462,6 +539,10 @@ void RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& cons
     {
         (void)psx::RestoreCdSnapshot(cd->data);
     }
+    if (const auto xa = reader.FindChunk(psx::kChunkXa); xa.has_value())
+    {
+        (void)console.xa.RestoreSnapshot(xa->data);
+    }
     if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard); mcrd.has_value())
     {
         (void)console.memcards.RestoreSnapshot(mcrd->data);
@@ -469,6 +550,25 @@ void RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& cons
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel); krnl.has_value())
     {
         (void)psx::RestoreVSyncSnapshot(krnl->data);
+    }
+}
+
+void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Game& game)
+{
+    console.arenas.Reset();
+    console.events.Reset();
+    console.xa.Reset();
+    psx::ResetGuestRam();
+    video.HardReset();
+    psx::ResetGpuGlobals();
+    psx::ClearGpuTagHostFallback();
+    psx::ResetStubs();
+    psx::SetPalVideoMode(game.is_pal);
+    psx::InitSpu();
+    psx::ResetAudioClock();
+    if (game.cheats != nullptr && game.cheats->reset != nullptr)
+    {
+        game.cheats->reset();
     }
 }
 
@@ -538,11 +638,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
         return nullptr;
     }
     std::unique_ptr<Machine> machine{new Machine(game, video)};
-    machine->m_console.arenas.Reset();
-    machine->m_video.HardReset();
-    psx::ClearGpuTagHostFallback();
-    psx::InitSpu();
-    psx::ResetAudioClock();
+    ResetMachineSubsystems(machine->m_console, machine->m_video, game);
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
         return nullptr;
@@ -660,9 +756,17 @@ psx::SnapshotError AddMachineSnapshotChunks(psx::SnapshotWriter& sink, std::uint
     }
     (void)console.arenas.CaptureSnapshot(scratch);
     psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, scratch);
+    if (err == psx::SnapshotError::Ok)
+    {
+        err = sink.AddChunk(psx::kChunkLowRam, psx::LowGuestRam());
+    }
     if (err == psx::SnapshotError::Ok && !game.resident_state.empty())
     {
-        CaptureResidentStateInto(game.resident_state, game.resident_pointers, overlays, scratch);
+        if (!CaptureResidentStateInto(game.resident_state, game.resident_pointers, overlays,
+                                      scratch))
+        {
+            return psx::SnapshotError::InvalidPayload;
+        }
         err = sink.AddChunk(psx::kChunkResident, scratch);
     }
     if (err == psx::SnapshotError::Ok)

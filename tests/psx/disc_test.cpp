@@ -11,8 +11,10 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -240,8 +242,76 @@ void CheckCustomBootExe()
     fs::remove_all(root);
 }
 
+class CMemoryDiscFiles final : public IDiscFileSystem
+{
+public:
+    [[nodiscard]] std::vector<DiscFileEntry> Files() const override
+    {
+        return {
+            {.path = "BIN/ETC/START.EMI", .size = kSectorSize + 1U},
+            {.path = "SYSTEM.CNF", .size = static_cast<std::uint32_t>(kCnf.size())},
+            {.path = "SLUS_004.22", .size = kSectorSize + 100U},
+        };
+    }
+
+    std::size_t ReadAt(std::string_view path, std::uint64_t offset,
+                       std::span<std::uint8_t> out) override
+    {
+        std::vector<std::uint8_t> bytes;
+        if (path == "BIN/ETC/START.EMI")
+        {
+            bytes.assign(kSectorSize + 1U, kStreamFill);
+        }
+        else if (path == "SYSTEM.CNF")
+        {
+            bytes = Bytes(kCnf);
+        }
+        else if (path == "SLUS_004.22")
+        {
+            bytes = ExeBytes();
+        }
+        if (offset >= bytes.size())
+        {
+            return 0U;
+        }
+        const auto start = static_cast<std::size_t>(offset);
+        const auto count = std::min(out.size(), bytes.size() - start);
+        std::copy_n(bytes.data() + start, count, out.data());
+        return count;
+    }
+
+    [[nodiscard]] std::string Describe() const override { return "memory disc"; }
+};
+
+void CheckVirtualFileDisc()
+{
+    auto disc = OpenFileDisc(std::make_unique<CMemoryDiscFiles>(), "SLUS_004.22");
+    CHECK(disc != nullptr);
+    if (!disc)
+    {
+        return;
+    }
+    CHECK(disc->Describe() == "memory disc");
+    CHECK(disc->ReadFile("system.cnf") == Bytes(kCnf));
+
+    const std::array<std::uint32_t, 3> slots = {kStreamLba, kCnfLba, kExeLba};
+    disc->BindSlotLbas(slots);
+    const auto emi = disc->Find("bin/etc/start.emi;1");
+    CHECK(emi && emi->lba == kStreamLba && emi->size == kSectorSize + 1U);
+    const std::vector<std::uint8_t> expected(kSectorSize + 1U, kStreamFill);
+    CHECK(disc->ReadFile("BIN/ETC/START.EMI") == expected);
+    CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
+    CHECK(!disc->Find("BIN/ETC/MISSING.EMI"));
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    CHECK(disc->ReadSector(kStreamLba + 1U, raw.data()));
+    CHECK(raw[24] == kStreamFill && raw[25] == 0U);
+    CHECK(!disc->ReadSector(kStreamLba + 2U, raw.data()));
+    CHECK(OpenFileDisc(nullptr, "SLUS_004.22") == nullptr);
+}
+
 void TestDiscSources()
 {
+    CheckVirtualFileDisc();
     CheckTree(true);
     CheckTree(false);
     CheckCustomBootExe();

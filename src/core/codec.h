@@ -24,7 +24,6 @@ class CLZ4DeltaCodec
 public:
     CLZ4DeltaCodec() = default;
 
-    void Reserve(std::size_t raw_bytes);
     void ReleaseState();
 
     [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,

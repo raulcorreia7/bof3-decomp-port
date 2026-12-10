@@ -90,7 +90,8 @@ struct Chip
     std::string text;
     Color32 color = 0;
     bool keycap = false;
-    int ps_skin_index = -1;
+    int game_symbol_index = -1;
+    std::string game_label;
 };
 
 [[nodiscard]] Chip PadChip(Device device, PadToken token);
@@ -154,7 +155,8 @@ inline constexpr std::array<HintSpec, 2> kFatalHints = {{
 [[nodiscard]] std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings,
                                           Device device);
 
-[[nodiscard]] float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size);
+[[nodiscard]] float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
+                               const theme::UiTheme* ui_theme = nullptr);
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
                 const theme::UiTheme* ui_theme = nullptr);
 

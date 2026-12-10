@@ -46,9 +46,8 @@ constexpr std::size_t kRgbaBpp = 4U;
 constexpr std::size_t kAlphaChannel = 3U;
 constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
 
-void UploadSingleThumbnail(SDL_GPUCommandBuffer* cmd, std::size_t idx)
+void UploadSingleThumbnail(OverlayState& ov, SDL_GPUCommandBuffer* cmd, std::size_t idx)
 {
-    OverlayState& ov = Ov();
     SaveSlotCard& card = ov.slots[idx];
     ov.slot_textures[idx].Reset();
     card.texture = nullptr;
@@ -112,10 +111,11 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
     return DownscaleRgb24(rgb, cap_w, cap_h, kSaveThumbWidth, kSaveThumbHeight);
 }
 
-psx::SnapshotError SerializeSaveSlot(const SnapshotSlotMeta& meta, std::vector<std::uint8_t>& out)
+psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& meta,
+                                     std::vector<std::uint8_t>& out)
 {
     std::vector<std::uint8_t> raw_snapshot;
-    if (const psx::SnapshotError err = Ov().cfg.machine->Snapshot(raw_snapshot);
+    if (const psx::SnapshotError err = ov.cfg.machine->Snapshot(raw_snapshot);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -138,10 +138,9 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
     }
 }
 
-void PreviewRewindCursor()
+void PreviewRewindCursor(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    core::RewindBuffer* rewind = ActiveRewind();
+    core::RewindBuffer* rewind = ActiveRewind(ov);
     if (ov.cfg.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
     {
         return;
@@ -155,13 +154,12 @@ void PreviewRewindCursor()
     (void)PreviewSnapshotVisuals(bytes, frontend::DefaultVideo());
 }
 
-void ConfirmRewindBar()
+void ConfirmRewindBar(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    core::RewindBuffer* rewind = ActiveRewind();
+    core::RewindBuffer* rewind = ActiveRewind(ov);
     if (ov.cfg.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
     {
-        CancelRewindBar();
+        CancelRewindBar(ov);
         return;
     }
     std::uint64_t vsync = 0;
@@ -169,8 +167,8 @@ void ConfirmRewindBar()
     if (!rewind->PeekAt(ov.rewind_cursor, vsync, bytes) ||
         ov.cfg.machine->Restore(bytes) != psx::SnapshotError::Ok)
     {
-        PushToast("Failed to restore rewind snapshot", theme::kDanger);
-        CancelRewindBar();
+        PushToast(ov, "Failed to restore rewind snapshot", theme::kDanger);
+        CancelRewindBar(ov);
         return;
     }
     if (ov.cfg.audio != nullptr)
@@ -183,14 +181,13 @@ void ConfirmRewindBar()
     ov.last_rewind_vsync = vsync;
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
-    CloseAllMenus();
-    PushToast(std::format("Rewound -{:.1f}s", rewound_sec), theme::kAccent);
+    CloseAllMenus(ov);
+    PushToast(ov, std::format("Rewound -{:.1f}s", rewound_sec), theme::kAccent);
 }
 
-void StepRewindCursor(int dir)
+void StepRewindCursor(OverlayState& ov, int dir)
 {
-    OverlayState& ov = Ov();
-    const std::size_t count = RewindFrameCount();
+    const std::size_t count = RewindFrameCount(ov);
     if (count == 0U)
     {
         return;
@@ -199,46 +196,44 @@ void StepRewindCursor(int dir)
     if (dir < 0 && ov.rewind_cursor > 0U)
     {
         --ov.rewind_cursor;
-        PreviewRewindCursor();
+        PreviewRewindCursor(ov);
     }
     else if (dir > 0 && ov.rewind_cursor < max_idx)
     {
         ++ov.rewind_cursor;
-        PreviewRewindCursor();
+        PreviewRewindCursor(ov);
     }
 }
 
-void UpdateRewindScrubInput()
+void UpdateRewindScrubInput(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    if (ov.mode != OverlayMode::RewindBar || RewindFrameCount() == 0U)
+    if (ov.mode != OverlayMode::RewindBar || RewindFrameCount(ov) == 0U)
     {
         return;
     }
     const auto has = [&ov](ui::NavKey k) { return (ov.nav_fired & ui::Bit(k)) != 0U; };
     if (has(ui::NavKey::Left) || has(ui::NavKey::TabPrev))
     {
-        StepRewindCursor(-1);
+        StepRewindCursor(ov, -1);
     }
     if (has(ui::NavKey::Right) || has(ui::NavKey::TabNext))
     {
-        StepRewindCursor(1);
+        StepRewindCursor(ov, 1);
     }
     if (has(ui::NavKey::Confirm))
     {
-        ConfirmRewindBar();
+        ConfirmRewindBar(ov);
     }
     else if (has(ui::NavKey::Back))
     {
-        CancelRewindBar();
+        CancelRewindBar(ov);
     }
 }
 
 }
 
-void ReleaseSlotTextures()
+void ReleaseSlotTextures(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     for (std::size_t i = 0; i < ov.slots.size(); ++i)
     {
         ov.slot_textures[i].Reset();
@@ -246,22 +241,21 @@ void ReleaseSlotTextures()
     }
 }
 
-void RefreshSlotSummaries()
+void RefreshSlotSummaries(OverlayState& ov)
 {
     SharedDiskWorker().Flush();
-    OverlayState& ov = Ov();
+    const std::filesystem::path& dir = OverlayDataDir(ov);
     for (int i = 0; i < kSaveStateSlotCount; ++i)
     {
         const int slot = i + 1;
         const auto idx = static_cast<std::size_t>(i);
-        ov.slots[idx].summary = InspectSaveSlotFile(SaveStatePath(OverlayDataDir(), slot), slot);
+        ov.slots[idx].summary = InspectSaveSlotFile(SaveStatePath(dir, slot), slot);
         ov.slot_dirty[idx] = true;
     }
 }
 
-void UploadDirtyThumbnails(SDL_GPUCommandBuffer* cmd)
+void UploadDirtyThumbnails(OverlayState& ov, SDL_GPUCommandBuffer* cmd)
 {
-    OverlayState& ov = Ov();
     if (ov.device == nullptr || cmd == nullptr)
     {
         return;
@@ -271,21 +265,20 @@ void UploadDirtyThumbnails(SDL_GPUCommandBuffer* cmd)
         if (ov.slot_dirty[i])
         {
             ov.slot_dirty[i] = false;
-            UploadSingleThumbnail(cmd, i);
+            UploadSingleThumbnail(ov, cmd, i);
         }
     }
 }
 
-void DoSaveSlot(int slot)
+void DoSaveSlot(OverlayState& ov, int slot)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.machine == nullptr || slot < 1 || slot > kSaveStateSlotCount)
     {
         return;
     }
     if (!ov.cfg.machine->CanSnapshot())
     {
-        PushToast("Cannot save right now (mid-transfer or loading)", theme::kAccent);
+        PushToast(ov, "Cannot save right now (mid-transfer or loading)", theme::kAccent);
         return;
     }
     std::vector<std::uint8_t> thumb = CaptureSaveThumbnail();
@@ -298,18 +291,18 @@ void DoSaveSlot(int slot)
         .thumb_rgb = thumb,
     };
     std::vector<std::uint8_t> serialized;
-    if (const psx::SnapshotError err = SerializeSaveSlot(meta, serialized);
+    if (const psx::SnapshotError err = SerializeSaveSlot(ov, meta, serialized);
         err != psx::SnapshotError::Ok)
     {
-        PushToast(std::format("Save Slot {} failed: {}", slot, SnapshotErrorString(err)),
+        PushToast(ov, std::format("Save Slot {} failed: {}", slot, SnapshotErrorString(err)),
                   theme::kDanger);
         return;
     }
-    const auto path = SaveStatePath(OverlayDataDir(), slot);
+    const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     std::string write_err;
     if (!WriteSnapshotBytes(path, std::move(serialized), &SharedDiskWorker(), &write_err))
     {
-        PushToast(std::format("Save Slot {} failed: {}", slot, write_err), theme::kDanger);
+        PushToast(ov, std::format("Save Slot {} failed: {}", slot, write_err), theme::kDanger);
         return;
     }
     const auto idx = static_cast<std::size_t>(slot - 1);
@@ -322,35 +315,34 @@ void DoSaveSlot(int slot)
                                             .thumb_h = meta.thumb_h,
                                             .thumb_rgb = std::move(thumb)};
     ov.slot_dirty[idx] = true;
-    PushToast(std::format("Saved State — Slot {}", slot), theme::kAccent);
+    PushToast(ov, std::format("Saved State — Slot {}", slot), theme::kAccent);
 }
 
-void DoLoadSlot(int slot)
+void DoLoadSlot(OverlayState& ov, int slot)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.machine == nullptr || slot < 1 || slot > kSaveStateSlotCount)
     {
         return;
     }
     if (!ov.cfg.machine->CanSnapshot())
     {
-        PushToast("Cannot load right now (mid-transfer or loading)", theme::kAccent);
+        PushToast(ov, "Cannot load right now (mid-transfer or loading)", theme::kAccent);
         return;
     }
     SharedDiskWorker().Flush();
     std::string err;
-    const auto path = SaveStatePath(OverlayDataDir(), slot);
+    const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     const auto bytes = core::ReadFileBytes(path, &err);
     if (!bytes)
     {
-        PushToast(std::format("Slot {} unreadable: {}", slot, err.empty() ? "not found" : err),
+        PushToast(ov, std::format("Slot {} unreadable: {}", slot, err.empty() ? "not found" : err),
                   theme::kDanger);
         return;
     }
     if (const psx::SnapshotError rerr = ov.cfg.machine->Restore(*bytes);
         rerr != psx::SnapshotError::Ok)
     {
-        PushToast(std::format("Load Slot {} failed: {}", slot, SnapshotErrorString(rerr)),
+        PushToast(ov, std::format("Load Slot {} failed: {}", slot, SnapshotErrorString(rerr)),
                   theme::kDanger);
         return;
     }
@@ -358,38 +350,37 @@ void DoLoadSlot(int slot)
     {
         ov.cfg.audio->ArmSmoothRamp();
     }
-    if (core::RewindBuffer* rewind = ActiveRewind(); rewind != nullptr)
+    if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
     {
         rewind->Clear();
     }
     ov.last_rewind_vsync = ov.cfg.machine->VSync();
-    CloseAllMenus();
-    PushToast(std::format("Loaded State — Slot {}", slot), theme::kAccent);
+    CloseAllMenus(ov);
+    PushToast(ov, std::format("Loaded State — Slot {}", slot), theme::kAccent);
 }
 
-void DoDeleteSlot(int slot)
+void DoDeleteSlot(OverlayState& ov, int slot)
 {
-    OverlayState& ov = Ov();
     if (slot < 1 || slot > kSaveStateSlotCount)
     {
         return;
     }
-    const auto path = SaveStatePath(OverlayDataDir(), slot);
+    const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     if (DeleteSaveSlotFile(path))
     {
         const auto idx = static_cast<std::size_t>(slot - 1);
         ov.slots[idx].summary = SaveSlotSummary{.slot = slot};
         ov.slot_dirty[idx] = true;
-        PushToast(std::format("Deleted Slot {}", slot), theme::kAccent);
+        PushToast(ov, std::format("Deleted Slot {}", slot), theme::kAccent);
     }
 }
 
-void DoScreenshot()
+void DoScreenshot(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    if (OverlayDataDir().empty())
+    const std::filesystem::path& dir = OverlayDataDir(ov);
+    if (dir.empty())
     {
-        PushToast("Screenshot unavailable in memory-only mode", theme::kAccent);
+        PushToast(ov, "Screenshot unavailable in memory-only mode", theme::kAccent);
         return;
     }
     int width = 0;
@@ -398,7 +389,7 @@ void DoScreenshot()
         frontend::AllocCapturedCompositeFrame(width, height));
     if (!rgb)
     {
-        PushToast("Screenshot capture failed", theme::kDanger);
+        PushToast(ov, "Screenshot capture failed", theme::kDanger);
         return;
     }
     const std::size_t byte_count =
@@ -415,61 +406,54 @@ void DoScreenshot()
                         static_cast<int>(prefix.size()), prefix.data(),
                         tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
                         tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
-    const std::filesystem::path path = OverlayDataDir() / "screenshots" / name.data();
+    const std::filesystem::path path = dir / "screenshots" / name.data();
     if (SharedDiskWorker().EnqueueTask([path, width, height, px = std::move(pixels)]() mutable
                                        { WriteScreenshotPng(path, width, height, std::move(px)); }))
     {
-        PushToast(std::format("Screenshot saved ({})", name.data()), theme::kAccent);
+        PushToast(ov, std::format("Screenshot saved ({})", name.data()), theme::kAccent);
     }
     else
     {
-        PushToast("Failed to queue screenshot", theme::kDanger);
+        PushToast(ov, "Failed to queue screenshot", theme::kDanger);
     }
 }
 
-void OpenRewindBar()
+void OpenRewindBar(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
     {
-        PushToast("Rewind is disabled in the Game menu", theme::kAccent);
+        PushToast(ov, "Rewind is disabled in the Game menu", theme::kAccent);
         return;
     }
-    if (ov.cfg.machine == nullptr || RewindFrameCount() == 0U)
+    if (ov.cfg.machine == nullptr || RewindFrameCount(ov) == 0U)
     {
-        PushToast("Rewind buffer is empty", theme::kAccent);
+        PushToast(ov, "Rewind buffer is empty", theme::kAccent);
         return;
     }
     ov.rewind_has_cancel =
         (ov.cfg.machine->Snapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
-    ov.rewind_cursor = RewindFrameCount() - 1U;
-    SetMode(OverlayMode::RewindBar);
-    PreviewRewindCursor();
+    ov.rewind_cursor = RewindFrameCount(ov) - 1U;
+    SetMode(ov, OverlayMode::RewindBar);
+    PreviewRewindCursor(ov);
 }
 
-void CancelRewindBar()
+void CancelRewindBar(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
         (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo());
     }
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
-    CloseAllMenus();
+    CloseAllMenus(ov);
 }
 
-RewindBarViewData RewindView()
+RewindBarViewData RewindView(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    UpdateRewindScrubInput();
+    UpdateRewindScrubInput(ov);
     RewindBarViewData bar;
-    if (ov.mode != OverlayMode::RewindBar)
-    {
-        return bar;
-    }
-    const core::RewindBuffer* rewind = ActiveRewind();
-    if (rewind == nullptr)
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
+    if (ov.mode != OverlayMode::RewindBar || rewind == nullptr)
     {
         return bar;
     }
@@ -478,50 +462,48 @@ RewindBarViewData RewindView()
     const auto newest_vsync = n > 0U ? rewind->VSyncAt(n - 1U).value_or(cur_vsync) : 0U;
     bar.frame_count = n;
     bar.cursor = ov.rewind_cursor;
-    bar.buffered_seconds = RewindBufferedSeconds();
+    bar.buffered_seconds = RewindBufferedSeconds(ov);
     bar.offset_seconds = VBlankSpanSeconds(cur_vsync, newest_vsync);
     return bar;
 }
 
-void ApplyRewindView(const RewindBarViewData& bar)
+void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar)
 {
-    OverlayState& ov = Ov();
     if (bar.changed)
     {
         ov.rewind_cursor = bar.cursor;
-        PreviewRewindCursor();
+        PreviewRewindCursor(ov);
     }
     if (bar.confirm)
     {
-        ConfirmRewindBar();
+        ConfirmRewindBar(ov);
     }
     else if (bar.cancel)
     {
-        CancelRewindBar();
+        CancelRewindBar(ov);
     }
 }
 
-float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to)
+float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept
 {
     const float hz = psx::IsPalVideoMode() ? kPalVBlankHz : kNtscVBlankHz;
     return to > from ? static_cast<float>(to - from) / hz : 0.0F;
 }
 
-core::RewindBuffer* ActiveRewind()
+core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept
 {
-    const OverlayState* ov = ActiveOverlay();
-    return (ov != nullptr && ov->cfg.rewind_buffer) ? ov->cfg.rewind_buffer() : nullptr;
+    return ov.cfg.rewind_buffer ? ov.cfg.rewind_buffer() : nullptr;
 }
 
-std::size_t RewindFrameCount()
+std::size_t RewindFrameCount(const OverlayState& ov) noexcept
 {
-    const core::RewindBuffer* rewind = ActiveRewind();
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
     return rewind != nullptr ? rewind->Size() : 0U;
 }
 
-float RewindBufferedSeconds()
+float RewindBufferedSeconds(const OverlayState& ov) noexcept
 {
-    const core::RewindBuffer* rewind = ActiveRewind();
+    const core::RewindBuffer* rewind = ActiveRewind(ov);
     const std::size_t n = rewind != nullptr ? rewind->Size() : 0U;
     if (n < 2U)
     {
@@ -531,10 +513,9 @@ float RewindBufferedSeconds()
     return VBlankSpanSeconds(oldest, rewind->VSyncAt(n - 1U).value_or(oldest));
 }
 
-void MaybeCaptureRewindSnapshot()
+void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
-    OverlayState& ov = Ov();
-    core::RewindBuffer* rewind = ActiveRewind();
+    core::RewindBuffer* rewind = ActiveRewind(ov);
     if (ov.cfg.machine == nullptr || ov.cfg.settings == nullptr || rewind == nullptr ||
         !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
     {

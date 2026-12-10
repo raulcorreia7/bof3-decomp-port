@@ -47,13 +47,7 @@ public:
         m_installed = true;
     }
 
-    void Close() override
-    {
-        m_installed = false;
-        m_pad_state = PadDeviceState{};
-        m_connected_pads = 0;
-        m_keyboard_mask = 0U;
-    }
+    void Close() override { m_installed = false; }
 
     void SetLayer(InputLayer layer) override { m_router.SetLayer(layer); }
 
@@ -68,48 +62,20 @@ public:
         m_router.Configure(m_bindings);
     }
 
-    [[nodiscard]] PadDeviceState GamepadState() const noexcept override { return m_pad_state; }
+    [[nodiscard]] PadDeviceState GamepadState() const noexcept override { return {}; }
 
-    [[nodiscard]] int ConnectedGamepadCount() const noexcept override { return m_connected_pads; }
+    [[nodiscard]] int ConnectedGamepadCount() const noexcept override { return 0; }
 
-    [[nodiscard]] float LastGamepadPollUs() const noexcept override { return m_poll_us; }
+    [[nodiscard]] float LastGamepadPollUs() const noexcept override { return 0.0F; }
 
     RouterOutput PollRouter() override
     {
-        if (!m_installed)
-        {
-            return RouterOutput{};
-        }
-        if (!m_focused)
-        {
-            return m_router.Update(0U, PadDeviceState{});
-        }
-        return m_router.Update(m_keyboard_mask, m_pad_state);
-    }
-
-    void SetGamepadState(const PadDeviceState& pad) noexcept { m_pad_state = pad; }
-
-    void SetConnectedGamepads(int count) noexcept { m_connected_pads = count; }
-
-    void SetLastGamepadPollUs(float poll_us) noexcept { m_poll_us = poll_us; }
-
-    void SetKeyboardMask(std::uint32_t mask) noexcept { m_keyboard_mask = mask; }
-
-    void SetFocused(bool focused) noexcept { m_focused = focused; }
-
-    void SuppressHeld(std::uint32_t key_mask, const PadDeviceState& pad)
-    {
-        m_router.SuppressCurrentHeld(key_mask, pad);
+        return m_installed ? m_router.Update(0U, PadDeviceState{}) : RouterOutput{};
     }
 
 private:
     bool m_installed = false;
-    bool m_focused = true;
     Keybindings m_bindings = DefaultKeybindings();
-    PadDeviceState m_pad_state{};
-    int m_connected_pads = 0;
-    float m_poll_us = 0.0F;
-    std::uint32_t m_keyboard_mask = 0U;
     InputRouter m_router;
 };
 

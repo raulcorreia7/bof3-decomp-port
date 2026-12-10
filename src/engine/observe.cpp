@@ -183,11 +183,6 @@ std::vector<std::string> SessionObserver::LogTail() const
     return {tail.begin(), tail.end()};
 }
 
-void SessionObserver::SetHangStack(std::span<const std::uintptr_t> stack)
-{
-    m_hang_stack.assign(stack.begin(), stack.end());
-}
-
 void SessionObserver::Start(const Options& options, std::span<const machine::ProgramImage> images,
                             AudioRecorder* audio_out, frontend::DigestLogger* digest_log)
 {
@@ -196,7 +191,6 @@ void SessionObserver::Start(const Options& options, std::span<const machine::Pro
     m_audio_out = audio_out;
     m_digest_log = digest_log;
     m_installed.assign(images.size(), false);
-    m_hang_stack.clear();
     m_frametime = !options.report.empty() ? std::make_unique<FrametimeHistory>() : nullptr;
     core::RecordObservedThread();
     if (options.headless)
@@ -340,8 +334,7 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                                               m_frametime->sim_ms_per_vblank,
                                                               m_frametime->vblanks_per_tick)
                                              : toml::table{}},
-        {"stack",
-         MapToTomlArray(m_hang_stack, [](std::uintptr_t a) { return std::format("0x{:08X}", a); })},
+        {"stack", toml::array{}},
         {"log_tail", MapToTomlArray(LogTail(), id)},
         {"artifacts",
          BuildReportArtifacts(

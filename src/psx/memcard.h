@@ -6,9 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace psx
@@ -72,21 +72,6 @@ private:
     std::filesystem::path m_save_dir;
     std::array<std::string, kMemCardPortCount> m_card_names{"card1.mcr", "card2.mcr"};
     std::array<std::filesystem::path, kMemCardPortCount> m_card_paths{};
-};
-
-class CMemoryCardStore final : public ICardStore
-{
-public:
-    [[nodiscard]] CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override;
-    bool Write(int port, std::span<const std::uint8_t> data) override;
-
-    void SetRaw(int port, std::vector<std::uint8_t> bytes);
-    [[nodiscard]] const std::optional<std::vector<std::uint8_t>>& Raw(int port) const noexcept;
-    [[nodiscard]] int WriteCount(int port) const noexcept;
-
-private:
-    std::array<std::optional<std::vector<std::uint8_t>>, kMemCardPortCount> m_cards{};
-    std::array<int, kMemCardPortCount> m_write_counts{};
 };
 
 struct MemCardDirEntry
@@ -176,6 +161,7 @@ private:
         std::string pattern;
     };
 
+    void CloseFiles(int port_filter = -1) noexcept;
     bool PersistCard(int port);
     bool TryLoadCardFromStore(int port, CardImage& card, bool& card_exists) const;
     void EnsureCardLoaded(int port);
@@ -204,22 +190,9 @@ private:
 std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless);
 
 void ConfigureMemCards(const std::filesystem::path& save_dir);
-
 void SetMemCardStore(ICardStore* store);
-
 void SetMemCardName(int port, std::string_view name);
 void SetMemCardPath(int port, const std::filesystem::path& path);
-
-void ReloadMemCard(int port);
-
-void SetMemCardEventSink(IEventSink* sink);
-
-void ResetMemCards();
-
-std::span<const std::uint8_t> MemCardData(int port);
-
-[[nodiscard]] std::uint64_t MemCardPacedVBlanks() noexcept;
-void ResetMemCardPacedVBlanks() noexcept;
 
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 
@@ -228,8 +201,5 @@ void FormatBlankMemCard(std::vector<std::uint8_t>& card);
 [[nodiscard]] bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept;
 [[nodiscard]] std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot);
 void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename);
-
-[[nodiscard]] bool CaptureMemCardSnapshot(std::vector<std::uint8_t>& out);
-[[nodiscard]] bool RestoreMemCardSnapshot(std::span<const std::uint8_t> data);
 
 }

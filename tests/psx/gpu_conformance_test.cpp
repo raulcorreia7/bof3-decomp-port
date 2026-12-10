@@ -2711,6 +2711,86 @@ void TestWidescreenDitherPhaseMatches4x3()
     frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
 }
 
+double MeasureGreenLocalDiffSum(const std::vector<unsigned char>& rgb, int w, int x0, int y0,
+                                int x1, int y1) noexcept
+{
+    double sum = 0.0;
+    for (int y = y0; y < y1; ++y)
+    {
+        for (int x = x0; x < x1; ++x)
+        {
+            const std::size_t c = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                   static_cast<std::size_t>(x)) *
+                                  3U;
+            const std::size_t r = c + 3U;
+            const std::size_t d = c + (static_cast<std::size_t>(w) * 3U);
+            const double dx = static_cast<double>(rgb[c + 1U]) - static_cast<double>(rgb[r + 1U]);
+            const double dy = static_cast<double>(rgb[c + 1U]) - static_cast<double>(rgb[d + 1U]);
+            sum += (dx * dx) + (dy * dy);
+        }
+    }
+    return sum;
+}
+
+void TestDebandReducesDitherVariance()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
+    constexpr int kRoiLo = 32;
+    constexpr int kRoiHi = 192;
+    constexpr std::uint8_t kLoG = 120U;
+    constexpr std::uint8_t kHiG = 128U;
+    BeginCanvas(1U, true);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    auto* g = AllocPrim<POLY_G4>();
+    SetPolyG4(g);
+    g->x0 = g->x2 = 0;
+    g->x1 = g->x3 = kCanvasSize;
+    g->y0 = g->y1 = 0;
+    g->y2 = g->y3 = kCanvasSize;
+    g->r0 = g->r1 = g->r2 = g->r3 = 0U;
+    g->b0 = g->b1 = g->b2 = g->b3 = 0U;
+    g->g0 = g->g2 = kLoG;
+    g->g1 = g->g3 = kHiG;
+    SubmitPrim(g);
+    DrawSync(0);
+
+    const auto img_auto = CapturePresentVec(kOutW, kOutH);
+    const double var_auto =
+        MeasureGreenLocalDiffSum(img_auto, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    const auto img_deband = CapturePresentVec(kOutW, kOutH);
+    const double var_deband =
+        MeasureGreenLocalDiffSum(img_deband, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
+    CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
+}
+
+void TestFaithfulMatchesOff()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    const auto img_off = CapturePresentVec(kOutW, kOutH);
+    frontend::SetInternalResolution(1U);
+    frontend::SetAntiAliasMode(0);
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+    frontend::SetTextureFilter(0);
+    frontend::SetOutputFilter(0);
+    frontend::SetPostFilter(0);
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetWidescreenExtraCols(0);
+    CHECK(CapturePresentVec(kOutW, kOutH) == img_off);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -2747,6 +2827,8 @@ int RunGpuConformanceTest()
     TestTexUpscaleTransparentAndEdgeRules();
     TestForcedDitherSkipsRects();
     TestWidescreenDitherPhaseMatches4x3();
+    TestDebandReducesDitherVariance();
+    TestFaithfulMatchesOff();
     frontend::ShutdownPlatform();
 
     if (s_failures != 0)

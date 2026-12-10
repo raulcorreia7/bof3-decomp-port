@@ -13,15 +13,126 @@
 #include "machine/game.h"
 #include "machine/machine.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <span>
 #include <vector>
+
+#if defined(_WIN32) || defined(__SANITIZE_ADDRESS__)
+#define BOF3_COUNT_FRAME_ALLOCS 0
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define BOF3_COUNT_FRAME_ALLOCS 0
+#else
+#define BOF3_COUNT_FRAME_ALLOCS 1
+#endif
+#else
+#define BOF3_COUNT_FRAME_ALLOCS 1
+#endif
+
+namespace
+{
+std::atomic<bool> s_count_allocs{false};
+std::atomic<std::size_t> s_alloc_count{0U};
+} // namespace
+
+#if BOF3_COUNT_FRAME_ALLOCS
+void* operator new(std::size_t size)
+{
+    if (s_count_allocs.load(std::memory_order_relaxed))
+    {
+        s_alloc_count.fetch_add(1U, std::memory_order_relaxed);
+    }
+    void* const ptr = std::malloc(size == 0U ? 1U : size);
+    if (ptr == nullptr)
+    {
+        std::abort();
+    }
+    return ptr;
+}
+
+void* operator new[](std::size_t size)
+{
+    return ::operator new(size);
+}
+
+void* operator new(std::size_t size, std::align_val_t align)
+{
+    if (s_count_allocs.load(std::memory_order_relaxed))
+    {
+        s_alloc_count.fetch_add(1U, std::memory_order_relaxed);
+    }
+    const std::size_t a = std::max(static_cast<std::size_t>(align), alignof(std::max_align_t));
+    const std::size_t rounded = ((size == 0U ? 1U : size) + a - 1U) & ~(a - 1U);
+    void* const ptr = std::aligned_alloc(a, rounded);
+    if (ptr == nullptr)
+    {
+        std::abort();
+    }
+    return ptr;
+}
+
+void* operator new[](std::size_t size, std::align_val_t align)
+{
+    return ::operator new(size, align);
+}
+
+void operator delete(void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::size_t size) noexcept
+{
+    (void)size;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::size_t size) noexcept
+{
+    (void)size;
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::align_val_t align) noexcept
+{
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::align_val_t align) noexcept
+{
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::size_t size, std::align_val_t align) noexcept
+{
+    (void)size;
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::size_t size, std::align_val_t align) noexcept
+{
+    (void)size;
+    (void)align;
+    std::free(ptr);
+}
+#endif
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
 
@@ -170,6 +281,23 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     }
     CHECK(HashRam() == ref.ram_hash);
     CHECK(restored_audio == ref.audio_hash);
+
+    constexpr int kSteadyWindow = 120;
+    s_alloc_count.store(0U, std::memory_order_relaxed);
+    s_count_allocs.store(true, std::memory_order_release);
+    for (int i = 0; i < kSteadyWindow; ++i)
+    {
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
+        CHECK(step.running);
+    }
+    s_count_allocs.store(false, std::memory_order_release);
+    const std::size_t steady_allocs = s_alloc_count.load(std::memory_order_relaxed);
+    if (steady_allocs != 0U)
+    {
+        std::fprintf(stderr, "machine_test: %zu steady-state allocations over %d VBlanks\n",
+                     steady_allocs, kSteadyWindow);
+    }
+    CHECK(steady_allocs == 0U);
 }
 
 int RunMachineBoundaryTest()

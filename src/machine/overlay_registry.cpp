@@ -102,6 +102,7 @@ OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images)
       m_prev_active(s_active_registry)
 {
     s_active_registry = this;
+    m_installed.reserve(m_images.size());
     for (std::size_t i = 0; i < m_images.size(); ++i)
     {
         const ProgramImage& image = m_images[i];
@@ -239,8 +240,9 @@ void OverlayRegistry::Activate(const ProgramImage& image, bool reset_mutable)
 
 void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
 {
-    for (const ProgramImage* image : std::vector(m_installed))
+    for (std::size_t i = m_installed.size(); i > 0U; --i)
     {
+        const ProgramImage* const image = m_installed[i - 1U];
         if (image->is_resident)
         {
             continue;
@@ -258,9 +260,9 @@ void OverlayRegistry::ForgetOverlapping(std::uint32_t begin, std::uint32_t end)
 
 void OverlayRegistry::ForgetAll()
 {
-    for (const ProgramImage* image : std::vector(m_installed))
+    while (!m_installed.empty())
     {
-        Forget(*image);
+        Forget(*m_installed.back());
     }
     if (m_slot_hooks.on_forget_all != nullptr)
     {

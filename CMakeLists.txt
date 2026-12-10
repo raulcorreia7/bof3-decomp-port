@@ -60,6 +60,11 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.
             SDL_OPENGL
             SDL_OPENGLES
             SDL_KMSDRM
+            SDL_RENDER_GPU
+            SDL_RENDER_VULKAN
+            SDL_DISKAUDIO
+            SDL_FRIBIDI
+            SDL_LIBTHAI
     )
         set(${_sdl_off} OFF CACHE BOOL "" FORCE)
     endforeach()

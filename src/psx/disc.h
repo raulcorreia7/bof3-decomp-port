@@ -45,6 +45,25 @@ struct DiscFile
     std::uint32_t size;
 };
 
+// A read-only, path-addressed snapshot of disc files. Paths are normalized using
+// NormalizeDiscPath. Providers expose raw file bytes (including XA subheaders).
+struct DiscFileEntry
+{
+    std::string path;
+    std::uint32_t size;
+};
+
+class IDiscFileSystem
+{
+public:
+    virtual ~IDiscFileSystem() = default;
+
+    [[nodiscard]] virtual std::vector<DiscFileEntry> Files() const = 0;
+    virtual std::size_t ReadAt(std::string_view path, std::uint64_t offset,
+                               std::span<std::uint8_t> out) = 0;
+    [[nodiscard]] virtual std::string Describe() const = 0;
+};
+
 class IDiscSource
 {
 public:
@@ -82,6 +101,10 @@ public:
 std::unique_ptr<IDiscSource> OpenCueImage(const std::filesystem::path& cue);
 
 bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe);
+
+// Adapt a virtual file tree to the legacy sector-based disc interface.
+std::unique_ptr<IDiscSource> OpenFileDisc(std::unique_ptr<IDiscFileSystem> files,
+                                          std::string_view boot_exe);
 
 std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
                                                std::string_view boot_exe);

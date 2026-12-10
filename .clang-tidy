@@ -23,6 +23,7 @@ Checks: >
   -modernize-use-trailing-return-type,
   -modernize-avoid-c-arrays,
   -modernize-use-designated-initializers,
+  -modernize-use-std-print,
   readability-*,
   -readability-identifier-length,
   -readability-implicit-bool-conversion,

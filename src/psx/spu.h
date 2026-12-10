@@ -107,19 +107,34 @@ private:
     void KeyOffVoice(std::size_t voice);
     void DecodeBlock(std::size_t voice);
     void NextBlock(std::size_t voice);
-    void AdvanceHistorySlow(std::size_t voice);
+    void RebuildVoiceWindow(std::size_t voice) noexcept;
     void StepEnvelopeSlow(std::size_t voice);
+    void AdvanceNoiseSilent(int block);
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
-    [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input);
+    struct ReverbBlockParams;
+    [[nodiscard]] ReverbBlockParams BuildReverbBlockParams() const noexcept;
+    [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input,
+                                             const ReverbBlockParams& rp);
     [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre) const;
     [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame) const;
-    [[nodiscard]] std::pair<std::int32_t, std::int32_t> ReverbTick(std::int32_t in_left,
-                                                                   std::int32_t in_right);
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t>
+    ReverbTick(std::int32_t in_left, std::int32_t in_right, const ReverbBlockParams& rp);
     void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
     struct VoiceBlockCtx;
     struct VoiceBlockParams;
     [[nodiscard]] VoiceBlockParams BuildVoiceBlockParams(std::size_t voice) const noexcept;
+    template <bool ReverbSend>
+    void RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const VoiceBlockCtx& ctx,
+                                std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    [[nodiscard]] bool AdvanceToReadyBlock(std::size_t voice);
+    [[nodiscard]] std::int64_t StationarySustainCycles(std::size_t voice) const noexcept;
+    void EmitSimpleVoiceRun(std::size_t voice, int start, int run, const VoiceBlockCtx& ctx,
+                            std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    [[nodiscard]] bool StepSimpleVoiceEnvelope(std::size_t voice, int run,
+                                               std::int64_t& stuck_cycles);
+    void RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
+                                const VoiceBlockParams& p);
     template <bool SimpleVoice>
     [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
                                         const VoiceBlockParams& p);
@@ -130,9 +145,12 @@ private:
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);
     struct MixBlockParams;
-    void MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p, std::int32_t dl,
-                     std::int32_t dr, std::int32_t rl, std::int32_t rr, std::int16_t cd_l,
-                     std::int16_t cd_r, std::int16_t cap_v1, std::int16_t cap_v3);
+    [[nodiscard]] MixBlockParams BuildMixBlockParams() const noexcept;
+    void FillNoiseBuffer(int block, std::uint32_t noise_mask, std::int16_t* noise_buf);
+    void MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& p,
+                     const ReverbBlockParams& rp, std::int32_t dl, std::int32_t dr, std::int32_t rl,
+                     std::int32_t rr, std::int16_t cd_l, std::int16_t cd_r, std::int16_t cap_v1,
+                     std::int16_t cap_v3);
     void MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
                         const std::int32_t* dry_r, const std::int32_t* rev_l,
                         const std::int32_t* rev_r, const std::int16_t* cd_pcm,
@@ -141,6 +159,7 @@ private:
 
     alignas(64) std::array<std::uint8_t, kSpuRamSize> m_ram{};
     alignas(64) std::array<SpuVoice, kSpuNumVoices> m_voices{};
+    alignas(64) std::array<std::array<std::int16_t, 32>, kSpuNumVoices> m_voice_window{};
     std::array<std::uint16_t, kSpuRegHalfwords> m_regs{};
     std::uint16_t* m_external_regs = nullptr;
     std::uint32_t m_active_mask = 0U;

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <span>
 
 namespace psx
@@ -50,6 +51,8 @@ std::array<HostRegionEntry, kMaxResidentRegions> s_resident_host_index{};
 std::size_t s_resident_region_count = 0U;
 std::uint32_t s_resident_next_offset = 0U;
 bool s_resident_host_index_dirty = false;
+std::uintptr_t s_resident_min = std::numeric_limits<std::uintptr_t>::max();
+std::uintptr_t s_resident_max = 0U;
 bool s_gpu_tag_host_fallback = false;
 
 void EnsureResidentHostIndex() noexcept
@@ -110,6 +113,8 @@ void ClearResidentRegions() noexcept
     s_resident_region_count = 0U;
     s_resident_next_offset = 0U;
     s_resident_host_index_dirty = false;
+    s_resident_min = std::numeric_limits<std::uintptr_t>::max();
+    s_resident_max = 0U;
 }
 
 void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept
@@ -130,18 +135,13 @@ void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept
     };
     s_resident_next_offset += static_cast<std::uint32_t>(aligned);
     s_resident_host_index_dirty = true;
+    const auto begin = reinterpret_cast<std::uintptr_t>(host_base);
+    s_resident_min = std::min(s_resident_min, begin);
+    s_resident_max = std::max(s_resident_max, begin + size);
 }
 
 std::uint8_t* HostPointer(std::uint32_t address)
 {
-    if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
-    {
-        return arena_ptr;
-    }
-    if (InRam(address))
-    {
-        return s_guest_ram.data() + (address - kRamBase);
-    }
     if (address - kResidentWindowBase < s_resident_next_offset && s_resident_region_count > 0U)
     {
         const std::span regions(s_resident_regions.data(), s_resident_region_count);
@@ -160,6 +160,14 @@ std::uint8_t* HostPointer(std::uint32_t address)
     if (address - (kStaticWindowBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
     {
         return UnpackStaticAddress(address);
+    }
+    if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
+    {
+        return arena_ptr;
+    }
+    if (InRam(address))
+    {
+        return s_guest_ram.data() + (address - kRamBase);
     }
     return nullptr;
 }
@@ -189,10 +197,10 @@ std::uint32_t PackableGuestAddress(const void* host)
     {
         return guest;
     }
-    if (s_resident_region_count > 0U)
+    const auto addr = reinterpret_cast<std::uintptr_t>(host);
+    if (s_resident_region_count > 0U && addr >= s_resident_min && addr < s_resident_max)
     {
         EnsureResidentHostIndex();
-        const auto addr = reinterpret_cast<std::uintptr_t>(host);
         const std::span index(s_resident_host_index.data(), s_resident_region_count);
         const auto it = std::ranges::upper_bound(index, addr, {}, &HostRegionEntry::host_begin);
         if (it != index.begin())

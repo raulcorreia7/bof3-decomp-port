@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(bof3-port VERSION 0.1 LANGUAGES C CXX ASM)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -61,6 +61,11 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.
             SDL_OPENGL
             SDL_OPENGLES
             SDL_KMSDRM
+            SDL_RENDER_GPU
+            SDL_RENDER_VULKAN
+            SDL_DISKAUDIO
+            SDL_FRIBIDI
+            SDL_LIBTHAI
     )
         set(${_sdl_off} OFF CACHE BOOL "" FORCE)
     endforeach()
@@ -94,6 +99,10 @@ endif()
 add_subdirectory(src/game)
 add_subdirectory(src/app)
 add_subdirectory(src/chocolate)
+
+foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
+    bof3_enable_hot_opt(${_hot_target})
+endforeach()
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

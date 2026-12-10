@@ -898,7 +898,8 @@ void UpscalePatchPixel4x(std::span<const std::uint32_t> src, int w, int h,
 }
 
 void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
-                 const TexWindowParams& twin, std::span<std::uint32_t> dst) noexcept
+                 const TexWindowParams& twin, std::span<std::uint32_t> dst,
+                 std::span<std::uint32_t> scratch) noexcept
 {
     if (scale == kScale2x)
     {
@@ -907,7 +908,17 @@ void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
     }
     const std::size_t mid_pixels =
         static_cast<std::size_t>(w * kScale2x) * static_cast<std::size_t>(h * kScale2x);
-    std::vector<std::uint32_t> mid(mid_pixels);
+    std::vector<std::uint32_t> owned_mid;
+    std::span<std::uint32_t> mid;
+    if (scratch.size() >= mid_pixels)
+    {
+        mid = scratch.subspan(0U, mid_pixels);
+    }
+    else
+    {
+        owned_mid.resize(mid_pixels);
+        mid = owned_mid;
+    }
     UpscaleMmpx2x(src, w, h, twin, mid);
     const TexWindowParams no_twin{};
     UpscaleMmpx2x(mid, w * kScale2x, h * kScale2x, no_twin, dst);
@@ -984,7 +995,7 @@ void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_
 
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,
                         const TexWindowParams& twin, std::span<std::uint32_t> dst,
-                        TextureScaleAlgo algo) noexcept
+                        TextureScaleAlgo algo, std::span<std::uint32_t> scratch) noexcept
 {
     if (w <= 0 || h <= 0 || (scale != kScale2x && scale != kScale4x))
     {
@@ -999,7 +1010,7 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
     }
     if (algo == TextureScaleAlgo::Mmpx)
     {
-        UpscaleMmpx(src, w, h, scale, twin, dst);
+        UpscaleMmpx(src, w, h, scale, twin, dst, scratch);
         return;
     }
     for (int y = 0; y < h; ++y)
@@ -1015,7 +1026,7 @@ using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int pag
                              int reg_h, std::span<std::uint32_t> dst);
 using UpscaleRgbaFn = void (*)(std::span<const std::uint32_t> src, int w, int h, int scale,
                                const TexWindowParams& twin, std::span<std::uint32_t> dst,
-                               TextureScaleAlgo algo);
+                               TextureScaleAlgo algo, std::span<std::uint32_t> scratch);
 void SetTextureUpscaler(DecodePsxFn decode_fn, UpscaleRgbaFn upscale_fn) noexcept;
 }
 

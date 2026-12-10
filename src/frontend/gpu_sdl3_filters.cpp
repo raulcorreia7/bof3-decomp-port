@@ -145,8 +145,9 @@ bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilter post)
 {
     const GpuContext& g = ActiveGpu();
-    if (!g.display_rgb24 && g.aa_mode == AntiAliasMode::Ssaa2x &&
-        ActiveRenderScale() > g.internal_res)
+    const unsigned pres_scale =
+        WidePresentActive() ? std::max(1U, g.wide_target_scale) : ActiveRenderScale();
+    if (!g.display_rgb24 && g.aa_mode == AntiAliasMode::Ssaa2x && pres_scale > g.internal_res)
     {
         const int half_w = std::max(1, cur.rect.w / 2);
         const int half_h = std::max(1, cur.rect.h / 2);
@@ -161,7 +162,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilte
     if (!g.display_rgb24 && g.dither_setting == static_cast<int>(DitherMode::Deband))
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h, static_cast<float>(ActiveRenderScale()));
+                          cur.rect.w, cur.rect.h, static_cast<float>(pres_scale));
     }
     if (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt)
     {

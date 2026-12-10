@@ -1,6 +1,6 @@
 # Building
 
-`bof3-decomp-port` builds as a native 64-bit executable using CMake 3.28 or newer, Ninja, a C++20
+`bof3-decomp-port` builds as a native 64-bit executable using CMake 3.28 or newer, Ninja, a C++23
 compiler (GCC, Clang, or MinGW-w64), Python 3.11 or newer, and `uv` (for pinned formatters). Run
 `make doctor` to check what is installed on your host.
 
@@ -30,6 +30,10 @@ make run DISC="Breath of Fire III (USA).cue"
 
 Pass `PRESET=<name>` to `make` or invoke `cmake --preset <name>` directly. Run `make presets` (or
 inspect `CMakePresets.json`) for the full list of OS/arch and sanitizer presets.
+
+`linux-x64-native` is the Release build with `-march=native` on the port's own code, for playing on
+the machine that built it. Never use it for a release or a package: the binary may not start on
+another CPU.
 
 Pass `-DBOF3_GAME=ON` when calling `cmake --preset` directly to include all game translation units
 from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automatically).

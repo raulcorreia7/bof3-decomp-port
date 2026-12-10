@@ -5,8 +5,9 @@ the PS1.
 
 ## Adding a platform preset
 
-Because `bof3-decomp-port` compiles as portable 64-bit C++20 and C89/C11 with no fixed-address
-memory tricks or architecture-specific thunks, adding a platform is mostly build configuration:
+Because `bof3-decomp-port` compiles as portable 64-bit C++23 and C17 (the game code in C89) with no
+fixed-address memory tricks or architecture-specific thunks, adding a platform is mostly build
+configuration:
 
 1. **CMake preset.** Add a configure, build, and test preset in `CMakePresets.json` (plus a
    toolchain file under `cross/` if cross-compiling). Check: `cmake --preset <name>` configures.

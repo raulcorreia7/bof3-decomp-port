@@ -398,6 +398,18 @@ GpuTextureHandle CreateAndUploadUpscaledTexture(SDL_GPUCommandBuffer* cmd, unsig
     return tex;
 }
 
+std::span<std::uint32_t> ResolveMmpxMidScratch(GpuContext& gpu, std::size_t src_pixels)
+{
+    constexpr std::size_t kScale2xSq = 4U;
+    if (gpu.texture_scale != kScale4x ||
+        gpu.texture_scale_algo != static_cast<int>(TextureScaleAlgo::Mmpx))
+    {
+        return {};
+    }
+    gpu.tex_scale_mid_scratch.resize(src_pixels * kScale2xSq);
+    return gpu.tex_scale_mid_scratch;
+}
+
 SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
                                    const GpuVertex& v, const SDL_Rect& texel_rect,
                                    const TexScaleKey& key, std::uint64_t pinned_clock)
@@ -411,6 +423,7 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
     const std::size_t dst_pixels = src_pixels * scale_u * scale_u;
     gpu.tex_scale_src_scratch.resize(src_pixels);
     gpu.tex_scale_dst_scratch.resize(dst_pixels);
+    const std::span<std::uint32_t> mid_scratch = ResolveMmpxMidScratch(gpu, src_pixels);
 
     gpu.decode_psx_fn(gpu.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut, texel_rect.x,
                       texel_rect.y, texel_rect.w, texel_rect.h, gpu.tex_scale_src_scratch);
@@ -425,7 +438,7 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
     };
     gpu.upscale_fn(gpu.tex_scale_src_scratch, texel_rect.w, texel_rect.h, gpu.texture_scale,
                    twin_params, gpu.tex_scale_dst_scratch,
-                   static_cast<TextureScaleAlgo>(gpu.texture_scale_algo));
+                   static_cast<TextureScaleAlgo>(gpu.texture_scale_algo), mid_scratch);
 
     const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(entry_bytes, pinned_clock);
@@ -634,6 +647,8 @@ void ReleaseTexScaleCache()
     gpu.tex_scale_transfer_cycle = true;
     gpu.tex_scale_src_scratch.clear();
     gpu.tex_scale_src_scratch.shrink_to_fit();
+    gpu.tex_scale_mid_scratch.clear();
+    gpu.tex_scale_mid_scratch.shrink_to_fit();
     gpu.tex_scale_dst_scratch.clear();
     gpu.tex_scale_dst_scratch.shrink_to_fit();
     gpu.batch_tex_runs.clear();

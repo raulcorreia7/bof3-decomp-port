@@ -2187,6 +2187,22 @@ void TestWidescreenWideTargetAndSnapshot()
     CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
+void TestWidescreenReleases43Targets()
+{
+    constexpr int kExtra16x9 = 54;
+    constexpr unsigned kScale4 = 4U;
+    BeginCanvas(kScale4);
+    frontend::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_43_4x = frontend::GetVideoStats().vram_used_bytes;
+    frontend::SetWidescreenExtraCols(kExtra16x9);
+    EmitWidescreenTestScene();
+    const std::uint64_t bytes_wide_4x = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_wide_4x < bytes_43_4x);
+    frontend::SetWidescreenExtraCols(0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_43_4x);
+    frontend::SetInternalResolution(1U);
+}
+
 void TestTexUpscaleAlgorithm()
 {
     constexpr int kW = 8;
@@ -2768,6 +2784,39 @@ void TestDebandReducesDitherVariance()
     CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
 }
 
+void TestMmpxScratchMatchesOwned()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    constexpr int kScale4 = 4;
+    constexpr std::size_t kScale4U = 4U;
+    constexpr std::size_t kScale2U = 2U;
+    constexpr std::uint32_t kRedStp = 0xFF0000FFU;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW * kH), 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x >= y)
+            {
+                src[(static_cast<std::size_t>(y) * static_cast<std::size_t>(kW)) +
+                    static_cast<std::size_t>(x)] = kRedStp;
+            }
+        }
+    }
+    const frontend::TexWindowParams no_win{};
+    const auto wu = static_cast<std::size_t>(kW);
+    const auto hu = static_cast<std::size_t>(kH);
+    std::vector<std::uint32_t> mmpx_owned(wu * kScale4U * hu * kScale4U, 0U);
+    std::vector<std::uint32_t> mmpx_scratch_out(wu * kScale4U * hu * kScale4U, 0U);
+    std::vector<std::uint32_t> mmpx_scratch(wu * kScale2U * hu * kScale2U, 0U);
+    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_owned,
+                                 frontend::TextureScaleAlgo::Mmpx);
+    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_scratch_out,
+                                 frontend::TextureScaleAlgo::Mmpx, mmpx_scratch);
+    CHECK(mmpx_owned == mmpx_scratch_out);
+}
+
 void TestFaithfulMatchesOff()
 {
     constexpr int kOutW = 256;
@@ -2831,6 +2880,8 @@ int RunGpuConformanceTest()
     TestWidescreenDitherPhaseMatches4x3();
     TestDebandReducesDitherVariance();
     TestFaithfulMatchesOff();
+    TestWidescreenReleases43Targets();
+    TestMmpxScratchMatchesOwned();
     frontend::ShutdownPlatform();
 
     if (s_failures != 0)

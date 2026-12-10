@@ -21,7 +21,7 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build package chocolate-psx changelog release-check release-notes release-prepare run test format lint check slice sim soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build pgo package chocolate-psx changelog release-check release-notes release-prepare run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
@@ -30,6 +30,7 @@ help:
 	@echo "  decomp-bump  Sync and advance third_party/bof3-decomp to latest upstream branch."
 	@echo "  debug    Build playable Debug (-Og -g3 -fno-omit-frame-pointer) and verify headers (default)."
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
+	@echo "  pgo      Train PGO on suite routes and build PGO-optimized Release binary."
 	@echo "  build    Alias for debug."
 	@echo "  package       Package release archives via CPack, FLAVOR=all|vanilla|chocolate (default $(RELEASE_PRESET))."
 	@echo "  chocolate-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
@@ -99,6 +100,14 @@ release:
 build: $(BUILD_DIR)/build.ninja
 	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+
+pgo:
+	rm -rf build/pgo-gen build/pgo-use
+	cmake --preset $(RELEASE_PRESET) -B build/pgo-gen -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=GENERATE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
+	cmake --build build/pgo-gen --target bof3 $(if $(JOBS),-j $(JOBS))
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3 $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
+	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
+	cmake --build build/pgo-use --target bof3 bof3-chocolate $(if $(JOBS),-j $(JOBS))
 
 package:
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)

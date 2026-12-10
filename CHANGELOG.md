@@ -8,6 +8,9 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Display and Sound reset their own page from Advanced; Reset All Settings opens Game Advanced.
+  Hovering a menu tab focuses it.
+
 - Native *Breath of Fire III* overlay style (`[video] ui_style = "game" | "modern"`, default `game`,
   `--ui-style`), drawing the pause menu, settings, save states, Memory Cards, boosters, radial, and
   console with the disc's own window frames, stone tiles, 8×12 pixel font, cursor, icons, and lazily
@@ -114,6 +117,9 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Menu values line up in one column per page, sliders leave their labels whole, and long values end
+  in an ellipsis. PlayStation prompts and the input display draw ✕ ○ □ △ and pad icons instead of
+  letters. The aspect ratio's display mode reads Native.
 - The game runs from native code at every overlay load instead of faulting into it.
 - Memory-mapped RAM and the scratchpad sit at their PS1 addresses on Linux and Windows.
 - The game runs as native 64-bit code on Linux, Windows and macOS, with no PS1 code blobs loaded at
@@ -128,6 +134,9 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Cycling the performance HUD to Off with F8 no longer crashes, and a HUD turned on after starting
+  with it off shows its numbers.
+- Toasts and the input display draw their whole panel while fading instead of a grey inset box.
 - A save written with `--save-import` loads in the game; it was listed on the card but the game said
   "Can't open file!".
 - Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches

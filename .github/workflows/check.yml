@@ -149,13 +149,13 @@ jobs:
           name: linux-lint-context
           path: lint-context.tar.gz
           retention-days: 1
-      - name: Build and test bof3-chocolate (linux-x64-clang)
+      - name: Build every target and test bof3-chocolate (linux-x64-clang)
         env:
           SDL_VIDEO_DRIVER: offscreen
           SDL_AUDIO_DRIVER: dummy
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
-          cmake --build --preset linux-x64-clang --target bof3-chocolate chocolate_test
+          cmake --build --preset linux-x64-clang
           ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -1,5 +1,7 @@
 #include "psx/snapshot.h"
 
+#include "psx/psyq_libc.h"
+
 #include "core/endian.h"
 
 #include <algorithm>
@@ -75,7 +77,7 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
         return SnapshotError::TruncatedChunk;
     }
     ChunkId id{};
-    std::memcpy(id.bytes.data(), payload.data() + offset, id.bytes.size());
+    PsxLibc_Memcpy(id.bytes.data(), payload.data() + offset, id.bytes.size());
     const std::uint32_t byte_size = core::ReadLe32(payload.data() + offset + kChunkSizeOffset);
     const std::uint32_t chunk_version =
         core::ReadLe32(payload.data() + offset + kChunkVersionOffset);
@@ -203,13 +205,13 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::u
         }
         m_chunk_ids.push_back(id);
         std::uint8_t* dst = m_ext_storage.data() + m_ext_used;
-        std::memcpy(dst, id.bytes.data(), id.bytes.size());
+        PsxLibc_Memcpy(dst, id.bytes.data(), id.bytes.size());
         core::WriteInt<std::uint32_t, false>(dst + kChunkSizeOffset,
                                              static_cast<std::uint32_t>(data.size()));
         core::WriteInt<std::uint32_t, false>(dst + kChunkVersionOffset, chunk_version);
         if (!data.empty())
         {
-            std::memcpy(dst + kSnapshotChunkHeaderSize, data.data(), data.size());
+            PsxLibc_Memcpy(dst + kSnapshotChunkHeaderSize, data.data(), data.size());
         }
         m_ext_used += record_bytes;
         return SnapshotError::Ok;
@@ -238,7 +240,7 @@ std::span<const std::uint8_t> SnapshotWriter::FinishInPlace()
         return {};
     }
     std::uint8_t* hdr = m_ext_storage.data();
-    std::memcpy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
+    PsxLibc_Memcpy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
     core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
     core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, m_flags);
     core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, m_vsync_count);
@@ -253,8 +255,8 @@ void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
     if (!m_ext_storage.empty() && m_ext_used >= kSnapshotHeaderSize)
     {
         out.resize(m_ext_used);
-        std::memcpy(out.data(), m_ext_storage.data(), m_ext_used);
-        std::memcpy(out.data(), kSnapshotMagic.data(), kSnapshotMagic.size());
+        PsxLibc_Memcpy(out.data(), m_ext_storage.data(), m_ext_used);
+        PsxLibc_Memcpy(out.data(), kSnapshotMagic.data(), kSnapshotMagic.size());
         core::WriteInt<std::uint32_t, false>(out.data() + kHeaderVersionOffset,
                                              kSnapshotFormatVersion);
         core::WriteInt<std::uint32_t, false>(out.data() + kHeaderFlagsOffset, m_flags);

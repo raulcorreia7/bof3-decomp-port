@@ -1,6 +1,7 @@
 #include "psx/address_space.h"
 
 #include "psx/arena.h"
+#include "psx/psyq_libc.h"
 
 #include "platform/platform.h"
 
@@ -264,7 +265,7 @@ void* DecodeGpuTagAddress(std::uint64_t addr) noexcept
 
 void SeedKernelRam()
 {
-    std::memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
+    PsxLibc_Memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
 }
 
 }

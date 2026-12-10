@@ -1,5 +1,7 @@
 #include "machine/overlay_registry.h"
 
+#include "psx/psyq_libc.h"
+
 #include "core/endian.h"
 #include "core/log.h"
 #include "machine/images.h"
@@ -69,7 +71,7 @@ void RestoreInitialMutable(std::span<const StateRegion> regions,
         const std::size_t rsize = region.ResolvedSize();
         if (dst != nullptr && rsize > 0U)
         {
-            std::memcpy(dst, snapshot.data() + off, rsize);
+            PsxLibc_Memcpy(dst, snapshot.data() + off, rsize);
             off += rsize;
         }
     }
@@ -90,7 +92,7 @@ void ApplyImageBindings(const ProgramImage& image)
         const std::size_t size = binding.ResolvedSize();
         if (binding.dest != nullptr && src != nullptr && size > 0U)
         {
-            std::memcpy(binding.dest, src, size);
+            PsxLibc_Memcpy(binding.dest, src, size);
         }
     }
 }
@@ -432,7 +434,7 @@ void ApplyImageBindings(const ProgramImage& image)
         const std::size_t size = binding.ResolvedSize();
         if (binding.dest != nullptr && src != nullptr && size > 0U)
         {
-            std::memcpy(binding.dest, src, size);
+            PsxLibc_Memcpy(binding.dest, src, size);
         }
     }
 }

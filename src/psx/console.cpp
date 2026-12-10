@@ -4,6 +4,7 @@
 #include "psx/arena.h"
 #include "psx/psyq/kernel.h"
 #include "psx/psyq/libetc.h"
+#include "psx/psyq_libc.h"
 #include "psx/vsync.h"
 
 #include <algorithm>
@@ -654,7 +655,7 @@ bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noex
         return false;
     }
     EventKernelSnapshotPod pod{};
-    std::memcpy(&pod, data.data(), sizeof(pod));
+    PsxLibc_Memcpy(&pod, data.data(), sizeof(pod));
     return pod.pending_len <= kPendingCap;
 }
 
@@ -731,7 +732,7 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     PackCallbackArray(m_irq_callbacks, pod.irq_callbacks);
     PackCallbackArray(m_dma_callbacks, pod.dma_callbacks);
     out.resize(sizeof(pod));
-    std::memcpy(out.data(), &pod, sizeof(pod));
+    PsxLibc_Memcpy(out.data(), &pod, sizeof(pod));
     return true;
 }
 
@@ -742,7 +743,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
         return false;
     }
     EventKernelSnapshotPod pod{};
-    std::memcpy(&pod, data.data(), sizeof(pod));
+    PsxLibc_Memcpy(&pod, data.data(), sizeof(pod));
     m_vsync_count = pod.count;
     m_gpu_cycles_in_vblank = pod.gpu_cycles_in_vblank;
     m_pending_vblanks = static_cast<int>(pod.pending_vblanks);

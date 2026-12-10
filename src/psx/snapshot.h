@@ -1,5 +1,7 @@
 #pragma once
 
+#include "psx/psyq_libc.h"
+
 #include <array>
 #include <compare>
 #include <cstddef>
@@ -90,7 +92,7 @@ template <typename T>
 [[nodiscard]] std::array<std::uint8_t, sizeof(T)> PodToBytes(const T& value) noexcept
 {
     std::array<std::uint8_t, sizeof(T)> bytes{};
-    std::memcpy(bytes.data(), &value, sizeof(T));
+    PsxLibc_Memcpy(bytes.data(), &value, sizeof(T));
     return bytes;
 }
 
@@ -176,7 +178,7 @@ public:
         {
             return false;
         }
-        std::memcpy(&out, chunk->data.data(), sizeof(T));
+        PsxLibc_Memcpy(&out, chunk->data.data(), sizeof(T));
         if (out_version != nullptr)
         {
             *out_version = chunk->version;

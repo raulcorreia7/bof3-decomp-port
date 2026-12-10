@@ -1,6 +1,7 @@
 #pragma once
 
 #include "psx/address_space.h"
+#include "psx/psyq_libc.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,13 +20,13 @@ inline constexpr std::uint32_t kGpuLineTerminator = 0x55555555U;
 inline std::uint64_t GpuLoadTag(const void* p) noexcept
 {
     std::uint64_t tag = 0U;
-    std::memcpy(&tag, p, sizeof(tag));
+    PsxLibc_Memcpy(&tag, p, sizeof(tag));
     return tag;
 }
 
 inline void GpuStoreTag(void* p, std::uint64_t tag) noexcept
 {
-    std::memcpy(p, &tag, sizeof(tag));
+    PsxLibc_Memcpy(p, &tag, sizeof(tag));
 }
 
 inline std::uint32_t* GpuPayloadWords(void* p) noexcept

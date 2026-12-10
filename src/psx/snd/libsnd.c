@@ -6,6 +6,7 @@
 #include <libspu.h>
 #include <libsnd.h>
 #include "libsnd_private.h"
+#include "../psyq_libc.h"
 
 #define LEN(x) ((s32)(sizeof(x) / sizeof(*(x))))
 #define SEQ_SEP(a, s) ((a) | ((s) << 8))
@@ -153,10 +154,10 @@ void _SsInit(void) {
     }
     WriteSpuWords(0x180, default_state, LEN(default_state));
     _SsVmInit(NUM_VOICES);
-    memset(_SsMarkCallback, 0, sizeof(_SsMarkCallback));
-    memset(s_nrpn, 0, sizeof(s_nrpn));
-    memset(s_damper_mask, 0, sizeof(s_damper_mask));
-    memset(s_voice_damper_deferred, 0, sizeof(s_voice_damper_deferred));
+    PsxLibc_Memset(_SsMarkCallback, 0, sizeof(_SsMarkCallback));
+    PsxLibc_Memset(s_nrpn, 0, sizeof(s_nrpn));
+    PsxLibc_Memset(s_damper_mask, 0, sizeof(s_damper_mask));
+    PsxLibc_Memset(s_voice_damper_deferred, 0, sizeof(s_voice_damper_deferred));
     VBLANK_MINUS = 60;
     _snd_openflag = 0;
     _snd_ev_flag = 0;
@@ -929,7 +930,7 @@ size_t Psx_SndSnapshotSize(void) { return sizeof(PsxSndSnapshotPod); }
 
 static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
 #define SYNC_VAL(f, v) do { if (restore) { (v) = (f); } else { (f) = (v); } } while (0)
-#define SYNC_MEM(f, v) do { if (restore) { memcpy((v), (f), sizeof(f)); } else { memcpy((f), (v), sizeof(f)); } } while (0)
+#define SYNC_MEM(f, v) do { if (restore) { PsxLibc_Memcpy((v), (f), sizeof(f)); } else { PsxLibc_Memcpy((f), (v), sizeof(f)); } } while (0)
 #define SYNC_PTR(f, v, T) do { if (restore) { (v) = (T)bof3_host_ptr(f); } else { (f) = bof3_guest_addr(v); } } while (0)
 #define SYNC_FN(f, v, T) do { if (restore) { (v) = (T)(uintptr_t)bof3_host_ptr(f); } else { (f) = bof3_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
 
@@ -1007,9 +1008,9 @@ int Psx_SndCaptureSnapshot(void* dst, size_t size) {
     if (dst == NULL || size != sizeof(pod)) {
         return 0;
     }
-    memset(&pod, 0, sizeof(pod));
+    PsxLibc_Memset(&pod, 0, sizeof(pod));
     SyncSndSnapshot(&pod, 0);
-    memcpy(dst, &pod, sizeof(pod));
+    PsxLibc_Memcpy(dst, &pod, sizeof(pod));
     return 1;
 }
 
@@ -1018,7 +1019,7 @@ int Psx_SndRestoreSnapshot(const void* src, size_t size) {
     if (src == NULL || size != sizeof(pod)) {
         return 0;
     }
-    memcpy(&pod, src, sizeof(pod));
+    PsxLibc_Memcpy(&pod, src, sizeof(pod));
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
     SyncSndSnapshot(&pod, 1);

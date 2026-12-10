@@ -3,6 +3,7 @@
 #include "psx/backend.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
+#include "psx/psyq_libc.h"
 #include "psx/spu.h"
 
 #include "core/profile.h"
@@ -136,7 +137,7 @@ bool CaptureSndSnapshot(std::vector<std::uint8_t>& out)
         s_audio.snd_snap_size != nullptr ? s_audio.snd_snap_size() : 0U;
     out.resize(sizeof(std::uint64_t) + libsnd_bytes);
     const std::uint64_t rem = s_audio.rate_remainder;
-    std::memcpy(out.data(), &rem, sizeof(rem));
+    PsxLibc_Memcpy(out.data(), &rem, sizeof(rem));
     if (libsnd_bytes > 0U && s_audio.snd_snap_capture != nullptr)
     {
         if (s_audio.snd_snap_capture(out.data() + sizeof(rem), libsnd_bytes) == 0)
@@ -162,7 +163,7 @@ bool RestoreSndSnapshot(std::span<const std::uint8_t> in)
         return false;
     }
     std::uint64_t rem = 0U;
-    std::memcpy(&rem, in.data(), sizeof(rem));
+    PsxLibc_Memcpy(&rem, in.data(), sizeof(rem));
     s_audio.rate_remainder = rem;
     const std::size_t libsnd_bytes = in.size() - sizeof(rem);
     if (libsnd_bytes > 0U && s_audio.snd_snap_restore != nullptr)

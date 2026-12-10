@@ -1,4 +1,5 @@
 #include "psx/disc.h"
+#include "psx/psyq_libc.h"
 
 #include "core/arena.h"
 #include "core/endian.h"
@@ -139,7 +140,7 @@ public:
         }
         if (view.data() != raw)
         {
-            std::memcpy(raw, view.data(), kRawSectorSize);
+            PsxLibc_Memcpy(raw, view.data(), kRawSectorSize);
         }
         return true;
     }

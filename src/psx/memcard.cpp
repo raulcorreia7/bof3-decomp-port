@@ -5,6 +5,7 @@
 #include "psx/psyq/_abi.h"
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/kernel.h"
+#include "psx/psyq_libc.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
@@ -103,14 +104,14 @@ void UpdateFrameChecksum(std::uint8_t* frame)
 void WriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_t size, std::uint16_t next,
                    std::string_view name = {})
 {
-    std::memset(frame, 0, kMemCardFrameSize);
+    PsxLibc_Memset(frame, 0, kMemCardFrameSize);
     core::WriteLe32(frame, state);
     core::WriteLe32(frame + kDirSizeOffset, size);
     core::WriteLe16(frame + kDirNextOffset, next);
     const std::size_t len = std::min(name.size(), kDirNameCapacity);
     if (len > 0U)
     {
-        std::memcpy(frame + kDirNameOffset, name.data(), len);
+        PsxLibc_Memcpy(frame + kDirNameOffset, name.data(), len);
     }
     UpdateFrameChecksum(frame);
 }
@@ -141,8 +142,8 @@ void FormatCardData(std::span<std::uint8_t, kMemCardSize> data)
         WriteDirFrame(FramePtr(std::span<std::uint8_t>(data), frame), kBrokenSectorWord, 0U,
                       kNextBlockEnd);
     }
-    std::memcpy(FramePtr(std::span<std::uint8_t>(data), kTestSectorFrame), header,
-                kMemCardFrameSize);
+    PsxLibc_Memcpy(FramePtr(std::span<std::uint8_t>(data), kTestSectorFrame), header,
+                   kMemCardFrameSize);
 }
 
 std::optional<ParsedPath> ParseBuPath(std::string_view path, bool allow_no_colon)
@@ -249,7 +250,7 @@ std::size_t CollectBlockChain(std::span<const std::uint8_t> data, int first_slot
 void InitAllocatedSlot(std::span<std::uint8_t> data, std::size_t slot, std::size_t idx,
                        std::size_t blocks, int next_slot, std::string_view name)
 {
-    std::memset(data.data() + ((slot + 1) * kMemCardBlockSize), 0, kMemCardBlockSize);
+    PsxLibc_Memset(data.data() + ((slot + 1) * kMemCardBlockSize), 0, kMemCardBlockSize);
     std::uint32_t state = kBlockStateInUseMid;
     if (idx == 0)
     {
@@ -325,8 +326,8 @@ struct DIRENTRY* FillDirEntry(bool found, const MemCardDirEntry& src, struct DIR
     {
         return nullptr;
     }
-    std::memset(dst, 0, sizeof(*dst));
-    std::memcpy(dst->name, src.name.data(), std::min(sizeof(dst->name), src.name.size()));
+    PsxLibc_Memset(dst, 0, sizeof(*dst));
+    PsxLibc_Memcpy(dst->name, src.name.data(), std::min(sizeof(dst->name), src.name.size()));
     dst->attr = src.attr;
     dst->size = src.size;
     return dst;
@@ -466,7 +467,7 @@ bool MemoryCards::TryLoadCardFromStore(int port, CardImage& card, bool& card_exi
                         port + 1, bytes.size(), card.data.size());
         return false;
     }
-    std::memcpy(card.data.data(), bytes.data(), card.data.size());
+    PsxLibc_Memcpy(card.data.data(), bytes.data(), card.data.size());
     if (!VerifyHeader(card.data))
     {
         core::Log::Warn("memcard", "card {} has an invalid header; using a blank card", port + 1);
@@ -583,13 +584,13 @@ std::int32_t MemoryCards::TransferCardSector(std::int32_t chan, std::int32_t blo
             FramePtr(std::span<std::uint8_t>(card.data), static_cast<std::size_t>(block));
         if (is_write)
         {
-            std::memcpy(frame, buf, kMemCardFrameSize);
+            PsxLibc_Memcpy(frame, buf, kMemCardFrameSize);
             card.dirty = true;
             PersistCard(port);
         }
         else
         {
-            std::memcpy(buf, frame, kMemCardFrameSize);
+            PsxLibc_Memcpy(buf, frame, kMemCardFrameSize);
         }
     }
     return RaiseCardOp(0, chan, is_write ? kMemCardWriteFrameVBlanks : kMemCardReadFrameVBlanks);
@@ -618,7 +619,7 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
             continue;
         }
         out_entry = MemCardDirEntry{};
-        std::memcpy(out_entry.name.data(), name.data(), std::min(name.size(), kMaxFilenameLen));
+        PsxLibc_Memcpy(out_entry.name.data(), name.data(), std::min(name.size(), kMaxFilenameLen));
         out_entry.attr = static_cast<std::int32_t>(kBlockStateInUseFirst);
         out_entry.size = static_cast<std::int32_t>(core::ReadLe32(entry + kDirSizeOffset));
         return true;
@@ -675,8 +676,8 @@ std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, b
         std::uint8_t* card_ptr =
             card.data.data() +
             ((static_cast<std::size_t>(chain[block_idx]) + 1U) * kMemCardBlockSize) + in_block;
-        std::memcpy(is_write ? card_ptr : bytes_buf + done, is_write ? bytes_buf + done : card_ptr,
-                    chunk);
+        PsxLibc_Memcpy(is_write ? card_ptr : bytes_buf + done,
+                       is_write ? bytes_buf + done : card_ptr, chunk);
         done += chunk;
         file->offset += static_cast<std::uint32_t>(chunk);
     }
@@ -956,8 +957,8 @@ bool MemoryCards::CaptureSnapshot(std::vector<std::uint8_t>& out)
     for (int port = 0; port < kPortCount; ++port)
     {
         EnsureCardLoaded(port);
-        std::memcpy(out.data() + (static_cast<std::size_t>(port) * kMemCardSize),
-                    m_cards[static_cast<std::size_t>(port)].data.data(), kMemCardSize);
+        PsxLibc_Memcpy(out.data() + (static_cast<std::size_t>(port) * kMemCardSize),
+                       m_cards[static_cast<std::size_t>(port)].data.data(), kMemCardSize);
     }
     return true;
 }
@@ -973,8 +974,8 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
     for (int port = 0; port < kPortCount; ++port)
     {
         auto& card = m_cards[static_cast<std::size_t>(port)];
-        std::memcpy(card.data.data(), data.data() + (static_cast<std::size_t>(port) * kMemCardSize),
-                    kMemCardSize);
+        PsxLibc_Memcpy(card.data.data(),
+                       data.data() + (static_cast<std::size_t>(port) * kMemCardSize), kMemCardSize);
         card.loaded = true;
         card.dirty = false;
     }

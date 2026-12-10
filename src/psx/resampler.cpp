@@ -1,5 +1,7 @@
 #include "psx/resampler.h"
 
+#include "psx/psyq_libc.h"
+
 #include "core/bits.h"
 #include "core/math.h"
 
@@ -148,13 +150,13 @@ std::uint32_t AudioRingResampler::Push(const std::int16_t* src, std::uint32_t fr
         static_cast<std::size_t>(kChannels) * sizeof(std::int16_t);
     const std::uint32_t first_idx = w & kRingMask;
     const std::uint32_t first_chunk = std::min(count, kRingFrames - first_idx);
-    std::memcpy(&m_ring[static_cast<std::size_t>(first_idx) * kChannels], src,
-                static_cast<std::size_t>(first_chunk) * kBytesPerFrame);
+    PsxLibc_Memcpy(&m_ring[static_cast<std::size_t>(first_idx) * kChannels], src,
+                   static_cast<std::size_t>(first_chunk) * kBytesPerFrame);
     const std::uint32_t second_chunk = count - first_chunk;
     if (second_chunk > 0U)
     {
-        std::memcpy(m_ring.data(), src + (static_cast<std::size_t>(first_chunk) * kChannels),
-                    static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
+        PsxLibc_Memcpy(m_ring.data(), src + (static_cast<std::size_t>(first_chunk) * kChannels),
+                       static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
     }
     m_write_pos.store(w + count, std::memory_order_release);
     return count;

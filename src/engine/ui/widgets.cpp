@@ -275,14 +275,14 @@ void DrawUiText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
 }
 
 void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
-                    int style_idx)
+                    int style_idx, bool open_anim)
 {
     if (rect.Empty())
     {
         return;
     }
     const auto scale = static_cast<float>(GamePixelScale(c));
-    if (alpha < kOpenOutlineCutoff)
+    if (open_anim && alpha < kOpenOutlineCutoff)
     {
         const float t = std::clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
         const float cx = (rect.x0 + rect.x1) * kHalf;
@@ -437,7 +437,7 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const theme::UiTheme& th
     }
     if (theme.HasGameStyle())
     {
-        DrawGameWindow(c, rect, theme, alpha, 0);
+        DrawGameWindow(c, rect, theme, alpha, 0, false);
         return;
     }
     if (theme.HasSkin())

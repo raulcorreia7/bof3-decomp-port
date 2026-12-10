@@ -630,25 +630,50 @@ Result HandleDialogMouse(const Layout& lay, Model& model, MenuState& st, const M
     return Result::None;
 }
 
-bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
-                 machine::SkinSfxId* sfx_out)
+int TabAt(const Layout& lay, const Model& model, const MenuState& st, Vec2 pos)
 {
-    if (!m.clicked || st.sub_view != SubViewKind::None)
+    if (st.sub_view != SubViewKind::None)
     {
-        return false;
+        return -1;
     }
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     for (int i = 0; i < count; ++i)
     {
-        if (lay.tabs[static_cast<std::size_t>(i)].Contains(m.pos))
+        if (lay.tabs[static_cast<std::size_t>(i)].Contains(pos))
         {
-            SwitchTab(st, model, i);
-            st.in_tabs = false;
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
-            return true;
+            return i;
         }
     }
-    return false;
+    return -1;
+}
+
+bool TryClickTab(const Layout& lay, Model& model, MenuState& st, Vec2 pos,
+                 machine::SkinSfxId* sfx_out)
+{
+    const int i = TabAt(lay, model, st, pos);
+    if (i < 0)
+    {
+        return false;
+    }
+    SwitchTab(st, model, i);
+    st.in_tabs = false;
+    EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+    return true;
+}
+
+bool TryHoverTab(const Layout& lay, Model& model, MenuState& st, Vec2 pos)
+{
+    const int i = TabAt(lay, model, st, pos);
+    if (i < 0)
+    {
+        return false;
+    }
+    if (i != st.tab)
+    {
+        SwitchTab(st, model, i);
+    }
+    st.in_tabs = true;
+    return true;
 }
 
 Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
@@ -668,7 +693,11 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     {
         return HandleSaveGridMouse(lay, model, st, m, moved, sfx_out);
     }
-    if (TryClickTab(lay, model, st, m, sfx_out))
+    if (m.clicked && TryClickTab(lay, model, st, m.pos, sfx_out))
+    {
+        return Result::None;
+    }
+    if (moved && TryHoverTab(lay, model, st, m.pos))
     {
         return Result::None;
     }
@@ -746,6 +775,20 @@ void LayoutPanels(const Canvas& c, const Model& model, Layout& lay, const theme:
     }
 }
 
+constexpr float kSliderGapFrac = 0.6F;
+
+Rect SliderTrackRect(const Layout& lay, const Rect& value, const Rect& full)
+{
+    const float tw = lay.slider_track_w;
+    if (tw <= 0.0F)
+    {
+        return {};
+    }
+    const float x1 = value.x0 - (lay.font * kSliderGapFrac);
+    const float h = full.H();
+    return {x1 - tw, full.y0 + (h * kTrackTopFrac), x1, full.y0 + (h * kTrackBottomFrac)};
+}
+
 RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, const Rect& full,
                    const theme::UiTheme& ui_theme)
 {
@@ -761,24 +804,23 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
     }
     const float text_w = ValueTextWidth(c, r, f, ui_theme);
     const float vx1 = full.x1 - (f * kRowInnerPadFrac);
+    const float col_w = text_w > 0.0F ? std::max(text_w, lay.value_col_w) : 0.0F;
     Rect value{};
     if (r.kind == Row::Kind::Value)
     {
         const float aw = f * kArrowW;
-        value = {vx1 - text_w - (kDouble * aw), full.y0, vx1, full.y1};
+        const float vw = lay.value_col_w > 0.0F ? lay.value_col_w : text_w + (kDouble * aw);
+        value = {vx1 - vw, full.y0, vx1, full.y1};
         b.arrow_l = {value.x0, full.y0, value.x0 + aw, full.y1};
         b.arrow_r = {value.x1 - aw, full.y0, value.x1, full.y1};
         if (r.slider)
         {
-            constexpr float kSliderGapFrac = 0.6F;
-            const float tw = lay.list.W() * sm.slider_frac;
-            b.track = {value.x0 - (f * kSliderGapFrac) - tw, full.y0 + (full.H() * kTrackTopFrac),
-                       value.x0 - (f * kSliderGapFrac), full.y0 + (full.H() * kTrackBottomFrac)};
+            b.track = SliderTrackRect(lay, value, full);
         }
     }
     else
     {
-        value = {vx1 - text_w, full.y0, vx1, full.y1};
+        value = {vx1 - col_w, full.y0, vx1, full.y1};
     }
     const float badge_w =
         r.badge.empty() ? 0.0F : MeasurePillBadge(c, r.badge, f * kBadgeFontScale) + (f * kHalf);
@@ -820,6 +862,50 @@ void LayoutSaveGrid(Layout& lay)
     }
 }
 
+float SharedValueColumnWidth(const Canvas& c, std::span<const Row> rows, const Layout& lay,
+                             const theme::UiTheme& ui_theme)
+{
+    constexpr float kMaxValueColFrac = 0.45F;
+    float col = 0.0F;
+    for (const Row& r : rows)
+    {
+        if (r.kind == Row::Kind::Header)
+        {
+            continue;
+        }
+        const float tw = ValueTextWidth(c, r, lay.font, ui_theme);
+        col = std::max(col, r.kind == Row::Kind::Value ? tw + (kDouble * lay.font * kArrowW) : tw);
+    }
+    return std::min(col, lay.list.W() * kMaxValueColFrac);
+}
+
+float SharedSliderTrackWidth(const Canvas& c, std::span<const Row> rows, const Layout& lay,
+                             const theme::UiTheme& ui_theme)
+{
+    constexpr float kMinTrackEm = 3.0F;
+    const StyleMetrics& sm = MetricsFor(ui_theme.HasGameStyle());
+    const float f = lay.font;
+    const float label_x = lay.list.x0 + (f * sm.cursor_inset);
+    const float track_x1 =
+        lay.list.x1 - (f * kRowInnerPadFrac) - lay.value_col_w - (f * kSliderGapFrac);
+    float tw = lay.list.W() * sm.slider_frac;
+    for (const Row& r : rows)
+    {
+        if (r.kind == Row::Kind::Value && r.slider)
+        {
+            tw = std::min(tw, track_x1 - (label_x + MeasureUiText(c, r.label, f, ui_theme).x + f));
+        }
+    }
+    return tw < f * kMinTrackEm ? 0.0F : tw;
+}
+
+void MeasureValueColumns(const Canvas& c, std::span<const Row> rows, Layout& lay,
+                         const theme::UiTheme& ui_theme)
+{
+    lay.value_col_w = SharedValueColumnWidth(c, rows, lay, ui_theme);
+    lay.slider_track_w = SharedSliderTrackWidth(c, rows, lay, ui_theme);
+}
+
 void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout& lay,
                 bool has_sub_header, const theme::UiTheme& ui_theme)
 {
@@ -828,6 +914,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     const Rect area{lay.list.x0, lay.list.y0 + header_off, lay.list.x1, lay.list.y1};
     float y = area.y0 - scroll;
     lay.content_h = header_off;
+    MeasureValueColumns(c, rows, lay, ui_theme);
     for (std::size_t i = 0U; i < rows.size(); ++i)
     {
         const float h = RowHeight(rows[i], lay.font, gs);
@@ -947,9 +1034,10 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, b
 {
     const bool gs = ctx.theme.HasGameStyle();
     const int v = r.get ? r.get() : r.min;
-    const std::string vt = r.ValueText(v);
-    const float tw = MeasureUiText(ctx.canvas, vt, ctx.font, ctx.theme, true).x;
     const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * kHalf;
+    const std::string vt =
+        FitUiText(ctx.canvas, r.ValueText(v), ctx.font, b.arrow_r.x0 - b.arrow_l.x1, ctx.theme);
+    const float tw = MeasureUiText(ctx.canvas, vt, ctx.font, ctx.theme, true).x;
     DrawUiText(ctx.canvas, {mid - (tw * kHalf), ctx.CenterTextY(cy, vt)}, ctx.font,
                (gs && focused) ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha, vt,
                ctx.theme, true, gs && focused);
@@ -1001,9 +1089,12 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
     if (r.detail)
     {
         const std::string d = r.detail();
-        DrawUiText(ctx.canvas, {b.value.x0, ctx.CenterTextY(cy, d)}, ctx.font,
-                   lift ? ctx.theme.accent : ctx.theme.text_secondary, ctx.alpha, d, ctx.theme,
-                   false, lift);
+        const Color4 col = lift ? ctx.theme.accent : ctx.theme.text_secondary;
+        const float arrow_w = r.kind == Row::Kind::SubView ? ctx.font * kArrowW : 0.0F;
+        const float dw = MeasureUiText(ctx.canvas, d, ctx.font, ctx.theme).x;
+        const float dx = std::max(b.value.x0, ((b.value.x0 + b.value.x1 - arrow_w) - dw) * kHalf);
+        DrawUiText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d,
+                   ctx.theme, false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     }
     if (r.kind == Row::Kind::SubView)

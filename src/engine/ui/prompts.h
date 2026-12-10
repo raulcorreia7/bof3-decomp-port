@@ -90,8 +90,6 @@ struct Chip
     std::string text;
     Color32 color = 0;
     bool keycap = false;
-    int ps_skin_index = -1;
-    int game_ps_index = -1;
     int game_symbol_index = -1;
     std::string game_label;
 };

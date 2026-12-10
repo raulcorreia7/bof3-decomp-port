@@ -75,20 +75,20 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
 }};
 
 constexpr std::array<PadChipSpec, 14> kPadInputChips = {{
-    {psx::PadBit::kUp, "U"},
-    {psx::PadBit::kDown, "D"},
-    {psx::PadBit::kLeft, "L"},
-    {psx::PadBit::kRight, "R"},
-    {psx::PadBit::kCross, "X"},
-    {psx::PadBit::kCircle, "O"},
-    {psx::PadBit::kSquare, "[]"},
-    {psx::PadBit::kTriangle, "/\\"},
-    {psx::PadBit::kL1, "L1"},
-    {psx::PadBit::kR1, "R1"},
-    {psx::PadBit::kL2, "L2"},
-    {psx::PadBit::kR2, "R2"},
-    {psx::PadBit::kSelect, "SL"},
-    {psx::PadBit::kStart, "ST"},
+    {psx::PadBit::kUp, "U", PadToken::DpadUp},
+    {psx::PadBit::kDown, "D", PadToken::DpadDown},
+    {psx::PadBit::kLeft, "L", PadToken::DpadLeft},
+    {psx::PadBit::kRight, "R", PadToken::DpadRight},
+    {psx::PadBit::kCross, "X", PadToken::South},
+    {psx::PadBit::kCircle, "O", PadToken::East},
+    {psx::PadBit::kSquare, "[]", PadToken::West},
+    {psx::PadBit::kTriangle, "/\\", PadToken::North},
+    {psx::PadBit::kL1, "L1", PadToken::LeftShoulder},
+    {psx::PadBit::kR1, "R1", PadToken::RightShoulder},
+    {psx::PadBit::kL2, "L2", PadToken::LeftTrigger},
+    {psx::PadBit::kR2, "R2", PadToken::RightTrigger},
+    {psx::PadBit::kSelect, "SL", PadToken::Back},
+    {psx::PadBit::kStart, "ST", PadToken::Start},
 }};
 
 constexpr std::array<InputSettingSpec, 4> kInputSettingSpecs = {{

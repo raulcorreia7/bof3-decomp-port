@@ -6,7 +6,6 @@
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/widgets.h"
-#include "machine/ui_skin.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
@@ -129,14 +128,13 @@ struct FaceTokenInfo
 {
     PadToken token;
     SDL_GamepadButton button;
-    int ps_index;
 };
 
 constexpr std::array<FaceTokenInfo, 4> kFaceTokens = {{
-    {PadToken::East, SDL_GAMEPAD_BUTTON_EAST, 0},
-    {PadToken::South, SDL_GAMEPAD_BUTTON_SOUTH, 1},
-    {PadToken::North, SDL_GAMEPAD_BUTTON_NORTH, 2},
-    {PadToken::West, SDL_GAMEPAD_BUTTON_WEST, 3},
+    {PadToken::East, SDL_GAMEPAD_BUTTON_EAST},
+    {PadToken::South, SDL_GAMEPAD_BUTTON_SOUTH},
+    {PadToken::North, SDL_GAMEPAD_BUTTON_NORTH},
+    {PadToken::West, SDL_GAMEPAD_BUTTON_WEST},
 }};
 
 struct PlainTokenInfo
@@ -232,14 +230,18 @@ std::string_view GameChipLabel(const Chip& chip) noexcept
                                    : std::string_view(chip.game_label);
 }
 
+bool IsIconOnlyChip(const Chip& chip) noexcept
+{
+    return !chip.keycap && chip.game_symbol_index < 0 && chip.game_label.empty();
+}
+
 float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UiTheme& theme)
 {
-    const auto sf = static_cast<float>(GameFontScale(c, size));
-    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index);
-        uv != nullptr)
+    if (IsIconOnlyChip(chip))
     {
-        return static_cast<float>(uv->width) * sf;
+        return c.Measure(chip.text, size, true).x;
     }
+    const auto sf = static_cast<float>(GameFontScale(c, size));
     const float pad = sf * kGameChipPadPx;
     const float min_w = sf * kGameChipMinPx;
     if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
@@ -253,18 +255,14 @@ float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::
 float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip,
                    const theme::UiTheme& theme)
 {
+    if (IsIconOnlyChip(chip))
+    {
+        const Vec2 t = c.Measure(chip.text, size, true);
+        c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
+        return t.x;
+    }
     const auto sf = static_cast<float>(GameFontScale(c, size));
     const float w = GameChipWidth(c, chip, size, theme);
-    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.ps_buttons, chip.game_ps_index);
-        uv != nullptr)
-    {
-        const float gw = static_cast<float>(uv->width) * sf;
-        const float gh = static_cast<float>(uv->height) * sf;
-        const float gx = std::floor(pos.x);
-        const float gy = std::floor(pos.y + ((chip_h - gh) * kCenterFrac));
-        c.Image(theme.skin_tex, {gx, gy, gx + gw, gy + gh}, {uv->u0, uv->v0}, {uv->u1, uv->v1});
-        return w;
-    }
     const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
                  std::floor(pos.y + chip_h)};
     DrawGameSubBox(c, r, theme, 1.0F, false, false);
@@ -286,8 +284,7 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
     return w;
 }
 
-float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip,
-                     const theme::UiTheme* ui_theme)
+float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip)
 {
     const Vec2 t = c.Measure(chip.text, size, true);
     if (chip.keycap)
@@ -300,20 +297,6 @@ float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const 
         c.Text({pos.x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)}, size,
                chip.color, chip.text, true);
         return w;
-    }
-    if (ui_theme != nullptr && ui_theme->HasSkin())
-    {
-        if (const machine::SkinUvRect* uv = FindSkinGlyph(ui_theme->ps_buttons, chip.ps_skin_index);
-            uv != nullptr)
-        {
-            const float gw = size * static_cast<float>(uv->width) / static_cast<float>(uv->height);
-            const float w = std::max(gw, t.x);
-            const float gx = std::floor(pos.x + ((w - gw) * kCenterFrac));
-            const float gy = std::floor(pos.y + ((chip_h - size) * kCenterFrac));
-            c.Image(ui_theme->skin_tex, {gx, gy, gx + gw, gy + size}, {uv->u0, uv->v0},
-                    {uv->u1, uv->v1});
-            return w;
-        }
     }
     c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
     return t.x;
@@ -412,13 +395,12 @@ Chip KeyChip(std::string_view name)
     {
         if (lower == a.lower)
         {
-            return Chip{Utf8(a.glyph), kNeutral, true, -1, -1, a.sym, {}};
+            return Chip{Utf8(a.glyph), kNeutral, true, a.sym, {}};
         }
     }
     const std::string label = lower == "return" ? std::string("Enter") : std::string(name);
-    return Chip{label, kNeutral, true, -1, -1, -1, label};
+    return Chip{label, kNeutral, true, -1, label};
 }
-
 Chip PadChip(Device device, PadToken token)
 {
     for (const FaceTokenInfo& ft : kFaceTokens)
@@ -428,9 +410,7 @@ Chip PadChip(Device device, PadToken token)
             const auto label =
                 SDL_GetGamepadButtonLabelForType(RepresentativeType(device), ft.button);
             const Face f = FaceFor(label, device == Device::Xbox);
-            return Chip{
-                Utf8(f.glyph), f.color, false, device == Device::PlayStation ? ft.ps_index : -1,
-                ft.ps_index,   -1,      {}};
+            return Chip{Utf8(f.glyph), f.color, false, -1, {}};
         }
     }
     const FamilyGlyphs& fam = kFamilies[DeviceFamilyIndex(device)];
@@ -438,18 +418,17 @@ Chip PadChip(Device device, PadToken token)
     {
         if (fam_tok.token == token)
         {
-            return Chip{Utf8(fam.*(fam_tok.field)), kNeutral, false, -1, -1, -1,
-                        fam_tok.game_label};
+            return Chip{Utf8(fam.*(fam_tok.field)), kNeutral, false, -1, fam_tok.game_label};
         }
     }
     for (const PlainTokenInfo& pt : kPlainTokens)
     {
         if (pt.token == token)
         {
-            return Chip{Utf8(pt.glyph), kNeutral, false, -1, -1, pt.symbol_index, pt.game_label};
+            return Chip{Utf8(pt.glyph), kNeutral, false, pt.symbol_index, pt.game_label};
         }
     }
-    return Chip{Utf8(kGlyphDefaultPlain), kNeutral, false, -1, -1, -1, "?"};
+    return Chip{Utf8(kGlyphDefaultPlain), kNeutral, false, -1, "?"};
 }
 
 std::vector<Chip> NavChips(NavKey key, Device device)
@@ -537,7 +516,7 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
     for (const Chip& chip : chips)
     {
         x += (gs ? DrawGameChip(c, {x, pos.y}, chip_h, size, chip, *ui_theme)
-                 : DrawModernChip(c, {x, pos.y}, chip_h, size, chip, ui_theme)) +
+                 : DrawModernChip(c, {x, pos.y}, chip_h, size, chip)) +
              spacing;
     }
     return x - pos.x;

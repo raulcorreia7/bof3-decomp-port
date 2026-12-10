@@ -610,16 +610,34 @@ void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, 
                   ui_theme);
 }
 
+ui::Chip InputDisplayChip(const PadChipSpec& spec, bool on, const theme::UiTheme& ui_theme)
+{
+    ui::Chip chip = ui::PadChip(ui::Device::PlayStation, spec.token);
+    const bool face = spec.token == PadToken::South || spec.token == PadToken::East ||
+                      spec.token == PadToken::West || spec.token == PadToken::North;
+    if (!on)
+    {
+        chip.color = ui::Color(ui_theme.text_muted);
+    }
+    else if (!face)
+    {
+        chip.color = ui::Color(ui_theme.accent);
+    }
+    return chip;
+}
+
 void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
                       float pad, float margin)
 {
     const float fs = f * kInputFontEm;
     const float gap = fs * kHalf;
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const auto specs = PadInputChips();
     float w = pad * kDouble;
-    const auto chips = PadInputChips();
-    for (const PadChipSpec& chip : chips)
+    for (const PadChipSpec& spec : specs)
     {
-        w += c.Measure(chip.label, fs).x + gap;
+        const ui::Chip chip = InputDisplayChip(spec, false, ui_theme);
+        w += ui::ChipsWidth(c, std::span<const ui::Chip>(&chip, 1U), fs) + gap;
     }
     const Rect r = placer.Place(ui::Anchor::BottomRight,
                                 {w - gap + pad, (fs * kLineBoxEm) + (pad * kDouble)}, margin);
@@ -627,17 +645,17 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         return;
     }
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
     ui::DrawThemedPanel(c, r, ui_theme, kInputBgAlpha, fs * kHalf);
     c.Note(ui::ProbeKind::Region, "input", r);
     float x = r.x0 + pad;
-    for (const PadChipSpec& chip : chips)
+    for (const PadChipSpec& spec : specs)
     {
-        const float cw = c.Measure(chip.label, fs).x;
-        const bool on = (s.pad_mask & chip.bit) != 0U;
-        c.Text({x, r.y0 + pad}, fs, ui::Color(on ? ui_theme.accent : ui_theme.text_muted),
-               chip.label);
-        c.Note(ui::ProbeKind::Label, chip.label, {x, r.y0 + pad, x + cw, r.y1 - pad});
+        const bool on = (s.pad_mask & spec.bit) != 0U;
+        const ui::Chip chip = InputDisplayChip(spec, on, ui_theme);
+        const std::span<const ui::Chip> one(&chip, 1U);
+        const float cw = ui::ChipsWidth(c, one, fs);
+        (void)ui::DrawChips(c, {x, r.y0 + pad}, fs, one);
+        c.Note(ui::ProbeKind::Label, spec.label, {x, r.y0 + pad, x + cw, r.y1 - pad});
         x += cw + gap;
     }
 }

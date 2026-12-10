@@ -102,6 +102,11 @@ std::string_view CurrentActiveOverlayName(const OverlayState& ov)
                                                                      : std::string_view{};
 }
 
+MetricsTracker* LiveMetricsTracker(const OverlayState& ov)
+{
+    return ov.cfg.metrics ? ov.cfg.metrics() : nullptr;
+}
+
 void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 {
     constexpr std::uint64_t kXrunHoldNs = 5000000000ULL;
@@ -143,6 +148,7 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
 
 void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
 {
+    ov.metrics.tracker = LiveMetricsTracker(ov);
     const bool visible = ov.cfg.settings != nullptr && ov.cfg.settings->metrics_hud_mode > 0 &&
                          ov.mode != OverlayMode::MainMenu && ov.mode != OverlayMode::Radial;
     if (!visible || (ov.last_metrics_refresh_ns != 0U &&
@@ -172,12 +178,11 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     m.input_gamepad = ov.last_input_gamepad;
     m.connected_gamepads = ov.cfg.input != nullptr ? ov.cfg.input->ConnectedGamepadCount() : 0;
     m.gamepad_poll_us = ov.cfg.input != nullptr ? ov.cfg.input->LastGamepadPollUs() : 0.0F;
-    if (ov.cfg.metrics != nullptr)
+    if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
     {
-        ov.cfg.metrics->SetInputPollUs(m.gamepad_poll_us);
-        ov.cfg.metrics->SetActiveOverlay(CurrentActiveOverlayName(ov));
-        m.tracker = ov.cfg.metrics;
-        m.summary = ov.cfg.metrics->ComputeSummary();
+        tracker->SetInputPollUs(m.gamepad_poll_us);
+        tracker->SetActiveOverlay(CurrentActiveOverlayName(ov));
+        m.summary = tracker->ComputeSummary();
     }
     RefreshRewindMetrics(ov);
     UpdateWarnings(ov, now_ns);
@@ -906,7 +911,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
     ov.metrics.rewind_budget_mb =
         static_cast<float>(core::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
-    ov.metrics.tracker = config.metrics;
+    ov.metrics.tracker = LiveMetricsTracker(ov);
 
     RegisterOverlayDynamicChoices();
     m_bridge = std::make_unique<COverlayBridge>(ov);
@@ -1016,9 +1021,9 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
         ov.pending_screenshot = false;
         overlay_detail::DoScreenshot(ov);
     }
-    if (ov.cfg.metrics != nullptr)
+    if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
     {
-        ov.cfg.metrics->PushSample(sample);
+        tracker->PushSample(sample);
     }
     if (presented)
     {

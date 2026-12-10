@@ -73,6 +73,49 @@ void ResetAllSettings(OverlayState& ov)
     ResetBindings(ov);
 }
 
+void CopySettingValue(const SettingSpec& spec, const Settings& from, Settings& to)
+{
+    if (spec.get_bool != nullptr && spec.set_bool != nullptr)
+    {
+        spec.set_bool(to, spec.get_bool(from));
+    }
+    else if (spec.get_int != nullptr && spec.set_int != nullptr)
+    {
+        spec.set_int(to, spec.get_int(from));
+    }
+    else if (spec.get_float != nullptr && spec.set_float != nullptr)
+    {
+        spec.set_float(to, spec.get_float(from));
+    }
+    else if (spec.get_string != nullptr && spec.set_string != nullptr)
+    {
+        spec.set_string(to, spec.get_string(from));
+    }
+}
+
+void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    Settings& st = *ov.cfg.settings;
+    const Settings defaults{};
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_page == page)
+        {
+            CopySettingValue(spec, defaults, st);
+        }
+    }
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(st.cheats);
+    }
+    SaveCurrentSettings(ov);
+    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+}
+
 std::string SlotDetail(const OverlayState& ov, int slot)
 {
     const SaveSlotSummary& s = ov.slots[static_cast<std::size_t>(slot - 1)].summary;
@@ -317,6 +360,10 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
          "Restart the game from the beginning? Unsaved progress is lost.",
          "Restart the emulated console from boot."},
     }};
+    t.rows.push_back(ui::Action(
+        "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
+        "Reset every setting and binding to the defaults?",
+        "Restore all port settings and bindings to defaults."));
     if (!ov.cfg.vanilla)
     {
         t.rows.push_back(MakeCommandRow(ov, kRewind));
@@ -330,10 +377,6 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
     {
         t.rows.push_back(MakeCommandRow(ov, c));
     }
-    t.rows.push_back(ui::Action(
-        "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
-        "Reset every setting and binding to the defaults?",
-        "Restore all port settings and bindings to defaults."));
 }
 
 void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
@@ -366,7 +409,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             "Optional gameplay multipliers, encounter toggle, and party recovery."));
     }
     t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Game,
-                                     "Reveal rewind, CD speed, reset, and developer options."));
+                                     "Reveal reset, rewind, CD speed, and developer options."));
     if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Game)])
     {
         AddGameAdvancedRows(ov, st, t);
@@ -377,11 +420,18 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
 void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, ov.cfg.vanilla);
-    t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Display,
-                                     "Fine-tune shaders, filtering, dithering, VSync, and HUD."));
+    t.rows.push_back(MakeExpanderRow(
+        ov, OverlayTab::Display,
+        "Fine-tune shaders, filtering, dithering, VSync, and HUD, or reset this page."));
     if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Display)])
     {
         AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, ov.cfg.vanilla);
+        t.rows.push_back(ui::Action(
+            "Reset Display Settings",
+            [&ov]
+            { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); },
+            {}, "Reset every Display setting to its default?",
+            "Restore resolution, aspect, filters, and HUD options to defaults."));
     }
 }
 
@@ -389,10 +439,17 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Basic, ov.cfg.vanilla);
     t.rows.push_back(MakeExpanderRow(
-        ov, OverlayTab::Sound, "Adjust audio latency, fast-forward mute, and focus behavior."));
+        ov, OverlayTab::Sound,
+        "Adjust latency, fast-forward mute, and focus behavior, or reset this page."));
     if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Sound)])
     {
         AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, ov.cfg.vanilla);
+        t.rows.push_back(ui::Action(
+            "Reset Sound Settings",
+            [&ov]
+            { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
+            {}, "Reset every Sound setting to its default?",
+            "Restore volumes, latency, and audio behavior to defaults."));
     }
 }
 

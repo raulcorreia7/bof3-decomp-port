@@ -1,6 +1,7 @@
 #include "psx/disc.h"
 
 #include "core/rewind.h"
+#include "engine/features.h"
 #include "engine/input.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -147,6 +148,41 @@ void RunNavStep(const ui::Canvas& canvas, MenuFixture& fx, ui::MenuState& st, co
     CHECK_MSG(fx.choice == step.choice, tag + " choice");
     CHECK_MSG(fx.flag == step.flag, tag + " flag");
     CHECK_MSG(res == step.result, tag + " result");
+}
+
+void TestMouseHover()
+{
+    Gui gui;
+    gui.Begin(ui::Vec2(1280.0F, 720.0F));
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}));
+    MenuFixture fx;
+    ui::MenuState st;
+    st.focus.fill(0);
+    (void)ui::Update(canvas, fx.model, st, 0U, ui::Mouse{});
+    const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
+    bool found = false;
+    for (const ui::RowBox& b : lay.rows)
+    {
+        if (b.index != 6)
+        {
+            continue;
+        }
+        found = true;
+        ui::Mouse m;
+        m.pos = ui::Vec2((b.row.x0 + b.row.x1) * 0.5F, (b.row.y0 + b.row.y1) * 0.5F);
+        (void)ui::Update(canvas, fx.model, st, 0U, m);
+        CHECK_MSG(st.focus[0] == 6, "hover focuses the row under the mouse");
+        m.clicked = true;
+        (void)ui::Update(canvas, fx.model, st, 0U, m);
+        CHECK_MSG(fx.ran == 10, "click runs the hovered row's action");
+    }
+    CHECK_MSG(found, "row 6 is laid out");
+    const ui::Rect tab1 = lay.tabs[1];
+    ui::Mouse over_tab;
+    over_tab.pos = ui::Vec2((tab1.x0 + tab1.x1) * 0.5F, (tab1.y0 + tab1.y1) * 0.5F);
+    (void)ui::Update(canvas, fx.model, st, 0U, over_tab);
+    CHECK_MSG(st.tab == 1 && st.in_tabs, "hovering a tab focuses and shows it");
+    gui.End();
 }
 
 void TestNavigation()
@@ -483,6 +519,36 @@ void TestRadialSequence()
         CHECK_MSG(modes == tc.modes.substr(0, modes.size()),
                   std::string(tc.name) + ": " + modes + " expected " + tc.modes);
     }
+}
+
+// F8 cycles the HUD through Off, which frees the tracker; the overlay must follow the live one.
+void TestMetricsHudCycleFollowsLiveTracker()
+{
+    Settings settings;
+    settings.metrics_hud_mode = 1;
+    CHudFeature hud;
+    hud.OnSettings(settings);
+    CFakeInput input;
+    input.Install({});
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.input = &input;
+    config.metrics = [&hud]() -> MetricsTracker* { return hud.Metrics(); };
+    config.on_settings_changed = [&hud, &settings]() { hud.OnSettings(settings); };
+    controller.Install(config);
+    RouterOutput press;
+    press.shell_triggers = Act(InputAction::MetricsHud);
+    const RouterOutput idle;
+    for (int i = 0; i < 3; ++i)
+    {
+        controller.AfterVBlank(press, true, FrameSample{});
+        controller.AfterVBlank(idle, true, FrameSample{});
+    }
+    CHECK_MSG(settings.metrics_hud_mode == 1, "F8 x3 returns to Simple");
+    CHECK_MSG(hud.Metrics() != nullptr && hud.Metrics()->Count() > 0U,
+              "re-enabled HUD tracker receives samples");
+    controller.Close();
 }
 
 void Shot(const std::string& dir, const std::string& name, ui::Backend* backend, ui::Vec2 size)
@@ -1310,9 +1376,11 @@ int main()
     engine::test::TestFrameTargetFollowsRegion();
     engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();
+    engine::test::TestMouseHover();
     engine::test::TestLayoutMatrix();
     engine::test::TestHintsAndGlyphs();
     engine::test::TestRadialSequence();
+    engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
     engine::test::TestPadOnlySimulation();
     engine::test::TestStructuralThemes();

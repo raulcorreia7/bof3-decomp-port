@@ -427,8 +427,7 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     {
         AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, ov.cfg.vanilla);
         t.rows.push_back(ui::Action(
-            "Reset Display Settings",
-            [&ov]
+            "Reset Display Settings", [&ov]
             { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); },
             {}, "Reset every Display setting to its default?",
             "Restore resolution, aspect, filters, and HUD options to defaults."));
@@ -445,10 +444,9 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     {
         AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, ov.cfg.vanilla);
         t.rows.push_back(ui::Action(
-            "Reset Sound Settings",
-            [&ov]
-            { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
-            {}, "Reset every Sound setting to its default?",
+            "Reset Sound Settings", [&ov]
+            { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); }, {},
+            "Reset every Sound setting to its default?",
             "Restore volumes, latency, and audio behavior to defaults."));
     }
 }

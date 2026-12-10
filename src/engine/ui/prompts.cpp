@@ -401,6 +401,7 @@ Chip KeyChip(std::string_view name)
     const std::string label = lower == "return" ? std::string("Enter") : std::string(name);
     return Chip{label, kNeutral, true, -1, label};
 }
+
 Chip PadChip(Device device, PadToken token)
 {
     for (const FaceTokenInfo& ft : kFaceTokens)

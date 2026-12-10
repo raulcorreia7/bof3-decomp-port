@@ -1093,8 +1093,8 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
         const float arrow_w = r.kind == Row::Kind::SubView ? ctx.font * kArrowW : 0.0F;
         const float dw = MeasureUiText(ctx.canvas, d, ctx.font, ctx.theme).x;
         const float dx = std::max(b.value.x0, ((b.value.x0 + b.value.x1 - arrow_w) - dw) * kHalf);
-        DrawUiText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d,
-                   ctx.theme, false, lift);
+        DrawUiText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d, ctx.theme,
+                   false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     }
     if (r.kind == Row::Kind::SubView)

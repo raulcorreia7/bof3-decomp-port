@@ -163,6 +163,8 @@ struct Layout
     Rect focused_rect{};
     float font = 16.0F;
     float content_h = 0.0F;
+    float value_col_w = 0.0F;
+    float slider_track_w = 0.0F;
     Rect dialog;
     std::array<Rect, 2> dialog_btn{};
     std::vector<std::string> dialog_lines;

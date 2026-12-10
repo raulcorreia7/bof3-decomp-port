@@ -6,6 +6,7 @@
 
 #include "core/bits.h"
 #include "core/endian.h"
+#include "core/math.h"
 
 #include <algorithm>
 #include <array>
@@ -339,7 +340,7 @@ RateParams DecodeAdsrRate(AdsrPhase phase, std::uint16_t adsr1, std::uint16_t ad
 std::pair<std::int64_t, std::int32_t> ComputeEnvelopeStep(const RateParams& rate,
                                                           std::int32_t level)
 {
-    const int wait_shift = std::clamp(rate.shift - kRatePivot, 0, kMaxWaitShift);
+    const int wait_shift = core::Clamp(rate.shift - kRatePivot, 0, kMaxWaitShift);
     std::int64_t cycles = std::int64_t{1} << wait_shift;
     const int step_shift = std::max(kRatePivot - rate.shift, 0);
     std::int32_t step = rate.step * (1 << step_shift);
@@ -617,7 +618,7 @@ void Spu::WriteVoiceReg(std::size_t voice, std::size_t field, std::size_t idx, s
     }
     else if (field == kVoiceEnvX)
     {
-        v.env_level = std::clamp<std::int32_t>(static_cast<std::int16_t>(value), 0, kLevelMax);
+        v.env_level = core::Clamp<std::int32_t>(static_cast<std::int16_t>(value), 0, kLevelMax);
         SetRegRaw(idx, static_cast<std::uint16_t>(v.env_level));
     }
     else if (field == kVoiceLoopAddr)
@@ -843,7 +844,7 @@ void Spu::StepEnvelopeSlow(std::size_t voice)
     const std::int32_t old_level = v.env_level;
     const RateParams rate = DecodeAdsrRate(old_phase, adsr1, adsr2);
     const auto [_, step] = ComputeEnvelopeStep(rate, old_level);
-    v.env_level = std::clamp<std::int32_t>(old_level + step, 0, kLevelMax);
+    v.env_level = core::Clamp<std::int32_t>(old_level + step, 0, kLevelMax);
 
     if (old_phase == AdsrPhase::Attack && v.env_level >= kLevelMax)
     {
@@ -899,7 +900,7 @@ void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
     sweep.current =
-        static_cast<std::int16_t>(std::clamp<std::int32_t>(sweep.current + signed_step, lo, hi));
+        static_cast<std::int16_t>(core::Clamp<std::int32_t>(sweep.current + signed_step, lo, hi));
     sweep.wait = cycles;
 }
 
@@ -1558,7 +1559,7 @@ namespace
 std::int32_t VolumeToQ8(float volume) noexcept
 {
     constexpr float kRoundHalf = 0.5F;
-    const float clamped = std::clamp(volume, 0.0F, 1.0F);
+    const float clamped = core::Clamp(volume, 0.0F, 1.0F);
     return static_cast<std::int32_t>((clamped * static_cast<float>(kMixGainUnityQ8)) + kRoundHalf);
 }
 } // namespace

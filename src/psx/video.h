@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/math.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +28,7 @@ inline int& WidescreenHostExtraColsSlot() noexcept
 
 inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
 {
-    detail::WidescreenHostExtraColsSlot() = std::clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+    detail::WidescreenHostExtraColsSlot() = core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols);
 }
 
 [[nodiscard]] inline int WidescreenHostExtraCols() noexcept

@@ -1,5 +1,6 @@
 #include "psx/psyq/libgpu.h"
 
+#include "core/math.h"
 #include "frontend/host.h"
 #include "frontend/tex_upscale.h"
 #include "frontend/video_sdl3.h"
@@ -739,7 +740,7 @@ struct RefGpu
         const int d = kPs1Dither[(s.py / scale) & 3][(s.px / scale) & 3];
         for (int& c : rgb8)
         {
-            c = std::clamp(c + d, 0, 255);
+            c = core::Clamp(c + d, 0, 255);
         }
     }
 

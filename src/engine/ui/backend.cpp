@@ -1,5 +1,6 @@
 #include "engine/ui/backend.h"
 
+#include "core/math.h"
 #include "engine/ui/font_atlas.h"
 #include "frontend/ui2d_sdl3.h"
 #include <SDL3/SDL_events.h>
@@ -104,14 +105,14 @@ int CalcCircleAutoSegmentCount(float radius) noexcept
         return kMinAutoSegs;
     }
     const float ratio = 1.0F - (std::min(kTessMaxError, rad) / rad);
-    const float step = std::acos(std::clamp(ratio, -1.0F, 1.0F));
+    const float step = std::acos(core::Clamp(ratio, -1.0F, 1.0F));
     if (step <= kMinLen2)
     {
         return kMaxAutoSegs;
     }
     const int raw = static_cast<int>(std::ceil(kPi / step));
     const int even = ((raw + 1) / 2) * 2;
-    return std::clamp(even, kMinAutoSegs, kMaxAutoSegs);
+    return core::Clamp(even, kMinAutoSegs, kMaxAutoSegs);
 }
 
 Vec2 ArcTableSample(int idx) noexcept
@@ -130,7 +131,7 @@ void AppendArcFast(std::vector<Vec2>& path, Vec2 center, float radius, int min_s
         return;
     }
     const int auto_segs = CalcCircleAutoSegmentCount(radius);
-    int step = std::clamp(kArcTableSize / auto_segs, 1, kArcQuarter);
+    int step = core::Clamp(kArcTableSize / auto_segs, 1, kArcQuarter);
     const int next_step = step;
     const int range = max_sample - min_sample;
     bool extra_max = false;

@@ -1,5 +1,6 @@
 #include "core/clock.h"
 
+#include "core/math.h"
 #include "core/strings.h"
 
 #include <algorithm>
@@ -31,8 +32,8 @@ SpeedRatio NormalizeSpeed(std::int64_t num, std::int64_t den) noexcept
     {
         return {1, 1};
     }
-    const double scaled = std::clamp(static_cast<double>(num) / static_cast<double>(den),
-                                     FrameClock::kMinSpeedScale, FrameClock::kMaxSpeedScale);
+    const double scaled = core::Clamp(static_cast<double>(num) / static_cast<double>(den),
+                                      FrameClock::kMinSpeedScale, FrameClock::kMaxSpeedScale);
     const auto q_num = std::max<std::int64_t>(1, std::llround(scaled * kScaleDen));
     const std::int64_t g = std::gcd(q_num, kScaleDen);
     return {q_num / g, kScaleDen / g};
@@ -68,7 +69,7 @@ void FrameClock::SetSpeedScale(double scale) noexcept
     {
         return;
     }
-    const double clamped = std::clamp(scale, kMinSpeedScale, kMaxSpeedScale);
+    const double clamped = core::Clamp(scale, kMinSpeedScale, kMaxSpeedScale);
     SetSpeedRatio(std::llround(clamped * kScaleDen), kScaleDen);
 }
 
@@ -128,8 +129,8 @@ void FrameClock::UpdateEffectiveRate() noexcept
     if (old_period > 0 && m_accum > 0)
     {
         const double frac = static_cast<double>(m_accum) / static_cast<double>(old_period);
-        m_accum = std::clamp<std::int64_t>(std::llround(frac * static_cast<double>(m_period_units)),
-                                           0, m_period_units - 1);
+        m_accum = core::Clamp<std::int64_t>(
+            std::llround(frac * static_cast<double>(m_period_units)), 0, m_period_units - 1);
     }
 }
 

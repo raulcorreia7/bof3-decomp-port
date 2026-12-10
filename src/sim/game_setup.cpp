@@ -1,9 +1,9 @@
 #include "sim/game_setup.h"
 
+#include "core/math.h"
 #include "machine/game.h"
 #include "sim/setup.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -96,7 +96,7 @@ void ApplySaveMutations(const SimSetup& setup)
     if (setup.zenny >= 0)
     {
         const auto capped = static_cast<std::uint32_t>(
-            std::clamp<std::int32_t>(setup.zenny, 0, static_cast<std::int32_t>(kMaxZenny)));
+            core::Clamp<std::int32_t>(setup.zenny, 0, static_cast<std::int32_t>(kMaxZenny)));
         Bof3SimSetZenny(capped);
     }
     if (setup.counters == "max")

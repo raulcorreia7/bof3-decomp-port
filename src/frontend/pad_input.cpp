@@ -3,6 +3,7 @@
 #include "psx/pad_bits.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "core/raii.h"
 #include "frontend/host.h"
 #include <SDL3/SDL_events.h>
@@ -37,7 +38,7 @@ struct SDLFreeDeleter
 
 float NormAxis(Sint16 raw)
 {
-    return std::clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
+    return core::Clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
 }
 
 const char* PadName(SDL_Gamepad* pad)

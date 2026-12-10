@@ -1,5 +1,6 @@
 #include "engine/ui/widgets.h"
 
+#include "core/math.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/theme.h"
@@ -176,7 +177,7 @@ void DrawGameTextPass(const Canvas& c, Vec2 pos, int scale, Color32 col, std::st
 int GamePixelScale(const Canvas& c) noexcept
 {
     const int s = static_cast<int>(std::floor(c.Frame().size.y / kGameRefHeightPx));
-    return std::clamp(s, 1, kMaxGamePixelScale);
+    return core::Clamp(s, 1, kMaxGamePixelScale);
 }
 
 int GameFontScale(const Canvas& c, float requested_px) noexcept
@@ -187,7 +188,7 @@ int GameFontScale(const Canvas& c, float requested_px) noexcept
         return base;
     }
     const int target = static_cast<int>(std::round(requested_px / kGlyphBaseH));
-    return std::clamp(target, 1, std::max(base, 1));
+    return core::Clamp(target, 1, std::max(base, 1));
 }
 
 float GamePulseWave(float anim_time_sec) noexcept
@@ -284,7 +285,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     const auto scale = static_cast<float>(GamePixelScale(c));
     if (open_anim && alpha < kOpenOutlineCutoff)
     {
-        const float t = std::clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
+        const float t = core::Clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
         const float cx = (rect.x0 + rect.x1) * kHalf;
         const float cy = (rect.y0 + rect.y1) * kHalf;
         const float hw = rect.W() * kHalf * t;
@@ -297,8 +298,8 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
         c.Border(growing.Inset(scale), Color(kGrowInner, alpha), scale);
         return;
     }
-    const std::size_t st = static_cast<std::size_t>(
-        std::clamp(style_idx, 0, static_cast<int>(machine::kSkinWindowStyleCount) - 1));
+    const auto st = static_cast<std::size_t>(
+        core::Clamp(style_idx, 0, static_cast<int>(machine::kSkinWindowStyleCount) - 1));
     const machine::SkinUvRect& tile =
         theme.panel_tiles[st].Valid() ? theme.panel_tiles[st] : theme.panel_tile;
     const float inset = std::min(scale * 4.0F, std::min(rect.W(), rect.H()) * kHalf);
@@ -410,9 +411,9 @@ void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float v
     const auto scale = static_cast<float>(GamePixelScale(c));
     c.Fill(track, Color(kScrollbarBgColor, alpha));
     c.Border(track, Color(theme.border, alpha * kScrollbarBorderAlpha), scale);
-    const float frac_vis = std::clamp(visible_h / content_h, kMinThumbFrac, 1.0F);
+    const float frac_vis = core::Clamp(visible_h / content_h, kMinThumbFrac, 1.0F);
     const float max_scroll = std::max(1.0F, content_h - visible_h);
-    const float frac_pos = std::clamp(scroll / max_scroll, 0.0F, 1.0F);
+    const float frac_pos = core::Clamp(scroll / max_scroll, 0.0F, 1.0F);
     const float thumb_h = std::max(scale * 8.0F, track.H() * frac_vis);
     const float thumb_y = track.y0 + ((track.H() - thumb_h) * frac_pos);
     const Rect thumb{track.x0, thumb_y, track.x1, thumb_y + thumb_h};
@@ -547,7 +548,7 @@ void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction,
     {
         return;
     }
-    const float t = std::clamp(fraction, 0.0F, 1.0F);
+    const float t = core::Clamp(fraction, 0.0F, 1.0F);
     if (theme.HasGameStyle())
     {
         const auto scale = static_cast<float>(GamePixelScale(c));

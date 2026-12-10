@@ -8,6 +8,7 @@
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
 #include "machine/ui_skin.h"
@@ -407,7 +408,7 @@ machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
         const int min_adv = static_cast<int>(narrow ? kPunctMinAdv : kMinAdv);
         const int pad = narrow ? 2 : 1;
         g.advance =
-            static_cast<std::uint8_t>(std::clamp(ink_w + pad, min_adv, static_cast<int>(kMaxAdv)));
+            static_cast<std::uint8_t>(core::Clamp(ink_w + pad, min_adv, static_cast<int>(kMaxAdv)));
     }
     return g;
 }

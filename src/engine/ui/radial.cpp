@@ -1,6 +1,7 @@
 #if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
 #endif
+#include "core/math.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -388,7 +389,7 @@ constexpr std::array<HotkeyCommand, 13> kHotkeyCommands = {{
 
 const OverlayCommandInfo& ResolveRadialSlot(const OverlayState& ov, int index) noexcept
 {
-    const auto idx = static_cast<std::size_t>(std::clamp(index, 0, kRadialCount - 1));
+    const auto idx = static_cast<std::size_t>(core::Clamp(index, 0, kRadialCount - 1));
     if (ov.cfg.settings != nullptr)
     {
         if (const OverlayCommandInfo* found =
@@ -568,8 +569,8 @@ void DrawGameRadialCard(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 ce
     const float font_px = kGlyphH * sf;
     const float angle =
         -kHalfPi + (static_cast<float>(index) * (kTwoPi / static_cast<float>(kRadialCount)));
-    const float card_w = std::clamp(radius * 0.90F, 92.0F * sf, 148.0F * sf);
-    const float card_h = std::clamp(radius * 0.36F, 40.0F * sf, 56.0F * sf);
+    const float card_w = core::Clamp(radius * 0.90F, 92.0F * sf, 148.0F * sf);
+    const float card_h = core::Clamp(radius * 0.36F, 40.0F * sf, 56.0F * sf);
     const float mx = std::floor(center.x + (std::cos(angle) * radius * 0.80F));
     const float my = std::floor(center.y + (std::sin(angle) * radius * 0.80F));
     c.Line(center, {mx, my}, ui::Color(lit ? ui_theme.accent : ui_theme.border, kSpokeAlpha), sf);

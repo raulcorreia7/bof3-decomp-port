@@ -1,5 +1,6 @@
 #include "frontend/tex_upscale.h"
 
+#include "core/math.h"
 #include "frontend/video_sdl3.h"
 
 #include <algorithm>
@@ -385,8 +386,8 @@ std::uint32_t SampleSrc(std::span<const std::uint32_t> src, int w, int h,
         sx = static_cast<int>((gu & twin.mask_x) | twin.off_x) - twin.origin_u;
         sy = static_cast<int>((gv & twin.mask_y) | twin.off_y) - twin.origin_v;
     }
-    sx = std::clamp(sx, 0, w - 1);
-    sy = std::clamp(sy, 0, h - 1);
+    sx = core::Clamp(sx, 0, w - 1);
+    sy = core::Clamp(sy, 0, h - 1);
     return src[(static_cast<std::size_t>(sy) * static_cast<std::size_t>(w)) +
                static_cast<std::size_t>(sx)];
 }

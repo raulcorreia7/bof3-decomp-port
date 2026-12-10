@@ -1,10 +1,10 @@
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "core/strings.h"
 #include "engine/options.h"
 #include "engine/settings_table.h"
 
-#include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -93,7 +93,7 @@ int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
     {
         return spec.normalize_int(raw);
     }
-    return static_cast<int>(std::clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
 }
 
 void ReadStringOrPathFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
@@ -131,7 +131,7 @@ void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Sett
     {
         const float raw =
             static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
-        spec.set_float(out, std::clamp(raw, spec.float_min, spec.float_max));
+        spec.set_float(out, core::Clamp(raw, spec.float_min, spec.float_max));
     }
     else if (spec.type == SettingType::String || spec.type == SettingType::Path)
     {
@@ -183,7 +183,7 @@ void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Setti
     }
     else if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
     {
-        const float value = std::clamp(spec.get_float(settings), spec.float_min, spec.float_max);
+        const float value = core::Clamp(spec.get_float(settings), spec.float_min, spec.float_max);
         section.insert_or_assign(spec.key, static_cast<double>(value));
     }
     else if ((spec.type == SettingType::String || spec.type == SettingType::Path) &&
@@ -317,7 +317,7 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
         return SetAssignmentError(
             error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
     }
-    spec.set_float(settings, std::clamp(val, spec.float_min, spec.float_max));
+    spec.set_float(settings, core::Clamp(val, spec.float_min, spec.float_max));
     return true;
 }
 
@@ -399,7 +399,7 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
     constexpr int kMaxHudMode = 2;
     const int hud_mode = (normalized.metrics_hud_mode == 0 && normalized.show_fps)
                              ? 1
-                             : std::clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
+                             : core::Clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
     normalized.metrics_hud_mode = hud_mode;
     normalized.show_fps = (hud_mode > 0);
     return UpdateSettingsFile(file,

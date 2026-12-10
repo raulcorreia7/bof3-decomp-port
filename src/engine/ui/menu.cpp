@@ -1,5 +1,6 @@
 #include "engine/ui/menu.h"
 
+#include "core/math.h"
 #include "engine/keybindings.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
@@ -143,7 +144,7 @@ template <typename ModelT> auto& ActiveRows(ModelT& model, const MenuState& st)
     {
         return model.sub_rows;
     }
-    const int tab = std::clamp(st.tab, 0, std::max(1, model.tab_count) - 1);
+    const int tab = core::Clamp(st.tab, 0, std::max(1, model.tab_count) - 1);
     return model[static_cast<std::size_t>(tab)].rows;
 }
 
@@ -172,7 +173,7 @@ float ActiveMenuScroll(const Model& model, const MenuState& st) noexcept
         return st.sub_scroll;
     }
     return st
-        .scroll[static_cast<std::size_t>(std::clamp(st.tab, 0, std::max(1, model.tab_count) - 1))];
+        .scroll[static_cast<std::size_t>(core::Clamp(st.tab, 0, std::max(1, model.tab_count) - 1))];
 }
 
 float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UiTheme& ui_theme)
@@ -271,7 +272,7 @@ Result ActivateRow(Row& r, MenuState& st, machine::SkinSfxId* sfx_out)
             return Result::None;
         }
         const int cur = r.get();
-        r.set(cur >= r.max ? r.min : std::clamp(cur + r.step, r.min, r.max));
+        r.set(cur >= r.max ? r.min : core::Clamp(cur + r.step, r.min, r.max));
         EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
         return Result::Changed;
     }
@@ -297,7 +298,7 @@ Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out)
         return Result::None;
     }
     const int cur = r.get();
-    const int next = std::clamp(cur + (dir * r.step), r.min, r.max);
+    const int next = core::Clamp(cur + (dir * r.step), r.min, r.max);
     if (next == cur)
     {
         EmitSfx(sfx_out, machine::SkinSfxId::Error);
@@ -310,12 +311,12 @@ Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out)
 
 void ClampFocus(MenuState& st, const Model& model)
 {
-    const int max_tab = std::max(1, std::min(model.tab_count, static_cast<int>(kMaxMenuTabs))) - 1;
-    st.tab = std::clamp(st.tab, 0, max_tab);
+    const int max_tab = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs)) - 1;
+    st.tab = core::Clamp(st.tab, 0, max_tab);
     if (st.sub_view == SubViewKind::SaveStates)
     {
-        st.sub_focus = std::clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1);
-        st.save_action = std::clamp(st.save_action, 0, static_cast<int>(kSaveActionCount) - 1);
+        st.sub_focus = core::Clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1);
+        st.save_action = core::Clamp(st.save_action, 0, static_cast<int>(kSaveActionCount) - 1);
         return;
     }
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -325,7 +326,7 @@ void ClampFocus(MenuState& st, const Model& model)
         focus = 0;
         return;
     }
-    focus = std::clamp(focus, 0, static_cast<int>(rows.size()) - 1);
+    focus = core::Clamp(focus, 0, static_cast<int>(rows.size()) - 1);
     if (!rows[static_cast<std::size_t>(focus)].Focusable())
     {
         focus = FirstFocusable(rows);
@@ -335,8 +336,8 @@ void ClampFocus(MenuState& st, const Model& model)
 bool SwitchTab(MenuState& st, const Model& model, int to)
 {
     const int prev = st.tab;
-    const int max_tab = std::max(1, std::min(model.tab_count, static_cast<int>(kMaxMenuTabs))) - 1;
-    st.tab = std::clamp(to, 0, max_tab);
+    const int max_tab = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs)) - 1;
+    st.tab = core::Clamp(to, 0, max_tab);
     ClampFocus(st, model);
     return st.tab != prev;
 }
@@ -425,11 +426,11 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
 {
     const int prev = st.sub_focus;
     const int cols = static_cast<int>(kSaveGridCols);
-    const int next_col = std::clamp(
+    const int next_col = core::Clamp(
         (st.sub_focus % cols) + NavDelta(fired, NavKey::Left, NavKey::Right), 0, cols - 1);
     const int next_row =
-        std::clamp((st.sub_focus / cols) + NavDelta(fired, NavKey::Up, NavKey::Down), 0,
-                   static_cast<int>(kSaveGridRows) - 1);
+        core::Clamp((st.sub_focus / cols) + NavDelta(fired, NavKey::Up, NavKey::Down), 0,
+                    static_cast<int>(kSaveGridRows) - 1);
     st.sub_focus = (next_row * cols) + next_col;
     if (st.sub_focus != prev)
     {
@@ -438,7 +439,7 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
     if (const int act_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); act_dir != 0)
     {
         const int next_act =
-            std::clamp(st.save_action + act_dir, 0, static_cast<int>(kSaveActionCount) - 1);
+            core::Clamp(st.save_action + act_dir, 0, static_cast<int>(kSaveActionCount) - 1);
         if (next_act != st.save_action)
         {
             st.save_action = next_act;
@@ -557,7 +558,7 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::Ski
         }
         if (row.slider && !b.track.Empty())
         {
-            const float t = std::clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
+            const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
             const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
             const int v =
                 row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
@@ -704,8 +705,8 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     if (lay.list.Contains(m.pos) && m.wheel != 0.0F)
     {
         float& scroll = ActiveScrollRef(st);
-        scroll = std::clamp(scroll - (m.wheel * lay.font * kWheelScrollRows), 0.0F,
-                            std::max(0.0F, lay.content_h - lay.list.H()));
+        scroll = core::Clamp(scroll - (m.wheel * lay.font * kWheelScrollRows), 0.0F,
+                             std::max(0.0F, lay.content_h - lay.list.H()));
     }
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
 }
@@ -826,11 +827,10 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
         r.badge.empty() ? 0.0F : MeasurePillBadge(c, r.badge, f * kBadgeFontScale) + (f * kHalf);
     const float lim = (b.track.Empty() ? value.x0 : b.track.x0) - f - badge_w;
     b.value = ClipRect(value, lay.list);
-    b.label = ClipRect(
-        {left_x, full.y0,
-         std::max(left_x, std::min(lim, left_x + MeasureUiText(c, r.label, f, ui_theme).x)),
-         full.y1},
-        lay.list);
+    b.label = ClipRect({left_x, full.y0,
+                        core::Clamp(left_x + MeasureUiText(c, r.label, f, ui_theme).x, left_x, lim),
+                        full.y1},
+                       lay.list);
     return b;
 }
 
@@ -1367,17 +1367,17 @@ Rect ResolveFocusedRect(const Layout& lay, const MenuState& st) noexcept
 {
     if (st.dialog)
     {
-        return lay.dialog_btn[static_cast<std::size_t>(std::clamp(st.dialog_btn, 0, 1))];
+        return lay.dialog_btn[static_cast<std::size_t>(core::Clamp(st.dialog_btn, 0, 1))];
     }
     if (st.sub_view == SubViewKind::SaveStates)
     {
         return lay.save_cards[static_cast<std::size_t>(
-            std::clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1))];
+            core::Clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1))];
     }
     if (st.in_tabs && st.sub_view == SubViewKind::None)
     {
         return lay.tabs[static_cast<std::size_t>(
-            std::clamp(st.tab, 0, static_cast<int>(kMaxMenuTabs) - 1))];
+            core::Clamp(st.tab, 0, static_cast<int>(kMaxMenuTabs) - 1))];
     }
     const int target = ActiveFocusIndex(st);
     for (const RowBox& b : lay.rows)
@@ -1423,7 +1423,7 @@ std::string Row::ValueText(int v) const
     if (!options.empty())
     {
         return options[static_cast<std::size_t>(
-            std::clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
+            core::Clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
     }
     return fmt ? fmt(v) : std::to_string(v);
 }
@@ -1469,7 +1469,7 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     if (st.sub_view != SubViewKind::SaveStates)
     {
         float& scroll = ActiveScrollRef(st);
-        scroll = std::clamp(scroll, 0.0F, std::max(0.0F, lay.content_h - lay.list.H()));
+        scroll = core::Clamp(scroll, 0.0F, std::max(0.0F, lay.content_h - lay.list.H()));
     }
     return res;
 }

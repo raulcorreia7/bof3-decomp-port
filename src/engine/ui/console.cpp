@@ -1,6 +1,7 @@
 #include "engine/ui/console.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "core/strings.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
@@ -144,13 +145,13 @@ bool ApplySettingText(const SettingSpec& spec, Settings& s, std::string_view val
     if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
     {
         const long parsed = std::strtol(std::string(val).c_str(), nullptr, kDecimalBase);
-        spec.set_int(s, static_cast<int>(std::clamp<long>(parsed, spec.int_min, spec.int_max)));
+        spec.set_int(s, static_cast<int>(core::Clamp<long>(parsed, spec.int_min, spec.int_max)));
         return true;
     }
     if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
     {
         const float parsed = std::strtof(std::string(val).c_str(), nullptr);
-        spec.set_float(s, std::clamp(parsed, spec.float_min, spec.float_max));
+        spec.set_float(s, core::Clamp(parsed, spec.float_min, spec.float_max));
         return true;
     }
     if (spec.set_string != nullptr)
@@ -205,8 +206,8 @@ void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
     {
         constexpr int kHudModes = 3;
         s.metrics_hud_mode =
-            std::clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
-                       kHudModes - 1);
+            core::Clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
+                        kHudModes - 1);
         s.show_fps = s.metrics_hud_mode > 0;
         overlay_detail::SaveCurrentSettings(ov);
     }
@@ -319,7 +320,8 @@ void HandleHistoryNav(ConsoleState& st, int dir)
     }
     const int n = static_cast<int>(st.history.size());
     const int initial = dir < 0 ? n - 1 : -1;
-    st.history_cursor = st.history_cursor < 0 ? initial : std::clamp(st.history_cursor + dir, 0, n);
+    st.history_cursor =
+        st.history_cursor < 0 ? initial : core::Clamp(st.history_cursor + dir, 0, n);
     st.input = (st.history_cursor >= 0 && st.history_cursor < n)
                    ? st.history[static_cast<std::size_t>(st.history_cursor)]
                    : std::string{};
@@ -333,7 +335,7 @@ void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
     {
         return;
     }
-    const int next = std::clamp(st.quick_focus + h_dir, 0, static_cast<int>(kQuickCmdCount) - 1);
+    const int next = core::Clamp(st.quick_focus + h_dir, 0, static_cast<int>(kQuickCmdCount) - 1);
     if (next != st.quick_focus)
     {
         st.quick_focus = next;
@@ -368,8 +370,9 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
         gs ? (static_cast<float>(std::max(1, GamePixelScale(c))) * kGameGlyphBaseH) : f;
     const float step = line_f * (gs ? 1.15F : kLineStepFrac);
     const int vis = std::max(1, static_cast<int>(log_box.H() / step));
-    const int end_idx = static_cast<int>(lines.size()) -
-                        std::clamp(st.scroll, 0, std::max(0, static_cast<int>(lines.size()) - vis));
+    const int end_idx =
+        static_cast<int>(lines.size()) -
+        core::Clamp(st.scroll, 0, std::max(0, static_cast<int>(lines.size()) - vis));
     c.PushClipRect(log_box, true);
     float y = log_box.y0;
     for (int i = std::max(0, end_idx - vis); i < end_idx; ++i)

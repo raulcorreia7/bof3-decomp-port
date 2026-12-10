@@ -23,6 +23,7 @@ target_sources(
             fs.h
             hash.h
             log.h
+            math.h
             profile.h
             raii.h
             rewind.h

@@ -4,6 +4,7 @@
 #include "psx/psyq/libgpu.h"
 #include "psx/video.h"
 
+#include "core/math.h"
 #include "core/raii.h"
 #include "frontend/video_sdl3.h"
 #include <SDL3/SDL.h>
@@ -594,12 +595,12 @@ inline SDL_Rect UnionRect(const SDL_Rect& a, const SDL_Rect& b)
 
 inline SDL_Rect ClampToVram(const SDL_Rect& r)
 {
-    const int x0 = r.x < 0 ? 0 : (r.x > kVramWidth ? kVramWidth : r.x);
-    const int y0 = r.y < 0 ? 0 : (r.y > kVramHeight ? kVramHeight : r.y);
+    const int x0 = core::Clamp(r.x, 0, kVramWidth);
+    const int y0 = core::Clamp(r.y, 0, kVramHeight);
     const int rx1 = r.x + r.w;
     const int ry1 = r.y + r.h;
-    const int x1 = rx1 < x0 ? x0 : (rx1 > kVramWidth ? kVramWidth : rx1);
-    const int y1 = ry1 < y0 ? y0 : (ry1 > kVramHeight ? kVramHeight : ry1);
+    const int x1 = core::Clamp(rx1, x0, kVramWidth);
+    const int y1 = core::Clamp(ry1, y0, kVramHeight);
     return {x0, y0, x1 - x0, y1 - y0};
 }
 

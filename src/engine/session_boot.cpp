@@ -11,6 +11,7 @@
 #if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
 #endif
+#include "core/math.h"
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -30,7 +31,6 @@
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_messagebox.h>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -285,7 +285,7 @@ void ApplyRuntimeCliHints(Session& app)
     if (app.options.hud_mode >= 0)
     {
         constexpr int kMaxHudMode = 4;
-        app.settings.metrics_hud_mode = std::clamp(app.options.hud_mode, 0, kMaxHudMode);
+        app.settings.metrics_hud_mode = core::Clamp(app.options.hud_mode, 0, kMaxHudMode);
         app.settings.show_fps = (app.settings.metrics_hud_mode > 0);
     }
 #endif

@@ -4,6 +4,7 @@
 #include "core/fs.h"
 #include "core/hash.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "core/raii.h"
 #include "core/strings.h"
 #include "platform/platform.h"
@@ -69,6 +70,11 @@ static_assert(
         return u::ReadLe16(b.data()) == 0xCAFEU && u::TryReadLe32(b, 2) == 0x12345678U &&
                !u::TryReadLe32(b, 5).has_value();
     }());
+static_assert(u::Clamp(-5, 1, 10) == 1 && u::Clamp(4, 1, 10) == 4 && u::Clamp(99, 1, 10) == 10 &&
+              u::Clamp(7, 7, 7) == 7 && u::Clamp<std::uint64_t>(5U, 10U, 20U) == 10U &&
+              u::Clamp(2.5F, 0.0F, 1.0F) == 1.0F && u::Clamp(-0.5F, 0.0F, 1.0F) == 0.0F &&
+              u::Clamp(0.25F, 0.0F, 1.0F) == 0.25F && u::Clamp16(70000) == 32767 &&
+              u::Clamp16(-70000) == -32768 && u::Clamp16(-3) == -3);
 static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
               u::SignExtend<4>(0xFU) == -1 && u::SignExtend<12>(0x800U) == -2048 &&

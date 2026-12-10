@@ -1,4 +1,5 @@
 #include "core/hash.h"
+#include "core/math.h"
 #include "frontend/tex_upscale.h"
 #include "frontend/video_sdl3.h"
 #include "gpu_sdl3_internal.h"
@@ -60,8 +61,8 @@ constexpr std::uint64_t kFnvBasis = 0xCBF29CE484222325ULL;
 
 std::uint64_t TileRowMask(int x0, int x1) noexcept
 {
-    const int t0 = std::clamp(x0 >> kTileShift, 0, kTileCols - 1);
-    const int t1 = std::clamp((x1 - 1) >> kTileShift, t0, kTileCols - 1);
+    const int t0 = core::Clamp(x0 >> kTileShift, 0, kTileCols - 1);
+    const int t1 = core::Clamp((x1 - 1) >> kTileShift, t0, kTileCols - 1);
     const int count = t1 - t0 + 1;
     if (count >= kTileCols)
     {

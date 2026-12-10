@@ -7,6 +7,7 @@
 #include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/math.h"
 #include "core/raii.h"
 #include "frontend/video_sdl3.h"
 #include "platform/platform.h"
@@ -612,8 +613,8 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped)
     if (out.vblanks == 0U && !GetVideoStats().driver_vsync &&
         out.clock_plan.time_to_next_tick_ns > 0)
     {
-        SleepPacedNs(std::clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0,
-                                              m_clock.VBlankDurationNs()));
+        SleepPacedNs(core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0,
+                                               m_clock.VBlankDurationNs()));
         out.slept = true;
     }
     return out;
@@ -630,7 +631,7 @@ PacedTickTiming PacedLoop::EndTick(CSDL3Video& video, const PacedPlan& plan, boo
         const auto spent_ns =
             std::chrono::duration_cast<std::chrono::nanoseconds>(present_end - plan.sim_start)
                 .count();
-        const std::int64_t sleep_ns = std::clamp<std::int64_t>(
+        const auto sleep_ns = core::Clamp<std::int64_t>(
             plan.clock_plan.time_to_next_tick_ns - spent_ns, 0, m_clock.VBlankDurationNs());
         if (sleep_ns > 0)
         {

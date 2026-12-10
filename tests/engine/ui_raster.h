@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/math.h"
 #include "engine/ui/backend.h"
 #include "frontend/host.h"
 
@@ -88,8 +89,8 @@ private:
     static ui::Color4 FetchTexel(const ui::CpuTextureView* tex, int tx, int ty) noexcept
     {
         constexpr float kByteMax = 255.0F;
-        tx = std::clamp(tx, 0, tex->width - 1);
-        ty = std::clamp(ty, 0, tex->height - 1);
+        tx = core::Clamp(tx, 0, tex->width - 1);
+        ty = core::Clamp(ty, 0, tex->height - 1);
         const std::size_t stride = tex->alpha8 ? 1U : 4U;
         const std::uint8_t* t =
             tex->pixels + (((static_cast<std::size_t>(ty) * static_cast<std::size_t>(tex->width)) +
@@ -203,11 +204,11 @@ private:
                                 4U];
         const float a = col.a / kByteMax;
         const float bias = m_bilinear ? kRound : 0.0F;
-        d[0] = static_cast<std::uint8_t>(std::clamp(
+        d[0] = static_cast<std::uint8_t>(core::Clamp(
             (col.r * a) + (static_cast<float>(d[0]) * (1.0F - a)) + bias, 0.0F, kByteMax));
-        d[1] = static_cast<std::uint8_t>(std::clamp(
+        d[1] = static_cast<std::uint8_t>(core::Clamp(
             (col.g * a) + (static_cast<float>(d[1]) * (1.0F - a)) + bias, 0.0F, kByteMax));
-        d[2] = static_cast<std::uint8_t>(std::clamp(
+        d[2] = static_cast<std::uint8_t>(core::Clamp(
             (col.b * a) + (static_cast<float>(d[2]) * (1.0F - a)) + bias, 0.0F, kByteMax));
     }
 

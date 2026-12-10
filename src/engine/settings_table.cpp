@@ -3,6 +3,7 @@
 #if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
 #endif
+#include "core/math.h"
 #include "engine/options.h"
 
 #include <algorithm>
@@ -143,7 +144,7 @@ void SetFastForwardModeInt(Settings& s, int v)
 int NormalizeInternalRes(std::int64_t raw)
 {
     return static_cast<int>(
-        std::clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
+        core::Clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
 }
 #endif
 
@@ -156,13 +157,13 @@ int NormalizePositive(std::int64_t raw)
 int NormalizeHudMode(std::int64_t raw)
 {
     constexpr std::int64_t kMaxMetricsHudMode = 2;
-    return static_cast<int>(std::clamp<std::int64_t>(raw, 0, kMaxMetricsHudMode));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxMetricsHudMode));
 }
 
 int NormalizeHudOpacity(std::int64_t raw)
 {
     constexpr std::int64_t kMaxHudOpacity = 100;
-    return static_cast<int>(std::clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
 }
 #endif
 

@@ -132,8 +132,9 @@ std::string EscapeJsonString(std::string_view input)
     constexpr unsigned char kControlLimit = 0x20U;
     std::string out;
     out.reserve(input.size());
-    for (const unsigned char uc : input)
+    for (const char ch : input)
     {
+        const auto uc = static_cast<unsigned char>(ch);
         switch (uc)
         {
         case '"':

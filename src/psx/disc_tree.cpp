@@ -111,7 +111,7 @@ std::map<std::string, std::filesystem::path> IndexFiles(const std::filesystem::p
     return index;
 }
 
-std::vector<std::string> CollectSubfiles(const std::map<std::string, std::filesystem::path>& index)
+std::vector<std::string> CollectSubfiles(const std::map<std::string, std::uint32_t>& index)
 {
     std::vector<std::string> subfiles;
     for (const auto& [path, _] : index)
@@ -136,18 +136,76 @@ std::vector<std::string> CollectSubfiles(const std::map<std::string, std::filesy
     return subfiles;
 }
 
-class CExtractedTree final : public IDiscSource
+class CDirectoryDiscFiles final : public IDiscFileSystem
 {
 public:
-    CExtractedTree(std::filesystem::path root, std::string_view boot_exe)
-        : m_root(std::move(root)), m_boot_exe(NormalizeDiscPath(boot_exe)),
-          m_index(IndexFiles(m_root))
+    explicit CDirectoryDiscFiles(std::filesystem::path root)
+        : m_root(std::move(root)), m_index(IndexFiles(m_root))
     {
-        std::uint32_t next_lba = 0;
-        m_files.reserve(m_index.size());
+    }
+
+    [[nodiscard]] std::vector<DiscFileEntry> Files() const override
+    {
+        std::vector<DiscFileEntry> entries;
+        entries.reserve(m_index.size());
         for (const auto& [path, disk_path] : m_index)
         {
-            const std::uint32_t size = FileSize(disk_path);
+            entries.push_back({.path = path, .size = FileSize(disk_path)});
+        }
+        return entries;
+    }
+
+    std::size_t ReadAt(std::string_view path, std::uint64_t offset,
+                       std::span<std::uint8_t> out) override
+    {
+        if (m_cached_path != path || !m_cached_file)
+        {
+            const auto found = m_index.find(std::string(path));
+            if (found == m_index.end())
+            {
+                return 0U;
+            }
+            m_cached_file = core::OpenFile(found->second, "rb");
+            if (!m_cached_file)
+            {
+                m_cached_path.clear();
+                return 0U;
+            }
+            m_cached_path = path;
+        }
+        if (!core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
+        {
+            return 0U;
+        }
+        return std::fread(out.data(), 1U, out.size(), m_cached_file.get());
+    }
+
+    [[nodiscard]] std::string Describe() const override
+    {
+        return "extracted disc " + m_root.string();
+    }
+
+private:
+    std::filesystem::path m_root;
+    std::map<std::string, std::filesystem::path> m_index;
+    std::string m_cached_path;
+    FileHandle m_cached_file;
+};
+
+class CFileDisc final : public IDiscSource
+{
+public:
+    CFileDisc(std::unique_ptr<IDiscFileSystem> source, std::string_view boot_exe)
+        : m_source(std::move(source)), m_boot_exe(NormalizeDiscPath(boot_exe))
+    {
+        for (const DiscFileEntry& entry : m_source->Files())
+        {
+            m_index.emplace(entry.path, entry.size);
+        }
+        std::uint32_t next_lba = 0;
+        m_files.reserve(m_index.size());
+        for (const auto& [path, size] : m_index)
+        {
             TreeFile entry{.path = path, .lba = next_lba, .size = size};
             const std::uint32_t unit = IsXa(entry) ? kXaSectorSize : kSectorSize;
             const std::uint32_t sectors = std::max<std::uint32_t>(1U, (size + unit - 1U) / unit);
@@ -185,7 +243,7 @@ public:
         {
             bound.push_back({.path = subfiles[i],
                              .lba = slot_lbas[i],
-                             .size = FileSize(m_index.at(subfiles[i]))});
+                             .size = m_index.at(subfiles[i])});
         }
         BindRoot(bound, m_index, "SYSTEM.CNF", slot_lbas[slot_lbas.size() - 2]);
         if (!m_boot_exe.empty())
@@ -231,7 +289,7 @@ public:
         const std::size_t want_bytes =
             static_cast<std::size_t>(std::min<std::uint64_t>(file.size - offset, unit));
         const std::size_t got_bytes =
-            ReadPayloadBytes(file, offset, std::span(payload).first(want_bytes));
+            m_source->ReadAt(file.path, offset, std::span(payload).first(want_bytes));
         if (got_bytes == 0U)
         {
             return {};
@@ -264,12 +322,12 @@ public:
 
     [[nodiscard]] std::string Describe() const override
     {
-        return "extracted disc " + m_root.string();
+        return m_source->Describe();
     }
 
 private:
     static void BindRoot(std::vector<TreeFile>& bound,
-                         const std::map<std::string, std::filesystem::path>& index,
+                         const std::map<std::string, std::uint32_t>& index,
                          std::string_view path, std::uint32_t lba)
     {
         const auto found = index.find(std::string(path));
@@ -277,7 +335,7 @@ private:
         {
             return;
         }
-        bound.push_back({.path = std::string(path), .lba = lba, .size = FileSize(found->second)});
+        bound.push_back({.path = std::string(path), .lba = lba, .size = found->second});
     }
 
     void RebuildPathIndex()
@@ -290,38 +348,11 @@ private:
         }
     }
 
-    std::size_t ReadPayloadBytes(const TreeFile& file, std::uint64_t offset,
-                                 std::span<std::uint8_t> out)
-    {
-        if (m_cached_path != file.path || !m_cached_file)
-        {
-            const auto found = m_index.find(file.path);
-            if (found == m_index.end())
-            {
-                return 0U;
-            }
-            m_cached_file = core::OpenFile(found->second, "rb");
-            if (!m_cached_file)
-            {
-                m_cached_path.clear();
-                return 0U;
-            }
-            m_cached_path = file.path;
-        }
-        if (!core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
-        {
-            return 0U;
-        }
-        return std::fread(out.data(), 1U, out.size(), m_cached_file.get());
-    }
-
-    std::filesystem::path m_root;
+    std::unique_ptr<IDiscFileSystem> m_source;
     std::string m_boot_exe;
-    std::map<std::string, std::filesystem::path> m_index;
+    std::map<std::string, std::uint32_t> m_index;
     std::vector<TreeFile> m_files;
     std::unordered_map<std::string, std::size_t> m_path_to_file;
-    std::string m_cached_path;
-    FileHandle m_cached_file;
 };
 
 }
@@ -345,10 +376,20 @@ bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view bo
     return has_cnf && has_exe;
 }
 
+std::unique_ptr<IDiscSource> OpenFileDisc(std::unique_ptr<IDiscFileSystem> files,
+                                          std::string_view boot_exe)
+{
+    if (!files)
+    {
+        return nullptr;
+    }
+    return std::make_unique<CFileDisc>(std::move(files), boot_exe);
+}
+
 std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
                                                std::string_view boot_exe)
 {
-    return std::make_unique<CExtractedTree>(root, boot_exe);
+    return OpenFileDisc(std::make_unique<CDirectoryDiscFiles>(root), boot_exe);
 }
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw)

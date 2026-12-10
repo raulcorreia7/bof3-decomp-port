@@ -217,7 +217,7 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 #if BOF3_FEATURE_WIDESCREEN
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
     {"console", "Console PAR", 4},
-    {"display", "4:3", 0},
+    {"display", "Native", 0},
     {"integer", "Integer", 1},
     {"fill", "Stretch", 2},
     {"crop_16_9", "16:9 Crop", 3},

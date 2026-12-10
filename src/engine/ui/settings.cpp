@@ -88,6 +88,51 @@ void ResetAllSettings()
     ResetBindings();
 }
 
+void CopySettingValue(const SettingSpec& spec, const Settings& from, Settings& to)
+{
+    if (spec.get_bool != nullptr && spec.set_bool != nullptr)
+    {
+        spec.set_bool(to, spec.get_bool(from));
+    }
+    else if (spec.get_int != nullptr && spec.set_int != nullptr)
+    {
+        spec.set_int(to, spec.get_int(from));
+    }
+    else if (spec.get_float != nullptr && spec.set_float != nullptr)
+    {
+        spec.set_float(to, spec.get_float(from));
+    }
+    else if (spec.get_string != nullptr && spec.set_string != nullptr)
+    {
+        spec.set_string(to, spec.get_string(from));
+    }
+}
+
+// Restores every setting shown on one menu page to the same defaults Reset All Settings uses.
+void ResetSettingsPage(SettingPage page, std::string_view toast)
+{
+    OverlayState& ov = Ov();
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    Settings& st = *ov.cfg.settings;
+    const Settings defaults{};
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_page == page)
+        {
+            CopySettingValue(spec, defaults, st);
+        }
+    }
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(st.cheats);
+    }
+    SaveCurrentSettings();
+    PushToast(std::string(toast), ActiveTheme().accent);
+}
+
 std::string SlotDetail(int slot)
 {
     const SaveSlotSummary& s = Ov().slots[static_cast<std::size_t>(slot - 1)].summary;
@@ -348,6 +393,9 @@ void OpenSubView(OverlayState& ov, ui::SubViewKind kind)
 
 void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanilla)
 {
+    t.rows.push_back(ui::Action("Reset All Settings", ResetAllSettings, {},
+                                "Reset every setting and binding to the defaults?",
+                                "Restore all port settings and bindings to defaults."));
     if (!vanilla)
     {
 #if BOF3_FEATURE_REWIND
@@ -370,9 +418,6 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t, bool vanill
         "Soft Reset", [] { DispatchCommand(OverlayCommand::SoftReset); }, {},
         "Restart the game from the beginning? Unsaved progress is lost.",
         "Restart the emulated console from boot."));
-    t.rows.push_back(ui::Action("Reset All Settings", ResetAllSettings, {},
-                                "Reset every setting and binding to the defaults?",
-                                "Restore all port settings and bindings to defaults."));
 }
 
 void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
@@ -406,7 +451,7 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Expander(
         "Advanced", open,
         [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Reveal rewind, CD speed, reset, and developer options."));
+        "Reveal reset, rewind, CD speed, and developer options."));
     if (open)
     {
         AddGameAdvancedRows(ov, st, t, vanilla);
@@ -428,10 +473,15 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Expander(
         "Advanced", open,
         [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Fine-tune shaders, filtering, dithering, VSync, theme, and HUD."));
+        "Fine-tune shaders, filtering, dithering, VSync, and HUD, or reset this page."));
     if (open)
     {
         AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, vanilla);
+        t.rows.push_back(ui::Action(
+            "Reset Display Settings",
+            [] { ResetSettingsPage(SettingPage::Display, "Display settings reset to defaults"); },
+            {}, "Reset every Display setting to its default?",
+            "Restore resolution, aspect, filters, and HUD options to defaults."));
     }
 }
 
@@ -447,10 +497,15 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(ui::Expander(
         "Advanced", open,
         [&ov] { ov.menu.advanced_open[tab_idx] = !ov.menu.advanced_open[tab_idx]; },
-        "Adjust audio latency, fast-forward mute, and focus behavior."));
+        "Adjust latency, fast-forward mute, and focus behavior, or reset this page."));
     if (open)
     {
         AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, vanilla);
+        t.rows.push_back(ui::Action(
+            "Reset Sound Settings",
+            [] { ResetSettingsPage(SettingPage::Sound, "Sound settings reset to defaults"); }, {},
+            "Reset every Sound setting to its default?",
+            "Restore volumes, latency, and audio behavior to defaults."));
     }
 }
 

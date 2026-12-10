@@ -125,17 +125,24 @@ std::string_view CurrentActiveOverlayName()
     return installed.back()->name;
 }
 
+// The HUD feature frees and recreates its tracker as the HUD mode changes, so never cache it.
+MetricsTracker* LiveMetricsTracker()
+{
+    const OverlayState& ov = overlay_detail::Ov();
+    return ov.cfg.metrics ? ov.cfg.metrics() : nullptr;
+}
+
 void RefreshMetricsTracker()
 {
     OverlayState& ov = overlay_detail::Ov();
-    if (ov.cfg.metrics == nullptr)
+    MetricsTracker* tracker = LiveMetricsTracker();
+    if (tracker == nullptr)
     {
         return;
     }
-    ov.cfg.metrics->SetInputPollUs(ov.metrics.gamepad_poll_us);
-    ov.cfg.metrics->SetActiveOverlay(CurrentActiveOverlayName());
-    ov.metrics.tracker = ov.cfg.metrics;
-    ov.metrics.summary = ov.cfg.metrics->ComputeSummary();
+    tracker->SetInputPollUs(ov.metrics.gamepad_poll_us);
+    tracker->SetActiveOverlay(CurrentActiveOverlayName());
+    ov.metrics.summary = tracker->ComputeSummary();
 }
 
 bool IsMetricsOverlayVisible()
@@ -179,6 +186,7 @@ void UpdateWarnings(std::uint64_t now_ns)
 void RefreshLiveMetrics(std::uint64_t now_ns)
 {
     OverlayState& ov = overlay_detail::Ov();
+    ov.metrics.tracker = LiveMetricsTracker();
     if (!IsMetricsOverlayVisible())
     {
         return;
@@ -1045,7 +1053,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.metrics.rewind_budget_mb =
         static_cast<float>(core::kDefaultRewindBytes) / static_cast<float>(kMbBytes);
 #endif
-    ov.metrics.tracker = config.metrics;
+    ov.metrics.tracker = LiveMetricsTracker();
 
     RegisterOverlayDynamicChoices();
     frontend::SetOverlayHooks(&s_overlay_bridge);
@@ -1174,9 +1182,9 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     }
     // Every host tick ends in a present, so every tick is a display frame; gating on the game's
     // own present dropped headless ticks and with them their wall time.
-    if (ov.cfg.metrics != nullptr)
+    if (MetricsTracker* tracker = LiveMetricsTracker(); tracker != nullptr)
     {
-        ov.cfg.metrics->PushSample(sample);
+        tracker->PushSample(sample);
     }
     if (presented)
     {

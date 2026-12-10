@@ -13,6 +13,7 @@
 #endif
 #include "engine/features.h"
 #include "engine/keybindings.h"
+#include "engine/metrics.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/settings_table.h"
@@ -347,7 +348,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .cheats = &app.cheats,
 #endif
 #if BOF3_FEATURE_HUD
-        .metrics = app.hud.Metrics(),
+        .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
 #endif
         .input = &app.input,
         .audio = &app.live_audio,

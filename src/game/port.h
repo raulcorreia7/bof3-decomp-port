@@ -1,22 +1,15 @@
 #ifndef BOF3_PORT_H
 #define BOF3_PORT_H
 
+#include <_abi.h>
 #include <_backend.h>
 #include <stdint.h>
 
-#if defined(__GNUC__) || defined(__clang__)
-#define BOF3_OT_ALIGN4 __attribute__((__aligned__(4)))
-#else
-#define BOF3_OT_ALIGN4
-#endif
-
 #ifndef OT_TYPE
-typedef uint64_t OT_TYPE;
-#define OT_TYPE OT_TYPE
+#define OT_TYPE psx_uptr
 #endif
 #ifndef O_TAG
-typedef uint64_t BOF3_OT_ALIGN4 O_TAG;
-#define O_TAG O_TAG
+#define O_TAG psyq_ot_tag_t
 #endif
 
 void* bof3_host_ptr(uint32_t address);

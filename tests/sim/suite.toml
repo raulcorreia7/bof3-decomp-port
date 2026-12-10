@@ -144,6 +144,70 @@ frames = 70000
 expect = { shots_not_black = true, scenes_change = true }
 
 [[cases]]
+id = "frontier-save-and-load"
+suite = "frontier"
+tier = "long"
+description = "Saves slot 1 at the Yraall camp Save Diary, loses a battle to Game Over, then Continue loads slot 1 back into the camp: the memory-card write and read paths run end to end"
+route = "save-and-load"
+frames = 78000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-inn"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: wins battle in area096/13, unequips and sells Clothing at McNeil Item Shop, and stays overnight at McNeil Inn (30Z)"
+route = "h3-inn"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 45000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-levelup"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: wins 3 battles in area096/13 to level Ryu and Teepo to LV2 and opens the Party Skills menu"
+route = "h3-levelup"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 45000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-gameover"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: wipes in area096/13 battle to Game Over (batl_ovr/00), returns to Title, and Continue loads Slot 1 back into Camp"
+route = "h3-gameover"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 35000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-mtglaus"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: traverses area096/13 (Mt. Glaus Approach) through 2 battles to the upper exit and Yraall World Map '?' spot"
+route = "h3-mtglaus"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 45000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-story"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: crosses McNeil Village and McNeil Farm (area014/13) into Yraall Road (area019/13), wins the road battle, and completes the stone-gate ambush cutscene"
+route = "h3-story"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 35000
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

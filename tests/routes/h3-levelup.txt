@@ -1,0 +1,51 @@
+include h3-start
+
+step "Win 3 battles in area096/13 to level up Ryu & Teepo (LV 2+) and check Party Menu"
+hold right for 110
+hold up right for 140
+hold up left for 400
+hold up for 300
+hold down left for 40
+hold left for 200
+hold down left for 250
+hold up right for 500
+wait vblanks 30
+hold cross for 12
+wait image emi/world02/area096/13 timeout 300
+wait vblanks 120
+hold up right for 200
+wait image emi/battle/battle/03 timeout 600
+wait vblanks 180
+press cross every 15 for 3500
+hold up left for 45
+hold up right for 400
+hold down right for 350
+hold up right for 350
+hold up left for 350
+hold up right for 450
+press cross every 15 for 3000
+hold down right for 350
+hold up right for 150
+wait vblanks 180
+press cross every 15 for 4500
+# Now Ryu & Teepo are at 95% EXP to LV 2! Pace back and forth to trigger Battle #3 -> LEVEL UP!
+hold left for 300
+hold right for 300
+hold left for 300
+hold right for 300
+hold left for 300
+hold right for 300
+wait vblanks 180
+press cross every 15 for 5000
+# Open Party Menu to inspect LV 2 & learned skill (Magic/Abl tab = 1 right)!
+hold square for 12
+wait vblanks 90
+shot levelup_party_menu
+hold right for 12
+wait vblanks 30
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+shot levelup_skills_menu
+expect no crash

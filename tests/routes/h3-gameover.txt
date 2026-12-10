@@ -1,0 +1,46 @@
+include h3-start
+
+step "Enter Mt. Glaus (area096/13) and trigger Battle 1"
+hold right for 110
+hold up right for 140
+hold up left for 400
+hold up for 300
+hold down left for 40
+hold left for 200
+hold down left for 250
+hold up right for 500
+wait vblanks 30
+hold cross for 12
+wait image emi/world02/area096/13 timeout 300
+wait vblanks 120
+hold up right for 200
+wait image emi/battle/battle/03 timeout 600
+wait vblanks 240
+
+step "Spam Defend (down + cross) in Battle 1 until Game Over"
+include defend-wipe
+wait image emi/battle/batl_ovr/00 timeout 2000
+wait vblanks 120
+shot gameover_screen
+wait vblanks 630
+hold start for 30
+wait vblanks 650
+
+step "Title screen -> Continue -> Load Slot 1 back to Camp"
+hold start for 30
+wait vblanks 120
+hold start for 30
+wait vblanks 240
+hold right for 12
+wait vblanks 40
+hold cross for 12
+wait vblanks 120
+hold cross for 12
+wait vblanks 180
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 600
+shot continued_after_gameover
+expect image emi/battle/batl_ovr/00 loaded
+expect no crash

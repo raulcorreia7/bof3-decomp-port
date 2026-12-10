@@ -1,0 +1,143 @@
+include h3-start
+
+step "Win Battle 1 in area096/13 (28Z), enter McNeil Village, unequip 1 item, sell at Item Shop (>=30Z)"
+hold right for 110
+hold up right for 140
+hold up left for 400
+hold up for 300
+hold down left for 40
+hold left for 200
+hold down left for 250
+hold up right for 500
+wait vblanks 30
+hold cross for 12
+wait image emi/world02/area096/13 timeout 300
+wait vblanks 120
+hold up right for 200
+wait image emi/battle/battle/03 timeout 600
+wait vblanks 180
+press cross every 15 for 3500
+hold down left for 250
+wait vblanks 120
+hold right for 250
+hold down right for 300
+hold down for 150
+hold down left for 180
+wait vblanks 30
+hold cross for 12
+wait image emi/world00/area007/13 timeout 400
+wait vblanks 90
+# Unequip Ryu's Dagger+Clothing via Equip -> Pool (3 right)!
+hold square for 12
+wait vblanks 90
+hold right for 12
+wait vblanks 30
+hold right for 12
+wait vblanks 30
+hold cross for 12
+wait vblanks 60
+hold right for 12
+wait vblanks 20
+hold right for 12
+wait vblanks 20
+hold right for 12
+wait vblanks 20
+hold cross for 12
+wait vblanks 45
+hold cross for 12
+wait vblanks 45
+# At shot-13301: cursor is on slot 2 (Nothing); down x2 -> Clothing -> cross unequips Clothing!
+hold down for 12
+wait vblanks 20
+hold down for 12
+wait vblanks 20
+hold cross for 12
+wait vblanks 45
+shot after_unequip
+hold triangle for 12
+wait vblanks 45
+hold triangle for 12
+wait vblanks 45
+hold triangle for 12
+wait vblanks 45
+hold triangle for 12
+wait vblanks 60
+# Walk to Item Shop (proven path from probe-54!)
+hold down left for 230
+hold down right for 240
+hold down for 100
+hold left for 200
+hold down for 130
+hold down left for 60
+hold up right for 40
+hold down right for 45
+hold up right for 110
+wait vblanks 90
+# Talk to Item Shopkeeper, Sell -> R1 (Weapon tab) -> sell unequipped weapon!
+hold up right for 80
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait vblanks 90
+hold cross for 12
+wait image emi/etc/shop/00 timeout 240
+wait vblanks 90
+hold right for 12
+wait vblanks 30
+hold cross for 12
+wait vblanks 60
+# Switch Sell tab from ITEM -> WEAPON -> ARMOR (2 right taps!)
+hold right for 12
+wait vblanks 30
+hold right for 12
+wait vblanks 45
+shot sell_armor_tab
+hold cross for 12
+wait vblanks 45
+hold cross for 12
+wait vblanks 45
+hold cross for 12
+wait vblanks 60
+hold triangle for 12
+wait vblanks 45
+hold triangle for 12
+wait vblanks 60
+hold triangle for 12
+wait vblanks 60
+hold down left for 140
+wait vblanks 90
+# Back on cobblestone street outside Item Shop! Walk straight across to the INN doormat, then up-left inside!
+hold down left for 110
+hold down right for 35
+hold up left for 100
+wait vblanks 90
+# Inside McNeil Inn! Talk to Innkeeper and pay 30Z to stay overnight!
+hold up left for 45
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+shot inn_prompt_after_sell
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 650
+shot inn_morning_after_stay
+hold down for 12
+wait vblanks 20
+hold cross for 12
+wait vblanks 120
+hold square for 12
+wait vblanks 90
+shot inn_party_healed_23z
+expect no crash

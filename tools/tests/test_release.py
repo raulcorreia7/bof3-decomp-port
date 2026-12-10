@@ -8,6 +8,11 @@ import tarfile
 import unittest
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 NOTICES_PATH = REPO_ROOT / "tools/notices.py"
@@ -74,3 +79,24 @@ class ReleasePackagingTest(unittest.TestCase):
                 else {"bof3", "README.md", "NOTICE"}
             )
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
+
+    def test_workflows_valid_and_release_is_draft_only(self) -> None:
+        wf_dir = REPO_ROOT / ".github/workflows"
+        for name in ("check.yml", "pr.yml", "release.yml"):
+            text = (wf_dir / name).read_text(encoding="utf-8")
+            self.assertTrue(text.strip(), name)
+            if yaml is not None:
+                doc = yaml.safe_load(text)
+                self.assertIsInstance(doc, dict, name)
+        rel_text = (wf_dir / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("--draft", rel_text)
+        self.assertNotIn("pull_request:", rel_text)
+        if yaml is not None:
+            rel = yaml.safe_load(rel_text)
+            triggers = rel[True] if True in rel else rel["on"]
+            self.assertNotIn("pull_request", triggers)
+            self.assertIn("workflow_dispatch", triggers)
+            self.assertFalse(triggers["workflow_dispatch"]["inputs"]["publish_draft"]["default"])
+            chk = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
+            self.assertIn("concurrency", chk)
+            self.assertIn("linux-static", chk["jobs"])

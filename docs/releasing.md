@@ -57,6 +57,7 @@ section exists.
 
 ## Dry runs
 
-A pull request that touches the release workflow or its tools builds and verifies every archive
-without publishing them; so does a manual run (Actions → release → Run workflow, with a flavour).
-The archives stay on the run as artifacts for a week.
+A manual run (`workflow_dispatch`, `publish_draft: false` by default) builds, packages, and verifies
+every archive without publishing anything. Tagging `vX.Y.Z` stages a **draft** GitHub Release for
+final review before publishing. The dry-run archives stay on the workflow run as artifacts for a
+week.

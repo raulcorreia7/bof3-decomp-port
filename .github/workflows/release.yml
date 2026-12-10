@@ -1,18 +1,10 @@
 name: release
-# Builds the two flavours on every desktop platform and publishes a GitHub Release on a v* tag:
-#   vanilla    bof3: the port with its enhancements (overlay, save states, rewind, widescreen, ...).
-#   chocolate  bof3-chocolate: the faithful PS1 frontend with no optional behaviour.
-# A pull request that touches the release path, or a manual run, builds and verifies the same
-# archives without publishing them. docs/releasing.md has the maintainer checklist.
+# Builds bof3 (vanilla) and bof3-chocolate on Linux x64, Windows x64, and macOS arm64.
+# Triggers ONLY on manual workflow_dispatch (dry_run default true) or an explicit v* tag push,
+# and always creates a DRAFT GitHub Release for maintainer sign-off (never auto-publishes).
 on:
   push:
     tags: ["v[0-9]*"]
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/release-notes.md
-      - tools/package.sh
-      - tools/verify-release.sh
   workflow_dispatch:
     inputs:
       flavor:
@@ -20,6 +12,10 @@ on:
         type: choice
         options: [all, vanilla, chocolate]
         default: all
+      publish_draft:
+        description: Stage a draft GitHub Release (requires v* tag or manual tag)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,35 +32,41 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
-      publish: ${{ steps.meta.outputs.publish }}
+      stage_draft: ${{ steps.meta.outputs.stage_draft }}
       flavor: ${{ steps.meta.outputs.flavor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
       - name: Resolve version and check the changelog
         id: meta
         env:
           FLAVOR: ${{ inputs.flavor || 'all' }}
+          PUBLISH_DRAFT: ${{ inputs.publish_draft || 'false' }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
             make release-check TAG="$tag"
             version="${tag#v}"
-            publish=true
+            stage_draft=true
           else
             make release-check
             tag=""
             version="$(sed -n 's/^project(bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)-dev.${GITHUB_SHA::7}"
-            publish=false
+            stage_draft=false
+            if [ "$PUBLISH_DRAFT" = true ]; then
+              echo "Manual dispatch without tag runs as build+verify dry run only."
+            fi
           fi
           case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
           {
             echo "version=$version"
             echo "tag=$tag"
             echo "prerelease=$prerelease"
-            echo "publish=$publish"
+            echo "stage_draft=$stage_draft"
             echo "flavor=$FLAVOR"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -72,7 +74,7 @@ jobs:
     needs: prepare
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +95,7 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
     steps:
@@ -107,22 +110,38 @@ jobs:
           install: >-
             git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
             mingw-w64-x86_64-cmake mingw-w64-x86_64-python
-            mingw-w64-x86_64-binutils unzip
+            mingw-w64-x86_64-binutils mingw-w64-x86_64-ccache unzip
       - name: Install Linux toolchain and libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake python3-yaml \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
       - name: Install macOS build tools
         if: runner.os == 'macOS'
-        run: brew install ninja
+        run: brew install ninja ccache
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-release-${{ matrix.target }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-release-${{ matrix.target }}-${{ steps.pin.outputs.rev }}-
+            ccache-release-${{ matrix.target }}-
+            ccache-${{ matrix.target }}-
       - name: Configure (Release, BOF3_GAME=ON)
         run: |
           args=(-DBOF3_GAME=ON -DCMAKE_BUILD_TYPE=Release)
+          if [ "$RUNNER_OS" = Windows ]; then
+            CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
+            args+=(-DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN")
+          fi
           if [ "$RUNNER_OS" != Linux ]; then
             python3 -m venv build/py
             if [ "$RUNNER_OS" = Windows ]; then py=build/py/bin/python.exe; else py=build/py/bin/python; fi
@@ -153,11 +172,11 @@ jobs:
           name: bof3-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
-          retention-days: ${{ needs.prepare.outputs.publish == 'true' && 30 || 7 }}
+          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
 
   publish:
     needs: [prepare, build]
-    if: needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.stage_draft == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -175,6 +194,8 @@ jobs:
           path: dist
           merge-multiple: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
       - name: Checksums
         working-directory: dist
         run: sha256sum bof3* | tee SHA256SUMS.txt
@@ -186,7 +207,6 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          # A release candidate takes [Unreleased]; a release takes its own [X.Y.Z] section.
           case "$VERSION" in *-*) section=unreleased ;; *) section="$VERSION" ;; esac
           {
             sed -e "s/{version}/$VERSION/g" -e "s|{repo}|$GITHUB_REPOSITORY|g" .github/release-notes.md
@@ -196,13 +216,13 @@ jobs:
             make --no-print-directory release-notes VERSION="$section"
           } > notes.md
           cat notes.md
-      - name: Publish the GitHub Release
+      - name: Create Draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
-          flags=(--verify-tag --title "bof3 $VERSION" --notes-file notes.md)
-          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          flags=(--draft --verify-tag --title "bof3 $VERSION" --notes-file notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" dist/*

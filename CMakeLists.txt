@@ -100,6 +100,18 @@ add_subdirectory(src/game)
 add_subdirectory(src/app)
 add_subdirectory(src/chocolate)
 
+# Edition build entry points. Keep historical executable names until packaging, CI,
+# launchers and downstream consumers can migrate together.
+if(TARGET bof3-chocolate)
+    add_custom_target(bof3-classic DEPENDS bof3-chocolate)
+endif()
+if(TARGET bof3)
+    add_custom_target(bof3-enhanced DEPENDS bof3)
+endif()
+if(TARGET chocolate-psx)
+    add_custom_target(bof3-classic-psx DEPENDS chocolate-psx)
+endif()
+
 foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
     bof3_enable_hot_opt(${_hot_target})
 endforeach()

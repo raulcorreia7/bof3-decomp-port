@@ -282,6 +282,15 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     CHECK(second_audio == ref.audio_hash);
 
     CHECK(StepToSnapshotBoundary(*machine));
+    std::vector<std::uint8_t> rejected;
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize,
+                             +[](void*, std::size_t) -> int { return 0; },
+                             &Psx_SndRestoreSnapshot);
+    CHECK(machine->Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
+    CHECK(machine->CanSnapshot());
     CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
     CHECK(machine->VSync() == ref.snapshot_vsync);
 

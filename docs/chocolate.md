@@ -1,4 +1,4 @@
-# `bof3-chocolate`
+# `bof3-classic`
 
 Absolute-fidelity PlayStation 1 frontend for *Breath of Fire III* with zero optional behaviour.
 Enhancements (`bof3_engine`, overlay UI, cheats, rewind, save states, settings table, `toml++`,
@@ -6,13 +6,13 @@ Enhancements (`bof3_engine`, overlay UI, cheats, rewind, save states, settings t
 
 ## One source, two targets
 
-- **PlayStation 1 (`chocolate-psx`):** The authentic PS1 binary is built directly from the same game
-  sources in `third_party/bof3-decomp` and verified against all 428 original images via
-  `make chocolate-psx` (or `cmake --build --preset linux-x64 --target chocolate-psx`) when the MIPS
-  toolchain and original disc are present. On PS1 hardware none of the host layer exists: the
+- **PlayStation 1 (`bof3-classic-psx`):** The authentic PS1 binary is built directly from the same
+  game sources in `third_party/bof3-decomp` and verified against all 428 original images via
+  `make bof3-classic-psx` (or `cmake --build --preset linux-x64 --target bof3-classic-psx`) when the
+  MIPS toolchain and original disc are present. On PS1 hardware none of the host layer exists: the
   program runs directly on the console hardware and BIOS.
-- **Native (`bof3-chocolate`):** The same decompiled game code runs over the shared PSX machine and
-  a thin host layer.
+- **Native (`bof3-classic`):** The same decompiled game code runs over the shared PSX machine and a
+  thin host layer.
 
 ## Tested faithfulness contract
 
@@ -49,7 +49,7 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 ## What a new platform must implement
 
 `src/chocolate`, `src/machine`, `src/game`, `src/psx`, `src/core`, and `src/platform` never include
-SDL headers (enforced by `arch_rules.txt`). Bringing `bof3-chocolate` to another OS or console
+SDL headers (enforced by `arch_rules.txt`). Bringing `bof3-classic` to another OS or console
 requires implementing only these narrow host interfaces (SDL3 is the first implementation):
 
 - **Video (`psx::IVideo`, `src/psx/video.h`; presentation controls in
@@ -65,14 +65,14 @@ requires implementing only these narrow host interfaces (SDL3 is the first imple
 - **Storage (`psx::ICardStore`, `src/psx/memcard.h`; `src/core/fs.h`):** Read-only disc access and
   atomic 128 KB memory card persistence.
 
-On the PSX itself (`chocolate-psx`), none of these interfaces exist: the game runs directly on
+On the PSX itself (`bof3-classic-psx`), none of these interfaces exist: the game runs directly on
 hardware and BIOS.
 
 ## Link graph
 
 ```mermaid
 flowchart LR
-    choc[bof3-chocolate] --> game[bof3_game + bof3_code]
+    choc[bof3-classic] --> game[bof3_game + bof3_code]
     choc --> machine[bof3_machine]
     choc --> frontend[bof3_frontend: host, pad_input, gpu_sdl3, audio_out]
     machine --> psx[bof3_psx + bof3_psx_backend] --> core[bof3_core] --> platform[bof3_platform]
@@ -82,11 +82,11 @@ flowchart LR
 
 ```sh
 # Native (Linux/Windows/macOS/Android/iOS presets in CMakePresets.json)
-cmake --preset linux-x64 && cmake --build --preset linux-x64 --target bof3-chocolate -j
-./build/linux-x64/bof3-chocolate /path/to/"Breath of Fire III (USA).cue"
+cmake --preset linux-x64 && cmake --build --preset linux-x64 --target bof3-classic -j
+./build/linux-x64/bof3-classic /path/to/"Breath of Fire III (USA).cue"
 
 # Authentic PlayStation 1 binary (requires MIPS toolchain + disc in third_party/bof3-decomp)
-make chocolate-psx
+make bof3-classic-psx
 ```
 
 Optional `chocolate.cfg` (next to the binary or in the user config directory) accepts only four

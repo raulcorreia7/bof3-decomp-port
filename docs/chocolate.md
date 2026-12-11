@@ -6,13 +6,13 @@ Enhancements (`bof3_engine`, overlay UI, cheats, rewind, save states, settings t
 
 ## One source, two targets
 
-- **PlayStation 1 (`bof3-classic-psx`):** The authentic PS1 binary is built directly from the same game
-  sources in `third_party/bof3-decomp` and verified against all 428 original images via
-  `make bof3-classic-psx` (or `cmake --build --preset linux-x64 --target bof3-classic-psx`) when the MIPS
-  toolchain and original disc are present. On PS1 hardware none of the host layer exists: the
+- **PlayStation 1 (`bof3-classic-psx`):** The authentic PS1 binary is built directly from the same
+  game sources in `third_party/bof3-decomp` and verified against all 428 original images via
+  `make bof3-classic-psx` (or `cmake --build --preset linux-x64 --target bof3-classic-psx`) when the
+  MIPS toolchain and original disc are present. On PS1 hardware none of the host layer exists: the
   program runs directly on the console hardware and BIOS.
-- **Native (`bof3-classic`):** The same decompiled game code runs over the shared PSX machine and
-  a thin host layer.
+- **Native (`bof3-classic`):** The same decompiled game code runs over the shared PSX machine and a
+  thin host layer.
 
 ## Tested faithfulness contract
 

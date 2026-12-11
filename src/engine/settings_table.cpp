@@ -1625,7 +1625,8 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
                            s.aa_mode == p.aa_mode && scale_ok;
     const bool sampling_ok =
         s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader;
-    const bool effects_ok = s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect;
+    const bool effects_ok =
+        s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect;
     const bool color_ok = s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit;
     return render_ok && sampling_ok && effects_ok && color_ok &&
            s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;

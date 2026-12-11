@@ -78,6 +78,19 @@ static_assert(u::Clamp(-5, 1, 10) == 1 && u::Clamp(4, 1, 10) == 4 && u::Clamp(99
               u::Clamp(2.5F, 0.0F, 1.0F) == 1.0F && u::Clamp(-0.5F, 0.0F, 1.0F) == 0.0F &&
               u::Clamp(0.25F, 0.0F, 1.0F) == 0.25F && u::Clamp16(70000) == 32767 &&
               u::Clamp16(-70000) == -32768 && u::Clamp16(-3) == -3);
+static_assert(u::CeilDiv(0, 100) == 0 && u::CeilDiv(1, 100) == 1 && u::CeilDiv(100, 100) == 1 &&
+              u::CeilDiv(101, 100) == 2 && u::CeilDiv(-1, 10) == 0 && u::CeilDiv(-11, 10) == -1 &&
+              u::CeilDiv<std::uint32_t>(7U, 2U) == 4U);
+static_assert(u::DivRoundNearest(255, 31) == 8 && u::DivRoundNearest(31 * 255, 31) == 255 &&
+              u::DivRoundNearest(127, 255) == 0 && u::DivRoundNearest(128, 255) == 1 &&
+              u::DivRoundNearest(100, 100) == 1);
+static_assert(u::MoveTowards(0.0F, 1.0F, 0.25F) == 0.25F &&
+              u::MoveTowards(1.0F, 0.0F, 0.25F) == 0.75F &&
+              u::MoveTowards(0.9F, 1.0F, 0.25F) == 1.0F && u::MoveTowards(3, 3, 10) == 3);
+static_assert(u::PosMod(-1, 12) == 11 && u::PosMod(13, 12) == 1 && u::PosMod(-12, 12) == 0 &&
+              u::PosMod(5, 12) == 5);
+static_assert(u::SignExtend<11>(0x7FFU) == -1 && u::SignExtend<11>(0x400U) == -1024 &&
+              u::SignExtend<11>(0x3FFU) == 1023 && u::SignExtend<11>(0xFFFFU) == -1);
 static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
               u::AlignUp(2353U, 2352U) == 4704U && u::AlignUp(100U, 0U) == 100U &&
               u::SignExtend<4>(0xFU) == -1 && u::SignExtend<12>(0x800U) == -2048 &&

@@ -1,5 +1,6 @@
 #include "psx/video.h"
 
+#include "core/bits.h"
 #include "core/math.h"
 #include "core/profile.h"
 #include "frontend/video_sdl3.h"
@@ -518,8 +519,8 @@ int ParsePolygonVertices(const GpuPacketWord* packets, int max_len, const Polygo
     {
         SetVertexColor(verts[i], color_word, flags.shade, flags.semi);
         const auto xy = static_cast<std::uint32_t>(packets[at++]);
-        verts[i].x = Sign11(static_cast<std::int16_t>(xy & kHalfWordMask));
-        verts[i].y = Sign11(static_cast<std::int16_t>((xy >> kHalfWordShift) & kHalfWordMask));
+        verts[i].x = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+        verts[i].y = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
         if (flags.textured && at < max_len)
         {
             DecodeVertexUv(verts[i], static_cast<std::uint32_t>(packets[at++]), i, clut, tpage);
@@ -881,8 +882,8 @@ int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     {
         const auto idx = static_cast<std::size_t>(i);
         const auto xy = static_cast<std::uint32_t>(packets[at++]);
-        px[idx] = Sign11(static_cast<std::int16_t>(xy & kHalfWordMask));
-        py[idx] = Sign11(static_cast<std::int16_t>((xy >> kHalfWordShift) & kHalfWordMask));
+        px[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+        py[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
         parsed = i + 1;
         if (is_gouraud && i + 1 < points && at < max_len)
         {
@@ -1023,8 +1024,8 @@ int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
         return at;
     }
     const auto xy = static_cast<std::uint32_t>(packets[at++]);
-    tile.x = Sign11(static_cast<std::int16_t>(xy & kHalfWordMask));
-    tile.y = Sign11(static_cast<std::int16_t>((xy >> kHalfWordShift) & kHalfWordMask));
+    tile.x = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+    tile.y = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
     if (tile.textured && at < max_len)
     {
         const auto uv = static_cast<std::uint32_t>(packets[at++]);
@@ -1264,8 +1265,8 @@ extern "C"
 
     void Draw_SetOffset(int x, int y)
     {
-        const int next_x = Sign11(static_cast<std::int16_t>(x));
-        const int next_y = Sign11(static_cast<std::int16_t>(y));
+        const int next_x = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
+        const int next_y = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
         if (next_x != ActiveGpu().draw_offset_x || next_y != ActiveGpu().draw_offset_y)
         {
             Draw_FlushBuffer();

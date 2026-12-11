@@ -1,6 +1,7 @@
 #include "psx/cd.h"
 
 #include "psx/address_space.h"
+#include "psx/bcd.h"
 #include "psx/cd_xa.h"
 #include "psx/console.h"
 #include "psx/disc.h"
@@ -51,9 +52,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kWordBytes = 4U;
-constexpr std::uint32_t kDecimalBase = 10;
-constexpr unsigned kBcdHighShift = 4U;
-constexpr std::uint32_t kBcdLowMask = 0x0FU;
 constexpr std::uint32_t kLeadInFrames = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
@@ -131,18 +129,6 @@ enum class CdCommand : std::uint8_t
     SeekP = CdlSeekP,
     ReadS = CdlReadS,
 };
-
-std::uint8_t ToBcd(std::uint32_t value) noexcept
-{
-    return static_cast<std::uint8_t>(((value / kDecimalBase) << kBcdHighShift) |
-                                     (value % kDecimalBase));
-}
-
-std::uint32_t FromBcd(std::uint8_t bcd) noexcept
-{
-    return (static_cast<std::uint32_t>(bcd >> kBcdHighShift) * kDecimalBase) +
-           static_cast<std::uint32_t>(bcd & kBcdLowMask);
-}
 
 struct CdSnapshotPod
 {

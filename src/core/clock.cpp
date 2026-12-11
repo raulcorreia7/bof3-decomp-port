@@ -137,7 +137,7 @@ void FrameClock::UpdateEffectiveRate() noexcept
 std::int64_t FrameClock::TimeToNextTickNs() const noexcept
 {
     const std::int64_t rem = m_period_units - m_accum;
-    return (rem + m_eff_num - 1) / m_eff_num;
+    return core::CeilDiv(rem, m_eff_num);
 }
 
 StepPlan FrameClock::Advance(std::int64_t host_dt_ns) noexcept

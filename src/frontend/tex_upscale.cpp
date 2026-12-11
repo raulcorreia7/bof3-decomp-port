@@ -168,12 +168,11 @@ std::uint32_t BlendPsxPixel(std::uint32_t dst, std::uint32_t src, int num, int d
         return (num * 2 >= den) ? src : dst;
     }
     const int inv = den - num;
-    const int half = den / 2;
-    const auto blend_ch = [dst, src, num, inv, den, half](unsigned shift) -> std::uint32_t
+    const auto blend_ch = [dst, src, num, inv, den](unsigned shift) -> std::uint32_t
     {
         const int a = static_cast<int>((dst >> shift) & kMask8);
         const int b = static_cast<int>((src >> shift) & kMask8);
-        return static_cast<std::uint32_t>(((a * inv) + (b * num) + half) / den);
+        return static_cast<std::uint32_t>(core::DivRoundNearest((a * inv) + (b * num), den));
     };
     std::uint32_t r = blend_ch(0U);
     std::uint32_t g = blend_ch(kByteShiftG);

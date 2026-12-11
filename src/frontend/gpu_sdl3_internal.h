@@ -123,8 +123,7 @@ inline constexpr std::uint8_t kNeutralTint = 0x80U;
 inline constexpr std::uint8_t kSemiAlpha = 0x80U;
 inline constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
 inline constexpr std::uint32_t kDefaultTwin = 0x0000FFFFU;
-inline constexpr int kCoordMask11 = 0x7FF;
-inline constexpr int kCoordSign11 = 1024;
+inline constexpr unsigned kCoordBits = 11U;
 inline constexpr int kChannel5Max = 31;
 inline constexpr int kChannel8Max = 255;
 inline constexpr int kChannel5Round = 15;
@@ -558,19 +557,14 @@ namespace gpu_detail
 {
 GpuContext& ActiveGpu();
 
-inline std::int16_t Sign11(std::int16_t value)
-{
-    return static_cast<std::int16_t>(((value & kCoordMask11) ^ kCoordSign11) - kCoordSign11);
-}
-
 inline std::uint8_t Color5To8(unsigned c5)
 {
-    return static_cast<std::uint8_t>(((c5 * kChannel8Max) + kChannel5Round) / kChannel5Max);
+    return static_cast<std::uint8_t>(core::DivRoundNearest(c5 * kChannel8Max, kChannel5Max));
 }
 
 inline unsigned Color8To5(unsigned c8)
 {
-    return (c8 * kChannel5Max + kChannel8Round) / kChannel8Max;
+    return core::DivRoundNearest(c8 * kChannel5Max, kChannel8Max);
 }
 
 inline std::uint8_t To15BitChannel(std::uint8_t c)

@@ -144,7 +144,7 @@ void ToggleMenuCommand(OverlayState& ov)
 
 void StepActiveSlot(OverlayState& ov, int delta)
 {
-    ov.active_slot = ((ov.active_slot - 1 + delta + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+    ov.active_slot = core::PosMod(ov.active_slot - 1 + delta, kSaveStateSlotCount) + 1;
     PushToast(ov, std::format("Quick Slot {}", ov.active_slot), ActiveTheme(ov).accent);
 }
 
@@ -715,7 +715,7 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
         return;
     }
     const int next = row.slider ? core::Clamp(current + (direction * row.step), row.min, row.max)
-                                : row.min + ((current - row.min + direction + steps) % steps);
+                                : row.min + core::PosMod(current - row.min + direction, steps);
     if (next == current)
     {
         return;
@@ -733,7 +733,7 @@ void CycleRadialActiveSlot(OverlayState& ov)
         return;
     }
     const int dir = (ov.nav_fired & ui::Bit(ui::NavKey::TabPrev)) != 0U ? -1 : 1;
-    ov.active_slot = ((ov.active_slot - 1 + dir + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+    ov.active_slot = core::PosMod(ov.active_slot - 1 + dir, kSaveStateSlotCount) + 1;
     PlayUiSfx(ov, machine::SkinSfxId::Toggle);
 }
 
@@ -773,7 +773,7 @@ bool StepRadialDirection(OverlayState& ov)
     const bool left = (ov.nav_fired & ui::Bit(ui::NavKey::Left)) != 0U;
     const int fallback = left ? kRadialCount : -1;
     const int base = ov.radial.hovered < 0 ? fallback : ov.radial.hovered;
-    ov.radial.hovered = (base + (left ? kRadialCount - 1 : 1)) % kRadialCount;
+    ov.radial.hovered = core::PosMod(base + (left ? kRadialCount - 1 : 1), kRadialCount);
     PlayUiSfx(ov, machine::SkinSfxId::Move);
     return true;
 }

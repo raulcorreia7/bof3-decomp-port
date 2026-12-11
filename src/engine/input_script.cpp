@@ -1,6 +1,7 @@
 #include "psx/pad_bits.h"
 
 #include "core/log.h"
+#include "core/math.h"
 #include "engine/keybindings.h"
 
 #include <algorithm>
@@ -397,7 +398,7 @@ std::uint16_t ResolveWalkMask(const InputScript& script, const RouteStatement& s
     }
     const int dir_count = static_cast<int>(kWalkCompassMasks.size());
     const int offset = kWalkProbeOffsets[static_cast<std::size_t>(nav.probe_index)];
-    const int idx = ((base_idx + offset) % dir_count + dir_count) % dir_count;
+    const int idx = core::PosMod(base_idx + offset, dir_count);
     return static_cast<std::uint16_t>(kWalkCompassMasks[static_cast<std::size_t>(idx)] | extra);
 }
 

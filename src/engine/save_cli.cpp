@@ -144,6 +144,11 @@ bool ImportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::
         error_out = "save slot must be between 1 and 15";
         return false;
     }
+    if (!psx::CanWriteSingleBlockSlot(card, target_slot))
+    {
+        error_out = "target slot belongs to a multi-block save or reserved region";
+        return false;
+    }
     const std::size_t block_off = static_cast<std::size_t>(target_slot) * psx::kMemCardBlockSize;
     std::ranges::copy(block, card.begin() + static_cast<std::ptrdiff_t>(block_off));
     const std::string_view effective =

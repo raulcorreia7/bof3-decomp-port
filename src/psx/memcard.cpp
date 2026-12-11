@@ -56,7 +56,6 @@ constexpr std::size_t kDirSizeOffset = 4;
 constexpr std::size_t kDirNextOffset = 8;
 constexpr std::size_t kDirNameOffset = 0x0A;
 constexpr std::size_t kDirNameCapacity = 20;
-constexpr std::size_t kMaxFilenameLen = 19;
 constexpr std::size_t kBuPrefixLength = 5;
 
 constexpr int kFlagCreat = 0x0200;
@@ -165,6 +164,10 @@ std::optional<ParsedPath> ParseBuPath(std::string_view path, bool allow_no_colon
 
 bool WildcardMatch(std::string_view pattern, std::string_view text)
 {
+    if (pattern.empty())
+    {
+        return true;
+    }
     std::size_t p = 0;
     std::size_t t = 0;
     std::size_t star = std::string_view::npos;
@@ -195,7 +198,7 @@ bool WildcardMatch(std::string_view pattern, std::string_view text)
     {
         ++p;
     }
-    return pattern.empty() || p == pattern.size();
+    return p == pattern.size();
 }
 
 std::string_view SlotName(const std::uint8_t* entry)
@@ -228,16 +231,20 @@ std::size_t CollectBlockChain(std::span<const std::uint8_t> data, int first_slot
     std::uint32_t visited = 0;
     for (int slot = first_slot; slot >= 0 && std::cmp_less(slot, kMemCardSlotCount);)
     {
+        const std::uint8_t* entry = FramePtr(data, static_cast<std::size_t>(slot) + 1);
+        const std::uint32_t state = core::ReadLe32(entry);
+        const bool valid_state =
+            count == 0 ? (state == kBlockStateInUseFirst)
+                       : (state == kBlockStateInUseMid || state == kBlockStateInUseLast);
         const std::uint32_t bit = 1U << static_cast<unsigned>(slot);
-        if ((visited & bit) != 0 || count >= kMemCardSlotCount)
+        if (!valid_state || (visited & bit) != 0 || count >= kMemCardSlotCount)
         {
             break;
         }
         visited |= bit;
         out[count++] = slot;
-        const std::uint16_t next =
-            core::ReadLe16(FramePtr(data, static_cast<std::size_t>(slot) + 1) + kDirNextOffset);
-        if (next == kNextBlockEnd)
+        const std::uint16_t next = core::ReadLe16(entry + kDirNextOffset);
+        if (next == kNextBlockEnd || state == kBlockStateInUseLast)
         {
             break;
         }
@@ -264,7 +271,7 @@ void InitAllocatedSlot(std::span<std::uint8_t> data, std::size_t slot, std::size
     const std::uint32_t size =
         idx == 0 ? static_cast<std::uint32_t>(blocks * kMemCardBlockSize) : 0U;
     const std::string_view slot_name =
-        idx == 0 ? name.substr(0, std::min(name.size(), kMaxFilenameLen)) : std::string_view{};
+        idx == 0 ? name.substr(0, std::min(name.size(), kDirNameCapacity)) : std::string_view{};
     WriteDirFrame(FramePtr(data, slot + 1), state, size, next, slot_name);
 }
 
@@ -334,16 +341,26 @@ struct DIRENTRY* FillDirEntry(bool found, const MemCardDirEntry& src, struct DIR
 
 }
 
+std::string CDiskCardStore::NormalizeCardName(int port, std::string_view name)
+{
+    const std::filesystem::path leaf = std::filesystem::path(name).filename();
+    const char* fallback = port == 0 ? "card1.mcr" : "card2.mcr";
+    return leaf.empty() ? std::string(fallback) : leaf.generic_string();
+}
+
+const std::string& CDiskCardStore::CardName(int port) const noexcept
+{
+    return m_card_names[static_cast<std::size_t>(port == 0 ? 0 : 1)];
+}
+
 void CDiskCardStore::SetCardName(int port, std::string_view name)
 {
     if (!ValidPort(port))
     {
         return;
     }
-    const std::filesystem::path leaf = std::filesystem::path(name).filename();
     const auto idx = static_cast<std::size_t>(port);
-    const char* fallback = port == 0 ? "card1.mcr" : "card2.mcr";
-    m_card_names[idx] = leaf.empty() ? fallback : leaf.generic_string();
+    m_card_names[idx] = NormalizeCardName(port, name);
     m_card_paths[idx].clear();
 }
 
@@ -558,7 +575,25 @@ std::int32_t MemoryCards::RaiseCardOp(std::uint32_t sw_desc, std::int32_t chan, 
     }
     m_last_chan = chan;
     PaceVBlanks(vblanks);
-    const std::uint32_t spec = (chan & kChanCardMask) != 0 ? EvSpTIMOUT : EvSpIOE;
+    std::uint32_t spec = (chan & kChanCardMask) != 0 ? EvSpTIMOUT : EvSpIOE;
+    if ((chan & kChanCardMask) == 0)
+    {
+        const int port = static_cast<int>(chan >> kChanPortShift);
+        CardImage& card = m_cards[static_cast<std::size_t>(port)];
+        if (m_suppress_new)
+        {
+            m_suppress_new = false;
+            card.unconfirmed = false;
+        }
+        else if (card.unconfirmed)
+        {
+            spec = EvSpNEW;
+            if (sw_desc == 0U)
+            {
+                card.unconfirmed = false;
+            }
+        }
+    }
     if (sw_desc != 0)
     {
         RaiseEvent(sw_desc, spec);
@@ -618,7 +653,7 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
             continue;
         }
         out_entry = MemCardDirEntry{};
-        std::memcpy(out_entry.name.data(), name.data(), std::min(name.size(), kMaxFilenameLen));
+        std::memcpy(out_entry.name.data(), name.data(), std::min(name.size(), kDirNameCapacity));
         out_entry.attr = static_cast<std::int32_t>(kBlockStateInUseFirst);
         out_entry.size = static_cast<std::int32_t>(core::ReadLe32(entry + kDirSizeOffset));
         return true;
@@ -630,6 +665,22 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
 int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, std::string_view name,
                                 int flag)
 {
+    const auto requested = static_cast<std::size_t>(
+        (static_cast<unsigned>(flag) >> kBlockCountShift) & kBlockCountMask);
+    const std::size_t blocks = requested == 0 ? 1U : requested;
+    if (blocks > kMemCardSlotCount)
+    {
+        return -1;
+    }
+    std::size_t available = 0U;
+    for (std::size_t s = 0; s < kMemCardSlotCount; ++s)
+    {
+        if ((core::ReadLe32(FramePtr(std::span<const std::uint8_t>(card.data), s + 1)) &
+             kBlockStateMask) == kBlockStateFree)
+        {
+            ++available;
+        }
+    }
     std::size_t dir_writes = 0;
     if (existing_slot >= 0)
     {
@@ -637,11 +688,18 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
         {
             return -1;
         }
+        std::array<int, kMemCardSlotCount> chain{};
+        const std::size_t existing_blocks = CollectBlockChain(card.data, existing_slot, chain);
+        if (available + existing_blocks < blocks)
+        {
+            return -1;
+        }
         dir_writes += EraseFile(card.data, card.dirty, existing_slot);
     }
-    const auto requested = static_cast<std::size_t>(
-        (static_cast<unsigned>(flag) >> kBlockCountShift) & kBlockCountMask);
-    const std::size_t blocks = requested == 0 ? 1U : requested;
+    else if (available < blocks)
+    {
+        return -1;
+    }
     const int slot = AllocateFile(card.data, card.dirty, name, blocks);
     if (slot >= 0)
     {
@@ -713,6 +771,15 @@ void MemoryCards::SetStore(ICardStore* store)
 
 void MemoryCards::SetCardName(int port, std::string_view name)
 {
+    if (!ValidPort(port))
+    {
+        return;
+    }
+    if (m_store == &m_disk_store &&
+        m_disk_store.CardName(port) == CDiskCardStore::NormalizeCardName(port, name))
+    {
+        return;
+    }
     m_disk_store.SetCardName(port, name);
     ReloadCard(port);
 }
@@ -737,24 +804,53 @@ void MemoryCards::ReloadCard(int port)
     {
         return;
     }
-    CloseFiles(port);
     CardImage& card = m_cards[static_cast<std::size_t>(port)];
+    if (card.loaded && card.dirty)
+    {
+        (void)PersistCard(port);
+    }
+    CloseFiles(port);
+    if (m_search.active && m_search.port == port)
+    {
+        m_search = SearchState{};
+    }
     card.loaded = false;
     card.dirty = false;
+    card.unconfirmed = true;
     EnsureCardLoaded(port);
+}
+
+void MemoryCards::FlushDirty()
+{
+    for (int port = 0; port < kPortCount; ++port)
+    {
+        CardImage& card = m_cards[static_cast<std::size_t>(port)];
+        if (card.loaded && card.dirty)
+        {
+            (void)PersistCard(port);
+        }
+    }
 }
 
 void MemoryCards::Reset()
 {
+    FlushDirty();
     CloseFiles();
     m_search = SearchState{};
+    m_suppress_new = false;
     for (int port = 0; port < kPortCount; ++port)
     {
         CardImage& card = m_cards[static_cast<std::size_t>(port)];
         card.loaded = false;
         card.dirty = false;
+        card.unconfirmed = false;
         EnsureCardLoaded(port);
     }
+}
+
+void MemoryCards::NewCard() noexcept
+{
+    m_suppress_new = true;
 }
 
 void MemoryCards::BuInit()
@@ -802,7 +898,7 @@ std::int32_t MemoryCards::WriteSector(std::int32_t chan, std::int32_t block,
 std::int32_t MemoryCards::WriteSectorVerified(std::int32_t chan, std::int32_t block,
                                               std::uint8_t* buf)
 {
-    if (buf == nullptr)
+    if (!ValidateChan(chan) || (chan & kChanCardMask) != 0 || buf == nullptr)
     {
         return 0;
     }
@@ -812,7 +908,7 @@ std::int32_t MemoryCards::WriteSectorVerified(std::int32_t chan, std::int32_t bl
     {
         return 0;
     }
-    return buf[kMemCardFrameSize - 1] == MemCardFrameChecksum(verify) ? 1 : 0;
+    return std::memcmp(buf, verify.data(), kMemCardFrameSize) == 0 ? 1 : 0;
 }
 
 bool MemoryCards::FirstFile(const char* dir_path, MemCardDirEntry& out_entry)
@@ -841,10 +937,19 @@ std::int32_t MemoryCards::Erase(const char* path)
     }
     EnsureCardLoaded(parsed->port);
     CardImage& card = m_cards[static_cast<std::size_t>(parsed->port)];
-    const int slot = FindFileSlot(card.data, parsed->name);
+    const std::string_view name =
+        parsed->name.substr(0, std::min(parsed->name.size(), kDirNameCapacity));
+    const int slot = FindFileSlot(card.data, name);
     if (slot < 0)
     {
         return 0;
+    }
+    for (OpenFile& file : m_files)
+    {
+        if (file.in_use && file.port == parsed->port && file.first_slot == slot)
+        {
+            file = OpenFile{};
+        }
     }
     const std::size_t freed = EraseFile(card.data, card.dirty, slot);
     PersistCard(parsed->port);
@@ -855,14 +960,20 @@ std::int32_t MemoryCards::Erase(const char* path)
 std::int32_t MemoryCards::Format(const char* fs)
 {
     const auto parsed = fs != nullptr ? ParseBuPath(fs, true) : std::optional<ParsedPath>{};
-    if (!parsed)
+    if (!parsed || !parsed->name.empty())
     {
         return 0;
+    }
+    CloseFiles(parsed->port);
+    if (m_search.active && m_search.port == parsed->port)
+    {
+        m_search = SearchState{};
     }
     CardImage& card = m_cards[static_cast<std::size_t>(parsed->port)];
     FormatCardData(card.data);
     card.loaded = true;
     card.dirty = true;
+    card.unconfirmed = false;
     PersistCard(parsed->port);
     PaceVBlanks(kMemCardFormatFrames * kMemCardWriteFrameVBlanks);
     return 1;
@@ -879,7 +990,7 @@ int MemoryCards::Open(const char* devname, int flag)
     EnsureCardLoaded(parsed->port);
     CardImage& card = m_cards[static_cast<std::size_t>(parsed->port)];
     const std::string_view name =
-        parsed->name.substr(0, std::min(parsed->name.size(), kMaxFilenameLen));
+        parsed->name.substr(0, std::min(parsed->name.size(), kDirNameCapacity));
     int slot = FindFileSlot(card.data, name);
     if ((flag & kFlagCreat) != 0)
     {
@@ -928,6 +1039,11 @@ std::uint32_t MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
     {
         return kSeekError;
     }
+    EnsureCardLoaded(file->port);
+    std::array<int, kMemCardSlotCount> chain{};
+    const std::size_t chain_len = CollectBlockChain(
+        m_cards[static_cast<std::size_t>(file->port)].data, file->first_slot, chain);
+    const std::size_t max_bytes = std::min<std::size_t>(file->size, chain_len * kMemCardBlockSize);
     const auto signed_offset = static_cast<std::int32_t>(offset);
     std::int64_t target = -1;
     if (flag == SEEK_SET)
@@ -940,9 +1056,9 @@ std::uint32_t MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
     }
     else if (flag == SEEK_END)
     {
-        target = static_cast<std::int64_t>(file->size) + signed_offset;
+        target = static_cast<std::int64_t>(max_bytes) + signed_offset;
     }
-    if (target < 0 || std::cmp_greater(target, file->size))
+    if (target < 0 || std::cmp_greater(target, max_bytes))
     {
         return kSeekError;
     }
@@ -968,8 +1084,19 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
     {
         return false;
     }
+    for (int port = 0; port < kPortCount; ++port)
+    {
+        const auto card_slice =
+            data.subspan(static_cast<std::size_t>(port) * kMemCardSize, kMemCardSize);
+        if (!VerifyHeader(card_slice))
+        {
+            return false;
+        }
+    }
+    FlushDirty();
     CloseFiles();
     m_search = SearchState{};
+    m_suppress_new = false;
     for (int port = 0; port < kPortCount; ++port)
     {
         auto& card = m_cards[static_cast<std::size_t>(port)];
@@ -977,6 +1104,7 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
                     kMemCardSize);
         card.loaded = true;
         card.dirty = false;
+        card.unconfirmed = false;
     }
     return true;
 }
@@ -1036,7 +1164,23 @@ void FormatBlankMemCard(std::vector<std::uint8_t>& card)
 bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept
 {
     const std::uint8_t* frame = SlotFrame(card, slot);
-    return frame != nullptr && frame[0] == kBlockStateInUseFirst;
+    return frame != nullptr && core::ReadLe32(frame) == kBlockStateInUseFirst;
+}
+
+bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept
+{
+    const std::uint8_t* frame = SlotFrame(card, slot);
+    if (frame == nullptr)
+    {
+        return false;
+    }
+    const std::uint32_t state = core::ReadLe32(frame);
+    if ((state & kBlockStateMask) == kBlockStateFree)
+    {
+        return true;
+    }
+    return state == kBlockStateInUseFirst &&
+           core::ReadLe16(frame + kDirNextOffset) == kNextBlockEnd;
 }
 
 std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot)
@@ -1079,7 +1223,10 @@ extern "C"
         return psx::ActiveConsole()->memcards.CardLoad(chan);
     }
 
-    void _new_card(void) {}
+    void _new_card(void)
+    {
+        psx::ActiveConsole()->memcards.NewCard();
+    }
 
     std::int32_t _card_status([[maybe_unused]] std::int32_t drv)
     {

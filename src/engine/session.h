@@ -53,12 +53,21 @@ public:
 
     void SetCardName(int port, std::string_view name) { m_disk.SetCardName(port, name); }
 
+    [[nodiscard]] const std::string& CardName(int port) const noexcept
+    {
+        return m_disk.CardName(port);
+    }
+
     [[nodiscard]] bool Active() const { return m_disk.Active(); }
 
     void EnsureReady() override { m_disk.EnsureReady(); }
 
     [[nodiscard]] psx::CardReadStatus Read(int port, std::vector<std::uint8_t>& out) override
     {
+        if (m_worker != nullptr)
+        {
+            m_worker->Flush();
+        }
         return m_disk.Read(port, out);
     }
 

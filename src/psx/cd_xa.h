@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 namespace psx
 {
@@ -25,10 +27,15 @@ public:
     static constexpr std::size_t kPolyTaps = 12U;
 
     void Reset();
+    void FlushStream();
     void DecodeSector(const std::uint8_t* raw_sector);
     void SetVolume(const XaVolume& volume);
     void SetMute(bool mute);
     std::size_t PullSamples(std::int16_t* out, std::size_t num_frames);
+
+    [[nodiscard]] static std::size_t SnapshotSize() noexcept;
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> data);
 
     [[nodiscard]] std::size_t BufferedFrames37k() const { return m_ring_count; }
 

@@ -56,14 +56,20 @@ void TestCorruption(const std::vector<std::uint8_t>& blob, SnapshotReader& r)
     auto bad_magic = blob;
     bad_magic[0] ^= 1U;
     auto legacy_v1 = blob;
-    const std::uint32_t legacy_crc = 0xDEADBEEFU;
+    const std::uint32_t legacy_crc = 0U;
     std::memcpy(legacy_v1.data() + 28U, &legacy_crc, 4U);
+    auto bad_crc = blob;
+    bad_crc[28U] ^= 1U;
+    auto bad_payload = blob;
+    bad_payload[blob.size() - 1U] ^= 0xFFU;
     auto trailing = blob;
     trailing.push_back(0xAAU);
     auto dup = blob;
     std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
-    CHECK(r.Header().payload_crc32 == 0U &&
+    CHECK(r.Header().payload_crc32 != 0U &&
           SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
+          SnapshotReader::Open(bad_crc, r) == SnapshotError::InvalidPayload &&
+          SnapshotReader::Open(bad_payload, r) == SnapshotError::InvalidPayload &&
           SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
               SnapshotError::TruncatedHeader &&
           SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
@@ -198,6 +204,10 @@ void TestLz4DeltaCodec()
     auto bad_hdr = encoded;
     bad_hdr[0] ^= 0xFFU;
     CHECK(!codec.Decode(base, bad_hdr, decoded));
+
+    const std::array<std::uint8_t, 5> huge_lz4 = {0xFFU, 0xFFU, 0xFFU, 0x7FU, 0x00U};
+    std::vector<std::uint8_t> raw_out;
+    CHECK(!CLZ4DeltaCodec::Decompress(huge_lz4, raw_out));
 }
 }
 

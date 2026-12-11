@@ -32,14 +32,21 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include <cstdint>
 #include <filesystem>
+#endif
+#if BOF3_FEATURE_REWIND || BOF3_FEATURE_CRASH_RECORDER || BOF3_FEATURE_HUD || \
+    BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include <memory>
+#endif
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#if BOF3_FEATURE_CRASH_BACKUP
 #include <system_error>
+#endif
 #include <utility>
 #include <vector>
 

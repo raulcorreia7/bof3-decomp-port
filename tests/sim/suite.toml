@@ -219,6 +219,17 @@ frames = 38000
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "h3-bunyan-approach"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: completes h3-story, exits to World Map and uses Party Change to make Rei the field leader, enters Cedar Woods (area008/13) with Rei leading, and talks to the woodcutter at the pond clearing west of the NW junction"
+route = "h3-bunyan-approach"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 42000
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

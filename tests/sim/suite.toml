@@ -208,6 +208,17 @@ frames = 35000
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "h3-cedar-woods"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: completes h3-story (Yraall Road ambush), exits NW to the World Map, walks NW to the Cedar Woods icon, enters area008/13, crosses NW inland and north to Bunyan's cottage"
+route = "h3-cedar-woods"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 38000
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "regress-dauna-intro-hang"
 suite = "regress"
 tier = "quick"

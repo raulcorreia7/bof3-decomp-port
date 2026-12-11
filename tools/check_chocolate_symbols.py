@@ -26,7 +26,12 @@ CHOCOLATE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("overlay_ui", re.compile(r"engine::(OverlayController|SessionObserver|CSDLInput)\b")),
-    ("engine_cheats", re.compile(r"engine::CCheats\b|\bBof3Cheat|\bBof3ApplyFastStory\b")),
+    (
+        "engine_cheats",
+        re.compile(
+            r"engine::CCheats\b|\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ApplyMessageSpeed\b"
+        ),
+    ),
     ("sim", re.compile(r"\bBof3Sim|sim::Bof3SimSetup\b")),
     ("save_codec", re.compile(r"\bBof3SaveSlotCodec\b|engine::(RunSaveCli|SetSaveSlotCodec)\b")),
     ("ui2d", re.compile(r"\bui2d::")),
@@ -45,7 +50,12 @@ CHOCOLATE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("game_cheats", re.compile(r"\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ReadPartyPos\b")),
+    (
+        "game_cheats",
+        re.compile(
+            r"\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ApplyMessageSpeed\b|\bBof3ReadPartyPos\b"
+        ),
+    ),
     (
         "engine_cheats",
         re.compile(r"engine::(CCheats|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"),
@@ -110,15 +120,25 @@ def _read_defined_symbols(binary: Path, nm_path: str) -> list[str]:
     else:
         stdout = proc.stdout
 
+    return _parse_defined_symbols(stdout)
+
+
+def _normalize_symbol(name: str) -> str:
+    # Mach-O (macOS) nm output prefixes every symbol with one underscore;
+    # strip it so the patterns match the same names on every host.
+    return name[1:] if name.startswith("_") else name
+
+
+def _parse_defined_symbols(stdout: str) -> list[str]:
     defined: list[str] = []
     for line in stdout.splitlines():
         match = NM_POSIX_LINE_RE.match(line)
         if match is not None:
             if match.group("sym_type") in ("U", "u"):
                 continue
-            defined.append(match.group("name"))
+            defined.append(_normalize_symbol(match.group("name")))
         elif line.strip():
-            defined.append(line.strip())
+            defined.append(_normalize_symbol(line.strip()))
     return defined
 
 

@@ -3,14 +3,18 @@
 #include "psx/snapshot.h"
 #include "psx/vsync.h"
 
+#if BOF3_FEATURE_REWIND
 #include "core/arena.h"
+#endif
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/raii.h"
 #include "core/rewind.h"
 #include "engine/audio_out.h"
 #include "engine/ui/internal.h"
+#if BOF3_FEATURE_REWIND
 #include "engine/ui/prompts.h"
+#endif
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
 #include "engine/worker.h"

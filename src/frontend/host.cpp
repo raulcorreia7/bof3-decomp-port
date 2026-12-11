@@ -641,9 +641,13 @@ PacedTickTiming PacedLoop::EndTick(CSDL3Video& video, const PacedPlan& plan, boo
     const auto after_tp = std::chrono::steady_clock::now();
     const auto ms = [](auto a, auto b)
     { return static_cast<float>(std::chrono::duration<double, std::milli>(b - a).count()); };
+    const float input_step_ms = plan.input_polled && plan.vblanks > 0U
+                                    ? std::max(0.0F, ms(plan.input_done, plan.sim_start))
+                                    : 0.0F;
     const PacedTickTiming timing{
         .total_ms = ms(m_prev_frame_tp, after_tp),
         .sim_ms = ms(plan.sim_start, present_start),
+        .input_step_ms = input_step_ms,
         .present_wall_ms = ms(present_start, present_end),
         .pace_ms = ms(present_end, after_tp),
         .vblanks = plan.vblanks,

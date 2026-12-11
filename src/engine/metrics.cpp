@@ -69,6 +69,48 @@ float ComputeJitterMs(const std::array<float, MetricsTracker::kHistorySize>& tot
     return static_cast<float>(std::sqrt(var_sum / static_cast<double>(count)));
 }
 
+struct SampleSums
+{
+    double total = 0.0;
+    double sim = 0.0;
+    double input_step = 0.0;
+    double gpu = 0.0;
+    double present = 0.0;
+    double pace = 0.0;
+    double spu = 0.0;
+    std::uint64_t vblanks = 0U;
+    std::size_t sim_frames = 0U;
+};
+
+SampleSums AccumulateSamples(const MetricsTracker& tracker,
+                             std::array<float, MetricsTracker::kHistorySize>& totals,
+                             MetricsSummary& out) noexcept
+{
+    SampleSums sums{};
+    out.min_ms = tracker.SampleAt(0U).total_ms;
+    out.max_ms = out.min_ms;
+    for (std::size_t i = 0U; i < tracker.Count(); ++i)
+    {
+        const FrameSample& s = tracker.SampleAt(i);
+        totals[i] = s.total_ms;
+        sums.total += static_cast<double>(s.total_ms);
+        sums.sim += s.vblanks > 0U ? static_cast<double>(s.sim_ms) : 0.0;
+        sums.input_step += s.vblanks > 0U ? static_cast<double>(s.input_step_ms) : 0.0;
+        sums.sim_frames += s.vblanks > 0U ? 1U : 0U;
+        sums.gpu += static_cast<double>(s.gpu_ms);
+        sums.present += static_cast<double>(s.present_ms);
+        sums.pace += static_cast<double>(s.pace_ms);
+        sums.spu += static_cast<double>(s.spu_pull_us);
+        sums.vblanks += s.vblanks;
+        out.min_ms = std::min(out.min_ms, s.total_ms);
+        out.max_ms = std::max(out.max_ms, s.total_ms);
+        out.spu_max_us = std::max(out.spu_max_us, s.spu_pull_us);
+        out.input_step_max_ms = s.vblanks > 0U ? std::max(out.input_step_max_ms, s.input_step_ms)
+                                               : out.input_step_max_ms;
+    }
+    return sums;
+}
+
 std::size_t RingChronologicalIndex(std::size_t head, std::size_t count, std::size_t capacity,
                                    std::size_t chronological_index) noexcept
 {
@@ -126,46 +168,26 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
         return out;
     }
     std::array<float, kHistorySize> totals{};
-    double total_sum = 0.0;
-    double sim_sum = 0.0;
-    double gpu_sum = 0.0;
-    double present_sum = 0.0;
-    double pace_sum = 0.0;
-    double spu_sum = 0.0;
-    std::uint64_t vblank_sum = 0U;
-    std::size_t sim_frames = 0U;
-    out.min_ms = SampleAt(0U).total_ms;
-    out.max_ms = out.min_ms;
-    for (std::size_t i = 0U; i < m_count; ++i)
-    {
-        const FrameSample& s = SampleAt(i);
-        totals[i] = s.total_ms;
-        total_sum += static_cast<double>(s.total_ms);
-        sim_sum += s.vblanks > 0U ? static_cast<double>(s.sim_ms) : 0.0;
-        sim_frames += s.vblanks > 0U ? 1U : 0U;
-        gpu_sum += static_cast<double>(s.gpu_ms);
-        present_sum += static_cast<double>(s.present_ms);
-        pace_sum += static_cast<double>(s.pace_ms);
-        spu_sum += static_cast<double>(s.spu_pull_us);
-        vblank_sum += s.vblanks;
-        out.min_ms = std::min(out.min_ms, s.total_ms);
-        out.max_ms = std::max(out.max_ms, s.total_ms);
-        out.spu_max_us = std::max(out.spu_max_us, s.spu_pull_us);
-    }
+    const SampleSums sums = AccumulateSamples(*this, totals, out);
     const auto count_d = static_cast<double>(m_count);
-    const double avg_d = total_sum / count_d;
+    const double avg_d = sums.total / count_d;
     out.avg_ms = static_cast<float>(avg_d);
     out.display_fps = avg_d > 0.0 ? static_cast<float>(kMsPerSecond / avg_d) : 0.0F;
     out.sim_hz =
-        total_sum > 0.0
-            ? static_cast<float>((static_cast<double>(vblank_sum) * kMsPerSecond) / total_sum)
+        sums.total > 0.0
+            ? static_cast<float>((static_cast<double>(sums.vblanks) * kMsPerSecond) / sums.total)
             : 0.0F;
-    out.sim_avg_ms =
-        sim_frames > 0U ? static_cast<float>(sim_sum / static_cast<double>(sim_frames)) : 0.0F;
-    out.gpu_avg_ms = static_cast<float>(gpu_sum / count_d);
-    out.present_avg_ms = static_cast<float>(present_sum / count_d);
-    out.pace_avg_ms = static_cast<float>(pace_sum / count_d);
-    out.spu_avg_us = static_cast<float>(spu_sum / count_d);
+    out.sim_avg_ms = sums.sim_frames > 0U
+                         ? static_cast<float>(sums.sim / static_cast<double>(sums.sim_frames))
+                         : 0.0F;
+    out.input_step_avg_ms =
+        sums.sim_frames > 0U
+            ? static_cast<float>(sums.input_step / static_cast<double>(sums.sim_frames))
+            : 0.0F;
+    out.gpu_avg_ms = static_cast<float>(sums.gpu / count_d);
+    out.present_avg_ms = static_cast<float>(sums.present / count_d);
+    out.pace_avg_ms = static_cast<float>(sums.pace / count_d);
+    out.spu_avg_us = static_cast<float>(sums.spu / count_d);
     out.jitter_ms = ComputeJitterMs(totals, m_count, avg_d);
     FillPercentiles(totals, m_count, out);
     return out;

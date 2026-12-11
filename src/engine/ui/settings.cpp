@@ -374,6 +374,40 @@ void AddSessionActions(OverlayState& ov, std::vector<ui::Row>& rows)
     }
 }
 
+ui::SubViewKind GameCategoryFor(const SettingSpec& spec)
+{
+    using Kind = ui::SubViewKind;
+    const auto id = spec.id;
+    if (spec.section == "cheats")
+    {
+        return Kind::None;
+    }
+    if (id == "gameplay.rewind_enabled" || id == "gameplay.suspend_on_quit" ||
+        id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
+    {
+        return Kind::RecoverySettings;
+    }
+    return Kind::GameplaySettings;
+}
+
+ui::SubViewKind DisplayCategoryFor(std::string_view id)
+{
+    using Kind = ui::SubViewKind;
+    if (id.starts_with("video.tex") || id == "video.aa_mode")
+    {
+        return Kind::TextureSettings;
+    }
+    if (id.starts_with("video.hud") || id == "gameplay.input_display")
+    {
+        return Kind::DisplayHud;
+    }
+    if (id == "video.present_shader" || id == "video.post_aa" || id == "video.display_effect")
+    {
+        return Kind::DisplayFilters;
+    }
+    return Kind::DisplayColor;
+}
+
 ui::SubViewKind CategoryFor(const SettingSpec& spec)
 {
     using Kind = ui::SubViewKind;
@@ -381,31 +415,9 @@ ui::SubViewKind CategoryFor(const SettingSpec& spec)
     switch (spec.menu_page)
     {
     case SettingPage::Game:
-        if (spec.section == "cheats")
-        {
-            return Kind::None;
-        }
-        if (id == "gameplay.rewind_enabled" || id == "gameplay.suspend_on_quit" ||
-            id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
-        {
-            return Kind::RecoverySettings;
-        }
-        return Kind::GameplaySettings;
+        return GameCategoryFor(spec);
     case SettingPage::Display:
-        if (id.starts_with("video.tex") || id == "video.aa_mode")
-        {
-            return Kind::TextureSettings;
-        }
-        if (id.starts_with("video.hud") || id == "gameplay.input_display")
-        {
-            return Kind::DisplayHud;
-        }
-        if (id == "video.present_shader" || id == "video.post_aa" ||
-            id == "video.display_effect")
-        {
-            return Kind::DisplayFilters;
-        }
-        return Kind::DisplayColor;
+        return DisplayCategoryFor(id);
     case SettingPage::Sound:
         return id == "audio.device" || id == "audio.latency" || id == "audio.low_pass"
                    ? Kind::SoundOutput
@@ -898,16 +910,55 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
     }
 }
 
-void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
-{
 #if BOF3_FEATURE_CHEATS
+void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
         {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
          "Refill active party members' HP and AP immediately."},
         {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
          "Set party Zenny to the maximum value."},
     }};
+    m.sub_title = "Boosters & Cheats";
+    AppendSectionRows(m.sub_rows, st, "cheats");
+    for (const CmdRowSpec& c : kBoosterCmds)
+    {
+        m.sub_rows.push_back(MakeCommandRow(ov, c));
+    }
+}
 #endif
+
+void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    using Kind = ui::SubViewKind;
+    struct CategoryTitle
+    {
+        Kind kind;
+        const char* title;
+    };
+    static constexpr std::array<CategoryTitle, 8> kTitles = {{
+        {Kind::GameplaySettings, "Gameplay"},
+        {Kind::RecoverySettings, "Saving & Recovery"},
+        {Kind::DisplayFilters, "Screen Filters"},
+        {Kind::TextureSettings, "Textures & Rendering"},
+        {Kind::DisplayColor, "Color & Timing"},
+        {Kind::DisplayHud, "HUD & Overlays"},
+        {Kind::SoundOutput, "Output & Latency"},
+        {Kind::SoundBehavior, "Audio Behavior"},
+    }};
+    for (const auto& entry : kTitles)
+    {
+        if (entry.kind == ov.menu.sub_view)
+        {
+            m.sub_title = entry.title;
+            AppendCategoryRows(m.sub_rows, st, entry.kind, ov.cfg.vanilla);
+            return;
+        }
+    }
+}
+
+void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
     m.sub_title.clear();
     m.sub_rows.clear();
     switch (ov.menu.sub_view)
@@ -917,12 +968,7 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         break;
     case ui::SubViewKind::Boosters:
 #if BOF3_FEATURE_CHEATS
-        m.sub_title = "Boosters & Cheats";
-        AppendSectionRows(m.sub_rows, st, "cheats");
-        for (const CmdRowSpec& c : kBoosterCmds)
-        {
-            m.sub_rows.push_back(MakeCommandRow(ov, c));
-        }
+        BuildBoostersSubView(ov, st, m);
 #endif
         break;
     case ui::SubViewKind::GamepadBindings:
@@ -944,33 +990,8 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         m.sub_title = "Stick & Trigger Tuning";
         AddStickSliders(ov, m.sub_rows);
         break;
-    case ui::SubViewKind::GameplaySettings:
-    case ui::SubViewKind::RecoverySettings:
-    case ui::SubViewKind::DisplayFilters:
-    case ui::SubViewKind::TextureSettings:
-    case ui::SubViewKind::DisplayColor:
-    case ui::SubViewKind::DisplayHud:
-    case ui::SubViewKind::SoundOutput:
-    case ui::SubViewKind::SoundBehavior:
-    {
-        using Kind = ui::SubViewKind;
-        const auto kind = ov.menu.sub_view;
-        switch (kind)
-        {
-        case Kind::GameplaySettings: m.sub_title = "Gameplay"; break;
-        case Kind::RecoverySettings: m.sub_title = "Saving & Recovery"; break;
-        case Kind::DisplayFilters: m.sub_title = "Screen Filters"; break;
-        case Kind::TextureSettings: m.sub_title = "Textures & Rendering"; break;
-        case Kind::DisplayColor: m.sub_title = "Color & Timing"; break;
-        case Kind::DisplayHud: m.sub_title = "HUD & Overlays"; break;
-        case Kind::SoundOutput: m.sub_title = "Output & Latency"; break;
-        case Kind::SoundBehavior: m.sub_title = "Audio Behavior"; break;
-        default: break;
-        }
-        AppendCategoryRows(m.sub_rows, st, kind, ov.cfg.vanilla);
-        break;
-    }
-    case ui::SubViewKind::None:
+    default:
+        BuildCategorySubView(ov, st, m);
         break;
     }
 }

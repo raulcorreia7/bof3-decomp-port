@@ -211,15 +211,14 @@ PNG screenshots (`F12`) under `screenshots/`. Press `Escape`, `Guide`, or `L3+R3
 the overlay for save states, video, audio, live control rebinding, performance telemetry and system
 actions.
 
-### Display and widescreen
+## Display and widescreen
 
-Enhanced can expand the game viewport independently of the output and internal resolution. Select
-`video.widescreen = "auto"` to match the current drawable aspect, limited to 120 extra columns
-per side. Automatic and fixed modes respect the window safe area when available. Resize, monitor
-and fullscreen changes are applied after the current frame. The fixed aspect choices preserve their
-extent across displays. Off retains the original rendering bounds.
-
-For automatic render resolution, select `video.internal_res = 0`. The existing automatic scale
-cap remains in effect; widescreen also accounts for drawable width when selecting a scale.
-Original and Classic builds retain retail game rendering. Actual console and mobile support
-requires a suitable platform backend; automatic sizing does not imply that one exists.
+- Select `video.widescreen = "auto"` to match the current drawable aspect.
+- Automatic and fixed modes respect the window safe area when available.
+- The horizontal extension is limited to 120 columns per side.
+- Resize, monitor and fullscreen changes take effect after the current frame.
+- Fixed aspect modes retain their extent across displays. Off retains the original bounds.
+- Select `video.internal_res = 0` for automatic render resolution.
+- Automatic resolution in widescreen accounts for drawable width and height.
+- Original and Classic retain retail game rendering.
+- Console and mobile support still requires a suitable platform backend.

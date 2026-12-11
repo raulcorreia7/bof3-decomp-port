@@ -511,7 +511,7 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
     return true;
 }
 
-[[nodiscard]] bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
+bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
                            psx::IVideo& video)
 {
     if (const auto lram = reader.FindChunk(psx::kChunkLowRam); lram.has_value())

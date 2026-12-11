@@ -399,7 +399,7 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
 }
 
 psx::SnapshotError AddCapturedChunk(psx::SnapshotWriter& sink, bool captured, const psx::ChunkId& id,
-                                 const std::vector<std::uint8_t>& buf)
+                                    const std::vector<std::uint8_t>& buf)
 {
     return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::InvalidPayload;
 }
@@ -432,7 +432,7 @@ psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console
         return err;
     }
     return AddCapturedChunk(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard,
-                         scratch);
+                            scratch);
 }
 
 psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Console& console,

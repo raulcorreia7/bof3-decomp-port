@@ -21,6 +21,13 @@ struct Ui2dVertex
     std::uint32_t col = 0U;
 };
 
+enum class UiTexFilter : std::uint8_t
+{
+    Linear = 0,
+    Nearest = 1,
+    PixelArtAA = 2,
+};
+
 struct Ui2dDrawCmd
 {
     float clip_x0 = 0.0F;
@@ -31,7 +38,9 @@ struct Ui2dDrawCmd
     std::uint32_t idx_offset = 0U;
     std::uint32_t vtx_offset = 0U;
     SDL_GPUTexture* texture = nullptr;
-    bool nearest = false;
+    float tex_w = 0.0F;
+    float tex_h = 0.0F;
+    UiTexFilter filter = UiTexFilter::Linear;
 };
 
 class Ui2dBatcher

@@ -434,8 +434,10 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     app.video_filters.BindApply(+[](const VideoFilterState& state)
                                 {
                                     frontend::SetTextureFilter(state.texture_filter);
+                                    frontend::SetTexturePolicy(state.texture_policy);
                                     frontend::SetOutputFilter(state.output_filter);
-                                    frontend::SetPostFilter(state.post_filter);
+                                    frontend::SetPostAaMode(state.post_aa_mode);
+                                    frontend::SetDisplayEffect(state.display_effect);
                                     frontend::SetPresentLinearFilter(state.linear_filter);
                                     frontend::SetAntiAliasMode(state.aa_mode);
                                     frontend::SetDitherMode(state.dither_mode);

@@ -18,6 +18,7 @@
 #include <cstring>
 #include <format>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace frontend
@@ -392,14 +393,11 @@ EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe, SDL_GPUTextureFormat& ca
 std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
 {
     const GpuContext& g = ActiveGpu();
-    const PostFilter post = g.post_filter;
-    const bool want_fxaa = (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt);
-    const bool want_smaa = (post == PostFilter::Smaa || post == PostFilter::SmaaCrt ||
-                            post == PostFilter::SmaaCrtHeavy);
-    const bool want_disp_post =
-        (post == PostFilter::Crt || post == PostFilter::FxaaCrt || post == PostFilter::CrtHeavy ||
-         post == PostFilter::Ntsc || post == PostFilter::Lcd || post == PostFilter::SmaaCrt ||
-         post == PostFilter::SmaaCrtHeavy);
+    const bool want_fxaa = (g.post_aa_mode == PostAaMode::Fxaa);
+    const bool want_smaa = (g.post_aa_mode == PostAaMode::Smaa);
+    const bool want_disp_post = (g.display_effect != DisplayEffect::None);
+    const bool want_disp_mid = (g.display_effect == DisplayEffect::NtscCrt ||
+                                g.display_effect == DisplayEffect::NtscCrtHeavy);
     const bool want_fsr = (g.present_shader == static_cast<int>(OutputFilter::Fsr1));
     std::array<bool, kPostSlotCount> want{};
     want[static_cast<std::size_t>(PostSlot::Downsample)] = (g.aa_mode == AntiAliasMode::Ssaa2x);
@@ -413,6 +411,7 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
+    want[static_cast<std::size_t>(PostSlot::DisplayMid)] = want_disp_mid;
     want[static_cast<std::size_t>(PostSlot::DisplayPost)] = want_disp_post;
     return want;
 }
@@ -858,14 +857,64 @@ void SetPresentShader(int preset)
     SetOutputFilter(preset);
 }
 
+void SetPostAaMode(int mode)
+{
+    const auto next = static_cast<PostAaMode>(core::Clamp(mode, 0, kPostAaModeMax));
+    if (ActiveGpu().post_aa_mode == next)
+    {
+        return;
+    }
+    ActiveGpu().post_aa_mode = next;
+    ReleaseUnusedPostPasses();
+}
+
+void SetDisplayEffect(int mode)
+{
+    const auto next = static_cast<DisplayEffect>(core::Clamp(mode, 0, kDisplayEffectMax));
+    if (ActiveGpu().display_effect == next)
+    {
+        return;
+    }
+    ActiveGpu().display_effect = next;
+    ReleaseUnusedPostPasses();
+}
+
+void SetTexturePolicy(int mode)
+{
+    const auto next = static_cast<TexturePolicy>(core::Clamp(mode, 0, kTexturePolicyMax));
+    if (ActiveGpu().texture_policy == next)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGpu().texture_policy = next;
+}
+
 void SetPostFilter(int mode)
 {
-    const auto next = static_cast<PostFilter>(core::Clamp(mode, 0, kPostFilterMax));
-    if (ActiveGpu().post_filter == next)
+    constexpr std::array<std::pair<PostAaMode, DisplayEffect>, 10> kLegacyMap = {{
+        {PostAaMode::None, DisplayEffect::None},
+        {PostAaMode::Fxaa, DisplayEffect::None},
+        {PostAaMode::None, DisplayEffect::Crt},
+        {PostAaMode::Fxaa, DisplayEffect::Crt},
+        {PostAaMode::Smaa, DisplayEffect::None},
+        {PostAaMode::None, DisplayEffect::CrtHeavy},
+        {PostAaMode::None, DisplayEffect::Ntsc},
+        {PostAaMode::None, DisplayEffect::Lcd},
+        {PostAaMode::Smaa, DisplayEffect::Crt},
+        {PostAaMode::Smaa, DisplayEffect::CrtHeavy},
+    }};
+    const int clamped = core::Clamp(mode, 0, kPostFilterMax);
+    const auto next = static_cast<PostFilter>(clamped);
+    const auto [aa, eff] = kLegacyMap[static_cast<std::size_t>(clamped)];
+    if (ActiveGpu().post_filter == next && ActiveGpu().post_aa_mode == aa &&
+        ActiveGpu().display_effect == eff)
     {
         return;
     }
     ActiveGpu().post_filter = next;
+    ActiveGpu().post_aa_mode = aa;
+    ActiveGpu().display_effect = eff;
     ReleaseUnusedPostPasses();
 }
 
@@ -1124,7 +1173,10 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .aspect_mode = g.present_aspect_mode,
         .output_filter = g.present_shader,
         .post_filter = static_cast<int>(g.post_filter),
+        .post_aa_mode = static_cast<int>(g.post_aa_mode),
+        .display_effect = static_cast<int>(g.display_effect),
         .tex_3d_filter = g.tex_3d_filter,
+        .texture_policy = static_cast<int>(g.texture_policy),
         .dither_mode = g.dither_setting,
         .color_24bit = g.color_24bit,
         .chroma_smooth = g.chroma_smooth,

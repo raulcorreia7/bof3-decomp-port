@@ -200,12 +200,14 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     }
 
     const bool dbg_vram = ActiveGpu().debug_show_vram;
-    const PostFilter post = dbg_vram ? PostFilter::None : ActiveGpu().post_filter;
+    const PostAaMode post_aa = dbg_vram ? PostAaMode::None : ActiveGpu().post_aa_mode;
+    const DisplayEffect disp_effect = dbg_vram ? DisplayEffect::None : ActiveGpu().display_effect;
     const int output_filter = dbg_vram ? 1 : ActiveGpu().present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
 
     if (!dbg_vram && ActiveGpu().post_filter_fn != nullptr &&
-        ActiveGpu().post_filter_fn(cmd, cur, target_tex, target_fmt, dst_rect, post, output_filter))
+        ActiveGpu().post_filter_fn(cmd, cur, target_tex, target_fmt, dst_rect, post_aa, disp_effect,
+                                   output_filter))
     {
         return;
     }

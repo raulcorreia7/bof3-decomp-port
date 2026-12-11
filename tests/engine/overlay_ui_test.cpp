@@ -960,7 +960,9 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[1], "Widescreen"));
     CHECK(HasRowLabel(model[1], "Output Filter"));
     CHECK(HasRowLabel(model[1], "Texture Filter"));
-    CHECK(HasRowLabel(model[1], "Post Filter"));
+    CHECK(HasRowLabel(model[1], "Post AA"));
+    CHECK(HasRowLabel(model[1], "Display Effect"));
+    CHECK(HasRowLabel(model[1], "Texture Policy"));
     ov.menu.advanced_open[1] = false;
 
     // Choice rows track their live options: a lone default device hides the picker, and it

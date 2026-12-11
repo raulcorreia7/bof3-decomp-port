@@ -45,6 +45,14 @@ struct Ui2dUbo
     float trans_y = 0.0F;
 };
 
+struct Ui2dFragUbo
+{
+    float tex_w = 0.0F;
+    float tex_h = 0.0F;
+    float mode = 0.0F;
+    float pad = 0.0F;
+};
+
 ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                              SDL_GPUShaderStage stage, std::uint32_t samplers,
                              std::uint32_t uniform_buffers)
@@ -148,6 +156,11 @@ bool ComputeScissor(const Ui2dDrawCmd& cmd, float scale_x, float scale_y, int ma
     return true;
 }
 
+bool UsesPixelArtAA(const Ui2dDrawCmd& c)
+{
+    return c.filter == UiTexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
+}
+
 } // namespace
 
 struct Ui2dBatcher::Impl
@@ -238,7 +251,7 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     const ShaderHandle fs =
         CreateSpvShader(device, frontend::kUi2dFragSpv, frontend::kUi2dFragSpvLen,
-                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs)
     {
         Shutdown();
@@ -386,7 +399,11 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
         }
         SDL_SetGPUScissor(pass, &scissor);
         SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
-        SDL_GPUSampler* samp = c.nearest ? m_impl->nearest_sampler.Get() : m_impl->sampler.Get();
+        SDL_GPUSampler* samp = c.filter == UiTexFilter::Nearest ? m_impl->nearest_sampler.Get()
+                                                                : m_impl->sampler.Get();
+        const bool pixel_aa = UsesPixelArtAA(c);
+        const Ui2dFragUbo fubo{c.tex_w, c.tex_h, pixel_aa ? 1.0F : 0.0F, 0.0F};
+        SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
         const SDL_GPUTextureSamplerBinding sbind{tex, samp};
         SDL_BindGPUFragmentSamplers(pass, 0, &sbind, 1);
         SDL_DrawGPUIndexedPrimitives(pass, c.elem_count, 1, c.idx_offset,

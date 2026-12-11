@@ -106,11 +106,13 @@ struct Settings
     int tex_3d_filter = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;
+    int texture_policy = 0;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
     bool chroma_smooth = false;
-    int post_filter = 0;
+    int post_aa_mode = 0;
+    int display_effect = 0;
     bool flash_reduction = false;
     int vsync_mode = 1;
     int metrics_hud_mode = 0;

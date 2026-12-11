@@ -241,7 +241,8 @@ struct LookPresetSpec
     int texture_scale_algo = 0;
     int tex_3d_filter = 0;
     int present_shader = 1;
-    int post_filter = 0;
+    int post_aa_mode = 0;
+    int display_effect = 0;
     int dither_mode = 0;
     bool color_24bit = false;
     bool chroma_smooth = false;
@@ -249,11 +250,11 @@ struct LookPresetSpec
 };
 
 constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
-    {1U, 4, 0, 0, 0, 0, 1, 0, 0, false, false, false},
-    {4U, 0, 1, 0, 0, 3, 4, 0, 1, true, true, false},
-    {4U, 0, 0, 2, 2, 2, 5, 4, 3, true, true, true},
-    {2U, 0, 0, 0, 0, 0, 0, 5, 0, false, true, true},
-    {4U, 0, 2, 2, 1, 3, 7, 4, 3, true, true, true},
+    {1U, 4, 0, 0, 0, 0, 1, 0, 0, 0, false, false, false},
+    {4U, 0, 1, 0, 0, 3, 4, 0, 0, 1, true, true, false},
+    {4U, 0, 0, 2, 2, 2, 5, 2, 0, 3, true, true, true},
+    {2U, 0, 0, 0, 0, 0, 0, 0, 2, 0, false, true, true},
+    {4U, 0, 2, 2, 1, 3, 7, 2, 0, 3, true, true, true},
 }};
 
 #if BOF3_FEATURE_VIDEO_FILTERS
@@ -323,17 +324,26 @@ constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
     {"ssaa_2x", "SSAA 2x", 3},
 }};
 
-constexpr std::array<ChoiceOption, 10> kPostFilterChoices = {{
-    {"none", "None", 0},
+constexpr std::array<ChoiceOption, 3> kPostAaChoices = {{
+    {"off", "Off", 0},
     {"fxaa", "FXAA", 1},
-    {"crt", "CRT Light", 2},
-    {"fxaa_crt", "FXAA + CRT Light", 3},
-    {"smaa", "SMAA", 4},
-    {"crt_heavy", "CRT Heavy", 5},
-    {"ntsc", "NTSC Composite", 6},
-    {"lcd", "LCD Grid", 7},
-    {"smaa_crt", "SMAA + CRT Light", 8},
-    {"smaa_crt_heavy", "SMAA + CRT Heavy", 9},
+    {"smaa", "SMAA", 2},
+}};
+
+constexpr std::array<ChoiceOption, 7> kDisplayEffectChoices = {{
+    {"off", "Off", 0},
+    {"crt", "CRT Light", 1},
+    {"crt_heavy", "CRT Heavy", 2},
+    {"ntsc", "NTSC Composite", 3},
+    {"lcd", "LCD Grid", 4},
+    {"ntsc_crt", "NTSC + CRT Light", 5},
+    {"ntsc_crt_heavy", "NTSC + CRT Heavy", 6},
+}};
+
+constexpr std::array<ChoiceOption, 3> kTexturePolicyChoices = {{
+    {"all", "All Textures", 0},
+    {"polys_only", "Polygons Only", 1},
+    {"sprites_only", "Sprites Only", 2},
 }};
 
 constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
@@ -684,21 +694,55 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::aa_mode>,
     },
     {
-        .id = "video.post_filter",
+        .id = "video.post_aa",
         .type = SettingType::Choice,
         .section = "video",
-        .key = "post_filter",
+        .key = "post_aa",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Post Filter",
+        .label = "Post AA",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Post-processing pass chain (none, fxaa, crt, fxaa_crt, smaa, crt_heavy, ntsc, "
-                "lcd, smaa_crt, or smaa_crt_heavy)",
+        .help = "Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the "
+                "display effect",
         .default_int = 0,
-        .choices = kPostFilterChoices,
-        .get_int = &GetIntField<&Settings::post_filter>,
-        .set_int = &SetIntField<&Settings::post_filter>,
+        .choices = kPostAaChoices,
+        .get_int = &GetIntField<&Settings::post_aa_mode>,
+        .set_int = &SetIntField<&Settings::post_aa_mode>,
+    },
+    {
+        .id = "video.display_effect",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "display_effect",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Display Effect",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, "
+                "ntsc_crt, or ntsc_crt_heavy)",
+        .default_int = 0,
+        .choices = kDisplayEffectChoices,
+        .get_int = &GetIntField<&Settings::display_effect>,
+        .set_int = &SetIntField<&Settings::display_effect>,
+    },
+    {
+        .id = "video.texture_policy",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "texture_policy",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Texture Policy",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help =
+            "Which textures the 3D texture filter applies to (all, polys_only, or sprites_only)",
+        .default_int = 0,
+        .choices = kTexturePolicyChoices,
+        .get_int = &GetIntField<&Settings::texture_policy>,
+        .set_int = &SetIntField<&Settings::texture_policy>,
     },
     {
         .id = "video.dither",
@@ -1549,9 +1593,9 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
     return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
            s.widescreen_mode == 0 && s.aa_mode == p.aa_mode && scale_ok &&
            s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader &&
-           s.post_filter == p.post_filter && s.dither_mode == p.dither_mode &&
-           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
-           s.linear_filter == p.linear_filter;
+           s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
+           s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
+           s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 }
 
@@ -1570,7 +1614,8 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.texture_scale_algo = p.texture_scale_algo;
     settings.tex_3d_filter = p.tex_3d_filter;
     settings.present_shader = p.present_shader;
-    settings.post_filter = p.post_filter;
+    settings.post_aa_mode = p.post_aa_mode;
+    settings.display_effect = p.display_effect;
     settings.dither_mode = p.dither_mode;
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;

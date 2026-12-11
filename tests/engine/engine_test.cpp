@@ -663,12 +663,12 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     CHECK(def.internal_res == 1U && def.aspect_mode == 4 && def.widescreen_mode == 0 &&
           !def.linear_filter && def.present_shader == 1 && def.tex_3d_filter == 0 &&
           def.texture_scale == 0 && def.dither_mode == 0 && !def.color_24bit &&
-          def.post_filter == 0 && !def.flash_reduction && def.vsync_mode == 1 &&
-          def.metrics_hud_mode == 0 && !def.show_fps && !def.audio_low_pass &&
-          !def.mute_on_focus_loss && !def.rewind_enabled && def.crash_backup_minutes == 0 &&
-          !def.fast_cd_load && !def.fast_story && !def.intro_fade && !def.battle_fast_forward &&
-          !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
-          def.cheats == CheatSettings{});
+          def.post_aa_mode == 0 && def.display_effect == 0 && !def.flash_reduction &&
+          def.vsync_mode == 1 && def.metrics_hud_mode == 0 && !def.show_fps &&
+          !def.audio_low_pass && !def.mute_on_focus_loss && !def.rewind_enabled &&
+          def.crash_backup_minutes == 0 && !def.fast_cd_load && !def.fast_story &&
+          !def.intro_fade && !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area &&
+          !def.turbo_confirm && def.cheats == CheatSettings{});
 
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
@@ -1563,7 +1563,7 @@ Settings AllFeaturesEnabledSettings()
     s.aa_mode = 2;
     s.tex_3d_filter = 3;
     s.present_shader = 7;
-    s.post_filter = 4;
+    s.post_aa_mode = 2;
     s.dither_mode = 3;
     s.color_24bit = true;
     s.chroma_smooth = true;
@@ -1812,7 +1812,8 @@ void CheckFaithfulLookPresetMatchesVanilla()
     vanilla.widescreen_mode = 2;
     vanilla.internal_res = 4U;
     vanilla.aa_mode = 2;
-    vanilla.post_filter = 5;
+    vanilla.post_aa_mode = 0;
+    vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
     CHECK(custom.internal_res == vanilla.internal_res &&
           custom.aspect_mode == vanilla.aspect_mode &&
@@ -1821,8 +1822,9 @@ void CheckFaithfulLookPresetMatchesVanilla()
           custom.texture_scale_algo == vanilla.texture_scale_algo &&
           custom.tex_3d_filter == vanilla.tex_3d_filter &&
           custom.present_shader == vanilla.present_shader &&
-          custom.post_filter == vanilla.post_filter && custom.dither_mode == vanilla.dither_mode &&
-          custom.color_24bit == vanilla.color_24bit &&
+          custom.post_aa_mode == vanilla.post_aa_mode &&
+          custom.display_effect == vanilla.display_effect &&
+          custom.dither_mode == vanilla.dither_mode && custom.color_24bit == vanilla.color_24bit &&
           custom.chroma_smooth == vanilla.chroma_smooth &&
           custom.linear_filter == vanilla.linear_filter);
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Faithful));
@@ -1866,7 +1868,8 @@ void CheckFeatureBehaviors()
     }
     Settings custom{};
     ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
-    custom.post_filter = 6;
+    custom.post_aa_mode = 0;
+    custom.display_effect = 3;
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
     CheckFaithfulLookPresetMatchesVanilla();
 }

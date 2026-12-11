@@ -4,11 +4,10 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/math.h"
+#include "engine/audio_out.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/theme.h"
 #include "machine/ui_skin.h"
-#include <SDL3/SDL_audio.h>
-#include <SDL3/SDL_init.h>
 
 #include <array>
 #include <bit>
@@ -29,7 +28,6 @@ constexpr std::uint32_t kCacheMagic = 0x4B533342U;
 constexpr std::uint32_t kCacheVersion = 4U;
 constexpr std::size_t kRgbaBytes = 4U;
 constexpr std::uint32_t kMaxSfxSamplesPerClip = 262144U;
-constexpr int kSfxChannels = 2;
 
 template <typename T> void AppendLe(std::vector<std::uint8_t>& buf, T v)
 {
@@ -357,7 +355,8 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUiSkin& bake
     {
         return false;
     }
-    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, baked.rgba, true);
+    m_texture = backend->CreateTextureRgba8(baked.width, baked.height, baked.rgba,
+                                            Backend::TexFilter::PixelArtAA);
     if (m_texture == kInvalidTexture)
     {
         return false;
@@ -420,39 +419,15 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     return LoadFromBaked(backend, baked);
 }
 
-void SkinAtlas::PlaySfx(machine::SkinSfxId id, float gain)
+void SkinAtlas::PlaySfx(AudioOut* audio, machine::SkinSfxId id, float gain) const
 {
     const auto idx = static_cast<std::size_t>(id);
-    if (idx >= m_sfx.size() || !m_sfx[idx].Valid() || gain <= 0.0F || m_sfx_open_failed)
+    if (audio == nullptr || idx >= m_sfx.size() || !m_sfx[idx].Valid() || gain <= 0.0F)
     {
         return;
     }
     const machine::SkinSfxClip& clip = m_sfx[idx];
-    if (!m_sfx_stream)
-    {
-        if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
-        {
-            m_sfx_open_failed = true;
-            return;
-        }
-        const SDL_AudioSpec spec{
-            .format = SDL_AUDIO_S16,
-            .channels = kSfxChannels,
-            .freq = static_cast<int>(clip.sample_rate),
-        };
-        m_sfx_stream.reset(
-            SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr));
-        if (!m_sfx_stream)
-        {
-            m_sfx_open_failed = true;
-            return;
-        }
-        (void)SDL_ResumeAudioStreamDevice(m_sfx_stream.get());
-    }
-    (void)SDL_ClearAudioStream(m_sfx_stream.get());
-    (void)SDL_SetAudioStreamGain(m_sfx_stream.get(), core::Clamp(gain, 0.0F, 1.0F));
-    (void)SDL_PutAudioStreamData(m_sfx_stream.get(), clip.pcm.data(),
-                                 static_cast<int>(clip.pcm.size() * sizeof(std::int16_t)));
+    audio->PlayUiSfx(clip.pcm, static_cast<int>(clip.sample_rate), core::Clamp(gain, 0.0F, 1.0F));
 }
 
 void SkinAtlas::Release(Backend* backend)
@@ -461,8 +436,6 @@ void SkinAtlas::Release(Backend* backend)
     {
         backend->DestroyTexture(m_texture);
     }
-    m_sfx_stream.reset();
-    m_sfx_open_failed = false;
     m_texture = kInvalidTexture;
     m_atlas_bytes = 0U;
     m_sfx_bytes = 0U;

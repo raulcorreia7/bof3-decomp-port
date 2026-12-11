@@ -166,6 +166,9 @@ inline constexpr int kWideBaseHeight = 480;
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Fsr1);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtAA);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
+inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Smaa);
+inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::NtscCrtHeavy);
+inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::SpritesOnly);
 inline constexpr int kTextureScaleAlgoMax = static_cast<int>(TextureScaleAlgo::Hqx);
 inline constexpr int kAntiAliasModeMax = static_cast<int>(AntiAliasMode::Ssaa2x);
 inline constexpr int kDitherModeMax = static_cast<int>(DitherMode::Deband);
@@ -220,8 +223,9 @@ enum class PostSlot : std::size_t
     FsrEasu = 7U,
     FsrRcas = 8U,
     DisplayPre = 9U,
-    DisplayPost = 10U,
-    Count = 11U,
+    DisplayMid = 10U,
+    DisplayPost = 11U,
+    Count = 12U,
 };
 
 inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
@@ -361,7 +365,8 @@ using UpscaleRgbaFn = void (*)(std::span<const std::uint32_t> src, int w, int h,
                                TextureScaleAlgo algo, std::span<std::uint32_t> scratch);
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
-                              const SDL_Rect& dst_rect, PostFilter post, int output_filter);
+                              const SDL_Rect& dst_rect, PostAaMode post_aa,
+                              DisplayEffect disp_effect, int output_filter);
 }
 
 struct GpuContext
@@ -377,6 +382,9 @@ struct GpuContext
     bool present_linear = false;
     int present_shader = static_cast<int>(OutputFilter::Nearest);
     PostFilter post_filter = PostFilter::None;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    DisplayEffect display_effect = DisplayEffect::None;
+    TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::FourThree;
     int dither_setting = 0;
     bool dither_force_on = false;

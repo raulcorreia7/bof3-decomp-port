@@ -79,25 +79,30 @@ void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     src = {blend_tex, dst, w, h};
 }
 
-ShaderBlob DisplayPostShader(PostFilter post) noexcept
+ShaderBlob DisplayPostShader(DisplayEffect effect) noexcept
 {
-    if (post == PostFilter::Crt || post == PostFilter::FxaaCrt || post == PostFilter::SmaaCrt)
+    if (effect == DisplayEffect::Crt || effect == DisplayEffect::NtscCrt)
     {
         return {kPostCrtFragSpv, kPostCrtFragSpvLen};
     }
-    if (post == PostFilter::CrtHeavy || post == PostFilter::SmaaCrtHeavy)
+    if (effect == DisplayEffect::CrtHeavy || effect == DisplayEffect::NtscCrtHeavy)
     {
         return {kPostCrtHeavyFragSpv, kPostCrtHeavyFragSpvLen};
     }
-    if (post == PostFilter::Ntsc)
+    if (effect == DisplayEffect::Ntsc)
     {
         return {kPostNtscFragSpv, kPostNtscFragSpvLen};
     }
-    if (post == PostFilter::Lcd)
+    if (effect == DisplayEffect::Lcd)
     {
         return {kPostLcdFragSpv, kPostLcdFragSpvLen};
     }
     return {};
+}
+
+bool HasNtscPrePass(DisplayEffect effect) noexcept
+{
+    return effect == DisplayEffect::NtscCrt || effect == DisplayEffect::NtscCrtHeavy;
 }
 
 bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTexture* target_tex,
@@ -142,7 +147,7 @@ bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
     return true;
 }
 
-void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilter post)
+void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMode post_aa)
 {
     const GpuContext& g = ActiveGpu();
     const unsigned pres_scale =
@@ -164,42 +169,66 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostFilte
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h, static_cast<float>(pres_scale));
     }
-    if (post == PostFilter::Fxaa || post == PostFilter::FxaaCrt)
+    if (post_aa == PostAaMode::Fxaa)
     {
         RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h);
     }
-    else if (post == PostFilter::Smaa || post == PostFilter::SmaaCrt ||
-             post == PostFilter::SmaaCrtHeavy)
+    else if (post_aa == PostAaMode::Smaa)
     {
         RunSmaaPass(cmd, cur);
     }
 }
 
-bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
-                      SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, PostFilter post,
-                      int output_filter)
+bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, const PassSource& cur,
+                          SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
+                          const SDL_Rect& dst_rect, int output_filter, DisplayEffect effect)
 {
-    RunPreScalePostPasses(cmd, cur, post);
-
-    const ShaderBlob disp_post = DisplayPostShader(post);
-    if (disp_post.spv != nullptr)
+    const ShaderBlob disp_post = DisplayPostShader(effect);
+    if (disp_post.spv == nullptr)
     {
-        const auto dw = static_cast<unsigned>(dst_rect.w);
-        const auto dh = static_cast<unsigned>(dst_rect.h);
-        SDL_GPUTexture* pre_tex = EnsurePostTarget(PostPass(PostSlot::DisplayPre), dw, dh);
-        SDL_GPUGraphicsPipeline* post_pipe = EnsurePostPipeline(
-            PostPass(PostSlot::DisplayPost), disp_post.spv, disp_post.len, target_fmt);
-        const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
-        if (pre_tex != nullptr && post_pipe != nullptr &&
-            RunOutputScalePass(cmd, cur, pre_tex, kPostFmt, scaled_rect, output_filter, false))
+        return false;
+    }
+    const auto dw = static_cast<unsigned>(dst_rect.w);
+    const auto dh = static_cast<unsigned>(dst_rect.h);
+    SDL_GPUTexture* pre_tex = EnsurePostTarget(PostPass(PostSlot::DisplayPre), dw, dh);
+    SDL_GPUGraphicsPipeline* post_pipe = EnsurePostPipeline(
+        PostPass(PostSlot::DisplayPost), disp_post.spv, disp_post.len, target_fmt);
+    const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
+    if (pre_tex == nullptr || post_pipe == nullptr ||
+        !RunOutputScalePass(cmd, cur, pre_tex, kPostFmt, scaled_rect, output_filter, false))
+    {
+        return false;
+    }
+    const auto eff_w = static_cast<float>(std::max(1, EffectiveDisplayWidth()));
+    SDL_GPUTexture* post_src = pre_tex;
+    if (HasNtscPrePass(effect))
+    {
+        SDL_GPUTexture* mid_tex = EnsurePostTarget(PostPass(PostSlot::DisplayMid), dw, dh);
+        SDL_GPUGraphicsPipeline* ntsc_pipe = EnsurePostPipeline(
+            PostPass(PostSlot::DisplayMid), kPostNtscFragSpv, kPostNtscFragSpvLen, kPostFmt);
+        if (mid_tex != nullptr && ntsc_pipe != nullptr)
         {
-            DrawFullscreenPass(
-                cmd, post_pipe, target_tex, true, dst_rect, pre_tex,
-                MakePresentUbo(scaled_rect, dw, dh, dst_rect,
-                               static_cast<float>(std::max(1, EffectiveDisplayWidth()))));
-            return true;
+            DrawFullscreenPass(cmd, ntsc_pipe, mid_tex, false, scaled_rect, pre_tex,
+                               MakePresentUbo(scaled_rect, dw, dh, scaled_rect, eff_w));
+            post_src = mid_tex;
         }
+    }
+    DrawFullscreenPass(cmd, post_pipe, target_tex, true, dst_rect, post_src,
+                       MakePresentUbo(scaled_rect, dw, dh, dst_rect, eff_w));
+    return true;
+}
+
+bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
+                      SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, PostAaMode post_aa,
+                      DisplayEffect disp_effect, int output_filter)
+{
+    RunPreScalePostPasses(cmd, cur, post_aa);
+
+    if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
+                             disp_effect))
+    {
+        return true;
     }
 
     return output_filter == static_cast<int>(OutputFilter::Fsr1) &&

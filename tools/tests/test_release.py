@@ -97,6 +97,10 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertNotIn("pull_request", triggers)
             self.assertIn("workflow_dispatch", triggers)
             self.assertFalse(triggers["workflow_dispatch"]["inputs"]["publish_draft"]["default"])
+            self.assertEqual(
+                triggers["workflow_dispatch"]["inputs"]["flavor"]["options"],
+                ["all", "enhanced", "classic"],
+            )
             chk = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
             self.assertIn("concurrency", chk)
             self.assertIn("linux-static", chk["jobs"])

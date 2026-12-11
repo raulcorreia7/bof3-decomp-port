@@ -32,7 +32,7 @@ help:
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  pgo      Train PGO on suite routes and build PGO-optimized Release binary."
 	@echo "  build    Alias for debug."
-	@echo "  package       Package release archives via CPack, FLAVOR=all|vanilla|chocolate (default $(RELEASE_PRESET))."
+	@echo "  package       Package release archives via CPack, FLAVOR=all|enhanced|classic (default $(RELEASE_PRESET))."
 	@echo "  bof3-classic-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."

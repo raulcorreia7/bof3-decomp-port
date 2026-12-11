@@ -1,5 +1,5 @@
 name: release
-# Builds bof3 (vanilla) and bof3-classic on Linux x64, Windows x64, and macOS arm64.
+# Builds bof3-enhanced and bof3-classic on Linux x64, Windows x64, and macOS arm64.
 # Triggers ONLY on manual workflow_dispatch (dry_run default true) or an explicit v* tag push,
 # and always creates a DRAFT GitHub Release for maintainer sign-off (never auto-publishes).
 on:
@@ -10,7 +10,7 @@ on:
       flavor:
         description: Flavours to build
         type: choice
-        options: [all, vanilla, chocolate]
+        options: [all, enhanced, classic]
         default: all
       publish_draft:
         description: Stage a draft GitHub Release (requires v* tag or manual tag)

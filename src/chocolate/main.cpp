@@ -130,7 +130,7 @@ int RunApp(int argc, char** argv)
         return kUsageExitCode;
     }
     ApplyFaithfulDefaults(opt.fullscreen || cfg.fullscreen,
-                          std::format("{} (Chocolate)", game.title));
+                          std::format("{} (Classic)", game.title));
     if (!frontend::InitHostPlatform())
     {
         return ReportInitFailure(game.title);

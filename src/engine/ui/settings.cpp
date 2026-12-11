@@ -887,6 +887,11 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 
 }
 
+ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings)
+{
+    return RowForSetting(spec, settings);
+}
+
 void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
     ov.skin_idle_sec = 0.0F;

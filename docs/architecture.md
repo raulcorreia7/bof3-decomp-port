@@ -13,7 +13,7 @@ flowchart TD
     app --> game
     app --> sim
     app --> machine
-    chocolate["chocolate (bof3-chocolate)"] --> frontend
+    chocolate["chocolate (bof3-classic)"] --> frontend
     chocolate --> game
     chocolate --> machine
     engine --> frontend
@@ -50,9 +50,9 @@ Every C++ `#include` edge between layers (measured across `src/` and `tools/`):
 | `game`      | `game/game.h`, `game/save_codec.h`, `game/emi.h` (3)                                                                             | `machine` (9), `core` (5), `psx` (5), `third_party` (1)                                                               |
 | `engine`    | `engine/run.h` (1)                                                                                                               | `core` (47), `machine` (26), `psx` (24), `frontend` (17), `SDL3` (12), `platform` (6), `third_party` (3)              |
 | `engine/ui` | private to `bof3_engine` (0)                                                                                                     | `engine` (44), `SDL3` (38), `core` (18), `frontend` (11), `machine` (9), `psx` (7), `third_party` (4), `platform` (2) |
-| `app`       | executable `bof3` (`src/app/main.cpp`)                                                                                           | `game` (2), `engine` (1), `machine` (1), `psx` (1), `sim` (1)                                                         |
-| `chocolate` | `chocolate/config.h` (1); executable `bof3-chocolate`                                                                            | `frontend` (6), `core` (4), `psx` (3), `machine` (2), `game` (1), `platform` (1)                                      |
-| `tools`     | Python build, lint, simulation, and reference runners                                                                            | no C++ edges into `src/` (invokes `bof3` and `bof3-chocolate` out-of-process)                                         |
+| `app`       | executable `bof3-enhanced` (`src/app/main.cpp`)                                                                                           | `game` (2), `engine` (1), `machine` (1), `psx` (1), `sim` (1)                                                         |
+| `chocolate` | `chocolate/config.h` (1); executable `bof3-classic`                                                                            | `frontend` (6), `core` (4), `psx` (3), `machine` (2), `game` (1), `platform` (1)                                      |
+| `tools`     | Python build, lint, simulation, and reference runners                                                                            | no C++ edges into `src/` (invokes `bof3-enhanced` and `bof3-classic` out-of-process)                                         |
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
 with `-DTARGET_PSX=0` against `src/psx/psyq/` (`bof3_psyq_compat`). Directories map to matching C++
@@ -87,7 +87,7 @@ sequenceDiagram
   `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
   `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`frontend::InitHostPlatform`,
   `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGame` -> `CApp::Run`
-  (`bof3-chocolate` takes the shorter `chocolate::RunApp` -> `machine::Machine::Create` ->
+  (`bof3-classic` takes the shorter `chocolate::RunApp` -> `machine::Machine::Create` ->
   `RunPaced` path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (`CCueImage` or `CExtractedTree`), `psx::IVideo`
   (`frontend::CSDL3Video`), `machine::ISaveSlotCodec`, `machine::IUiSkinProvider`,

@@ -9,8 +9,8 @@ provenance attestations.
 
 | Flavour   | Binary           | Archive                                  | What it is                                                                           |
 | --------- | ---------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
-| Vanilla   | `bof3`           | `bof3-X.Y.Z-<os>-<arch>.<ext>`           | The port with its optional additions; `--vanilla` runs it without them.              |
-| Chocolate | `bof3-chocolate` | `bof3-chocolate-X.Y.Z-<os>-<arch>.<ext>` | The faithful PS1 frontend with no optional behaviour ([chocolate.md](chocolate.md)). |
+| Enhanced  | `bof3-enhanced`           | `bof3-enhanced-X.Y.Z-<os>-<arch>.<ext>`           | The port with its optional additions; `--vanilla` runs it without them.              |
+| Classic   | `bof3-classic` | `bof3-classic-X.Y.Z-<os>-<arch>.<ext>` | The faithful PS1 frontend with no optional behaviour ([chocolate.md](chocolate.md)). |
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
 `tools/verify-release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.

@@ -1,8 +1,8 @@
 # Settings
 
 `bof3.toml` holds every setting. Each key is optional, and the command line wins over the file. The
-file is in the user's config folder, or beside `bof3` when a `portable.txt` or a `bof3.toml` is
-there; `--config PATH` names another file. `bof3` rewrites it only for the window size and a disc
+file is in the user's config folder, or beside `bof3-enhanced` when a `portable.txt` or a `bof3.toml` is
+there; `--config PATH` names another file. `bof3-enhanced` rewrites it only for the window size and a disc
 folder you pick, and keeps the other keys. `--vanilla` ignores the file and runs the console without
 the port's additions: no cheats, fast-forward, rewind, intro fade or suspend state, and memory cards
 kept in memory unless `BOF3_SAVE_DIR` names a folder. Switches given after it still apply.
@@ -175,13 +175,13 @@ flags, and headless options; see also [observe.md](observe.md)).
 Save card CLI:
 
 ```sh
-bof3 --save-export <card.mcr> <out.toml> [--slot N] [--format toml|json]
-bof3 --save-import <card.mcr> <in.toml> [--slot N] [--format toml|json]
+bof3-enhanced --save-export <card.mcr> <out.toml> [--slot N] [--format toml|json]
+bof3-enhanced --save-import <card.mcr> <in.toml> [--slot N] [--format toml|json]
 ```
 
 ## First run
 
-With no disc beside `bof3`, in `[disc] path` or on the command line, a window says "Drop your Breath
+With no disc beside `bof3-enhanced`, in `[disc] path` or on the command line, a window says "Drop your Breath
 of Fire III disc here, or press Enter to browse". Drop a `.cue` image or the folder of extracted
 files, press Enter to pick an image, or F to pick a folder. A disc that is not the supported release
 (serial `SLUS-00422`) gets a sentence naming the serial found; the window stays open for another
@@ -190,7 +190,7 @@ a window never open it and log the problem instead.
 
 ## The log
 
-`bof3` prints one line per event to the terminal and to `bof3.log` in the user folder; the last run
+`bof3-enhanced` prints one line per event to the terminal and to `bof3.log` in the user folder; the last run
 is kept as `bof3.previous.log`. A line is the time, the level, the area and one sentence:
 
 ```

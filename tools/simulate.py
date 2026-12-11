@@ -46,7 +46,7 @@ from media import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SUITE = REPO_ROOT / "tests/sim/suite.toml"
-DEFAULT_BINARY = Path("build/linux-x64/bof3")
+DEFAULT_BINARY = Path("build/linux-x64/bof3-enhanced")
 DEFAULT_OUT = Path("build/simulate")
 
 SANITIZER_MARKERS = (

@@ -106,7 +106,7 @@ int ReportInitFailure(std::string_view title)
 int RunApp(int argc, char** argv)
 {
     const Options opt = ParseOptions(argc, argv);
-    const char* exe = argc > 0 ? argv[0] : "bof3-chocolate";
+    const char* exe = argc > 0 ? argv[0] : "bof3-classic";
     if (opt.help || opt.invalid)
     {
         std::fputs(HelpText(exe).c_str(), opt.invalid ? stderr : stdout);

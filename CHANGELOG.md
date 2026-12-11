@@ -135,7 +135,6 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - Enhanced visual presets preserve the selected widescreen mode.
-
 - Settings given on the command line (`--set`, `--fullscreen`, `--mute-audio`) last for that run
   only; changing any option in the menu no longer writes them into `config.toml`. Mute Output in the
   menu takes effect at once.

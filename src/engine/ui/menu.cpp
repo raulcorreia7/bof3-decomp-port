@@ -33,7 +33,8 @@ constexpr float kDouble = 2.0F;
 constexpr float kPanelMarginPx = 14.0F;
 constexpr float kPanelPadPx = 14.0F;
 constexpr float kPanelMaxWidthPx = 1040.0F;
-constexpr float kWheelScrollRows = 3.0F;
+constexpr int kWheelScrollRows = 3;
+constexpr float kRowBoundaryEpsilon = 0.01F;
 constexpr float kFooterHeightFrac = 1.7F;
 constexpr float kHelpHeightFrac = 1.55F;
 constexpr float kRowInnerPadFrac = 0.8F;
@@ -478,6 +479,34 @@ Result HandleBackAction(MenuState& st, machine::SkinSfxId* sfx_out) noexcept
     return Result::Close;
 }
 
+void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
+                  machine::SkinSfxId* sfx_out)
+{
+    const int dir = NavDelta(fired, NavKey::Up, NavKey::Down);
+    if (dir == 0)
+    {
+        return;
+    }
+    int& focus = ActiveFocusRef(st);
+    if (const int next = StepFocusable(rows, focus, dir); next != focus)
+    {
+        focus = next;
+        st.editing_slider = false;
+        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+    }
+}
+
+Result ConfirmRow(Row& row, MenuState& st, machine::SkinSfxId* sfx_out)
+{
+    if (!row.slider)
+    {
+        return ActivateRow(row, st, sfx_out);
+    }
+    st.editing_slider = !st.editing_slider;
+    EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+    return Result::None;
+}
+
 Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
@@ -485,17 +514,8 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     {
         return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : Result::None;
     }
-    int& focus = ActiveFocusRef(st);
-    if (const int v_dir = NavDelta(fired, NavKey::Up, NavKey::Down); v_dir != 0)
-    {
-        if (const int next = StepFocusable(rows, focus, v_dir); next != focus)
-        {
-            focus = next;
-            st.editing_slider = false;
-            EmitSfx(sfx_out, machine::SkinSfxId::Move);
-        }
-    }
-    Row& row = rows[static_cast<std::size_t>(focus)];
+    MoveRowFocus(rows, st, fired, sfx_out);
+    Row& row = rows[static_cast<std::size_t>(ActiveFocusRef(st))];
     Result res = Result::None;
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
     if (h_dir != 0 && row.kind == Row::Kind::Value && (!row.slider || st.editing_slider))
@@ -509,15 +529,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     }
     if (HasNav(fired, NavKey::Confirm))
     {
-        if (row.slider)
-        {
-            st.editing_slider = !st.editing_slider;
-            EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
-        }
-        else
-        {
-            res = ActivateRow(row, st, sfx_out);
-        }
+        res = ConfirmRow(row, st, sfx_out);
     }
     return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : res;
 }
@@ -702,6 +714,23 @@ bool TryHoverTab(const Layout& lay, Model& model, MenuState& st, Vec2 pos)
     return true;
 }
 
+void ScrollRowsByWheel(Model& model, MenuState& st, float wheel)
+{
+    st.editing_slider = false;
+    st.in_tabs = false;
+    int& focus = ActiveFocusRef(st);
+    const int dir = wheel > 0.0F ? -1 : 1;
+    for (int i = 0; i < kWheelScrollRows; ++i)
+    {
+        focus = StepFocusable(ActiveRows(model, st), focus, dir);
+    }
+}
+
+bool MouseRequestsBack(const Layout& lay, const Mouse& m)
+{
+    return m.right_clicked || (m.clicked && m.pos.x >= 0.0F && !lay.panel.Contains(m.pos));
+}
+
 Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
                    machine::SkinSfxId* sfx_out)
 {
@@ -711,7 +740,7 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     {
         return HandleDialogMouse(lay, model, st, m, sfx_out);
     }
-    if (m.right_clicked || (m.clicked && m.pos.x >= 0.0F && !lay.panel.Contains(m.pos)))
+    if (MouseRequestsBack(lay, m))
     {
         return HandleBackAction(st, sfx_out);
     }
@@ -729,14 +758,7 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     }
     if (lay.row_area.Contains(m.pos) && m.wheel != 0.0F)
     {
-        st.editing_slider = false;
-        st.in_tabs = false;
-        int& focus = ActiveFocusRef(st);
-        const int dir = m.wheel > 0.0F ? -1 : 1;
-        for (int i = 0; i < static_cast<int>(kWheelScrollRows); ++i)
-        {
-            focus = StepFocusable(ActiveRows(model, st), focus, dir);
-        }
+        ScrollRowsByWheel(model, st, m.wheel);
         return Result::None;
     }
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
@@ -949,7 +971,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     for (const Row& row : rows)
     {
         const float h = RowHeight(row, lay.font, gs);
-        if (top + h > scroll + 0.01F)
+        if (top + h > scroll + kRowBoundaryEpsilon)
         {
             break;
         }
@@ -964,7 +986,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
         lay.content_h += h;
         const Rect full{area.x0, y, area.x1, y + h};
         y += h;
-        if (full.y0 >= area.y0 - 0.01F && full.y1 <= area.y1 + 0.01F)
+        if (full.y0 >= area.y0 - kRowBoundaryEpsilon && full.y1 <= area.y1 + kRowBoundaryEpsilon)
         {
             lay.rows.push_back(BuildRowBox(c, lay, rows[i], static_cast<int>(i), full, ui_theme));
         }

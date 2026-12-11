@@ -519,6 +519,8 @@ void PresentFrame(bool flush_pending)
     {
         SubmitFrame();
     }
+    // Change the game render extent only after the previous frame has been submitted.
+    ApplyPendingWidescreen();
 }
 
 }

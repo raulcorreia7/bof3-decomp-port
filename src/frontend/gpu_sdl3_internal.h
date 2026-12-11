@@ -385,6 +385,9 @@ struct GpuContext
     DisplayEffect display_effect = DisplayEffect::None;
     TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::FourThree;
+    bool widescreen_auto = false;
+    bool widescreen_pending = false;
+    int pending_widescreen_extra_cols = 0;
     int dither_setting = 0;
     bool dither_force_on = false;
     bool color_24bit = false;
@@ -637,6 +640,7 @@ void ConfigureVSync(double target_fps);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
+void ApplyPendingWidescreen();
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
 void ResetGpuState();

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -754,6 +755,32 @@ void ApplyPendingDisplaySettings()
     ConfigureVSync(ActiveGpu().target_fps);
 }
 
+void ApplyPendingWidescreen()
+{
+    GpuContext& gpu = ActiveGpu();
+    if (!gpu.widescreen_pending && !gpu.widescreen_auto)
+    {
+        return;
+    }
+    gpu.widescreen_pending = false;
+    if (!gpu.widescreen_auto)
+    {
+        SetWidescreenExtraCols(gpu.pending_widescreen_extra_cols);
+        return;
+    }
+    if (gpu.headless_mode || gpu.win_w <= 0 || gpu.win_h <= 0)
+    {
+        SetWidescreenExtraCols(0);
+        return;
+    }
+    const float base_aspect = gpu.present_aspect_mode == AspectMode::ConsolePar
+                                  ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.disp_v_lines,
+                                                         gpu.display_pal)
+                                  : kAspectFourThirds *
+                                        (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
+    SetWidescreenExtraCols(ResolveWidescreenExtraCols(gpu.win_w, gpu.win_h, base_aspect));
+}
+
 void ApplyDisplayPendingChanges()
 {
     if (!ActiveGpu().device && !InitPlatform())
@@ -807,6 +834,26 @@ void SetAspectMode(int mode)
     const int clamped = core::Clamp(mode, 0, kMaxAspectMode);
     ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
     ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
+}
+
+int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept
+{
+    if (width <= 0 || height <= 0 || !std::isfinite(base_aspect) || base_aspect <= 0.0F)
+    {
+        return 0;
+    }
+    const double aspect = static_cast<double>(width) / static_cast<double>(height);
+    const double extra = (aspect / static_cast<double>(base_aspect) - 1.0) *
+                         (static_cast<double>(kWideBaseWidth) / 2.0);
+    return static_cast<int>(std::lround(
+        core::Clamp(extra, 0.0, static_cast<double>(psx::kMaxWidescreenExtraCols))));
+}
+
+void SetWidescreenMode(int extra_cols, bool automatic)
+{
+    ActiveGpu().widescreen_auto = automatic;
+    ActiveGpu().widescreen_pending = true;
+    ActiveGpu().pending_widescreen_extra_cols = extra_cols;
 }
 
 void SetWidescreenExtraCols(int extra_cols)

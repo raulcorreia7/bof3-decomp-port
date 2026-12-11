@@ -236,11 +236,13 @@ constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
     {"crop_16_9", "16:9 Crop", 3},
 }};
 
-constexpr std::array<ChoiceOption, 4> kWidescreenChoices = {{
+constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
     {"off", "Off", 0},
     {"16_10", "16:10", 1},
     {"16_9", "16:9", 2},
     {"21_9", "21:9", 3},
+    {"auto", "Automatic", 4},
+    {"18_9", "18:9", 5},
 }};
 #endif
 
@@ -570,7 +572,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Widescreen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Render extra horizontal columns (off, 16_10, 16_9, or 21_9)",
+        .help = "Render more geometry or automatically match the current display",
         .default_int = 0,
         .choices = kWidescreenChoices,
         .get_int = &GetIntField<&Settings::widescreen_mode>,

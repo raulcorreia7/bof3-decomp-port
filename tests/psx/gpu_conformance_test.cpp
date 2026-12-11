@@ -2147,6 +2147,16 @@ void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int 
 
 void TestWidescreenWideTargetAndSnapshot()
 {
+    constexpr float kBaseAspect = 4.0F / 3.0F;
+    CHECK(frontend::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
+    CHECK(frontend::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
+    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 120);
+    CHECK(frontend::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+
     constexpr int kExtra16x9 = 54;
     constexpr int kWideW = 320 + (2 * kExtra16x9);
     constexpr int kDispH = 240;

@@ -82,7 +82,12 @@ unsigned ResolveTargetInternalRes()
     if (ActiveGpu().pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
         const int denom = std::max(1, ActiveGpu().disp_h);
-        const auto auto_scale = static_cast<unsigned>(std::max(1, ActiveGpu().win_h / denom));
+        int scale = ActiveGpu().win_h / denom;
+        if (psx::WidescreenHostExtraCols() > 0)
+        {
+            scale = std::min(scale, ActiveGpu().win_w / WideLogicalWidth());
+        }
+        const auto auto_scale = static_cast<unsigned>(std::max(1, scale));
         return ClampInternalRes(std::min(auto_scale, kAutoInternalResMax));
     }
     return ClampInternalRes(ActiveGpu().pending_internal_res);

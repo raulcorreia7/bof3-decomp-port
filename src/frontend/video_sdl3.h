@@ -200,6 +200,8 @@ void SetInternalResolution(std::uint32_t scale);
 [[nodiscard]] std::uint32_t GetInternalResolution();
 void SetAspectMode(int mode);
 void SetWidescreenExtraCols(int extra_cols);
+void SetWidescreenMode(int extra_cols, bool automatic);
+[[nodiscard]] int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept;
 [[nodiscard]] int GetWidescreenExtraCols();
 void SetPresentLinearFilter(bool linear);
 void SetPresentShader(int preset);

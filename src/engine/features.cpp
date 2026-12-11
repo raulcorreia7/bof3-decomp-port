@@ -292,8 +292,8 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
 #if BOF3_FEATURE_WIDESCREEN
 int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
 {
-    constexpr std::array<int, 4> kCols = {kExtraColsOff, kExtraCols16x10, kExtraCols16x9,
-                                          kExtraCols21x9};
+    constexpr std::array<int, 6> kCols = {kExtraColsOff,  kExtraCols16x10, kExtraCols16x9,
+                                          kExtraCols21x9, kExtraColsAuto,  kExtraCols18x9};
     const auto idx =
         static_cast<std::size_t>(core::Clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
     return kCols[idx];

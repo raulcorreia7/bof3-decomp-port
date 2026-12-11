@@ -398,8 +398,8 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
     return true;
 }
 
-psx::SnapshotError AddCapturedChunk(psx::SnapshotWriter& sink, bool captured, const psx::ChunkId& id,
-                                    const std::vector<std::uint8_t>& buf)
+psx::SnapshotError AddCapturedChunk(psx::SnapshotWriter& sink, bool captured,
+                                    const psx::ChunkId& id, const std::vector<std::uint8_t>& buf)
 {
     return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::InvalidPayload;
 }

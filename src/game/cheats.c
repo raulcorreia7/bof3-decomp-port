@@ -42,7 +42,7 @@ void Bof3CheatsReset(void)
     s_last_battle_exp = 0;
     s_last_battle_zenny = 0;
     s_tracking_battle = 0;
-    s_fast_story_active = 0;
+    s_instant_message_active = 0;
 }
 
 void Bof3CheatRestorePartyHpAp(void)

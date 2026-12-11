@@ -195,12 +195,15 @@ void TestNavigation()
     ui::MenuState st;
     st.focus.fill(0);
     using Res = ui::Result;
-    const std::array<NavStep, 20> script = {{
+    const std::array<NavStep, 23> script = {{
         {kD, 1, 0, 2, false, 50, 0, false, Res::None},
         {kOk, 1, 0, 2, false, 50, 0, true, Res::Changed},
         {kD, 1, 0, 3, false, 50, 0, true, Res::None},
+        {kR, 1, 0, 3, false, 50, 0, true, Res::None},
+        {kOk, 1, 0, 3, false, 50, 0, true, Res::None},
         {kR, 1, 0, 3, false, 60, 0, true, Res::Changed},
         {kL, 2, 0, 3, false, 40, 0, true, Res::Changed},
+        {kBack, 1, 0, 3, false, 40, 0, true, Res::None},
         {kD, 1, 0, 5, false, 40, 0, true, Res::None},
         {kR, 1, 0, 5, false, 40, 1, true, Res::Changed},
         {kR, 2, 0, 5, false, 40, 2, true, Res::None},

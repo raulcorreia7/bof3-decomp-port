@@ -1563,9 +1563,8 @@ namespace
 {
 std::int32_t VolumeToQ8(float volume) noexcept
 {
-    constexpr float kRoundHalf = 0.5F;
     const float clamped = core::Clamp(volume, 0.0F, 1.0F);
-    return static_cast<std::int32_t>((clamped * static_cast<float>(kMixGainUnityQ8)) + kRoundHalf);
+    return core::RoundAwayFromZero(clamped * static_cast<float>(kMixGainUnityQ8));
 }
 } // namespace
 

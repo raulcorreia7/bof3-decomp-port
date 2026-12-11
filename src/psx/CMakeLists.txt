@@ -24,6 +24,7 @@ set(_psx_sources
 set(_psx_headers
     address_space.h
     arena.h
+    bcd.h
     resampler.h
     cd.h
     cd_xa.h

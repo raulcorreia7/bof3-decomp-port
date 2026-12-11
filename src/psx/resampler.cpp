@@ -76,7 +76,8 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_dev_freq = (dev_freq > 0U) ? dev_freq : kSourceRate;
     m_dev_frames = (dev_frames > 0U) ? dev_frames : kDefaultDevFrames;
     const auto dev_frames_at_44k = static_cast<std::uint32_t>(
-        ((static_cast<std::uint64_t>(m_dev_frames) * kSourceRate) + m_dev_freq - 1U) / m_dev_freq);
+        core::CeilDiv(static_cast<std::uint64_t>(m_dev_frames) * kSourceRate,
+                      static_cast<std::uint64_t>(m_dev_freq)));
     const auto target =
         core::Clamp<std::uint32_t>(dev_frames_at_44k * 2U, kMinTargetFill, kMaxTargetFill);
     m_target_fill.store(target, std::memory_order_relaxed);
@@ -249,7 +250,7 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
 AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float right,
                                                              float target_gain)
 {
-    m_cur_gain += core::Clamp(target_gain - m_cur_gain, -kGainStep, kGainStep);
+    m_cur_gain = core::MoveTowards(m_cur_gain, target_gain, kGainStep);
     m_last_sample[0] = left;
     m_last_sample[1] = right;
     return {left * m_cur_gain, right * m_cur_gain};

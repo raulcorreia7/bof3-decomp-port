@@ -352,8 +352,7 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
     ov.ui_anim_sec += dt_sec;
     const float target = ov.mode == OverlayMode::MainMenu ? 1.0F : 0.0F;
     const float step = kGameWindowStepSpeedPerSec * dt_sec;
-    ov.menu_alpha = ov.menu_alpha < target ? std::min(target, ov.menu_alpha + step)
-                                           : std::max(target, ov.menu_alpha - step);
+    ov.menu_alpha = core::MoveTowards(ov.menu_alpha, target, step);
     if (ov.intro_fade_active)
     {
         ov.intro_fade_elapsed_sec += dt_sec;

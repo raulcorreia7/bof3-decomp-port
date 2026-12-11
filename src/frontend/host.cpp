@@ -4,6 +4,7 @@
 #include "psx/video.h"
 #include "psx/vsync.h"
 
+#include "core/bits.h"
 #include "core/clock.h"
 #include "core/fs.h"
 #include "core/log.h"
@@ -45,7 +46,6 @@ namespace
 constexpr int kDefaultWindowWidth = 1280;
 constexpr int kDefaultWindowHeight = 960;
 constexpr std::size_t kTitleCapacity = 256U;
-constexpr float kRoundHalf = 0.5F;
 
 template <auto DestroyFn> struct SdlDeleter
 {
@@ -402,8 +402,8 @@ void SetHostWindowSizeInPixels(int width, int height)
         density = 1.0F;
     }
     SDL_SetWindowSize(s_host.window.get(),
-                      static_cast<int>((static_cast<float>(width) / density) + kRoundHalf),
-                      static_cast<int>((static_cast<float>(height) / density) + kRoundHalf));
+                      core::RoundAwayFromZero(static_cast<float>(width) / density),
+                      core::RoundAwayFromZero(static_cast<float>(height) / density));
     gpu_detail::GpuNotifyWindowResized(width, height);
 }
 

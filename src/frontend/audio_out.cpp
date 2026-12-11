@@ -123,7 +123,7 @@ void AudioOut::PullTypedIntoStream(SDL_AudioStream* stream, int additional_amoun
                                    PullFn pull, LowPassFn low_pass_fn, MixFn mix_sfx_fn,
                                    bool low_pass)
 {
-    int frames_needed = (additional_amount + frame_bytes - 1) / frame_bytes;
+    int frames_needed = core::CeilDiv(additional_amount, frame_bytes);
     std::array<Sample, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
     while (frames_needed > 0)
     {

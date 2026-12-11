@@ -1,6 +1,7 @@
 #include "psx/backend.h"
 #include "psx/video.h"
 
+#include "core/bits.h"
 #include "core/log.h"
 #include "core/math.h"
 #include "core/profile.h"
@@ -32,17 +33,16 @@ PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
         return {0, 0, win_w, win_h};
     }
     const float win_aspect = static_cast<float>(win_w) / static_cast<float>(win_h);
-    constexpr float kRoundHalf = 0.5F;
     PresentRect r{};
     if (win_aspect > aspect)
     {
         r.h = win_h;
-        r.w = static_cast<int>((static_cast<float>(win_h) * aspect) + kRoundHalf);
+        r.w = core::RoundAwayFromZero(static_cast<float>(win_h) * aspect);
     }
     else
     {
         r.w = win_w;
-        r.h = static_cast<int>((static_cast<float>(win_w) / aspect) + kRoundHalf);
+        r.h = core::RoundAwayFromZero(static_cast<float>(win_w) / aspect);
     }
     r.x = (win_w - r.w) / 2;
     r.y = (win_h - r.h) / 2;

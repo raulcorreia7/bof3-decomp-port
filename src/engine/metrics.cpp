@@ -18,7 +18,6 @@ constexpr float kMsPerSecond = 1000.0F;
 constexpr double kP95Rank = 0.95;
 constexpr double kP99Rank = 0.99;
 constexpr std::size_t kPercentDivisor = 100U;
-constexpr std::size_t kPercentRoundUp = 99U;
 
 std::size_t PercentileIndex(std::size_t count, double fraction) noexcept
 {
@@ -43,8 +42,7 @@ void FillPercentiles(std::array<float, MetricsTracker::kHistorySize>& totals, st
     std::nth_element(totals.begin(), totals.begin() + static_cast<std::ptrdiff_t>(p99_idx), end_it);
     out.p99_ms = totals[p99_idx];
 
-    const std::size_t slow_count =
-        std::max<std::size_t>(1U, (count + kPercentRoundUp) / kPercentDivisor);
+    const std::size_t slow_count = std::max<std::size_t>(1U, core::CeilDiv(count, kPercentDivisor));
     const std::size_t slow_start = count - slow_count;
     std::nth_element(totals.begin(), totals.begin() + static_cast<std::ptrdiff_t>(slow_start),
                      end_it);

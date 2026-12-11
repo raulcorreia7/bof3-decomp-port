@@ -4,6 +4,7 @@
 #include "psx/video.h"
 #include "psx/vsync.h"
 
+#include "core/bits.h"
 #include "core/math.h"
 #include "gpu_tag.h"
 
@@ -72,9 +73,8 @@ constexpr std::uint32_t kAreaCoordMask = 0x3FFU;
 constexpr std::uint32_t kAreaYMask = 0x1FFU;
 constexpr unsigned kAreaYShift = 10U;
 constexpr std::uint32_t kOffsetCoordMask = 0x7FFU;
+constexpr unsigned kOffsetCoordBits = 11U;
 constexpr unsigned kOffsetYShift = 11U;
-constexpr int kOffsetSignBit = 0x400;
-constexpr int kOffsetSignSub = 0x800;
 
 constexpr unsigned kColorGreenShift = 8U;
 constexpr unsigned kColorBlueShift = 16U;
@@ -163,12 +163,6 @@ struct GpuGlobalsPod
 };
 
 static_assert(std::is_trivially_copyable_v<GpuGlobalsPod>);
-
-int SignExtend11(std::uint32_t v) noexcept
-{
-    const int x = static_cast<int>(v & kOffsetCoordMask);
-    return (x & kOffsetSignBit) != 0 ? (x - kOffsetSignSub) : x;
-}
 
 std::uint32_t PackXY(int x, int y) noexcept
 {
@@ -372,7 +366,8 @@ std::uint32_t DispatchGp0StateOp(psx::IVideo& video, std::uint8_t code, std::uin
                          static_cast<int>((op >> kAreaYShift) & kAreaYMask));
         return 1U;
     case kOpDrawOffset:
-        video.SetOffset(SignExtend11(op), SignExtend11(op >> kOffsetYShift));
+        video.SetOffset(core::SignExtend<kOffsetCoordBits>(op),
+                        core::SignExtend<kOffsetCoordBits>(op >> kOffsetYShift));
         return 1U;
     case kOpMaskBit:
         video.SetMask((op & 1U) != 0U ? 1 : 0, (op & 2U) != 0U ? 1 : 0);

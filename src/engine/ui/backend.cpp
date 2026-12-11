@@ -117,7 +117,7 @@ int CalcCircleAutoSegmentCount(float radius) noexcept
 
 Vec2 ArcTableSample(int idx) noexcept
 {
-    const int wrapped = ((idx % kArcTableSize) + kArcTableSize) % kArcTableSize;
+    const int wrapped = core::PosMod(idx, kArcTableSize);
     const float a = static_cast<float>(wrapped) / static_cast<float>(kArcTableSize) * kTwoPi;
     return {std::cos(a), std::sin(a)};
 }

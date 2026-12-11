@@ -1,3 +1,4 @@
+#include "psx/bcd.h"
 #include "psx/disc.h"
 
 #include "core/fs.h"
@@ -31,8 +32,6 @@ namespace
 constexpr std::uint32_t kLeadIn = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
-constexpr std::uint32_t kDecimalBase = 10;
-constexpr unsigned kBcdHighShift = 4U;
 constexpr std::uint8_t kMode2 = 2;
 constexpr std::uint8_t kSubmodeData = 0x08;
 
@@ -44,12 +43,6 @@ constexpr std::size_t kDataOffset = 24;
 
 constexpr std::array<std::uint8_t, kHeaderOffset> kSync = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                                                            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
-
-std::uint8_t Bcd(std::uint32_t value)
-{
-    return static_cast<std::uint8_t>(((value / kDecimalBase) << kBcdHighShift) |
-                                     (value % kDecimalBase));
-}
 
 using FileHandle = core::UniqueFile;
 
@@ -395,9 +388,9 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
     core::MemoryCopy(raw, kSync.data(), kSync.size());
 
     const std::uint32_t frames = lba + kLeadIn;
-    raw[kHeaderOffset + 0] = Bcd(frames / (kSecondsPerMinute * kFramesPerSecond));
-    raw[kHeaderOffset + 1] = Bcd(frames / kFramesPerSecond % kSecondsPerMinute);
-    raw[kHeaderOffset + 2] = Bcd(frames % kFramesPerSecond);
+    raw[kHeaderOffset + 0] = ToBcd(frames / (kSecondsPerMinute * kFramesPerSecond));
+    raw[kHeaderOffset + 1] = ToBcd(frames / kFramesPerSecond % kSecondsPerMinute);
+    raw[kHeaderOffset + 2] = ToBcd(frames % kFramesPerSecond);
     raw[kHeaderOffset + kHeaderModeOffset] = kMode2;
 
     if (payload.size() == kXaSectorSize)

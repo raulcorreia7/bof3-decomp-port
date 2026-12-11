@@ -47,10 +47,7 @@ struct Writer
         }
     }
 
-    void Finish() const
-    {
-        dst[len] = '\0';
-    }
+    void Finish() const { dst[len] = '\0'; }
 };
 
 struct Spec
@@ -200,8 +197,7 @@ void WriteStringPadded(Writer& w, const char* text, const Spec& spec)
 {
     const std::string_view view(text != nullptr ? text : "");
     const std::size_t width = spec.width > 0 ? static_cast<std::size_t>(spec.width) : 0;
-    const int pad =
-        width > view.size() ? static_cast<int>(width - view.size()) : 0;
+    const int pad = width > view.size() ? static_cast<int>(width - view.size()) : 0;
     if (!spec.left)
     {
         w.Pad(' ', pad);
@@ -217,35 +213,39 @@ bool WriteConversion(Writer& w, const Spec& spec, va_list& ap)
 {
     switch (spec.conv)
     {
-        case 'd':
-        case 'i': {
-            const int value = va_arg(ap, int);
-            const bool neg = value < 0;
-            const auto mag = neg ? static_cast<unsigned long long>(-static_cast<long long>(value))
-                                 : static_cast<unsigned long long>(value);
-            WriteUnsigned(w, mag, kDecBase, false, spec, neg);
-            return true;
-        }
-        case 'u':
-            WriteUnsigned(w, va_arg(ap, unsigned int), kDecBase, false, spec, false);
-            return true;
-        case 'x':
-            WriteUnsigned(w, va_arg(ap, unsigned int), kHexBase, false, spec, false);
-            return true;
-        case 'X':
-            WriteUnsigned(w, va_arg(ap, unsigned int), kHexBase, true, spec, false);
-            return true;
-        case 'c':
-            WriteCharPadded(w, static_cast<char>(va_arg(ap, int)), spec);
-            return true;
-        case 's':
-            WriteStringPadded(w, va_arg(ap, const char*), spec);
-            return true;
-        default:
-            return false;
+    case 'd':
+    case 'i':
+    {
+        const int value = va_arg(ap, int);
+        const bool neg = value < 0;
+        const auto mag = neg ? static_cast<unsigned long long>(-static_cast<long long>(value))
+                             : static_cast<unsigned long long>(value);
+        WriteUnsigned(w, mag, kDecBase, false, spec, neg);
+        return true;
+    }
+    case 'u':
+        WriteUnsigned(w, va_arg(ap, unsigned int), kDecBase, false, spec, false);
+        return true;
+    case 'x':
+        WriteUnsigned(w, va_arg(ap, unsigned int), kHexBase, false, spec, false);
+        return true;
+    case 'X':
+        WriteUnsigned(w, va_arg(ap, unsigned int), kHexBase, true, spec, false);
+        return true;
+    case 'c':
+        WriteCharPadded(w, static_cast<char>(va_arg(ap, int)), spec);
+        return true;
+    case 's':
+        WriteStringPadded(w, va_arg(ap, const char*), spec);
+        return true;
+    default:
+        return false;
     }
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((__format__(__printf__, 2, 0)))
+#endif
 int FormatFallback(char* dst, const char* fmt, va_list ap)
 {
     std::array<char, kFallbackBufferSize> tmp{};

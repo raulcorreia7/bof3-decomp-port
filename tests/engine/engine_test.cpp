@@ -10,7 +10,14 @@
 #include "core/rewind.h"
 #include "engine/audio_out.h"
 #include "engine/cheats.h"
+#if BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_REWIND &&                       \
+    BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD &&           \
+    BOF3_FEATURE_INPUT_DISPLAY && BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER &&        \
+    BOF3_FEATURE_CRASH_BACKUP && BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO &&          \
+    BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE &&         \
+    BOF3_FEATURE_AUDIO_FILTERS
 #include "engine/crash.h"
+#endif
 #include "engine/features.h"
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
@@ -27,7 +34,9 @@
 #include "sim/setup.h"
 #endif
 
+#if BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_FAST_STORY
 #include <algorithm>
+#endif
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -38,7 +47,14 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#if BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_REWIND &&                       \
+    BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD &&           \
+    BOF3_FEATURE_INPUT_DISPLAY && BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER &&        \
+    BOF3_FEATURE_CRASH_BACKUP && BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO &&          \
+    BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE &&         \
+    BOF3_FEATURE_AUDIO_FILTERS
 #include <functional>
+#endif
 #include <ios>
 #include <iterator>
 #include <limits>
@@ -47,7 +63,9 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#if BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_FAST_STORY
 #include <utility>
+#endif
 #include <vector>
 
 #ifndef _WIN32

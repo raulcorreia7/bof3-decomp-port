@@ -74,9 +74,9 @@ class ReleasePackagingTest(unittest.TestCase):
             )
             leaves = {Path(name).name for name in names}
             expected = (
-                {"bof3-chocolate", "chocolate.md"}
-                if archive.name.startswith("bof3-chocolate")
-                else {"bof3", "README.md", "NOTICE"}
+                {"bof3-classic", "chocolate.md"}
+                if archive.name.startswith("bof3-classic")
+                else {"bof3-enhanced", "README.md", "NOTICE"}
             )
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
 

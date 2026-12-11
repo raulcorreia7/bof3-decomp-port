@@ -1622,7 +1622,7 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
     const bool scale_ok = s.texture_scale == p.texture_scale &&
                           (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
     return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
-           s.widescreen_mode == 0 && s.aa_mode == p.aa_mode && scale_ok &&
+           s.aa_mode == p.aa_mode && scale_ok &&
            s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader &&
            s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
            s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
@@ -1639,7 +1639,6 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(preset)];
     settings.internal_res = p.internal_res;
     settings.aspect_mode = p.aspect_mode;
-    settings.widescreen_mode = 0;
     settings.aa_mode = p.aa_mode;
     settings.texture_scale = p.texture_scale;
     settings.texture_scale_algo = p.texture_scale_algo;

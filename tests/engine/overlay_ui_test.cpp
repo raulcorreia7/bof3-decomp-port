@@ -1,5 +1,6 @@
 #include "psx/disc.h"
 
+#include "../test_util.h"
 #include "core/rewind.h"
 #include "engine/features.h"
 #include "engine/input.h"
@@ -1155,6 +1156,135 @@ void TestPadOnlySimulation()
     RunPadOnlySimulation();
 }
 
+void DrawRadialStep(const Gui& gui, OverlayState& ov, ui::NavMask nav)
+{
+    gui.Begin({640, 360});
+    ov.nav_fired = nav;
+    overlay_detail::DrawRadialMode(ov);
+    gui.End();
+}
+
+void CheckRadialAdjustment(const Gui& gui, OverlayState& ov, const Settings& settings,
+                           const int& changed)
+{
+    constexpr auto kNext = ui::Bit(ui::NavKey::TabNext);
+    constexpr auto kPrev = ui::Bit(ui::NavKey::TabPrev);
+    constexpr std::array<std::pair<ui::NavMask, int>, 8> kSteps{{
+        {kNext, 2},
+        {kNext, 4},
+        {kNext, kInstantMessageSpeed},
+        {kPrev, 4},
+        {kNext, kInstantMessageSpeed},
+        {kNext, 1},
+        {kPrev, kInstantMessageSpeed},
+        {kPrev, 4},
+    }};
+    const int initial_changes = changed;
+    for (const auto& [nav, speed] : kSteps)
+    {
+        DrawRadialStep(gui, ov, nav);
+        CHECK(settings.message_speed == speed);
+    }
+    CHECK(changed == initial_changes + 8);
+    overlay_detail::UpdateRadial(ov, {});
+    CHECK(ov.mode == OverlayMode::Hidden && settings.message_speed == 4 &&
+          changed == initial_changes + 8);
+}
+
+void CheckRadialSettingBounds(const Gui& gui, OverlayState& ov, Settings& settings)
+{
+    constexpr auto kNext = ui::Bit(ui::NavKey::TabNext);
+    constexpr auto kPrev = ui::Bit(ui::NavKey::TabPrev);
+    settings.radial_slots[1] = "setting:audio.muted";
+    ov.radial.hovered = 1;
+    DrawRadialStep(gui, ov, kNext);
+    CHECK(settings.muted);
+    DrawRadialStep(gui, ov, kPrev);
+    CHECK(!settings.muted);
+    DrawRadialStep(gui, ov, kNext);
+    CHECK(settings.muted);
+
+    settings.radial_slots[2] = "setting:audio.volume";
+    settings.volume = 1.0F;
+    ov.radial.hovered = 2;
+    DrawRadialStep(gui, ov, kNext);
+    CHECK(std::fabs(settings.volume - 1.0F) < 0.01F);
+    DrawRadialStep(gui, ov, kPrev);
+    CHECK(std::fabs(settings.volume - 0.95F) < 0.01F);
+    settings.volume = 0.02F;
+    DrawRadialStep(gui, ov, kPrev);
+    CHECK(std::fabs(settings.volume) < 0.01F);
+
+    const SettingSpec* spec = FindSetting("gameplay.crash_backup_minutes");
+    if (spec != nullptr && overlay_detail::IsRadialSetting(*spec))
+    {
+        settings.radial_slots[3] = "setting:gameplay.crash_backup_minutes";
+        settings.crash_backup_minutes = spec->int_max;
+        ov.radial.hovered = 3;
+        DrawRadialStep(gui, ov, kNext);
+        CHECK(settings.crash_backup_minutes == spec->int_max);
+        DrawRadialStep(gui, ov, kPrev);
+        CHECK(settings.crash_backup_minutes == spec->int_max - 1);
+    }
+    overlay_detail::UpdateRadial(ov, {});
+    CHECK(ov.mode == OverlayMode::Hidden);
+}
+
+void CheckRadialBackCancels(const Gui& gui, OverlayState& ov)
+{
+    overlay_detail::SetMode(ov, OverlayMode::Radial);
+    ov.radial.hovered = 5;
+    DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::Back));
+    overlay_detail::UpdateRadial(ov, {});
+    CHECK(ov.mode == OverlayMode::Hidden);
+    ov.nav_fired = 0;
+}
+
+void TestRadialSettingsAndBounds()
+{
+    Gui gui;
+    Settings settings;
+    settings.radial_slots[0] = "setting:gameplay.message_speed";
+    int changed = 0;
+    const auto temp = test_util::MakeTempDir("bof3-radial-settings");
+    CFakeInput input;
+    input.Install({});
+    OverlayConfig cfg;
+    cfg.settings_file = temp / "bof3.toml";
+    cfg.settings = &settings;
+    cfg.input = &input;
+    cfg.offscreen = true;
+    cfg.on_settings_changed = [&] { ++changed; };
+    OverlayController controller;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    const SettingSpec* slot_spec = FindSetting("radial.slot_1");
+    CHECK(slot_spec != nullptr);
+    if (slot_spec != nullptr)
+    {
+        const auto choices = ResolveDynamicChoices(*slot_spec);
+        CHECK(std::ranges::any_of(choices, [](const DynamicChoice& c)
+                                  { return c.config_name == "setting:gameplay.message_speed"; }));
+        CHECK(std::ranges::any_of(choices,
+                                  [](const DynamicChoice& c) { return c.config_name == "save"; }));
+    }
+    ov.active_backend = gui.backend.get();
+    ov.last_input_gamepad = true;
+    ov.pad_device = ui::Device::PlayStation;
+    CHECK(ov.skin_atlas.LoadFromBaked(gui.backend.get(), MakeTestBakedSkin()));
+    overlay_detail::SetMode(ov, OverlayMode::Radial);
+    ov.radial.hovered = 0;
+    CheckRadialAdjustment(gui, ov, settings, changed);
+    overlay_detail::SetMode(ov, OverlayMode::Radial);
+    CheckRadialSettingBounds(gui, ov, settings);
+    CheckRadialBackCancels(gui, ov);
+    ov.skin_atlas.Release(gui.backend.get());
+    ov.active_backend = nullptr;
+    controller.Close();
+    CHECK(ReadSettings(cfg.settings_file).message_speed == 4);
+    std::filesystem::remove_all(temp);
+}
+
 void VerifyStructuralProbe(ui::Backend* backend, int w, int h, const ui::Probe& probe,
                            bool expect_focus, const std::string& tag)
 {
@@ -1388,6 +1518,7 @@ int main()
     engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
     engine::test::TestPadOnlySimulation();
+    engine::test::TestRadialSettingsAndBounds();
     engine::test::TestStructuralThemes();
     if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
     {

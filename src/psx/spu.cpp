@@ -3,11 +3,11 @@
 #include "psx/audio.h"
 #include "psx/console.h"
 #include "psx/psyq/_backend.h"
-#include "psx/psyq_libc.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/math.h"
+#include "core/memory.h"
 
 #include <algorithm>
 #include <array>
@@ -253,7 +253,7 @@ std::int16_t ReadRamLe16(const std::uint8_t* ram, std::uint32_t addr) noexcept
     if constexpr (std::endian::native == std::endian::little)
     {
         std::int16_t val = 0;
-        PsxLibc_Memcpy(&val, &ram[addr], sizeof(val));
+        core::MemoryCopy(&val, &ram[addr], sizeof(val));
         return val;
     }
     else
@@ -266,7 +266,7 @@ void WriteRamLe16(std::uint8_t* ram, std::uint32_t addr, std::int16_t value) noe
 {
     if constexpr (std::endian::native == std::endian::little)
     {
-        PsxLibc_Memcpy(&ram[addr], &value, sizeof(value));
+        core::MemoryCopy(&ram[addr], &value, sizeof(value));
     }
     else
     {
@@ -505,7 +505,7 @@ void Spu::SyncExternalRegs() const
 {
     if (m_external_regs != nullptr)
     {
-        PsxLibc_Memcpy(m_external_regs, m_regs.data(), kSpuRegBytes);
+        core::MemoryCopy(m_external_regs, m_regs.data(), kSpuRegBytes);
     }
 }
 
@@ -529,10 +529,10 @@ void Spu::MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const
     const std::uint32_t start = offset & kRamMask;
     const std::uint32_t head =
         std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
-    PsxLibc_Memcpy(dst, &m_ram[start], head);
+    core::MemoryCopy(dst, &m_ram[start], head);
     if (size > head)
     {
-        PsxLibc_Memcpy(static_cast<std::uint8_t*>(dst) + head, m_ram.data(), size - head);
+        core::MemoryCopy(static_cast<std::uint8_t*>(dst) + head, m_ram.data(), size - head);
     }
 }
 
@@ -541,10 +541,10 @@ void Spu::MemWrite(std::uint32_t offset, const void* src, std::uint32_t size)
     const std::uint32_t start = offset & kRamMask;
     const std::uint32_t head =
         std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
-    PsxLibc_Memcpy(&m_ram[start], src, head);
+    core::MemoryCopy(&m_ram[start], src, head);
     if (size > head)
     {
-        PsxLibc_Memcpy(m_ram.data(), static_cast<const std::uint8_t*>(src) + head, size - head);
+        core::MemoryCopy(m_ram.data(), static_cast<const std::uint8_t*>(src) + head, size - head);
     }
 }
 
@@ -810,8 +810,8 @@ void Spu::RebuildVoiceWindow(std::size_t voice) noexcept
     const SpuVoice& v = m_voices[voice];
     auto& w = m_voice_window[voice];
     w.fill(0);
-    PsxLibc_Memcpy(w.data() + kVoiceWindowPrefix, v.samples.data(),
-                   kAdpcmBlockSamples * sizeof(std::int16_t));
+    core::MemoryCopy(w.data() + kVoiceWindowPrefix, v.samples.data(),
+                     kAdpcmBlockSamples * sizeof(std::int16_t));
     if (v.pushed == 0U)
     {
         w[0] = v.history[1];
@@ -896,7 +896,7 @@ void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
         .shift = shift,
         .step = dec_step ? (kDecBase + bits) : (kIncBase - bits),
     };
-    const std::int32_t mag = PsxLibc_Abs(static_cast<std::int32_t>(sweep.current));
+    const std::int32_t mag = core::AbsInt(static_cast<std::int32_t>(sweep.current));
     const auto [cycles, signed_step] = ComputeEnvelopeStep(rate, mag);
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
@@ -1769,17 +1769,17 @@ void Spu::RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull)
     std::array<std::int16_t, kBlockMaxFrames> cap_v3;
     std::array<std::int16_t, kBlockMaxFrames * 2U> cd_pcm;
 
-    PsxLibc_Memset(dry_l.data(), 0, block_u * sizeof(std::int32_t));
-    PsxLibc_Memset(dry_r.data(), 0, block_u * sizeof(std::int32_t));
-    PsxLibc_Memset(rev_l.data(), 0, block_u * sizeof(std::int32_t));
-    PsxLibc_Memset(rev_r.data(), 0, block_u * sizeof(std::int32_t));
-    PsxLibc_Memset(cap_v1.data(), 0, block_u * sizeof(std::int16_t));
-    PsxLibc_Memset(cap_v3.data(), 0, block_u * sizeof(std::int16_t));
+    core::MemorySet(dry_l.data(), 0, block_u * sizeof(std::int32_t));
+    core::MemorySet(dry_r.data(), 0, block_u * sizeof(std::int32_t));
+    core::MemorySet(rev_l.data(), 0, block_u * sizeof(std::int32_t));
+    core::MemorySet(rev_r.data(), 0, block_u * sizeof(std::int32_t));
+    core::MemorySet(cap_v1.data(), 0, block_u * sizeof(std::int16_t));
+    core::MemorySet(cap_v3.data(), 0, block_u * sizeof(std::int16_t));
 
     const std::size_t cd_got = (cd_pull != nullptr) ? cd_pull(cd_pcm.data(), block_u) : 0U;
     if (cd_got < block_u)
     {
-        PsxLibc_Memset(&cd_pcm[cd_got * 2U], 0, (block_u - cd_got) * 2U * sizeof(std::int16_t));
+        core::MemorySet(&cd_pcm[cd_got * 2U], 0, (block_u - cd_got) * 2U * sizeof(std::int16_t));
     }
     RenderActiveVoices(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(), cap_v1.data(),
                        cap_v3.data());
@@ -1795,7 +1795,7 @@ void Spu::PullSamples(std::int16_t* out, int frames, SpuCdPullFn cd_pull)
     }
     if (!m_initialized)
     {
-        PsxLibc_Memset(out, 0, static_cast<std::size_t>(frames) * 2U * sizeof(std::int16_t));
+        core::MemorySet(out, 0, static_cast<std::size_t>(frames) * 2U * sizeof(std::int16_t));
         return;
     }
     int done = 0;
@@ -1878,13 +1878,13 @@ bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
     }
     static_assert(std::is_standard_layout_v<SpuSnapshotPod>);
     auto* const out = static_cast<std::uint8_t*>(dst);
-    PsxLibc_Memset(out, 0, offsetof(SpuSnapshotPod, ram));
+    core::MemorySet(out, 0, offsetof(SpuSnapshotPod, ram));
     std::array<SpuVoice, kSpuNumVoices> voices = m_voices;
     for (std::size_t v = 0U; v < kSpuNumVoices; ++v)
     {
         const auto& w = m_voice_window[v];
-        PsxLibc_Memcpy(voices[v].samples.data(), w.data() + kVoiceWindowPrefix,
-                       kAdpcmBlockSamples * sizeof(std::int16_t));
+        core::MemoryCopy(voices[v].samples.data(), w.data() + kVoiceWindowPrefix,
+                         kAdpcmBlockSamples * sizeof(std::int16_t));
         if (voices[v].pushed > 0U && voices[v].pushed <= kAdpcmBlockSamples)
         {
             const std::size_t idx = static_cast<std::size_t>(voices[v].pushed) - 1U;
@@ -1897,7 +1897,7 @@ bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
     SpuReverbSnapshot reverb{};
     CaptureReverbSnapshot(m_reverb, reverb);
     const auto put = [out](std::size_t off, const auto& val) noexcept
-    { PsxLibc_Memcpy(out + off, &val, sizeof(val)); };
+    { core::MemoryCopy(out + off, &val, sizeof(val)); };
     put(offsetof(SpuSnapshotPod, voices), voices);
     put(offsetof(SpuSnapshotPod, main_vol_l), m_main_vol_l);
     put(offsetof(SpuSnapshotPod, main_vol_r), m_main_vol_r);
@@ -1926,7 +1926,7 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
         Init();
     }
     const auto get = [in](std::size_t off, auto& val) noexcept
-    { PsxLibc_Memcpy(&val, in + off, sizeof(val)); };
+    { core::MemoryCopy(&val, in + off, sizeof(val)); };
     SpuReverbSnapshot reverb{};
     std::uint32_t active_mask = 0U;
     std::uint32_t transfer_addr = 0U;

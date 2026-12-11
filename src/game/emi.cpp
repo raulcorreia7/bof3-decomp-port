@@ -3,13 +3,13 @@
 #include "psx/address_space.h"
 #include "psx/audio.h"
 #include "psx/disc.h"
-#include "psx/psyq_libc.h"
 
 #include "core/bits.h"
 #include "core/endian.h"
 #include "core/hash.h"
 #include "core/log.h"
 #include "core/math.h"
+#include "core/memory.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
 #include "machine/ui_skin.h"
@@ -136,8 +136,8 @@ bool UnpackVramEntry(std::span<const std::uint8_t> archive, const bof3::EmiTocEn
         {
             const std::size_t dst_off =
                 (((tile_row * kVramTileDim) + y) * row_bytes) + (tile_col * kTileRowBytes);
-            PsxLibc_Memcpy(out.bytes.data() + dst_off,
-                           archive.data() + src_off + (y * kTileRowBytes), kTileRowBytes);
+            core::MemoryCopy(out.bytes.data() + dst_off,
+                             archive.data() + src_off + (y * kTileRowBytes), kTileRowBytes);
         }
     }
     return true;
@@ -209,7 +209,7 @@ void CopyAtlasPixel(std::vector<std::uint8_t>& atlas, int sx, int sy, int dx, in
         ((static_cast<std::size_t>(dy) * static_cast<std::size_t>(kSkinAtlasW)) +
          static_cast<std::size_t>(dx)) *
         kRgbaBytes;
-    PsxLibc_Memcpy(atlas.data() + dst, atlas.data() + src, kRgbaBytes);
+    core::MemoryCopy(atlas.data() + dst, atlas.data() + src, kRgbaBytes);
 }
 
 void ExtrudeBorder1px(std::vector<std::uint8_t>& atlas, int x, int y, int w, int h)

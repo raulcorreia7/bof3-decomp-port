@@ -1,9 +1,9 @@
 #include "psx/disc.h"
-#include "psx/psyq_libc.h"
 
 #include "core/arena.h"
 #include "core/endian.h"
 #include "core/fs.h"
+#include "core/memory.h"
 #include "core/raii.h"
 #include "core/strings.h"
 
@@ -140,7 +140,7 @@ public:
         }
         if (view.data() != raw)
         {
-            PsxLibc_Memcpy(raw, view.data(), kRawSectorSize);
+            core::MemoryCopy(raw, view.data(), kRawSectorSize);
         }
         return true;
     }

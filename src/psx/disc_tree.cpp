@@ -1,8 +1,8 @@
 #include "psx/disc.h"
-#include "psx/psyq_libc.h"
 
 #include "core/fs.h"
 #include "core/log.h"
+#include "core/memory.h"
 #include "core/raii.h"
 
 #include <algorithm>
@@ -391,8 +391,8 @@ std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw)
 {
-    PsxLibc_Memset(raw, 0, kRawSectorSize);
-    PsxLibc_Memcpy(raw, kSync.data(), kSync.size());
+    core::MemorySet(raw, 0, kRawSectorSize);
+    core::MemoryCopy(raw, kSync.data(), kSync.size());
 
     const std::uint32_t frames = lba + kLeadIn;
     raw[kHeaderOffset + 0] = Bcd(frames / (kSecondsPerMinute * kFramesPerSecond));
@@ -402,15 +402,15 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
 
     if (payload.size() == kXaSectorSize)
     {
-        PsxLibc_Memcpy(raw + kSubheaderOffset, payload.data(), kXaSectorSize);
+        core::MemoryCopy(raw + kSubheaderOffset, payload.data(), kXaSectorSize);
         return;
     }
 
     const std::array<std::uint8_t, kSubheaderBytes> subheader = {0, 0, kSubmodeData, 0,
                                                                  0, 0, kSubmodeData, 0};
-    PsxLibc_Memcpy(raw + kSubheaderOffset, subheader.data(), subheader.size());
-    PsxLibc_Memcpy(raw + kDataOffset, payload.data(),
-                   std::min<std::size_t>(payload.size(), kSectorSize));
+    core::MemoryCopy(raw + kSubheaderOffset, subheader.data(), subheader.size());
+    core::MemoryCopy(raw + kDataOffset, payload.data(),
+                     std::min<std::size_t>(payload.size(), kSectorSize));
 }
 
 }

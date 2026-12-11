@@ -6,6 +6,7 @@ add_library(
     codec.cpp
     fs.cpp
     log.cpp
+    memory.cpp
     rewind.cpp
     strings.cpp
     sys_stats.cpp
@@ -24,6 +25,7 @@ target_sources(
             hash.h
             log.h
             math.h
+            memory.h
             profile.h
             raii.h
             rewind.h

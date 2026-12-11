@@ -9,7 +9,8 @@
 #include "psx/psyq/_backend.h"
 #include "psx/psyq/kernel.h"
 #include "psx/psyq/libcd.h"
-#include "psx/psyq_libc.h"
+
+#include "core/memory.h"
 
 #include <algorithm>
 #include <array>
@@ -342,7 +343,7 @@ void CdDrive::CacheResult(const std::uint8_t* result, std::size_t size, int inte
 {
     m_last_result.fill(0);
     size = std::min(size, m_last_result.size());
-    PsxLibc_Memcpy(m_last_result.data(), result, size);
+    core::MemoryCopy(m_last_result.data(), result, size);
     m_last_result_size = size;
     m_last_interrupt = interrupt;
 }
@@ -351,7 +352,7 @@ void CdDrive::CopyLastResult(std::uint8_t* result, std::size_t size) const
 {
     if (result != nullptr)
     {
-        PsxLibc_Memcpy(result, m_last_result.data(), std::min(size, m_last_result.size()));
+        core::MemoryCopy(result, m_last_result.data(), std::min(size, m_last_result.size()));
     }
 }
 
@@ -362,7 +363,7 @@ void CdDrive::StatusResult(std::uint8_t* result, int interrupt)
     CacheResult(status.data(), kStatusResultBytes, interrupt);
     if (result != nullptr)
     {
-        PsxLibc_Memcpy(result, status.data(), kStatusResultBytes);
+        core::MemoryCopy(result, status.data(), kStatusResultBytes);
     }
 }
 
@@ -405,7 +406,7 @@ void CdDrive::SchedulePendingCommand(std::uint8_t command, std::uint64_t delay_c
     if (result_bytes != nullptr && result_size > 0U)
     {
         const std::size_t clamped = std::min(result_size, m_pending_result.size());
-        PsxLibc_Memcpy(m_pending_result.data(), result_bytes, clamped);
+        core::MemoryCopy(m_pending_result.data(), result_bytes, clamped);
         m_pending_result_size = clamped;
         m_pending_has_result = true;
     }
@@ -561,7 +562,7 @@ void CdDrive::GetLocLResult(std::uint8_t* result)
     std::array<std::uint8_t, kResultBytes> loc{};
     if (m_has_header)
     {
-        PsxLibc_Memcpy(loc.data(), m_raw.data() + kAddressOffset, kResultBytes);
+        core::MemoryCopy(loc.data(), m_raw.data() + kAddressOffset, kResultBytes);
     }
     else
     {
@@ -576,7 +577,7 @@ void CdDrive::GetLocLResult(std::uint8_t* result)
     CacheResult(loc.data(), kResultBytes, CdlComplete);
     if (result != nullptr)
     {
-        PsxLibc_Memcpy(result, loc.data(), kResultBytes);
+        core::MemoryCopy(result, loc.data(), kResultBytes);
     }
 }
 
@@ -648,7 +649,7 @@ int CdDrive::ApplyParamCommand(std::uint8_t raw_command, const std::uint8_t* par
     const auto command = static_cast<CdCommand>(raw_command);
     if (command == CdCommand::SetLoc)
     {
-        PsxLibc_Memcpy(&m_pos, param, sizeof(m_pos));
+        core::MemoryCopy(&m_pos, param, sizeof(m_pos));
     }
     else if (command == CdCommand::SetFilter)
     {
@@ -831,7 +832,7 @@ int CdDrive::GetSector(void* destination, int words)
     {
         return -1;
     }
-    PsxLibc_Memcpy(destination, m_raw.data() + offset, bytes);
+    core::MemoryCopy(destination, m_raw.data() + offset, bytes);
     ++m_getsector_calls;
     if (offset == kUserOffset)
     {
@@ -927,8 +928,8 @@ void CdDrive::AdvanceAsyncRead(std::uint64_t cycles)
             m_status |= CdlStatError;
             break;
         }
-        PsxLibc_Memcpy(m_read_buffer + (m_read_written * m_read_sector_size),
-                       view.data() + m_read_sector_offset, m_read_sector_size);
+        core::MemoryCopy(m_read_buffer + (m_read_written * m_read_sector_size),
+                         view.data() + m_read_sector_offset, m_read_sector_size);
         ++m_read_lba;
         m_head_lba = m_read_lba;
         ++m_read_written;
@@ -1046,7 +1047,7 @@ bool CdDrive::CaptureSnapshot(std::vector<std::uint8_t>& out) const
         .read_sector_offset = static_cast<std::uint32_t>(m_read_sector_offset),
     };
     out.resize(sizeof(pod));
-    PsxLibc_Memcpy(out.data(), &pod, sizeof(pod));
+    core::MemoryCopy(out.data(), &pod, sizeof(pod));
     return true;
 }
 
@@ -1057,7 +1058,7 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
         return false;
     }
     CdSnapshotPod pod{};
-    PsxLibc_Memcpy(&pod, data.data(), sizeof(pod));
+    core::MemoryCopy(&pod, data.data(), sizeof(pod));
     m_raw = pod.raw;
     m_last_result = pod.last_result;
     m_pending_result = pod.pending_result;

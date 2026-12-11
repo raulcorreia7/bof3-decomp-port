@@ -5,15 +5,18 @@
 #include "core/hash.h"
 #include "core/log.h"
 #include "core/math.h"
+#include "core/memory.h"
 #include "core/raii.h"
 #include "core/strings.h"
 #include "platform/platform.h"
 
 #include <array>
 #include <chrono>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -349,6 +352,98 @@ void TestFastHash()
         buf[len - 1U] ^= 1U;
     }
 }
+
+void CheckAbs()
+{
+    CHECK(u::AbsInt(0) == 0);
+    CHECK(u::AbsInt(5) == 5);
+    CHECK(u::AbsInt(-5) == 5);
+    CHECK(u::AbsInt(INT_MAX) == INT_MAX);
+    CHECK(u::AbsInt(INT_MIN) == INT_MIN);
+}
+
+void CheckMemory()
+{
+    std::array<char, 8> dst{};
+    CHECK(u::MemoryCopy(dst.data(), "abc", 3) == dst.data());
+    CHECK(std::memcmp(dst.data(), "abc", 3) == 0);
+    CHECK(u::MemoryCopy(dst.data(), nullptr, 0) == dst.data());
+    CHECK(u::MemoryCopy(nullptr, "abc", 3) == nullptr);
+    std::array<char, 6> overlap{'a', 'b', 'c', 'd', 'e', 'f'};
+    CHECK(u::MemoryCopy(overlap.data() + 1, overlap.data(), 4) == overlap.data() + 1);
+    CHECK(std::memcmp(overlap.data(), "aabcd", 5) == 0);
+    CHECK(u::MemoryMove(overlap.data(), overlap.data() + 1, 3) == overlap.data());
+    CHECK(u::MemorySet(dst.data(), 'x', 3) == dst.data());
+    CHECK(std::memcmp(dst.data(), "xxx", 3) == 0);
+    CHECK(u::MemorySet(nullptr, 'x', 3) == nullptr);
+    CHECK(u::MemorySet(dst.data(), 'y', 0) == dst.data());
+}
+
+void CheckStrings()
+{
+    CHECK(u::StringLength("abcd") == 4);
+    CHECK(u::StringLength(nullptr) == 0);
+    std::array<char, 8> buf{};
+    buf.fill('z');
+    CHECK(u::StringCopy(buf.data(), "hi") == buf.data());
+    CHECK(std::strcmp(buf.data(), "hi") == 0);
+    buf.fill('z');
+    CHECK(u::StringCopyN(buf.data(), "hi", 5) == buf.data());
+    CHECK(buf[0] == 'h' && buf[1] == 'i' && buf[2] == '\0' && buf[3] == '\0' && buf[4] == '\0');
+    CHECK(u::StringAppend(buf.data(), "!") == buf.data());
+    CHECK(std::strcmp(buf.data(), "hi!") == 0);
+    CHECK(u::StringCompare("a", "a") == 0);
+    CHECK(u::StringCompare("a", "b") < 0);
+    CHECK(u::StringCompare(nullptr, "") == 0);
+    CHECK(u::StringCompare("", nullptr) == 0);
+    CHECK(u::StringCompare("a", nullptr) > 0);
+    CHECK(u::StringCompareN("abc", "abd", 2) == 0);
+    CHECK(u::StringCompareN("abc", "abd", 3) < 0);
+    CHECK(u::StringCompareN(nullptr, "abc", 0) == 0);
+}
+
+void CheckSprintf()
+{
+    std::array<char, 256> out{};
+    CHECK(CoreWriteFormatted(out.data(), "%3d", 7) == 3);
+    CHECK(std::strcmp(out.data(), "  7") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%02d", 5) == 2);
+    CHECK(std::strcmp(out.data(), "05") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%d", -42) == 3);
+    CHECK(std::strcmp(out.data(), "-42") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%05d", -42) == 5);
+    CHECK(std::strcmp(out.data(), "-0042") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%d", INT_MIN) == 11);
+    CHECK(std::strcmp(out.data(), "-2147483648") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%02X", 0xAB) == 2);
+    CHECK(std::strcmp(out.data(), "AB") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%u", 4000000000U) == 10);
+    CHECK(std::strcmp(out.data(), "4000000000") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%-5d|", 7) == 6);
+    CHECK(std::strcmp(out.data(), "7    |") == 0);
+    CHECK(CoreWriteFormatted(out.data(), "%s-%c-%%", "hi", 'x') == 6);
+    CHECK(std::strcmp(out.data(), "hi-x-%") == 0);
+    std::array<char, 64> expected{};
+    std::snprintf(expected.data(), expected.size(), "%f", 1.5);
+    CHECK(CoreWriteFormatted(out.data(), "%f", 1.5) ==
+          static_cast<int>(std::strlen(expected.data())));
+    CHECK(std::strcmp(out.data(), expected.data()) == 0);
+    const std::string long_text(300, 'a');
+    CHECK(CoreWriteFormatted(out.data(), "%s", long_text.c_str()) == 128);
+    CHECK(std::strlen(out.data()) == 128);
+    CHECK(CoreWriteFormatted(nullptr, "%d", 1) == -1);
+    CHECK(CoreWriteFormatted(out.data(), nullptr) == -1);
+    CHECK(out[0] == '\0');
+}
+
+void TestMemory()
+{
+    CheckAbs();
+    CheckMemory();
+    CheckStrings();
+    CheckSprintf();
+}
+
 }
 }
 
@@ -362,5 +457,6 @@ int main()
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
     core::test::TestFastHash();
+    core::test::TestMemory();
     return core::test::g_failures == 0 ? 0 : 1;
 }

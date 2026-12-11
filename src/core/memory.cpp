@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "psx/psyq_libc.h"
+#include "core/memory.h"
 
 #include <algorithm>
 #include <array>
@@ -263,13 +263,15 @@ int FormatFallback(char* dst, const char* fmt, va_list ap)
 }
 } // namespace
 
-extern "C" int PsxLibc_Abs(int x)
+namespace core
+{
+int AbsInt(int x)
 {
     const auto ux = static_cast<unsigned>(x);
     return static_cast<int>(x < 0 ? 0U - ux : ux);
 }
 
-extern "C" void* PsxLibc_Memcpy(void* dst, const void* src, size_t n)
+void* MemoryCopy(void* dst, const void* src, std::size_t n)
 {
     if (dst == nullptr || src == nullptr || n == 0)
     {
@@ -278,7 +280,7 @@ extern "C" void* PsxLibc_Memcpy(void* dst, const void* src, size_t n)
     return std::memmove(dst, src, n);
 }
 
-extern "C" void* PsxLibc_Memmove(void* dst, const void* src, size_t n)
+void* MemoryMove(void* dst, const void* src, std::size_t n)
 {
     if (dst == nullptr || src == nullptr || n == 0)
     {
@@ -287,7 +289,7 @@ extern "C" void* PsxLibc_Memmove(void* dst, const void* src, size_t n)
     return std::memmove(dst, src, n);
 }
 
-extern "C" void* PsxLibc_Memset(void* dst, int c, size_t n)
+void* MemorySet(void* dst, int c, std::size_t n)
 {
     if (dst == nullptr || n == 0)
     {
@@ -296,12 +298,12 @@ extern "C" void* PsxLibc_Memset(void* dst, int c, size_t n)
     return std::memset(dst, c, n);
 }
 
-extern "C" size_t PsxLibc_StrLen(const char* s)
+std::size_t StringLength(const char* s)
 {
     return s != nullptr ? std::strlen(s) : 0;
 }
 
-extern "C" char* PsxLibc_StrCpy(char* dst, const char* src)
+char* StringCopy(char* dst, const char* src)
 {
     if (dst == nullptr || src == nullptr)
     {
@@ -316,7 +318,7 @@ extern "C" char* PsxLibc_StrCpy(char* dst, const char* src)
     return dst;
 }
 
-extern "C" char* PsxLibc_StrNCpy(char* dst, const char* src, size_t n)
+char* StringCopyN(char* dst, const char* src, std::size_t n)
 {
     if (dst == nullptr || src == nullptr || n == 0)
     {
@@ -325,7 +327,7 @@ extern "C" char* PsxLibc_StrNCpy(char* dst, const char* src, size_t n)
     return std::strncpy(dst, src, n);
 }
 
-extern "C" char* PsxLibc_StrCat(char* dst, const char* src)
+char* StringAppend(char* dst, const char* src)
 {
     if (dst == nullptr || src == nullptr)
     {
@@ -344,12 +346,12 @@ extern "C" char* PsxLibc_StrCat(char* dst, const char* src)
     return dst;
 }
 
-extern "C" int PsxLibc_StrCmp(const char* a, const char* b)
+int StringCompare(const char* a, const char* b)
 {
     return std::strcmp(a != nullptr ? a : "", b != nullptr ? b : "");
 }
 
-extern "C" int PsxLibc_StrNCmp(const char* a, const char* b, size_t n)
+int StringCompareN(const char* a, const char* b, std::size_t n)
 {
     if (n == 0)
     {
@@ -358,7 +360,9 @@ extern "C" int PsxLibc_StrNCmp(const char* a, const char* b, size_t n)
     return std::strncmp(a != nullptr ? a : "", b != nullptr ? b : "", n);
 }
 
-extern "C" int PsxLibc_Sprintf(char* dst, const char* fmt, ...)
+} // namespace core
+
+extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)
 {
     if (dst == nullptr || fmt == nullptr)
     {
@@ -403,4 +407,19 @@ extern "C" int PsxLibc_Sprintf(char* dst, const char* fmt, ...)
     va_end(fallback);
     w.Finish();
     return static_cast<int>(w.len);
+}
+
+extern "C" void* CoreMemoryCopy(void* dst, const void* src, std::size_t n)
+{
+    return core::MemoryCopy(dst, src, n);
+}
+
+extern "C" void* CoreMemoryMove(void* dst, const void* src, std::size_t n)
+{
+    return core::MemoryMove(dst, src, n);
+}
+
+extern "C" void* CoreMemorySet(void* dst, int c, std::size_t n)
+{
+    return core::MemorySet(dst, c, n);
 }

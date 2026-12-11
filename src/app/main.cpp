@@ -9,7 +9,9 @@
 #endif
 
 #include <cstddef>
+#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
 #include <cstdint>
+#endif
 
 extern "C"
 {

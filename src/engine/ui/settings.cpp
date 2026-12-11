@@ -2,7 +2,9 @@
 
 #include "core/fs.h"
 #include "core/log.h"
+#if BOF3_FEATURE_REWIND
 #include "core/rewind.h"
+#endif
 #include "engine/audio_out.h"
 #if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"

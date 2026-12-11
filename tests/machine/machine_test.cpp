@@ -258,6 +258,24 @@ void VerifySnapshotChunks(const psx::SnapshotReader& reader)
 
 void VerifyNoSteadyAllocs(machine::Machine& machine);
 
+void VerifyFailedRestore(machine::Machine& machine, const psx::SnapshotReader& reader,
+                         std::span<const std::uint8_t> snapshot)
+{
+    // Reject a backend restore after the snapshot has passed structural validation.
+    // The machine must not continue from partially restored state.
+    CHECK(StepToSnapshotBoundary(machine));
+    CHECK(reader.FindChunk(psx::kChunkSnd).has_value());
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+        +[](const void*, std::size_t) -> int { return 0; });
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
+    CHECK(!machine.CanSnapshot());
+    CHECK(!machine.RunVBlank(machine::Pads{}).running);
+    CHECK(machine.Audio().empty());
+}
+
 void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
                               const RunResult& ref)
 {
@@ -296,6 +314,8 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     CHECK(HashRam() == ref.ram_hash);
     CHECK(restored_audio == ref.audio_hash);
     VerifyNoSteadyAllocs(*machine);
+
+    VerifyFailedRestore(*machine, reader, ref.mid_snapshot);
 }
 
 void VerifyNoSteadyAllocs(machine::Machine& machine)

@@ -18,7 +18,7 @@ extern "C"
     void Bof3CheatRestorePartyHpAp(void);
     void Bof3CheatGrantMaxZenny(void);
     void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult);
-    void Bof3ApplyFastStory(int enabled);
+    void Bof3ApplyMessageSpeed(int multiplier);
     int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
 #endif
     // NOLINTBEGIN(readability-identifier-naming)
@@ -38,13 +38,6 @@ void SetNoEncountersBridge(bool enabled)
 }
 #endif
 
-#if BOF3_FEATURE_FAST_STORY
-void ApplyFastStoryBridge(bool enabled)
-{
-    Bof3ApplyFastStory(enabled ? 1 : 0);
-}
-#endif
-
 bool ReadPartyPosBridge(std::int32_t& x, std::int32_t& y)
 {
     return Bof3ReadPartyPos(&x, &y) != 0;
@@ -58,7 +51,7 @@ constexpr machine::GameCheats kBof3Cheats{
     .apply_multipliers = &Bof3CheatApplyMultipliers,
 #endif
 #if BOF3_FEATURE_FAST_STORY
-    .apply_fast_story = &ApplyFastStoryBridge,
+    .apply_message_speed = &Bof3ApplyMessageSpeed,
 #endif
     .read_party_pos = &ReadPartyPosBridge,
 };

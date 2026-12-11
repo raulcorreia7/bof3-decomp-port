@@ -110,9 +110,12 @@ void ToggleFastStory(OverlayState& ov)
     {
         return;
     }
-    ov.cfg.settings->fast_story = !ov.cfg.settings->fast_story;
+    ov.cfg.settings->message_speed =
+        ov.cfg.settings->message_speed == kInstantMessageSpeed ? 1 : kInstantMessageSpeed;
     SaveCurrentSettings(ov);
-    PushToast(ov, ov.cfg.settings->fast_story ? "Fast Story ON" : "Fast Story OFF",
+    PushToast(ov,
+              ov.cfg.settings->message_speed == kInstantMessageSpeed ? "Fast Story ON"
+                                                                     : "Fast Story OFF",
               ActiveTheme(ov).accent);
 }
 #endif
@@ -340,6 +343,8 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
     {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
     {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false},
      [](OverlayState&) { frontend::RequestQuit(); }},
+    {{OverlayCommand::ReturnToTitle, "return_to_title", "Return to Title", false, false},
+     ExecuteReturnToTitle},
 });
 
 constexpr auto kCommandInfos = []()
@@ -493,7 +498,10 @@ std::string RadialBadgeText(const OverlayState& ov, int index)
         return FastForwardBadge(ov);
 #if BOF3_FEATURE_FAST_STORY
     case OverlayCommand::ToggleFastStory:
-        return (ov.cfg.settings != nullptr && ov.cfg.settings->fast_story) ? "ON" : "";
+        return (ov.cfg.settings != nullptr &&
+                ov.cfg.settings->message_speed == kInstantMessageSpeed)
+                   ? "ON"
+                   : "";
 #endif
     case OverlayCommand::OpenRewind:
     {

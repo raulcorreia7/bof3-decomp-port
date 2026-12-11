@@ -198,6 +198,7 @@ enum class OverlayCommand : std::uint8_t
     SoftReset,
     OpenConsole,
     ExitGame,
+    ReturnToTitle,
     Count,
 };
 
@@ -219,6 +220,7 @@ void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
 void ExecuteSoftReset(OverlayState& ov);
+void ExecuteReturnToTitle(OverlayState& ov);
 void OpenSoftResetDialog(OverlayState& ov);
 void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);

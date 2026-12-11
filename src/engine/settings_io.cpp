@@ -457,6 +457,7 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
     return UpdateSettingsFile(file,
                               [&](toml::table& table)
                               {
+                                  SubTable(table, "gameplay").erase("fast_story");
                                   for (const SettingSpec& spec : SettingsTable())
                                   {
                                       if (spec.save_in_bulk &&

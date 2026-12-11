@@ -59,6 +59,7 @@ struct OverlayConfig
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
     std::function<machine::Machine*()> reset_machine = {};
+    std::function<machine::Machine*()> reset_to_title = {};
 #if BOF3_FEATURE_REWIND
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.

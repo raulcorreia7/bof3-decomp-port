@@ -302,8 +302,6 @@ constexpr SettingOptionBinding kSettingOptionBindings[] = {
      [](Options& o, std::string_view sv) { o.mute_audio = ParseBoolText(sv).value_or(true); }},
     {"gameplay.fast_cd_load",
      [](Options& o, std::string_view sv) { o.fast_cd_load = ParseBoolText(sv).value_or(true); }},
-    {"gameplay.fast_story",
-     [](Options& o, std::string_view sv) { o.fast_story = ParseBoolText(sv).value_or(true); }},
     {"gameplay.developer_mode",
      [](Options& o, std::string_view sv) { o.dev_mode = ParseBoolText(sv).value_or(true); }},
 };

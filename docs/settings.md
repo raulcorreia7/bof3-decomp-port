@@ -49,14 +49,14 @@ debug_vram = false  # Show the full 1024x512 PS1 VRAM
 
 [gameplay]
 input_display = false  # On-screen controller input overlay
-fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, or 0 for uncapped)
+fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 mute_fast_forward = false  # Silence audio while fast-forwarding
 rewind_enabled = false  # Record periodic snapshots for live rewind
 suspend_on_quit = false  # Save a suspend state on exit and resume on next launch
 crash_backup_minutes = 0  # Rolling crash-recovery backup interval in minutes (0 disables, default 0)
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
-fast_story = false  # Display message text instantly and advance non-choice dialogue waits
+message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
 intro_fade = false  # Smoothly fade in the first frame on launch
 battle_fast_forward = false  # Speed up simulation automatically while in battle
 skip_logo = false  # Skip the startup publisher logo movie

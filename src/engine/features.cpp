@@ -559,25 +559,26 @@ void CFastStoryFeature::Disable()
 {
     const bool was_enabled = IsEnabled();
     CFlagFeature::Disable();
-    if (was_enabled && m_hooks != nullptr && m_hooks->apply_fast_story != nullptr)
+    if (was_enabled && m_hooks != nullptr && m_hooks->apply_message_speed != nullptr)
     {
-        m_hooks->apply_fast_story(false);
+        m_hooks->apply_message_speed(1);
     }
 }
 
 void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (!IsEnabled() || !ctx.before_step || m_hooks == nullptr ||
-        m_hooks->apply_fast_story == nullptr)
+        m_hooks->apply_message_speed == nullptr)
     {
         return;
     }
-    m_hooks->apply_fast_story(true);
+    m_hooks->apply_message_speed(m_message_speed);
 }
 
 void CFastStoryFeature::OnSettings(const Settings& settings)
 {
-    SetEnabled(settings.fast_story);
+    m_message_speed = settings.message_speed;
+    SetEnabled(m_message_speed != 1);
 }
 #endif
 

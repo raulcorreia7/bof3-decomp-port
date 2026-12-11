@@ -45,6 +45,16 @@ until_image = "emi/world00/area002/09"
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "frontier-dauna-exit-vanilla"
+suite = "frontier"
+tier = "quick"
+description = "Dauna mine to its exit through two bosses and a summon under vanilla CD timings (--vanilla alone, no fast-cd-load): the long battle, field and load paths stay alive"
+route = "dauna-exit-vanilla"
+frames = 17000
+until_image = "emi/world00/area002/09"
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "frontier-load-empty-slot"
 suite = "frontier"
 tier = "quick"

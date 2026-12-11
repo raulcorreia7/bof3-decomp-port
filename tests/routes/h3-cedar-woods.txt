@@ -1,0 +1,39 @@
+include h3-story
+
+step "Exit Yraall Road NW to World Map and walk NW to Cedar Woods icon"
+hold up left for 400
+wait vblanks 90
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up for 400
+wait vblanks 45
+shot at_cedar_woods_icon
+hold cross for 12
+wait vblanks 180
+shot cedar_spawn
+
+step "Cross Cedar Woods (area008/13) NW inland and north to Bunyan cottage"
+hold up left for 400
+wait vblanks 45
+press cross every 15 for 1200
+hold up left for 400
+wait vblanks 45
+shot cedar_nw2
+press cross every 15 for 1200
+hold up for 400
+wait vblanks 45
+shot cedar_hollow
+press cross every 15 for 1200
+hold up right for 400
+wait vblanks 45
+press cross every 15 for 800
+hold right for 400
+wait vblanks 45
+shot at_bunyan_cottage_north
+expect image emi/world00/area008/13 loaded
+expect image emi/world00/area019/13 loaded
+expect no crash

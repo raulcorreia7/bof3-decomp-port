@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -984,31 +985,23 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     {
         return 0;
     }
+    bool evicted = false;
     if (*m_bindings.step == 0U)
     {
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
+        const std::size_t installed_before = m_registry->Installed().size();
         ForgetClamped(load_arg, bytes_left);
-        if (const machine::ProgramImage* candidate = m_registry->Find(load_arg, first_word))
-        {
-            if (TransferCoversCode(*candidate, load_arg, bytes_left))
-            {
-                m_entry_image = candidate;
-                m_registry->SetPendingTransferImage(m_registry->ImageIndex(*candidate));
-            }
-            else
-            {
-                core::Log::Warn("game",
-                                "skipping overlay \"{}\" at 0x{:08X}: transfer size 0x{:X} does "
-                                "not cover code [0x{:08X}, 0x{:08X})",
-                                candidate->name, load_arg, bytes_left, candidate->code_begin,
-                                candidate->code_end);
-            }
-        }
+        evicted = m_registry->Installed().size() != installed_before;
+        SelectEntryCandidate(load_arg, first_word, bytes_left);
     }
 
     if (m_entry_image == nullptr)
     {
+        if (evicted)
+        {
+            m_registry->NotifyChanged();
+        }
         return 0;
     }
 
@@ -1020,6 +1013,27 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         m_registry->NotifyChanged();
     }
     return 0;
+}
+
+void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
+                                     std::uint32_t bytes_left)
+{
+    const machine::ProgramImage* candidate = m_registry->Find(load_arg, first_word);
+    if (candidate == nullptr)
+    {
+        return;
+    }
+    if (TransferCoversCode(*candidate, load_arg, bytes_left))
+    {
+        m_entry_image = candidate;
+        m_registry->SetPendingTransferImage(m_registry->ImageIndex(*candidate));
+        return;
+    }
+    core::Log::Warn("game",
+                    "skipping overlay \"{}\" at 0x{:08X}: transfer size 0x{:X} does "
+                    "not cover code [0x{:08X}, 0x{:08X})",
+                    candidate->name, load_arg, bytes_left, candidate->code_begin,
+                    candidate->code_end);
 }
 
 bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
@@ -1038,6 +1052,8 @@ bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& di
         return false;
     }
 
+    m_entry_image = nullptr;
+    registry.SetPendingTransferImage(std::nullopt);
     SetActive(this);
     registry.Activate(*exe);
     registry.SetAfterRestore(&ResetEmiPending);
@@ -1088,7 +1104,7 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
         return false;
     }
     out_entries.reserve(count);
-    std::uint32_t sector = 1U;
+    std::uint64_t sector = 1ULL;
     for (std::uint32_t i = 1U; i <= count; ++i)
     {
         const std::uint8_t* row =
@@ -1098,13 +1114,16 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
         e.load_arg = core::ReadLe32(row + kEmiOffLoadArg);
         e.first_word = core::ReadLe32(row + kEmiOffFirstWord);
         e.type = core::ReadLe16(row + kEmiOffType);
-        e.data_offset = sector * kEmiSectorBytes;
-        const std::uint32_t nsecs = (e.size + kEmiSectorRoundMask) / kEmiSectorBytes;
-        if (static_cast<std::size_t>(e.data_offset) + e.size > archive.size())
+        const std::uint64_t data_offset = sector * kEmiSectorBytes;
+        const std::uint64_t nsecs =
+            (static_cast<std::uint64_t>(e.size) + kEmiSectorRoundMask) / kEmiSectorBytes;
+        if (data_offset > archive.size() || e.size > archive.size() - data_offset ||
+            data_offset > std::numeric_limits<std::uint32_t>::max())
         {
             out_entries.clear();
             return false;
         }
+        e.data_offset = static_cast<std::uint32_t>(data_offset);
         out_entries.push_back(e);
         sector += nsecs;
     }

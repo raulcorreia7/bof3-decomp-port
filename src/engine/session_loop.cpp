@@ -356,6 +356,7 @@ FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTimi
     return FrameSample{
         .total_ms = timing.total_ms,
         .sim_ms = timing.sim_ms,
+        .input_step_ms = timing.input_step_ms,
         .gpu_ms = gpu_ms,
         .present_ms = std::max(0.0F, timing.present_wall_ms - gpu_ms),
         .pace_ms = timing.pace_ms,
@@ -467,6 +468,7 @@ public:
     {
         frontend::PollHostEvents();
         m_router = app.input.PollRouter();
+        const auto input_done = std::chrono::steady_clock::now();
         if (!app.options.vanilla)
         {
             app.overlay.PollFastForward(m_router);
@@ -475,6 +477,8 @@ public:
         m_audio_factor = AudioDecimationFor(app, m_uncapped_ff);
         SyncFastForwardVsync(app, true);
         m_plan = m_loop.BeginTick(FastForwardSpeed(app), m_uncapped_ff);
+        m_plan.input_done = input_done;
+        m_plan.input_polled = true;
         should_sleep = m_plan.slept;
         return m_plan.vblanks;
     }

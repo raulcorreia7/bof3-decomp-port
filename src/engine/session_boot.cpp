@@ -315,13 +315,19 @@ void SyncMemCardSelection(Session& app)
     {
         return;
     }
-    SharedDiskWorker().Flush();
     const std::array<std::string_view, 2> names = {app.settings.memcard_slot1,
                                                    app.settings.memcard_slot2};
     for (int port = 0; port < 2; ++port)
     {
-        app.async_card_store.SetCardName(port, names[static_cast<std::size_t>(port)]);
-        psx::SetMemCardName(port, names[static_cast<std::size_t>(port)]);
+        const std::string_view raw = names[static_cast<std::size_t>(port)];
+        const std::string normalized = psx::CDiskCardStore::NormalizeCardName(port, raw);
+        if (app.async_card_store.CardName(port) == normalized)
+        {
+            continue;
+        }
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(port, raw);
+        psx::SetMemCardName(port, raw);
     }
 }
 
@@ -354,8 +360,9 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
     if (!app.save_dir.empty())
     {
         app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
-        SyncMemCardSelection(app);
     }
     app.input.Install(app.settings_file);
     if (!app.options.offscreen && !app.options.mute_audio)
@@ -825,10 +832,16 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::CSDL3V
 #if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(app.machine.get());
 #endif
-    psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
     {
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
+    }
+    else
+    {
+        psx::ConfigureMemCards(app.save_dir);
     }
     app.vsyncs = 0;
     app.frame = 0;

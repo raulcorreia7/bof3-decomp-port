@@ -27,6 +27,7 @@ struct GameCheats
     void (*apply_multipliers)(int exp_mult, int zenny_mult, int drop_mult) = nullptr;
     void (*apply_message_speed)(int multiplier) = nullptr;
     bool (*read_party_pos)(std::int32_t& x, std::int32_t& y) = nullptr;
+    void (*reset)() = nullptr;
 };
 
 class ISimSetup

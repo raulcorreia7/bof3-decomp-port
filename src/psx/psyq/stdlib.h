@@ -8,4 +8,6 @@
 #include_next <stdlib.h>
 #endif
 
+#include "rand.h"
+
 #endif

@@ -80,16 +80,52 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 SOURCE_SUFFIXES = {".cpp", ".h", ".c", ".cmake"}
 
 
+NM_POSIX_LINE_RE = re.compile(
+    r"^(?P<name>.*\S)\s+(?P<sym_type>[A-Za-z?])(?:\s+[0-9a-fA-F]+(?:\s+[0-9a-fA-F]+)?)?\s*$"
+)
+
+
+def _read_defined_symbols(binary: Path, nm_path: str) -> list[str]:
+    proc = subprocess.run(
+        [nm_path, "-C", "-P", str(binary)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raw = subprocess.run(
+            [nm_path, "-P", str(binary)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        demangle = subprocess.run(
+            ["c++filt"],
+            input=raw,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        stdout = demangle.stdout if demangle.returncode == 0 else raw
+    else:
+        stdout = proc.stdout
+
+    defined: list[str] = []
+    for line in stdout.splitlines():
+        match = NM_POSIX_LINE_RE.match(line)
+        if match is not None:
+            if match.group("sym_type") in ("U", "u"):
+                continue
+            defined.append(match.group("name"))
+        elif line.strip():
+            defined.append(line.strip())
+    return defined
+
+
 def inspect_binary(
     binary: Path, nm_path: str, mode: str
 ) -> tuple[list[str], list[tuple[str, str]]]:
-    proc = subprocess.run(
-        [nm_path, "-C", "--defined-only", str(binary)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lines = proc.stdout.splitlines()
+    lines = _read_defined_symbols(binary, nm_path)
     missing = [
         label for label, pat in REQUIRED_PATTERNS if not any(pat.search(line) for line in lines)
     ]

@@ -231,6 +231,8 @@ void CdDrive::Reset()
     m_xa = saved_xa;
     m_event_sink = saved_sink;
     m_fast_load = saved_fast;
+    CD_debug = 0;
+    SyncToPsyqGlobals();
 }
 
 std::uint64_t CdDrive::SeekCycles(std::uint32_t from_lba, std::uint32_t to_lba) noexcept
@@ -297,18 +299,12 @@ std::uint8_t CdDrive::BuildStatusByte() const noexcept
 
 void CdDrive::AttachDisc(IDiscSource& source)
 {
+    Reset();
     m_source = &source;
-    m_has_header = false;
-    m_valid = false;
-    m_reading = false;
-    m_read_remaining = 0;
-    m_read_delay_cycles = 0;
-    m_cycle_budget = 0;
-    CancelPendingCommand();
-    m_head_lba = 0;
     m_motor = true;
     m_last_speed_2x = true;
     m_status = CdlStatStandby;
+    SyncToPsyqGlobals();
 }
 
 void CdDrive::SyncFromPsyqGlobals() noexcept
@@ -382,7 +378,7 @@ void CdDrive::FlushAudioBuffers() const
 {
     if (m_xa != nullptr)
     {
-        m_xa->Reset();
+        m_xa->FlushStream();
     }
 }
 
@@ -1093,7 +1089,6 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
     m_read_written = pod.read_written;
     m_read_sector_size = pod.read_sector_size;
     m_read_sector_offset = pod.read_sector_offset;
-    FlushAudioBuffers();
     return true;
 }
 
@@ -1118,7 +1113,7 @@ void DeliverCdSectors()
         (drive.FastLoadEnabled() && ActiveConsole()->events.PendingVBlanks() <= 1)
             ? CdDrive::kFastLoadSectorsPerFrame
             : 0U;
-    drive.DeliverSectors(fast_cap);
+    drive.DeliverSectors(fast_cap, ActiveConsole()->events.IsPal());
     drive.SyncToPsyqGlobals();
 }
 

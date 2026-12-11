@@ -371,6 +371,7 @@ void DoDeleteSlot(OverlayState& ov, int slot)
     {
         return;
     }
+    SharedDiskWorker().Flush();
     const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     if (DeleteSaveSlotFile(path))
     {

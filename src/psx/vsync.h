@@ -85,7 +85,15 @@ public:
     int StopCallback();
     int RestartCallback();
 
+    [[nodiscard]] std::uint32_t RandSeed() const noexcept { return m_rand_seed; }
+
+    void SetRandSeed(std::uint32_t seed) noexcept { m_rand_seed = seed; }
+
+    int NextRand() noexcept;
+
     [[nodiscard]] int CheckCallback() const noexcept { return m_in_interrupt ? 1 : 0; }
+
+    [[nodiscard]] bool IsPal() const noexcept;
 
     [[nodiscard]] static bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
     [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const;
@@ -155,6 +163,7 @@ private:
     int m_last_yield_mode = 0;
     std::array<char*, kPadPortCount> m_pad_buffers{};
     std::array<int, kPadPortCount> m_pad_lens{};
+    std::uint32_t m_rand_seed = 0U;
 
     VideoModeFn m_video_mode = nullptr;
 };

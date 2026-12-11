@@ -5,13 +5,21 @@
 #include "native_slots.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" std::uint32_t* Bof3NativeEmiStepPtr(void);
+extern "C"
+{
+    std::uint32_t* Bof3NativeEmiStepPtr(void);
+    void* Bof3NativeSeqStateA(void);
+    void* Bof3NativeSeqStateB(void);
+    unsigned long Bof3NativeSeqStride(void);
+    unsigned long Bof3NativeSeqCount(void);
+}
 
 // NOLINTEND(readability-identifier-naming)
 
@@ -74,14 +82,54 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
     {
         return;
     }
-    const auto base_offset = static_cast<std::size_t>(base_addr - entry.begin) +
-                             static_cast<std::size_t>(span.field_offset);
+    const auto region_size = static_cast<std::size_t>(entry.end - entry.begin);
+    const auto rel_base = static_cast<std::size_t>(base_addr - entry.begin);
+    const auto field_offset = static_cast<std::size_t>(span.field_offset);
+    const auto stride = static_cast<std::size_t>(span.stride);
+    const auto count = static_cast<std::size_t>(span.count);
+    if (field_offset > region_size - rel_base)
+    {
+        return;
+    }
+    const std::size_t base_offset = rel_base + field_offset;
+    if (base_offset > region_size || sizeof(std::uintptr_t) > region_size - base_offset)
+    {
+        return;
+    }
+    if (count > 1U &&
+        (stride == 0U ||
+         (count - 1U) > (region_size - base_offset - sizeof(std::uintptr_t)) / stride))
+    {
+        return;
+    }
     out.push_back(machine::StatePointerSpan{
         .region_index = entry.region_index,
         .base_offset = static_cast<std::uint32_t>(base_offset),
-        .stride = static_cast<std::uint32_t>(span.stride),
-        .count = static_cast<std::uint32_t>(span.count),
+        .stride = static_cast<std::uint32_t>(stride),
+        .count = static_cast<std::uint32_t>(count),
     });
+}
+
+void AppendSeqPointerSpans(std::span<const RegionIndexEntry> index,
+                           std::vector<machine::StatePointerSpan>& out)
+{
+    constexpr std::size_t kSeqPointerSlots = 4U;
+    const unsigned long stride = Bof3NativeSeqStride();
+    const unsigned long count = Bof3NativeSeqCount();
+    const std::array<void*, 2> bases = {Bof3NativeSeqStateA(), Bof3NativeSeqStateB()};
+    for (void* base : bases)
+    {
+        for (std::size_t slot = 0U; slot < kSeqPointerSlots; ++slot)
+        {
+            const NativePointerSpan span{
+                .base = base,
+                .count = count,
+                .stride = stride,
+                .field_offset = static_cast<unsigned long>(slot * sizeof(std::uintptr_t)),
+            };
+            AppendPointerSpan(span, index, out);
+        }
+    }
 }
 
 void AppendImagePointers(const NativeImage& img, std::span<const RegionIndexEntry> index,
@@ -124,6 +172,7 @@ NativeTables BuildNativeTables()
     {
         AppendImagePointers(native_images[i], index, tables.pointers);
     }
+    AppendSeqPointerSpans(index, tables.pointers);
     return tables;
 }
 
@@ -149,7 +198,12 @@ void OnSlotActivate(std::uint32_t index, bool reset_mutable)
 
 void OnSlotForget(std::uint32_t index)
 {
-    native_slot_unload(static_cast<int>(index));
+    const int image = static_cast<int>(index);
+    if (image < 0 || image >= native_image_count)
+    {
+        return;
+    }
+    native_slot_unload(image);
 }
 
 void OnSlotForgetAll()

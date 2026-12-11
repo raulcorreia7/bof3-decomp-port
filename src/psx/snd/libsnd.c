@@ -132,6 +132,10 @@ extern SndSsMarkCallbackProc _SsMarkCallback[32][16];
 extern unsigned int VBLANK_MINUS;
 extern int _snd_openflag;
 extern SPU_RXX* _svm_sreg;
+extern unsigned int _svm_envx_ptr;
+extern char _ss_spu_vm_rec[0x110];
+extern s32 _spu_isCalled;
+extern char _svm_auto_kof_mode;
 
 static void WriteSpuWords(unsigned base, const unsigned short* data, unsigned count) {
     for (unsigned i = 0; i < count; i++) {
@@ -152,11 +156,17 @@ void _SsInit(void) {
         WriteSpuWords((unsigned)i * 0x10, default_voice, LEN(default_voice));
     }
     WriteSpuWords(0x180, default_state, LEN(default_state));
+    memset(_ss_spu_vm_rec, 0, sizeof(_ss_spu_vm_rec));
     _SsVmInit(NUM_VOICES);
     memset(_SsMarkCallback, 0, sizeof(_SsMarkCallback));
     memset(s_nrpn, 0, sizeof(s_nrpn));
     memset(s_damper_mask, 0, sizeof(s_damper_mask));
     memset(s_voice_damper_deferred, 0, sizeof(s_voice_damper_deferred));
+    _svm_envx_ptr = 0;
+    _autovol = NULL;
+    _autopan = NULL;
+    _spu_isCalled = 0;
+    _svm_auto_kof_mode = 0;
     VBLANK_MINUS = 60;
     _snd_openflag = 0;
     _snd_ev_flag = 0;
@@ -923,6 +933,12 @@ typedef struct {
     uint32_t fcall_metaevent;
     uint32_t fcall_control[13];
     uint32_t fcall_ccentry[20];
+    uint32_t svm_envx_ptr;
+    uint32_t autovol_fn;
+    uint32_t autopan_fn;
+    int32_t spu_is_called;
+    char auto_kof_mode;
+    char spu_vm_rec[0x110];
 } PsxSndSnapshotPod;
 
 size_t Psx_SndSnapshotSize(void) { return sizeof(PsxSndSnapshotPod); }
@@ -995,6 +1011,12 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
     for (int i = 0; i < 20; i++) {
         SYNC_FN(pod->fcall_ccentry[i], SsFCALL.ccentry[i], sCb);
     }
+    SYNC_VAL(pod->svm_envx_ptr, _svm_envx_ptr);
+    SYNC_FN(pod->autovol_fn, _autovol, void (*)(short));
+    SYNC_FN(pod->autopan_fn, _autopan, void (*)(short));
+    SYNC_VAL(pod->spu_is_called, _spu_isCalled);
+    SYNC_VAL(pod->auto_kof_mode, _svm_auto_kof_mode);
+    SYNC_MEM(pod->spu_vm_rec, _ss_spu_vm_rec);
 
 #undef SYNC_FN
 #undef SYNC_PTR

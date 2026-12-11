@@ -11,17 +11,44 @@ output folder of every build. Every other command runs unchanged.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 KEEP = 4
 STAMP = ".emit-key"
 SOURCES = "sources.tsv"
+REQUIRED_OUTPUTS = (SOURCES, "slots.c", "native_slots.h")
+
+
+@contextlib.contextmanager
+def cache_lock(cache: Path) -> Iterator[None]:
+    cache.mkdir(parents=True, exist_ok=True)
+    lock_path = cache / ".emit.lock"
+    with lock_path.open("a+b") as lock_file:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def git(root: Path, *args: str) -> bytes:
@@ -32,17 +59,25 @@ def option(args: list[str], name: str) -> Path | None:
     return Path(args[args.index(name) + 1]).resolve() if name in args else None
 
 
+def entry_valid(entry: Path) -> bool:
+    return entry.is_dir() and all((entry / name).is_file() for name in REQUIRED_OUTPUTS)
+
+
 def emit_key(root: Path, args: list[str], images: Path | None) -> str | None:
     digest = hashlib.sha256()
     try:
         digest.update(git(root, "rev-parse", "HEAD"))
-        digest.update(git(root, "diff", "HEAD", "--binary"))
+        digest.update(git(root, "diff", "HEAD", "--binary", "--no-ext-diff"))
         untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z")
     except (OSError, subprocess.CalledProcessError):
         return None
     for name in sorted(filter(None, untracked.split(b"\0"))):
         digest.update(name)
-        digest.update((root / os.fsdecode(name)).read_bytes())
+        candidate = root / os.fsdecode(name)
+        if candidate.is_symlink() or not candidate.is_file():
+            digest.update(b"<nonfile>")
+            continue
+        digest.update(candidate.read_bytes())
     for header in sorted(images.glob("*.image.h")) if images and images.is_dir() else ():
         digest.update(header.name.encode())
         digest.update(header.read_bytes())
@@ -54,36 +89,53 @@ def emit_key(root: Path, args: list[str], images: Path | None) -> str | None:
 
 def produce(cache: Path, key: str, args: list[str]) -> Path | None:
     entry = cache / key
-    if entry.is_dir():
+    with cache_lock(cache):
+        if entry_valid(entry):
+            os.utime(entry)
+            return entry
+        if entry.exists():
+            shutil.rmtree(entry, ignore_errors=True)
+        staging = Path(tempfile.mkdtemp(prefix=f"{key}.", dir=cache))
+        command = list(args)
+        command[command.index("--output-dir") + 1] = str(staging)
+        if subprocess.run([sys.executable, *command]).returncode != 0:
+            shutil.rmtree(staging, ignore_errors=True)
+            return None
+        try:
+            staging.rename(entry)
+        except OSError:
+            shutil.rmtree(staging, ignore_errors=True)
+            if not entry_valid(entry):
+                return None
+        os.utime(entry)
+        entries = sorted(
+            (p for p in cache.iterdir() if p.is_dir() and "." not in p.name),
+            key=os.path.getmtime,
+        )
+        for stale in entries[:-KEEP]:
+            shutil.rmtree(stale, ignore_errors=True)
         return entry
-    cache.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f"{key}.", dir=cache))
-    command = list(args)
-    command[command.index("--output-dir") + 1] = str(staging)
-    if subprocess.run([sys.executable, *command]).returncode != 0:
-        shutil.rmtree(staging, ignore_errors=True)
-        return None
-    try:
-        staging.rename(entry)
-    except OSError:
-        shutil.rmtree(staging, ignore_errors=True)
-    entries = sorted(
-        (p for p in cache.iterdir() if p.is_dir() and "." not in p.name), key=os.path.getmtime
-    )
-    for stale in entries[:-KEEP]:
-        shutil.rmtree(stale, ignore_errors=True)
-    return entry
 
 
 def install(entry: Path, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    expected: set[Path] = set()
     for source in entry.rglob("*"):
         if source.is_dir():
             continue
-        target = out / source.relative_to(entry)
+        rel = source.relative_to(entry)
+        expected.add(rel)
+        target = out / rel
         data = source.read_bytes()
         if not target.is_file() or target.read_bytes() != data:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
+    for existing in list(out.rglob("*")):
+        if existing.is_dir():
+            continue
+        rel = existing.relative_to(out)
+        if rel != Path(STAMP) and rel not in expected:
+            existing.unlink(missing_ok=True)
     os.utime(entry)
 
 
@@ -98,7 +150,7 @@ def run(cache: Path, args: list[str]) -> int:
     if out is None or key is None:
         return subprocess.run([sys.executable, *args]).returncode
     stamp = out / STAMP
-    if stamp.is_file() and stamp.read_text(encoding="utf-8") == key and (out / SOURCES).is_file():
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == key and entry_valid(out):
         return 0
     entry = produce(cache, key, args)
     if entry is None:

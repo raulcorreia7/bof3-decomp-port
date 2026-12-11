@@ -554,6 +554,11 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(reloaded_kb.pad[static_cast<std::size_t>(InputAction::QuickSave)] ==
           std::vector<std::string>{"guide+north"});
     CHECK(std::abs(reloaded_kb.sticks.left_deadzone - 0.30F) < 0.01F);
+    Keybindings reloaded_again;
+    CHECK(LoadKeybindingsFile(file, reloaded_again, error));
+    CHECK(reloaded_kb == reloaded_again);
+    reloaded_again.keys[static_cast<std::size_t>(InputAction::FastForward)][0] = "RShift";
+    CHECK(reloaded_kb != reloaded_again);
     CHECK(ReadSettings(file).disc == "/discs/updated");
 }
 
@@ -1996,6 +2001,21 @@ void CheckMetricsRingAndFormatStack()
     CHECK(clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0');
 }
 
+void CheckInputStepSummary()
+{
+    auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
+    MetricsTracker tracker;
+    const MetricsSummary empty = tracker.ComputeSummary();
+    CHECK(empty.input_step_avg_ms == 0.0F && empty.input_step_max_ms == 0.0F);
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 0.5F, .vblanks = 1U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 99.0F, .vblanks = 0U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.5F, .vblanks = 3U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.0F, .vblanks = 1U});
+    const MetricsSummary s = tracker.ComputeSummary();
+    CHECK(near(s.input_step_avg_ms, 1.0F) && near(s.input_step_max_ms, 1.5F));
+    CHECK(near(tracker.Latest().input_step_ms, 1.0F));
+}
+
 void CheckDigestLogAndFnv()
 {
     constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
@@ -2094,6 +2114,7 @@ void TestOptions()
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
     CheckMetricsRingAndFormatStack();
+    CheckInputStepSummary();
     CheckDigestLogAndFnv();
 #if BOF3_FEATURE_CHEATS
     CheckTurboConfirmAndClamp();

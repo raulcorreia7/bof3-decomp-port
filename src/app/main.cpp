@@ -20,6 +20,7 @@ extern "C"
     void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult);
     void Bof3ApplyMessageSpeed(int multiplier);
     int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
+    void Bof3CheatsReset(void);
 #endif
     // NOLINTBEGIN(readability-identifier-naming)
     std::size_t Psx_SndSnapshotSize(void);
@@ -54,6 +55,7 @@ constexpr machine::GameCheats kBof3Cheats{
     .apply_message_speed = &Bof3ApplyMessageSpeed,
 #endif
     .read_party_pos = &ReadPartyPosBridge,
+    .reset = &Bof3CheatsReset,
 };
 }
 #endif

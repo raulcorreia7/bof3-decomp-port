@@ -1,7 +1,9 @@
 #include "psx/psyq_ext.h"
 
 #include "psx/backend.h"
+#include "psx/console.h"
 #include "psx/psyq/_backend.h"
+#include "psx/psyq/libetc.h"
 #include "psx/psyq/libgte.h"
 #include "psx/vsync.h"
 
@@ -29,7 +31,6 @@ extern "C"
     void PsxBackend_GteRtv0(void);
     void PsxBackend_GteStsv(void* out);
     void PsxBackend_GteStlvnl(void* out);
-    long GetVideoMode(void);
 }
 
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
@@ -85,9 +86,20 @@ void ReportStubs()
     core::Log::Warn("game", "{} unimplemented SDK functions were called: {}", s_stub_count, calls);
 }
 
+void ResetStubs() noexcept
+{
+    s_stubs.fill({});
+    s_stub_count = 0U;
+}
+
 bool IsPalVideoMode()
 {
     return GetVideoMode() != 0;
+}
+
+void SetPalVideoMode(bool pal)
+{
+    (void)SetVideoMode(pal ? MODE_PAL : MODE_NTSC);
 }
 
 void SetPadBuffer(int port, std::span<const char> buffer)
@@ -218,6 +230,16 @@ extern "C"
         }
         SeAutoVol(voice, start_vol, end_vol, delta_time);
         return 0;
+    }
+
+    void PsxBackend_Srand(unsigned int seed)
+    {
+        psx::ActiveConsole()->events.SetRandSeed(seed);
+    }
+
+    int PsxBackend_Rand(void)
+    {
+        return psx::ActiveConsole()->events.NextRand();
     }
 
     void SsSetAutoKeyOffMode(short mode)

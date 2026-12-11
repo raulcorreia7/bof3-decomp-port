@@ -159,6 +159,10 @@ void CSDLInput::LoadOrReload(bool log_reload)
                         m_file.string(), error);
         return;
     }
+    if (parsed == m_current_bindings)
+    {
+        return;
+    }
     CompileBindings(parsed);
     if (log_reload)
     {

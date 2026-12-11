@@ -654,7 +654,8 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
             continue;
         }
         out_entry = MemCardDirEntry{};
-        core::MemoryCopy(out_entry.name.data(), name.data(), std::min(name.size(), kDirNameCapacity));
+        core::MemoryCopy(out_entry.name.data(), name.data(),
+                         std::min(name.size(), kDirNameCapacity));
         out_entry.attr = static_cast<std::int32_t>(kBlockStateInUseFirst);
         out_entry.size = static_cast<std::int32_t>(core::ReadLe32(entry + kDirSizeOffset));
         return true;

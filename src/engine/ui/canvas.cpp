@@ -2,6 +2,7 @@
 
 #include "core/math.h"
 #include "engine/ui/backend.h"
+#include "engine/ui/draw_backend.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
 

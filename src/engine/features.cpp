@@ -36,7 +36,7 @@
 #include <cstdint>
 #include <filesystem>
 #endif
-#if BOF3_FEATURE_REWIND || BOF3_FEATURE_CRASH_RECORDER || BOF3_FEATURE_HUD || \
+#if BOF3_FEATURE_REWIND || BOF3_FEATURE_CRASH_RECORDER || BOF3_FEATURE_HUD ||                      \
     BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include <memory>
 #endif

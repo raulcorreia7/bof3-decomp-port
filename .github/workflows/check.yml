@@ -130,10 +130,343 @@ jobs:
             ccache-linux-build-
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_DOCTEST=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
+          ctest --preset linux-x64 -R '^core_doctest
+      - name: Pack lint configure context
+        run: |
+          tar -czf lint-context.tar.gz \
+            --exclude='*.o' --exclude='*.a' --exclude='*.gch' --exclude='*.pch' \
+            --exclude='dist' --exclude='bof3' --exclude='*_test' --exclude='*_tests' \
+            --exclude='build/linux-x64/src/game/overlays' \
+            build/linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-lint-context
+          path: lint-context.tar.gz
+          retention-days: 1
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  linux-lint:
+    needs: [changes, linux-build]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 2
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-lint-context
+      - name: Extract configure context from linux-build
+        run: tar -xzf lint-context.tar.gz
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
+            python3 tools/lint.py --build build/linux-x64
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, subprocess, sys
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True
+          ).splitlines()
+          changed = [p.strip() for p in changed if p.strip()]
+          if any(p in (".clang-tidy", "CMakeLists.txt", "CMakePresets.json") for p in changed):
+              sys.exit(subprocess.call(["python3", "tools/lint.py", "--build", "build/linux-x64"]))
+
+          root = Path.cwd().resolve()
+          build = root / "build/linux-x64"
+          commands = json.loads((build / "compile_commands.json").read_text())
+          roots = (f"{root}/src/", f"{root}/tests/")
+          all_cpp = sorted({
+              str((Path(e["directory"]) / e["file"]).resolve())
+              for e in commands
+              if str((Path(e["directory"]) / e["file"]).resolve()).startswith(roots)
+              and not e["file"].endswith(".c")
+          })
+
+          changed_cpp = {
+              str((root / p).resolve())
+              for p in changed
+              if p.startswith(("src/", "tests/")) and p.endswith((".cpp", ".cc", ".cxx"))
+          }
+          changed_hdr_names = [
+              Path(p).name
+              for p in changed
+              if p.startswith(("src/", "tests/")) and p.endswith((".h", ".hpp"))
+          ]
+          targets = set(changed_cpp) & set(all_cpp)
+          if changed_hdr_names:
+              for src in all_cpp:
+                  text = Path(src).read_text(errors="ignore")
+                  if any(h in text for h in changed_hdr_names):
+                      targets.add(src)
+
+          selected = sorted(targets)
+          if not selected:
+              print("lint: 0 C++ files affected on PR")
+              raise SystemExit(0)
+
+          def tidy(source: str) -> tuple[int, str]:
+              res = subprocess.run(
+                  ["uvx", "--quiet", "clang-tidy@20.1.0", "-p", str(build), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
+                  capture_output=True,
+                  text=True,
+              )
+              return res.returncode, res.stdout
+
+          with ThreadPoolExecutor() as pool:
+              results = list(pool.map(tidy, selected))
+          failed = [out for rc, out in results if rc != 0]
+          for out in failed:
+              sys.stdout.write(out)
+          print(f"lint: {len(selected)} PR-affected files, {len(failed)} with findings")
+          raise SystemExit(1 if failed else 0)
+          PY
+
+  linux:
+    if: ${{ !cancelled() }}
+    needs: [changes, linux-static, linux-build, linux-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.linux-static.result }}" = success
+          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
+            echo "Docs-only PR: skipping C/C++ build and lint."
+            exit 0
+          fi
+          test "${{ needs.linux-build.result }}" = success
+          test "${{ needs.linux-lint.result }}" = success
+
+  linux-release-clang:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-
+            ccache-linux-rel-clang-
+            ccache-linux-build-${{ steps.pin.outputs.rev }}-
+      - name: Package & verify Release LTO (linux-x64-release)
+        run: |
+          make package RELEASE_PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
+          PKG_BASE="$(sed -n 's/^set(CPACK_PACKAGE_FILE_NAME "\(.*\)")$/\1/p' build/linux-x64-release/CPackConfig.cmake)"
+          DIST_DIR="build/linux-x64-release/dist"
+          tools/verify-release.sh "$DIST_DIR/${PKG_BASE}.tar.gz"
+          tools/verify-release.sh "$DIST_DIR/bof3-chocolate-${PKG_BASE#bof3-}.tar.gz"
+      - name: Build and test Clang (linux-x64-clang)
+        run: |
+          cmake --preset linux-x64-clang -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-clang
+          ctest --preset linux-x64-clang --output-on-failure -R '^(chocolate_test|chocolate_symbol_check)$'
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  linux-asan:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install native 64-bit toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-asan-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-asan-${{ steps.pin.outputs.rev }}-
+            ccache-linux-asan-
+      - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
+        run: |
+          cmake --preset linux-x64-asan -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-asan
+          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  windows-build:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: windows-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: MINGW64
+          cache: true
+          install: >-
+            git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-cmake mingw-w64-x86_64-python
+            mingw-w64-x86_64-ccache
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-win-x64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-win-x64-${{ steps.pin.outputs.rev }}-
+            ccache-win-x64-
+      - name: Install the Python packages
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Configure, build and test (windows-x64-mingw, BOF3_GAME=ON)
+        run: |
+          CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
+          cmake --preset windows-x64-mingw \
+            -DBOF3_GAME=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
+          cmake --build --preset windows-x64-mingw
+          cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
+          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  windows:
+    if: ${{ !cancelled() }}
+    needs: [changes, windows-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.changes.result }}" = success
+          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
+            echo "Docs-only PR: skipping Windows C/C++ build."
+            exit 0
+          fi
+          if [ "${{ needs.changes.outputs.full_ci }}" != "true" ]; then
+            echo "Fast PR gate: Windows runs on main, nightly, or PRs labeled full-ci."
+            exit 0
+          fi
+          test "${{ needs.windows-build.result }}" = success
+
+  macos:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: macos-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install build tools
+        run: brew install ninja ccache
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-macos-arm64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-macos-arm64-${{ steps.pin.outputs.rev }}-
+            ccache-macos-arm64-
+      - name: Install the Python packages
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Configure, build and test (macos-arm64, BOF3_GAME=ON)
+        run: |
+          cmake --preset macos-arm64 \
+            -DBOF3_GAME=ON \
+            -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
+          cmake --build --preset macos-arm64
+          cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
+          ctest --preset macos-arm64 --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+ --no-tests=error --output-on-failure
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

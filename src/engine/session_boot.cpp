@@ -11,10 +11,14 @@
 #if BOF3_FEATURE_CRASH_RECORDER
 #include "engine/crash.h"
 #endif
+#if BOF3_FEATURE_HUD
 #include "core/math.h"
+#endif
 #include "engine/features.h"
 #include "engine/keybindings.h"
+#if BOF3_FEATURE_HUD
 #include "engine/metrics.h"
+#endif
 #include "engine/options.h"
 #include "engine/overlay.h"
 #include "engine/settings_table.h"

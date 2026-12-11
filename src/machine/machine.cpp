@@ -882,7 +882,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
         return fail_restore();
     }
     m_overlays.ForgetAll();
-    if (!m_console.arenas.RestoreSnapshot(plan.arenas->data))
+    if (!plan.arenas || !m_console.arenas.RestoreSnapshot(plan.arenas->data))
     {
         return fail_restore();
     }

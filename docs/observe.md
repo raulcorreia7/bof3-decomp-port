@@ -14,7 +14,7 @@ cards); switches after it still apply. Kernel time follows the VBlank count, so 
 same input give the same digests.
 
 ```sh
-bof3 --disc GAME.cue --vanilla --headless --seed 7 --frames 6000 --shot 600,image:emi/etc/game/01+250
+bof3-enhanced --disc GAME.cue --vanilla --headless --seed 7 --frames 6000 --shot 600,image:emi/etc/game/01+250
 make soak DISC=GAME.cue            # seeds one after another; failures in build/observe/soak
 ```
 
@@ -45,4 +45,4 @@ Exit status: `0` reached, `2` timeout or hang (no frame for 20 s), `3` a call wi
 | `log_tail`   | the last 20 lines of the log                                                                     |
 | `artifacts`  | `log`, `vram`: paths; `shots`: `{at, vblank, path}`                                              |
 
-`addr2line -f -i -e build/linux-x64/bof3 ADDR…` names the `stack` addresses.
+`addr2line -f -i -e build/linux-x64/bof3-enhanced ADDR…` names the `stack` addresses.

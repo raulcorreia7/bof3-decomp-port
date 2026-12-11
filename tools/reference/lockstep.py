@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Per-VBlank digest parity and first-diverging-VBlank bisection harness.
 
-Runs `bof3 --vanilla --headless --frames N --digest-log ...` and, in reference mode, the PS1
+Runs `bof3-enhanced --vanilla --headless --frames N --digest-log ...` and, in reference mode, the PS1
 interpreter (`tools/reference` `digest` and `bof3-reference`, backed by `bof3-player`'s
 `psx-machine`). Every count is a VBlank. Self mode compares all five domains (`ram`,
 `scratchpad`, `vram`, `spu_ram`, `audio_pcm`) of two port runs exactly. Reference mode aligns
@@ -444,7 +444,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--port-bin",
         type=Path,
-        default=REPO_ROOT / "build" / "linux-x64" / "bof3",
+        default=REPO_ROOT / "build" / "linux-x64" / "bof3-enhanced",
         help="Path to bof3-decomp-port executable",
     )
     parser.add_argument(

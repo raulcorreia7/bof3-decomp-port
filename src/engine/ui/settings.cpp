@@ -520,8 +520,8 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                 "HUD position, opacity and input display.");
     t.rows.push_back(ui::Action(
         "Reset Display Settings", [&ov]
-        { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); },
-        {}, "Reset every Display setting to its default?"));
+        { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); }, {},
+        "Reset every Display setting to its default?"));
 }
 
 void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
@@ -532,8 +532,8 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     AddCategory(ov, st, t, ui::SubViewKind::SoundBehavior, "Audio Behavior",
                 "Audio and pause behavior during fast-forward or focus loss.");
     t.rows.push_back(ui::Action(
-        "Reset Sound Settings", [&ov]
-        { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
+        "Reset Sound Settings",
+        [&ov] { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
         {}, "Reset every Sound setting to its default?"));
 }
 
@@ -931,11 +931,13 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     using Kind = ui::SubViewKind;
+
     struct CategoryTitle
     {
         Kind kind;
         const char* title;
     };
+
     static constexpr std::array<CategoryTitle, 8> kTitles = {{
         {Kind::GameplaySettings, "Gameplay"},
         {Kind::RecoverySettings, "Saving & Recovery"},

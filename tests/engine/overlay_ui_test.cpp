@@ -969,8 +969,8 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     overlay_detail::BuildMenuModel(ov, model);
     const auto has_sub = [&model](std::string_view label)
     {
-        return std::ranges::any_of(model.sub_rows, [label](const ui::Row& r)
-                                  { return r.label == label; });
+        return std::ranges::any_of(model.sub_rows,
+                                   [label](const ui::Row& r) { return r.label == label; });
     };
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));

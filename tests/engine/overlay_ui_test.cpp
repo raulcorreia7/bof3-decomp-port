@@ -1150,9 +1150,18 @@ void RunPadOnlySimulation()
     CHECK(model.tab_count == 4);
     for (int t = 0; t < model.tab_count; ++t)
     {
-        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 12,
+        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 13,
                   "tab " + std::to_string(t) + " basic row budget");
     }
+    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
+    ov.menu.search_query = "output filter";
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::any_of(model.sub_rows, [](const ui::Row& r)
+                              { return r.label == "Output Filter"; }));
+    CHECK(!std::ranges::any_of(model.sub_rows, [](const ui::Row& r)
+                               { return r.label == "Master Volume"; }));
+    ov.menu.sub_view = ui::SubViewKind::None;
+    ov.menu.search_query.clear();
     CheckMenuPadChanges(canvas, ov, settings);
     CheckNewViewsPad(canvas, ov, settings);
     CheckRadialAndVanillaPad(ov, settings);

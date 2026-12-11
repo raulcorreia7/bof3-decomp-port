@@ -17,6 +17,7 @@
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
 #include "engine/ui/internal.h"
+#include "core/strings.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
@@ -898,6 +899,70 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
     }
 }
 
+void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_title = ov.menu.search_typing ? "Type a search; Enter to browse" : "Search Settings";
+    m.sub_rows.push_back(ui::Action(
+        "Edit Search", [&ov] { ov.menu.search_typing = true; },
+        [&ov] { return ov.menu.search_query.empty() ? std::string("All") : ov.menu.search_query; },
+        {}, "Find settings by name, description or configuration key."));
+    m.sub_rows.push_back(ui::Action(
+        "Clear Search", [&ov]
+        {
+            ov.menu.search_query.clear();
+            ov.menu.sub_focus = 0;
+            ov.menu.sub_scroll = 0.0F;
+        }));
+    const auto query = core::LowerAscii(core::TrimAscii(ov.menu.search_query));
+    const auto words = core::SplitTrimmed(query, ' ');
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_page == SettingPage::None ||
+            (spec.menu_page == SettingPage::Developer && !st.developer_mode) ||
+            (ov.cfg.vanilla && spec.vanilla_off) || !HasRealChoice(spec, st))
+        {
+            continue;
+        }
+        const auto text = core::LowerAscii(std::string(spec.label) + " " +
+                                           std::string(spec.help) + " " + std::string(spec.id));
+        if (std::ranges::all_of(words, [&text](std::string_view word)
+                                { return text.find(word) != std::string::npos; }))
+        {
+            m.sub_rows.push_back(RowForSetting(spec, st));
+        }
+    }
+    if (m.sub_rows.size() == 2U)
+    {
+        m.sub_rows.push_back(ui::Header("No matching settings"));
+    }
+}
+
+void UpdateSearchText(OverlayState& ov)
+{
+    const ui::TextInputEvent input = ov.active_backend->ConsumeTextInput();
+    constexpr std::size_t kMaxSearchBytes = 80U;
+    for (const char ch : input.text)
+    {
+        // Setting labels and keys are ASCII; do not split UTF-8 input.
+        if (ch >= ' ' && ch <= '~' && ov.menu.search_query.size() < kMaxSearchBytes)
+        {
+            ov.menu.search_query.push_back(ch);
+        }
+    }
+    if (input.backspace && !ov.menu.search_query.empty())
+    {
+        ov.menu.search_query.pop_back();
+    }
+    if (input.enter || input.escape ||
+        (ov.last_input_gamepad &&
+         (ov.nav_fired & (ui::Bit(ui::NavKey::Confirm) | ui::Bit(ui::NavKey::Back))) != 0U))
+    {
+        ov.menu.search_typing = false;
+    }
+    ov.menu.sub_focus = 0;
+    ov.menu.sub_scroll = 0.0F;
+}
+
 void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
 #if BOF3_FEATURE_CHEATS
@@ -935,6 +1000,9 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
     case ui::SubViewKind::RadialSlots:
         m.sub_title = "Radial Menu Slots";
         AppendSectionRows(m.sub_rows, st, "radial");
+        break;
+    case ui::SubViewKind::SearchSettings:
+        BuildSearchSubView(ov, st, m);
         break;
     case ui::SubViewKind::SessionActions:
         m.sub_title = "Session & Reset";
@@ -1069,6 +1137,8 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
         model[idx].help = kTabs[idx].help;
         model[idx].rows.clear();
         kTabs[idx].build(ov, st, model[idx]);
+        model[idx].rows.push_back(MakeSubRow(ov, "Search Settings", ui::SubViewKind::SearchSettings,
+                                             {}, "Find a setting across all categories."));
     }
     BuildSubView(ov, st, model);
 }
@@ -1243,10 +1313,16 @@ void DrawMainMenuShell(OverlayState& ov)
     }
     EnsureSkinAtlasLoaded(ov);
     const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
+    const bool typing = ov.mode == OverlayMode::MainMenu &&
+                        ov.menu.sub_view == ui::SubViewKind::SearchSettings && ov.menu.search_typing;
+    if (typing)
+    {
+        UpdateSearchText(ov);
+    }
     ui::Model model;
     BuildMenuModel(ov, model);
     const theme::UiTheme ui_theme = ActiveTheme(ov);
-    if (ov.mode == OverlayMode::MainMenu)
+    if (ov.mode == OverlayMode::MainMenu && !typing)
     {
         const ui::InputState in = canvas.Input();
         const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
@@ -1267,6 +1343,11 @@ void DrawMainMenuShell(OverlayState& ov)
             ApplyMenuChanges(ov);
             BuildMenuModel(ov, model);
         }
+    }
+    if (ov.mode == OverlayMode::MainMenu)
+    {
+        ov.active_backend->SetTextInputActive(ov.menu.sub_view == ui::SubViewKind::SearchSettings &&
+                                               ov.menu.search_typing);
     }
     ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha,
              ov.cfg.game != nullptr ? ov.cfg.game->short_name : std::string_view("Menu"),

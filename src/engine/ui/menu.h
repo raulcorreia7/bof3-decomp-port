@@ -36,6 +36,7 @@ enum class SubViewKind : std::uint8_t
     SoundOutput,
     SoundBehavior,
     StickSettings,
+    SearchSettings,
 };
 
 struct Row
@@ -113,6 +114,8 @@ struct MenuState
     int tab = 0;
     bool in_tabs = false;
     bool editing_slider = false;
+    bool search_typing = false;
+    std::string search_query;
     std::array<int, kMaxMenuTabs> focus{};
     std::array<float, kMaxMenuTabs> scroll{};
     std::array<bool, kMaxMenuTabs> advanced_open{};
@@ -130,6 +133,8 @@ struct MenuState
     {
         in_tabs = false;
         editing_slider = false;
+        search_typing = false;
+        search_query.clear();
         advanced_open.fill(false);
         sub_view = SubViewKind::None;
         sub_focus = 0;

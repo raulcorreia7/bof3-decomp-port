@@ -18,7 +18,9 @@ class SpeedrunGateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 speedrun.verify_artifacts(root, expected)
             path.write_bytes(b"abc")
-            self.assertEqual(speedrun.verify_artifacts(root, expected), {"game.bin": expected["game.bin"][1]})
+            self.assertEqual(
+                speedrun.verify_artifacts(root, expected), {"game.bin": expected["game.bin"][1]}
+            )
             path.write_bytes(b"abd")
             with self.assertRaises(ValueError):
                 speedrun.verify_artifacts(root, expected)

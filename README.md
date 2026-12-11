@@ -7,22 +7,24 @@ disc files are included.
 
 1. Supply your own copy of *Breath of Fire III* (USA): a `.cue`/`.bin` image, an `.iso`, or a folder
    of extracted disc files.
-1. Put the disc image or folder beside `bof3-enhanced`, or start `bof3-enhanced` and pick or drop the disc in the
-   opening prompt. You can also pass a disc on the command line:
+1. Put the disc image or folder beside `bof3-enhanced`, or start `bof3-enhanced` and pick or drop
+   the disc in the opening prompt. You can also pass a disc on the command line:
 
 ```sh
 bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 ```
 
-Once accepted, your disc path is saved in `bof3.toml` so plain `bof3-enhanced` boots directly next time.
+Once accepted, your disc path is saved in `bof3.toml` so plain `bof3-enhanced` boots directly next
+time.
 
 ## Files and saves
 
-- **Settings**: `bof3.toml` in your user config folder, or beside `bof3-enhanced` if `portable.txt` or
-  `bof3.toml` is next to the executable (see [docs/settings.md](docs/settings.md)).
+- **Settings**: `bof3.toml` in your user config folder, or beside `bof3-enhanced` if `portable.txt`
+  or `bof3.toml` is next to the executable (see [docs/settings.md](docs/settings.md)).
 - **Saves and states**: memory cards and save states live under `saves/` in that same folder (or set
   `BOF3_SAVE_DIR`).
-- **Logs**: `bof3.log` is written beside `bof3-enhanced` (rotating previous run to `bof3.previous.log`).
+- **Logs**: `bof3.log` is written beside `bof3-enhanced` (rotating previous run to
+  `bof3.previous.log`).
 
 ## Common commands
 

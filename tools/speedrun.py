@@ -37,9 +37,7 @@ def verify_artifacts(directory, expected=ARTIFACTS):
 
 
 def git_output(source, *args):
-    return subprocess.check_output(
-        ["git", "-C", str(source), *args], text=True
-    ).strip()
+    return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
 
 
 def verify_checkout(source):
@@ -54,7 +52,13 @@ def build_matching(source):
     build = source / "build" / "speedrun-matching"
     subprocess.run(
         [
-            "cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
+            "cmake",
+            "-S",
+            str(source),
+            "-B",
+            str(build),
+            "-G",
+            "Ninja",
             "-DREBOF3_BUILD_PSX=ON",
         ],
         check=True,

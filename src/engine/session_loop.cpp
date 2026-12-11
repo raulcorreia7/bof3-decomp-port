@@ -19,7 +19,9 @@
 #include "engine/keybindings.h"
 #include "engine/metrics.h"
 #include "engine/options.h"
+#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include "engine/worker.h"
+#endif
 #include "frontend/digest_log.h"
 #include "frontend/host.h"
 #include "frontend/video_sdl3.h"

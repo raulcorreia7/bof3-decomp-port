@@ -539,8 +539,8 @@ bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& cons
            RestoreChunk(reader, psx::kChunkCd, psx::RestoreCdSnapshot) &&
            RestoreChunk(reader, psx::kChunkXa,
                         [&console](auto bytes) { return console.xa.RestoreSnapshot(bytes); }) &&
-           RestoreChunk(reader, psx::kChunkMemCard,
-                        [&console](auto bytes) { return console.memcards.RestoreSnapshot(bytes); }) &&
+           RestoreChunk(reader, psx::kChunkMemCard, [&console](auto bytes)
+                        { return console.memcards.RestoreSnapshot(bytes); }) &&
            RestoreChunk(reader, psx::kChunkKernel, psx::RestoreVSyncSnapshot);
 }
 
@@ -562,7 +562,8 @@ bool PrepareRestore(const psx::SnapshotReader& reader, const Game& game,
         plan.arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(overlays.All().size()),
                               plan.frame) ||
-        !overlays.ValidateImagesChunk(images->data, plan.records) || !ValidateHardwareChunks(reader))
+        !overlays.ValidateImagesChunk(images->data, plan.records) ||
+        !ValidateHardwareChunks(reader))
     {
         return false;
     }
@@ -571,9 +572,8 @@ bool PrepareRestore(const psx::SnapshotReader& reader, const Game& game,
         return true;
     }
     plan.resident = reader.FindChunk(psx::kChunkResident);
-    return plan.resident &&
-           ValidateResidentStateFrom(game.resident_state, game.resident_pointers,
-                                     plan.resident->data);
+    return plan.resident && ValidateResidentStateFrom(game.resident_state, game.resident_pointers,
+                                                      plan.resident->data);
 }
 
 void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Game& game)
@@ -876,8 +876,8 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
         core::Log::Error("state", "snapshot restore failed after mutation; restart required");
         return psx::SnapshotError::InvalidPayload;
     };
-    if (plan.resident &&
-        !RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers, plan.resident->data))
+    if (plan.resident && !RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers,
+                                                   plan.resident->data))
     {
         return fail_restore();
     }

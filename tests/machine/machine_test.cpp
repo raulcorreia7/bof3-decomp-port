@@ -265,10 +265,12 @@ void VerifyFailedRestore(machine::Machine& machine, const psx::SnapshotReader& r
     // The machine must not continue from partially restored state.
     CHECK(StepToSnapshotBoundary(machine));
     CHECK(reader.FindChunk(psx::kChunkSnd).has_value());
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
-                            +[](const void*, std::size_t) -> int { return 0; });
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+        +[](const void*, std::size_t) -> int { return 0; });
     CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     CHECK(!machine.CanSnapshot());
     CHECK(!machine.RunVBlank(machine::Pads{}).running);
     CHECK(machine.Audio().empty());
@@ -351,7 +353,8 @@ int RunMachineBoundaryTest()
         return kSkipExitCode;
     }
 
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 

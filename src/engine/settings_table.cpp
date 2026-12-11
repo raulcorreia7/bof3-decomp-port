@@ -1621,9 +1621,9 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
     const bool scale_ok = s.texture_scale == p.texture_scale &&
                           (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
-    return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
-           s.aa_mode == p.aa_mode && scale_ok &&
-           s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader &&
+    const bool render_ok = s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
+                           s.aa_mode == p.aa_mode && scale_ok;
+    return render_ok && s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader &&
            s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
            s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
            s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;

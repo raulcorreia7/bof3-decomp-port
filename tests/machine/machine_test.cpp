@@ -361,7 +361,8 @@ int RunMachineBoundaryTest()
         return kSkipExitCode;
     }
 
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 

@@ -1859,8 +1859,7 @@ void CheckFaithfulLookPresetMatchesVanilla()
     CHECK(custom.widescreen_mode == 2);
     CHECK(vanilla.widescreen_mode == 0);
     CHECK(custom.internal_res == vanilla.internal_res &&
-          custom.aspect_mode == vanilla.aspect_mode &&
-          custom.aa_mode == vanilla.aa_mode &&
+          custom.aspect_mode == vanilla.aspect_mode && custom.aa_mode == vanilla.aa_mode &&
           custom.texture_scale == vanilla.texture_scale &&
           custom.texture_scale_algo == vanilla.texture_scale_algo &&
           custom.tex_3d_filter == vanilla.tex_3d_filter &&

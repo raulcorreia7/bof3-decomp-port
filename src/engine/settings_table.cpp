@@ -3,7 +3,9 @@
 #if BOF3_FEATURE_CHEATS
 #include "engine/cheats.h"
 #endif
+#if BOF3_FEATURE_VIDEO_FILTERS || BOF3_FEATURE_HUD
 #include "core/math.h"
+#endif
 #include "engine/options.h"
 
 #include <algorithm>
@@ -15,7 +17,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#if BOF3_FEATURE_FAST_FORWARD
 #include <utility>
+#endif
 #include <vector>
 
 namespace engine

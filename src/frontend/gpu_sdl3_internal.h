@@ -641,6 +641,7 @@ void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
+[[nodiscard]] PresentRect DrawableSafeArea(int width, int height) noexcept;
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
 void ResetGpuState();

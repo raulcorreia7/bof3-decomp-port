@@ -295,11 +295,12 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
                             SDL_GPUTexture* rgb24)
 {
     const PresentSourceSpec src = ResolvePresentSource(rgb24);
+    const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
     const PresentLayout layout =
-        ComputePresentLayout(src.mode, static_cast<int>(sc_w), static_cast<int>(sc_h), src.full_src,
-                             src.disp_w, src.disp_h, src.aspect);
+        ComputePresentLayout(src.mode, safe.w, safe.h, src.full_src, src.disp_w, src.disp_h,
+                             src.aspect);
     const SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const SDL_Rect dst_rect{layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
+    const SDL_Rect dst_rect{layout.dst.x + safe.x, layout.dst.y + safe.y, layout.dst.w, layout.dst.h};
     ActiveGpu().last_dst_rect = dst_rect;
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
@@ -626,6 +627,31 @@ PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, Presen
         return gpu_detail::Crop16x9Layout(win_w, win_h, full_src, display_aspect);
     }
     return {full_src, gpu_detail::FitRectToWindow(display_aspect, win_w, win_h)};
+}
+
+PresentRect MapSafeAreaToDrawable(PresentRect safe, int window_w, int window_h, int drawable_w,
+                                  int drawable_h) noexcept
+{
+    const PresentRect full{0, 0, drawable_w, drawable_h};
+    if (window_w <= 0 || window_h <= 0 || drawable_w <= 0 || drawable_h <= 0 || safe.w <= 0 ||
+        safe.h <= 0)
+    {
+        return full;
+    }
+    const auto scale_edge = [](int pos, int window, int drawable, bool round_up)
+    {
+        const auto numerator = static_cast<std::int64_t>(core::Clamp(pos, 0, window)) * drawable;
+        return static_cast<int>((numerator + (round_up ? window - 1 : 0)) / window);
+    };
+    const int left = scale_edge(safe.x, window_w, drawable_w, true);
+    const int top = scale_edge(safe.y, window_h, drawable_h, true);
+    const int right = scale_edge(safe.x + safe.w, window_w, drawable_w, false);
+    const int bottom = scale_edge(safe.y + safe.h, window_h, drawable_h, false);
+    if (right <= left || bottom <= top)
+    {
+        return full;
+    }
+    return {left, top, right - left, bottom - top};
 }
 
 float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept

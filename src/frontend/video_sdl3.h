@@ -140,6 +140,8 @@ struct PresentLayout
                                                  PresentRect full_src, int disp_w, int disp_h,
                                                  float display_aspect) noexcept;
 [[nodiscard]] float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept;
+[[nodiscard]] PresentRect MapSafeAreaToDrawable(PresentRect safe, int window_w, int window_h,
+                                                int drawable_w, int drawable_h) noexcept;
 
 struct VideoConfigSnapshot
 {

@@ -2156,6 +2156,9 @@ void TestWidescreenWideTargetAndSnapshot()
     CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
     CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
     CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+    constexpr frontend::PresentRect kSafe{20, 10, 760, 420};
+    constexpr frontend::PresentRect kScaledSafe{40, 20, 1520, 840};
+    CHECK(frontend::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
 
     constexpr int kExtra16x9 = 54;
     constexpr int kWideW = 320 + (2 * kExtra16x9);

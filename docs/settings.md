@@ -215,8 +215,9 @@ actions.
 
 Enhanced can expand the game viewport independently of the output and internal resolution. Select
 `video.widescreen = "auto"` to match the current drawable aspect, limited to 120 extra columns
-per side. Resize, monitor and fullscreen changes are applied after the current frame. The fixed
-aspect choices preserve their extent across displays. Off retains the original rendering bounds.
+per side. Automatic and fixed modes respect the window safe area when available. Resize, monitor
+and fullscreen changes are applied after the current frame. The fixed aspect choices preserve their
+extent across displays. Off retains the original rendering bounds.
 
 For automatic render resolution, select `video.internal_res = 0`. The existing automatic scale
 cap remains in effect; widescreen also accounts for drawable width when selecting a scale.

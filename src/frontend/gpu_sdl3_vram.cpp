@@ -85,7 +85,8 @@ unsigned ResolveTargetInternalRes()
         int scale = ActiveGpu().win_h / denom;
         if (psx::WidescreenHostExtraCols() > 0)
         {
-            scale = std::min(scale, ActiveGpu().win_w / WideLogicalWidth());
+            const PresentRect safe = DrawableSafeArea(ActiveGpu().win_w, ActiveGpu().win_h);
+            scale = std::min(safe.h / denom, safe.w / WideLogicalWidth());
         }
         const auto auto_scale = static_cast<unsigned>(std::max(1, scale));
         return ClampInternalRes(std::min(auto_scale, kAutoInternalResMax));

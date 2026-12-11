@@ -755,6 +755,25 @@ void ApplyPendingDisplaySettings()
     ConfigureVSync(ActiveGpu().target_fps);
 }
 
+PresentRect DrawableSafeArea(int width, int height) noexcept
+{
+    const GpuContext& gpu = ActiveGpu();
+    const PresentRect full{0, 0, width, height};
+    if (gpu.window == nullptr || (!gpu.widescreen_auto && psx::WidescreenHostExtraCols() == 0))
+    {
+        return full;
+    }
+    SDL_Rect safe{};
+    int window_w = 0;
+    int window_h = 0;
+    if (!SDL_GetWindowSize(gpu.window, &window_w, &window_h) ||
+        !SDL_GetWindowSafeArea(gpu.window, &safe))
+    {
+        return full;
+    }
+    return MapSafeAreaToDrawable({safe.x, safe.y, safe.w, safe.h}, window_w, window_h, width, height);
+}
+
 void ApplyPendingWidescreen()
 {
     GpuContext& gpu = ActiveGpu();
@@ -779,7 +798,8 @@ void ApplyPendingWidescreen()
     {
         base_aspect = ConsoleDisplayAspect(gpu.disp_horiz, gpu.disp_v_lines, gpu.display_pal);
     }
-    SetWidescreenExtraCols(ResolveWidescreenExtraCols(gpu.win_w, gpu.win_h, base_aspect));
+    const PresentRect safe = DrawableSafeArea(gpu.win_w, gpu.win_h);
+    SetWidescreenExtraCols(ResolveWidescreenExtraCols(safe.w, safe.h, base_aspect));
 }
 
 void ApplyDisplayPendingChanges()

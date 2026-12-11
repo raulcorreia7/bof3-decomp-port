@@ -1,4 +1,4 @@
-# Minimal faithful Breath of Fire III port (bof3-chocolate).
+# Minimal faithful Breath of Fire III port (bof3-classic).
 # Links only platform -> core -> psx -> machine -> frontend (presentation) -> game -> code.
 # Never links bof3_engine, bof3_game_cheats, bof3_game_save, bof3_sim, bof3_imgui, bof3_stb, or bof3_toml.
 
@@ -6,7 +6,7 @@ if(EXISTS "${_bof3_decomp_resolved}/Makefile")
     find_program(_bof3_make_exe make)
     if(_bof3_make_exe)
         add_custom_target(
-            chocolate-psx
+            bof3-classic-psx
             COMMAND "${_bof3_make_exe}" -C "${_bof3_decomp_resolved}" check
             COMMENT "Build byte-matching PS1 binary and verify 428-image match in third_party/bof3-decomp"
         )
@@ -46,9 +46,9 @@ if(NOT BOF3_BUILD_GAME)
     return()
 endif()
 
-add_executable(bof3-chocolate main.cpp)
+add_executable(bof3-classic main.cpp)
 target_link_libraries(
-    bof3-chocolate
+    bof3-classic
     PRIVATE
         bof3_chocolate_config
         bof3_game
@@ -63,4 +63,4 @@ set(_chocolate_link_args "")
 if(NOT MSVC AND NOT APPLE)
     list(APPEND _chocolate_link_args -static-libstdc++ -static-libgcc $<$<BOOL:${MINGW}>:-static>)
 endif()
-target_link_options(bof3-chocolate PRIVATE ${_chocolate_link_args})
+target_link_options(bof3-classic PRIVATE ${_chocolate_link_args})

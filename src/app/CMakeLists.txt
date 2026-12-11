@@ -2,13 +2,13 @@ if(NOT BOF3_BUILD_GAME)
     return()
 endif()
 
-add_executable(bof3 main.cpp)
+add_executable(bof3-enhanced main.cpp)
 if(BOF3_SIM)
-    target_compile_definitions(bof3 PRIVATE BOF3_WITH_SIM=1)
-    target_link_libraries(bof3 PRIVATE bof3_sim bof3_sim_glue)
+    target_compile_definitions(bof3-enhanced PRIVATE BOF3_WITH_SIM=1)
+    target_link_libraries(bof3-enhanced PRIVATE bof3_sim bof3_sim_glue)
 endif()
 if(BOF3_FEATURE_CHEATS OR BOF3_FEATURE_FAST_STORY)
-    target_link_libraries(bof3 PRIVATE bof3_game_cheats)
+    target_link_libraries(bof3-enhanced PRIVATE bof3_game_cheats)
 endif()
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
@@ -19,7 +19,7 @@ else()
     set(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 endif()
 target_link_libraries(
-    bof3
+    bof3-enhanced
     PRIVATE
         bof3_game
         bof3_game_save
@@ -37,4 +37,4 @@ set(_bof3_link_args "")
 if(NOT MSVC AND NOT APPLE)
     list(APPEND _bof3_link_args -static-libstdc++ -static-libgcc $<$<BOOL:${MINGW}>:-static>)
 endif()
-target_link_options(bof3 PRIVATE ${_bof3_link_args})
+target_link_options(bof3-enhanced PRIVATE ${_bof3_link_args})

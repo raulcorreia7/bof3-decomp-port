@@ -258,6 +258,32 @@ void VerifySnapshotChunks(const psx::SnapshotReader& reader)
 
 void VerifyNoSteadyAllocs(machine::Machine& machine);
 
+void VerifyInvalidChunks(machine::Machine& machine, const psx::SnapshotReader& reader)
+{
+    // Missing or version-incompatible chunks must be rejected before mutation,
+    // even when the archive has a valid CRC and header.
+    const std::uint64_t before_vsync = machine.VSync();
+    const auto before_ram = HashRam();
+    for (const bool omit_chunk : {false, true})
+    {
+        psx::SnapshotWriter writer(reader.Header().vsync_count);
+        for (const auto& chunk : reader.Chunks())
+        {
+            if (omit_chunk && chunk.id == psx::kChunkSpu)
+            {
+                continue;
+            }
+            const auto version = chunk.id == psx::kChunkSpu ? 99U : chunk.version;
+            CHECK(writer.AddChunk(chunk.id, chunk.data, version) == psx::SnapshotError::Ok);
+        }
+        const auto invalid = writer.Finish();
+        CHECK(machine.Restore(invalid) == psx::SnapshotError::InvalidPayload);
+        CHECK(machine.VSync() == before_vsync);
+        CHECK(HashRam() == before_ram);
+        CHECK(machine.CanSnapshot());
+    }
+}
+
 void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
                               const RunResult& ref)
 {
@@ -283,28 +309,7 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
 
     CHECK(StepToSnapshotBoundary(*machine));
 
-    // Missing or version-incompatible chunks must be rejected before mutation,
-    // even when the archive has a valid CRC and header.
-    const std::uint64_t before_vsync = machine->VSync();
-    const auto before_ram = HashRam();
-    for (const bool omit_chunk : {false, true})
-    {
-        psx::SnapshotWriter writer(reader.Header().vsync_count);
-        for (const auto& chunk : reader.Chunks())
-        {
-            if (omit_chunk && chunk.id == psx::kChunkSpu)
-            {
-                continue;
-            }
-            const auto version = chunk.id == psx::kChunkSpu ? 99U : chunk.version;
-            CHECK(writer.AddChunk(chunk.id, chunk.data, version) == psx::SnapshotError::Ok);
-        }
-        const auto invalid = writer.Finish();
-        CHECK(machine->Restore(invalid) == psx::SnapshotError::InvalidPayload);
-        CHECK(machine->VSync() == before_vsync);
-        CHECK(HashRam() == before_ram);
-        CHECK(machine->CanSnapshot());
-    }
+    VerifyInvalidChunks(*machine, reader);
     CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
     CHECK(machine->VSync() == ref.snapshot_vsync);
 
@@ -356,8 +361,7 @@ int RunMachineBoundaryTest()
         return kSkipExitCode;
     }
 
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
-                             &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
     frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 

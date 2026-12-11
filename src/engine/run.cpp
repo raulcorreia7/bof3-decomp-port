@@ -155,7 +155,8 @@ bool TryRestoreSuspendState(Session& app, machine::Machine& machine)
             core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
             if (!DeleteSaveSlotFile(path))
             {
-                core::Log::Warn("state", "could not remove consumed suspend state \"{}\"", path.string());
+                core::Log::Warn("state", "could not remove consumed suspend state \"{}\"",
+                                path.string());
             }
             return true;
         }

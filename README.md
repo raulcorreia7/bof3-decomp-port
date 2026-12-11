@@ -44,6 +44,7 @@ bof3 --vanilla                      # Play without cheats, fast-forward, rewind,
 - [Settings & controls](docs/settings.md)
 - [Building from source](docs/building.md)
 - [Architecture](docs/architecture.md)
+- [RetroAchievements integration design](docs/retroachievements.md)
 - [Changelog](CHANGELOG.md)
 - [Releasing](docs/releasing.md)
 - [Third-party notices](NOTICE)

@@ -558,9 +558,15 @@ bool PrepareRestore(const psx::SnapshotReader& reader, const Game& game,
     const auto meta = reader.FindChunk(psx::kChunkMeta);
     const auto images = reader.FindChunk(psx::kChunkImages);
     plan.arenas = reader.FindChunk(psx::kChunkRam);
-    if (!meta || !images || !plan.arenas || meta->version != 1U || images->version != 1U ||
-        plan.arenas->version != 1U ||
-        plan.arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
+    if (!meta || !images || !plan.arenas)
+    {
+        return false;
+    }
+    if (meta->version != 1U || images->version != 1U || plan.arenas->version != 1U)
+    {
+        return false;
+    }
+    if (plan.arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(overlays.All().size()),
                               plan.frame) ||
         !overlays.ValidateImagesChunk(images->data, plan.records) ||

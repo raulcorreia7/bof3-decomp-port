@@ -29,7 +29,9 @@ int Port_WidescreenExtraCols(void);
 #define DECOMP_ON_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define DECOMP_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                            \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
+#if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
 #define DECOMP_WIDESCREEN_EXTRA_COLS() Port_WidescreenExtraCols()
+#endif
 
 #include <psx/mem.h>
 

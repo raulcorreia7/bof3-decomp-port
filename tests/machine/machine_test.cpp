@@ -262,10 +262,12 @@ void VerifyFailedCapture(machine::Machine& machine)
 {
     std::vector<std::uint8_t> rejected;
     psx::SetSndSnapshotHooks(
-        &Psx_SndSnapshotSize, +[](void*, std::size_t) -> int { return 0; }, &Psx_SndRestoreSnapshot);
+        &Psx_SndSnapshotSize, +[](void*, std::size_t) -> int { return 0; },
+        &Psx_SndRestoreSnapshot);
     CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
     CHECK(rejected.empty());
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     CHECK(machine.CanSnapshot());
 }
 
@@ -345,7 +347,8 @@ int RunMachineBoundaryTest()
         return kSkipExitCode;
     }
 
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndRestoreSnapshot);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
     frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(true);
 

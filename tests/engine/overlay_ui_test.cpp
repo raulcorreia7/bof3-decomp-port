@@ -809,6 +809,7 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab == 2);
     const float vol_before = settings.volume;
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kL);
     CHECK(settings.volume < vol_before);
     StepMenuPad(canvas, ov, kD);

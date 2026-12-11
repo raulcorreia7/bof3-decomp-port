@@ -856,7 +856,7 @@ void CheckRadialAndVanillaPad(OverlayState& ov, Settings& settings)
     ov.radial.hovered = 4;
     r.radial_held = false;
     overlay_detail::UpdateRadial(ov, r);
-    CHECK(settings.fast_story);
+    CHECK(settings.message_speed == kInstantMessageSpeed);
 
     // Vanilla mode hides non-vanilla rows.
     ov.cfg.vanilla = true;
@@ -1124,11 +1124,14 @@ void RunPadOnlySimulation()
 
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(HasRowLabel(model[0], "Fast Story"));
+    CHECK(overlay_detail::FindOverlayCommand("return_to_title") != nullptr);
     CHECK(HasRowLabel(model[1], "Aspect Ratio"));
     ov.menu.advanced_open[0] = true;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[0], "Crash Backup Interval"));
+    CHECK(HasRowLabel(model[0], "Message Speed"));
+    CHECK(HasRowLabel(model[0], "Fast-Forward Speed"));
+    CHECK(HasRowLabel(model[0], "Return to Title"));
     ov.menu.advanced_open[0] = false;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 4);

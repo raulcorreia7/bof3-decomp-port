@@ -108,6 +108,10 @@ if(BOF3_HAS_SDL)
 
     bof3_add_test(chocolate_test chocolate/chocolate_test.cpp LIBS bof3_chocolate_config ${_engine_psx_link})
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game)
+    bof3_add_test(message_speed_test game/message_speed_test.c LIBS bof3_game_cheats bof3_psyq_compat)
+    target_compile_options(
+        message_speed_test PRIVATE "$<TARGET_PROPERTY:bof3_game_cheats,COMPILE_OPTIONS>" -Wno-conversion
+    )
     bof3_add_test(
         engine_test
         SOURCES engine/engine_test.cpp engine/input_hotplug_test.cpp

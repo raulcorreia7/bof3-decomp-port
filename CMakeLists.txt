@@ -15,6 +15,7 @@ option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Toolchain)
+set(BOF3_FEATURES "none" CACHE STRING "Feature module preset (all or none)")
 include(Features)
 include(Decomp)
 include(CTest)

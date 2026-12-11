@@ -241,7 +241,7 @@ def write_sim_setup_toml(path: Path, setup: dict[str, Any]) -> None:
         elif isinstance(val, int):
             lines.append(f"{key} = {val}")
         elif isinstance(val, str):
-            lines.append(f'{key} = "{val}"')
+            lines.append(f"{key} = {json.dumps(val)}")
         elif isinstance(val, list):
             items = ", ".join(str(int(v)) for v in val)
             lines.append(f"{key} = [{items}]")
@@ -658,7 +658,7 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     norm_lines: list[str] = []
     for line in raw.splitlines():
         s = re.sub(r"^[0-9:.]{12}  ", "", line)
-        s = re.sub(r"disc image .*\.cue", "disc image PATH", s)
+        s = re.sub(r"disc image .*?\.(?:cue|iso|chd|bin)", "disc image PATH", s)
         s = re.sub(r"driver [a-z0-9_]+", "driver NAME", s)
         s = re.sub(r"[0-9]+(\.[0-9]+)?", "N", s)
         norm_lines.append(s)

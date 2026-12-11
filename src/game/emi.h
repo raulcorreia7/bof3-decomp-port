@@ -42,6 +42,8 @@ public:
 
 private:
     void ForgetClamped(std::uint32_t destination, std::uint32_t size) const;
+    void SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
+                              std::uint32_t bytes_left);
 
     machine::OverlayRegistry* m_registry = nullptr;
     EmiLoaderBindings m_bindings{};

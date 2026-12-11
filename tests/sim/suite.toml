@@ -45,6 +45,16 @@ until_image = "emi/world00/area002/09"
 expect = { shots_not_black = true }
 
 [[cases]]
+id = "frontier-dauna-exit-vanilla"
+suite = "frontier"
+tier = "quick"
+description = "Dauna mine to its exit through two bosses and a summon under vanilla CD timings (--vanilla alone, no fast-cd-load): the long battle, field and load paths stay alive"
+route = "dauna-exit-vanilla"
+frames = 17000
+until_image = "emi/world00/area002/09"
+expect = { shots_not_black = true }
+
+[[cases]]
 id = "frontier-load-empty-slot"
 suite = "frontier"
 tier = "quick"
@@ -205,6 +215,28 @@ route = "h3-story"
 save_route = "h3-camp-save"
 save_frames = 64000
 frames = 35000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-cedar-woods"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: completes h3-story (Yraall Road ambush), exits NW to the World Map, walks NW to the Cedar Woods icon, enters area008/13, crosses NW inland and north to Bunyan's cottage"
+route = "h3-cedar-woods"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 38000
+expect = { shots_not_black = true }
+
+[[cases]]
+id = "h3-bunyan-approach"
+suite = "h3"
+tier = "long"
+description = "From Yraall Camp checkpoint: completes h3-story, exits to World Map and uses Party Change to make Rei the field leader, enters Cedar Woods (area008/13) with Rei leading, and talks to the woodcutter at the pond clearing west of the NW junction"
+route = "h3-bunyan-approach"
+save_route = "h3-camp-save"
+save_frames = 64000
+frames = 42000
 expect = { shots_not_black = true }
 
 [[cases]]

@@ -262,6 +262,28 @@ void* DecodeGpuTagAddress(std::uint64_t addr) noexcept
     return reinterpret_cast<void*>(static_cast<std::uintptr_t>(masked));
 }
 
+void ResetGuestRam() noexcept
+{
+    s_guest_ram.fill(0U);
+}
+
+std::span<const std::uint8_t> LowGuestRam() noexcept
+{
+    constexpr std::size_t kLowGuestRamBytes = 0x10000U;
+    return {s_guest_ram.data(), kLowGuestRamBytes};
+}
+
+bool RestoreLowGuestRam(std::span<const std::uint8_t> bytes) noexcept
+{
+    constexpr std::size_t kLowGuestRamBytes = 0x10000U;
+    if (bytes.size() != kLowGuestRamBytes)
+    {
+        return false;
+    }
+    std::memcpy(s_guest_ram.data(), bytes.data(), kLowGuestRamBytes);
+    return true;
+}
+
 void SeedKernelRam()
 {
     std::memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));

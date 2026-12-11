@@ -59,7 +59,24 @@ class Route:
 
 
 def split_words(raw: str) -> tuple[str, ...]:
-    return tuple(raw.split("#", 1)[0].split())
+    out: list[str] = []
+    in_quotes = False
+    escaped = False
+    for ch in raw:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if ch == "\\" and in_quotes:
+            out.append(ch)
+            escaped = True
+            continue
+        if ch == '"':
+            in_quotes = not in_quotes
+        elif ch == "#" and not in_quotes:
+            break
+        out.append(ch)
+    return tuple("".join(out).split())
 
 
 def expand(path: Path, step: list[str], trail: tuple[Path, ...] = ()) -> list[Line]:

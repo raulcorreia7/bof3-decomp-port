@@ -1114,6 +1114,17 @@ void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CheckCheatMultiplierCommands(ov, settings);
 }
 
+void CheckSearchFilter(OverlayState& ov, ui::Model& model)
+{
+    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
+    ov.menu.search_query = "output filter";
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::any_of(model.sub_rows, [](const ui::Row& r) { return r.label == "Output Filter"; }));
+    CHECK(!std::ranges::any_of(model.sub_rows, [](const ui::Row& r) { return r.label == "Master Volume"; }));
+    ov.menu.sub_view = ui::SubViewKind::None;
+    ov.menu.search_query.clear();
+}
+
 void RunPadOnlySimulation()
 {
     Gui native;
@@ -1153,15 +1164,7 @@ void RunPadOnlySimulation()
         CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 13,
                   "tab " + std::to_string(t) + " basic row budget");
     }
-    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
-    ov.menu.search_query = "output filter";
-    overlay_detail::BuildMenuModel(ov, model);
-    CHECK(std::ranges::any_of(model.sub_rows, [](const ui::Row& r)
-                              { return r.label == "Output Filter"; }));
-    CHECK(!std::ranges::any_of(model.sub_rows, [](const ui::Row& r)
-                               { return r.label == "Master Volume"; }));
-    ov.menu.sub_view = ui::SubViewKind::None;
-    ov.menu.search_query.clear();
+    CheckSearchFilter(ov, model);
     CheckMenuPadChanges(canvas, ov, settings);
     CheckNewViewsPad(canvas, ov, settings);
     CheckRadialAndVanillaPad(ov, settings);

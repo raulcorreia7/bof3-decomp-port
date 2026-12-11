@@ -3,10 +3,12 @@
 #include "core/raii.h"
 #include "platform/platform.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <optional>
 #include <span>
@@ -93,6 +95,8 @@ void SetError(std::string* error_out, std::string message)
     }
 }
 
+std::atomic<std::uint64_t> s_atomic_tmp_seq{0U};
+
 bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                        std::string* error_out)
 {
@@ -110,8 +114,9 @@ bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint
     }
     const bool write_ok =
         data.empty() || std::fwrite(data.data(), 1U, data.size(), file.get()) == data.size();
+    const bool flush_ok = std::fflush(file.get()) == 0;
     const bool close_ok = std::fclose(file.release()) == 0;
-    if (!write_ok)
+    if (!write_ok || !flush_ok)
     {
         SetError(error_out, "write failed for \"" + path.string() + "\"");
         return false;
@@ -188,7 +193,8 @@ bool WriteFileAtomic(const std::filesystem::path& file_path, std::span<const std
         return false;
     }
     std::filesystem::path tmp_path = file_path;
-    tmp_path += ".tmp";
+    const std::uint64_t seq = s_atomic_tmp_seq.fetch_add(1U, std::memory_order_relaxed);
+    tmp_path += std::format(".tmp.{}", seq);
     if (!WriteAllToPath(tmp_path, data, error_out))
     {
         std::error_code remove_ec;

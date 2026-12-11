@@ -422,12 +422,16 @@ struct SpuReverbSnapshot
     std::array<std::uint32_t, 2> output_ticks{};
 };
 
+constexpr std::size_t kSnapshotVoiceMaskCount = 3U;
+
 struct SpuSnapshotPod
 {
     std::array<SpuVoice, kSpuNumVoices> voices{};
     VolumeSweep main_vol_l{};
     VolumeSweep main_vol_r{};
     std::uint32_t active_mask = 0U;
+    std::uint32_t music_voice_mask = 0U;
+    std::uint32_t next_keyon_music_mask = 0U;
     std::uint32_t transfer_addr = 0U;
     std::uint32_t ticks = 0U;
     std::int32_t noise_timer = 0;
@@ -1902,6 +1906,8 @@ bool Spu::CaptureSnapshot(void* dst, std::size_t size) const
     put(offsetof(SpuSnapshotPod, main_vol_l), m_main_vol_l);
     put(offsetof(SpuSnapshotPod, main_vol_r), m_main_vol_r);
     put(offsetof(SpuSnapshotPod, active_mask), m_active_mask);
+    put(offsetof(SpuSnapshotPod, music_voice_mask), m_music_voice_mask);
+    put(offsetof(SpuSnapshotPod, next_keyon_music_mask), m_next_keyon_music_mask);
     put(offsetof(SpuSnapshotPod, transfer_addr), m_transfer_addr);
     put(offsetof(SpuSnapshotPod, ticks), m_ticks);
     put(offsetof(SpuSnapshotPod, noise_timer), m_noise_timer);
@@ -1928,13 +1934,15 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
     const auto get = [in](std::size_t off, auto& val) noexcept
     { core::MemoryCopy(&val, in + off, sizeof(val)); };
     SpuReverbSnapshot reverb{};
-    std::uint32_t active_mask = 0U;
+    std::array<std::uint32_t, kSnapshotVoiceMaskCount> voice_masks{};
     std::uint32_t transfer_addr = 0U;
     std::uint16_t capture_pos = 0U;
     get(offsetof(SpuSnapshotPod, voices), m_voices);
     get(offsetof(SpuSnapshotPod, main_vol_l), m_main_vol_l);
     get(offsetof(SpuSnapshotPod, main_vol_r), m_main_vol_r);
-    get(offsetof(SpuSnapshotPod, active_mask), active_mask);
+    get(offsetof(SpuSnapshotPod, active_mask), voice_masks[0]);
+    get(offsetof(SpuSnapshotPod, music_voice_mask), voice_masks[1]);
+    get(offsetof(SpuSnapshotPod, next_keyon_music_mask), voice_masks[2]);
     get(offsetof(SpuSnapshotPod, transfer_addr), transfer_addr);
     get(offsetof(SpuSnapshotPod, ticks), m_ticks);
     get(offsetof(SpuSnapshotPod, noise_timer), m_noise_timer);
@@ -1943,7 +1951,10 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
     get(offsetof(SpuSnapshotPod, noise_level), m_noise_level);
     get(offsetof(SpuSnapshotPod, regs), m_regs);
     get(offsetof(SpuSnapshotPod, ram), m_ram);
-    m_active_mask = active_mask & ((1U << kSpuNumVoices) - 1U);
+    const std::uint32_t voice_mask = (1U << kSpuNumVoices) - 1U;
+    m_active_mask = voice_masks[0] & voice_mask;
+    m_music_voice_mask = voice_masks[1] & voice_mask;
+    m_next_keyon_music_mask = voice_masks[2] & voice_mask;
     m_transfer_addr = transfer_addr & kRamMask;
     m_capture_pos = static_cast<std::uint16_t>(capture_pos & kCaptureMask);
     for (std::size_t v = 0U; v < kSpuNumVoices; ++v)

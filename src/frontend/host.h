@@ -84,6 +84,7 @@ struct PacedTickTiming
 {
     float total_ms = 0.0F;
     float sim_ms = 0.0F;
+    float input_step_ms = 0.0F;
     float present_wall_ms = 0.0F;
     float pace_ms = 0.0F;
     unsigned vblanks = 0U;
@@ -95,12 +96,14 @@ struct PacedPlan
     bool slept = false;
     core::StepPlan clock_plan{};
     std::chrono::steady_clock::time_point sim_start{};
+    std::chrono::steady_clock::time_point input_done{};
+    bool input_polled = false;
 };
 
 class PacedLoop
 {
 public:
-    static constexpr unsigned kMaxBatchVBlanks = 16U;
+    static constexpr unsigned kMaxBatchVBlanks = 32U;
 
     explicit PacedLoop(bool is_pal = false) noexcept;
 

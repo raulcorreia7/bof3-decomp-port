@@ -415,6 +415,28 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
     out_delta.assign(compress_scratch.data(), compress_scratch.data() + final_size);
     return true;
 }
+
+bool DecodeAndApplyDirtyPages(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta,
+                              std::size_t prefix_bytes, const std::uint8_t* bitmap,
+                              std::size_t bitmap_bytes, std::size_t last_page,
+                              std::size_t last_page_len, std::size_t dirty_bytes)
+{
+    ScratchLease lease;
+    lease.Acquire();
+    ArenaScope scope(SharedScratchArena());
+    std::vector<std::uint8_t> xor_fallback;
+    const std::span<std::uint8_t> dirty_xor = AllocCodecScratch(dirty_bytes, xor_fallback);
+    const int decoded = LZ4_decompress_safe(
+        reinterpret_cast<const char*>(delta.data() + prefix_bytes),
+        reinterpret_cast<char*>(dirty_xor.data()), static_cast<int>(delta.size() - prefix_bytes),
+        static_cast<int>(dirty_bytes));
+    if (decoded < 0 || std::cmp_not_equal(decoded, dirty_bytes))
+    {
+        return false;
+    }
+    ApplyDirtyXorPages(state, bitmap, bitmap_bytes, last_page, last_page_len, dirty_xor.data());
+    return true;
+}
 } // namespace
 
 bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
@@ -483,6 +505,11 @@ bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
     {
         return compressed.size() == kHeaderBytes;
     }
+    if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE) ||
+        compressed.size() - kHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    {
+        return false;
+    }
     out_raw.resize(expected);
     const int decoded = LZ4_decompress_safe(
         reinterpret_cast<const char*>(compressed.data() + kHeaderBytes),
@@ -512,6 +539,11 @@ bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
     {
         return delta.size() == kHeaderBytes;
     }
+    if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE) ||
+        delta.size() - kHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    {
+        return false;
+    }
     const std::size_t page_count = DeltaPageCount(expected);
     const std::size_t bitmap_bytes = DeltaBitmapBytes(page_count);
     const std::size_t prefix_bytes = kHeaderBytes + bitmap_bytes;
@@ -533,21 +565,8 @@ bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
         return delta.size() == prefix_bytes;
     }
 
-    ScratchLease lease;
-    lease.Acquire();
-    ArenaScope scope(SharedScratchArena());
-    std::vector<std::uint8_t> xor_fallback;
-    const std::span<std::uint8_t> dirty_xor = AllocCodecScratch(dirty_bytes, xor_fallback);
-    const int decoded = LZ4_decompress_safe(
-        reinterpret_cast<const char*>(delta.data() + prefix_bytes),
-        reinterpret_cast<char*>(dirty_xor.data()), static_cast<int>(delta.size() - prefix_bytes),
-        static_cast<int>(dirty_bytes));
-    if (decoded < 0 || std::cmp_not_equal(decoded, dirty_bytes))
-    {
-        return false;
-    }
-    ApplyDirtyXorPages(state, bitmap, bitmap_bytes, last_page, last_page_len, dirty_xor.data());
-    return true;
+    return DecodeAndApplyDirtyPages(state, delta, prefix_bytes, bitmap, bitmap_bytes, last_page,
+                                    last_page_len, dirty_bytes);
 }
 
 bool CLZ4DeltaCodec::Decode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,

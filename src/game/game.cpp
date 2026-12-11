@@ -44,6 +44,7 @@ alignas(psx::kArenaAlign) std::array<std::uint8_t, kScratchpadBackingBytes> s_ps
 bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     s_psx_scratchpad.fill(0U);
+    psx::ResetGuestRam();
     psx::BindDefaultArenas(s_psx_arenas.data(), s_psx_scratchpad.data());
     psx::ActiveArenas()->Reset();
     psx::ClearResidentRegions();

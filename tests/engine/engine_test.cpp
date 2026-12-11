@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <ios>
@@ -46,6 +47,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -552,6 +554,11 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(reloaded_kb.pad[static_cast<std::size_t>(InputAction::QuickSave)] ==
           std::vector<std::string>{"guide+north"});
     CHECK(std::abs(reloaded_kb.sticks.left_deadzone - 0.30F) < 0.01F);
+    Keybindings reloaded_again;
+    CHECK(LoadKeybindingsFile(file, reloaded_again, error));
+    CHECK(reloaded_kb == reloaded_again);
+    reloaded_again.keys[static_cast<std::size_t>(InputAction::FastForward)][0] = "RShift";
+    CHECK(reloaded_kb != reloaded_again);
     CHECK(ReadSettings(file).disc == "/discs/updated");
 }
 
@@ -658,12 +665,12 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     CHECK(def.internal_res == 1U && def.aspect_mode == 4 && def.widescreen_mode == 0 &&
           !def.linear_filter && def.present_shader == 1 && def.tex_3d_filter == 0 &&
           def.texture_scale == 0 && def.dither_mode == 0 && !def.color_24bit &&
-          def.post_filter == 0 && !def.flash_reduction && def.vsync_mode == 1 &&
-          def.metrics_hud_mode == 0 && !def.show_fps && !def.audio_low_pass &&
-          !def.mute_on_focus_loss && !def.rewind_enabled && def.crash_backup_minutes == 0 &&
-          !def.fast_cd_load && !def.fast_story && !def.intro_fade && !def.battle_fast_forward &&
-          !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
-          def.cheats == CheatSettings{});
+          def.post_aa_mode == 0 && def.display_effect == 0 && !def.flash_reduction &&
+          def.vsync_mode == 1 && def.metrics_hud_mode == 0 && !def.show_fps &&
+          !def.audio_low_pass && !def.mute_on_focus_loss && !def.rewind_enabled &&
+          def.crash_backup_minutes == 0 && !def.fast_cd_load && def.message_speed == 1 &&
+          !def.intro_fade && !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area &&
+          !def.turbo_confirm && def.cheats == CheatSettings{});
 
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
@@ -813,6 +820,20 @@ void CheckSettingsTableDocsAndCli()
                   help_all.find(spec.cli_flag) != std::string::npos);
         }
     }
+#if BOF3_FEATURE_FAST_FORWARD
+    if (const SettingSpec* ff = FindSetting("gameplay.fast_forward_speed");
+        ff != nullptr && ff->normalize_int != nullptr)
+    {
+        CHECK(ff->normalize_int(0) == 0);
+        CHECK(ff->normalize_int(2) == 2);
+        CHECK(ff->normalize_int(3) == 3);
+        CHECK(ff->normalize_int(4) == 4);
+        CHECK(ff->normalize_int(8) == 8);
+        CHECK(ff->normalize_int(16) == 16);
+        CHECK(ff->normalize_int(32) == 32);
+        CHECK(ff->normalize_int(64) == 32);
+    }
+#endif
 }
 
 void CheckPresentLayout()
@@ -863,6 +884,30 @@ void CheckPresentLayout()
     }
 }
 
+void CheckFastForwardAndMessageSpeed(const fs::path& folder)
+{
+    (void)folder;
+#if BOF3_FEATURE_FAST_FORWARD && BOF3_FEATURE_FAST_STORY
+    const fs::path speed_file = folder / "speed.toml";
+    for (const int speed : {0, 2, 3, 4, 8, 16, 32, 99})
+    {
+        CHECK(UpdateConfigSection(speed_file, "gameplay",
+                                  std::format("fast_forward_speed = {}\n", speed)));
+        CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, std::min(speed, 32)));
+    }
+    CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_story = true\n"));
+    CHECK(ReadSettings(speed_file).message_speed == kInstantMessageSpeed);
+    CHECK(
+        UpdateConfigSection(speed_file, "gameplay", "fast_story = true\nmessage_speed = \"4\"\n"));
+    CHECK(ReadSettings(speed_file).message_speed == 4);
+    CHECK(SaveSettings(speed_file, ReadSettings(speed_file)));
+    CHECK(ReadSettings(speed_file).message_speed == 4);
+    Settings cli_settings;
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--fast-story"}), cli_settings));
+    CHECK(cli_settings.message_speed == kInstantMessageSpeed);
+#endif
+}
+
 void CheckSettingsFile()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -909,6 +954,7 @@ void CheckSettingsFile()
     CheckExtendedSettingsAndRebinds(folder / "good.toml", updated, kept);
     CheckSettingsTableRoundTrip(folder);
     CheckSettingsTableDocsAndCli();
+    CheckFastForwardAndMessageSpeed(folder);
     fs::remove_all(folder);
 }
 
@@ -1549,7 +1595,7 @@ Settings AllFeaturesEnabledSettings()
     s.crash_backup_minutes = 5;
     s.metrics_hud_mode = 2;
     s.auto_save_area = true;
-    s.fast_story = true;
+    s.message_speed = kInstantMessageSpeed;
     s.battle_fast_forward = true;
     s.skip_logo = true;
     s.widescreen_mode = 2;
@@ -1558,7 +1604,7 @@ Settings AllFeaturesEnabledSettings()
     s.aa_mode = 2;
     s.tex_3d_filter = 3;
     s.present_shader = 7;
-    s.post_filter = 4;
+    s.post_aa_mode = 2;
     s.dither_mode = 3;
     s.color_24bit = true;
     s.chroma_smooth = true;
@@ -1704,8 +1750,8 @@ const machine::GameCheats& SpyCheatHooks()
             ActiveCheatSpy().zenny = z;
             ActiveCheatSpy().drop = d;
         },
-        .apply_fast_story = [](bool on)
-        { on ? ++ActiveCheatSpy().story_on : ++ActiveCheatSpy().story_off; },
+        .apply_message_speed = [](int multiplier)
+        { multiplier != 1 ? ++ActiveCheatSpy().story_on : ++ActiveCheatSpy().story_off; },
     };
     return kHooks;
 }
@@ -1721,7 +1767,7 @@ void CheckCheatsAndFastStory()
     reg.Register(fast_story);
 
     Settings s{};
-    s.fast_story = true;
+    s.message_speed = kInstantMessageSpeed;
     s.cheats = CheatSettings{.no_random_encounters = true,
                              .exp_multiplier = 25,
                              .zenny_multiplier = 3,
@@ -1807,7 +1853,8 @@ void CheckFaithfulLookPresetMatchesVanilla()
     vanilla.widescreen_mode = 2;
     vanilla.internal_res = 4U;
     vanilla.aa_mode = 2;
-    vanilla.post_filter = 5;
+    vanilla.post_aa_mode = 0;
+    vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
     CHECK(custom.internal_res == vanilla.internal_res &&
           custom.aspect_mode == vanilla.aspect_mode &&
@@ -1816,8 +1863,9 @@ void CheckFaithfulLookPresetMatchesVanilla()
           custom.texture_scale_algo == vanilla.texture_scale_algo &&
           custom.tex_3d_filter == vanilla.tex_3d_filter &&
           custom.present_shader == vanilla.present_shader &&
-          custom.post_filter == vanilla.post_filter && custom.dither_mode == vanilla.dither_mode &&
-          custom.color_24bit == vanilla.color_24bit &&
+          custom.post_aa_mode == vanilla.post_aa_mode &&
+          custom.display_effect == vanilla.display_effect &&
+          custom.dither_mode == vanilla.dither_mode && custom.color_24bit == vanilla.color_24bit &&
           custom.chroma_smooth == vanilla.chroma_smooth &&
           custom.linear_filter == vanilla.linear_filter);
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Faithful));
@@ -1861,7 +1909,8 @@ void CheckFeatureBehaviors()
     }
     Settings custom{};
     ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
-    custom.post_filter = 6;
+    custom.post_aa_mode = 0;
+    custom.display_effect = 3;
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
     CheckFaithfulLookPresetMatchesVanilla();
 }
@@ -1950,6 +1999,21 @@ void CheckMetricsRingAndFormatStack()
     CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
     const auto clipped = FormatStack<8>("1234567890");
     CHECK(clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0');
+}
+
+void CheckInputStepSummary()
+{
+    auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
+    MetricsTracker tracker;
+    const MetricsSummary empty = tracker.ComputeSummary();
+    CHECK(empty.input_step_avg_ms == 0.0F && empty.input_step_max_ms == 0.0F);
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 0.5F, .vblanks = 1U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 99.0F, .vblanks = 0U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.5F, .vblanks = 3U});
+    tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.0F, .vblanks = 1U});
+    const MetricsSummary s = tracker.ComputeSummary();
+    CHECK(near(s.input_step_avg_ms, 1.0F) && near(s.input_step_max_ms, 1.5F));
+    CHECK(near(tracker.Latest().input_step_ms, 1.0F));
 }
 
 void CheckDigestLogAndFnv()
@@ -2050,6 +2114,7 @@ void TestOptions()
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
     CheckMetricsRingAndFormatStack();
+    CheckInputStepSummary();
     CheckDigestLogAndFnv();
 #if BOF3_FEATURE_CHEATS
     CheckTurboConfirmAndClamp();

@@ -55,7 +55,10 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     constexpr unsigned kDitherShift = 6U;
     constexpr std::uint32_t kMsaaFlagBit = 1U << 8U;
     constexpr unsigned kDitherOffShift = 9U;
+    constexpr unsigned kTexPolicyShift = 11U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
+    const std::uint32_t tex_policy =
+        static_cast<std::uint32_t>(ActiveGpu().texture_policy) & kTwoBitMask;
     const std::uint32_t shader_flags =
         canonical
             ? 0U
@@ -63,7 +66,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
                ((static_cast<std::uint32_t>(ActiveGpu().tex_3d_filter) & kTex3dFilterMask) << 1U) |
                ((static_cast<std::uint32_t>(tex_scale) & kTexScaleMask) << kTexScaleShift) |
                (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
-               (dither_off_x << kDitherOffShift));
+               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift));
     const FragUbo fubo{
         .set_mask = ActiveGpu().set_mask ? 1U : 0U,
         .check_mask = ActiveGpu().check_mask ? 1U : 0U,

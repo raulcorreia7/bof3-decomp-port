@@ -700,6 +700,12 @@ void AppendBatchTexRun(std::size_t index_start, SDL_GPUTexture* tex, const SDL_R
                                static_cast<std::uint32_t>(kTriIndices), tex, rect, run_scale});
 }
 
+bool TexturePolicyApplies(TexturePolicy policy, bool is_poly)
+{
+    return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && is_poly) ||
+           (policy == TexturePolicy::SpritesOnly && !is_poly);
+}
+
 } // namespace
 
 void SetTextureUpscaler(DecodePsxFn decode_fn, UpscaleRgbaFn upscale_fn) noexcept
@@ -721,7 +727,9 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
         const GpuVertex& v = gpu.vertices[gpu.indices[i]];
         SDL_GPUTexture* tex = nullptr;
         SDL_Rect rect{0, 0, 0, 0};
-        if ((v.tpage & kTpageNoTextureBit) == 0U)
+        const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+        const bool policy_ok = TexturePolicyApplies(gpu.texture_policy, is_poly);
+        if ((v.tpage & kTpageNoTextureBit) == 0U && policy_ok)
         {
             const auto page_key = static_cast<std::uint16_t>(v.tpage & kTpagePageMask);
             if (MatchesPrevRun(v, page_key, prev))

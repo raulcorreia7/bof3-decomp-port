@@ -315,14 +315,43 @@ void SyncMemCardSelection(Session& app)
     {
         return;
     }
-    SharedDiskWorker().Flush();
     const std::array<std::string_view, 2> names = {app.settings.memcard_slot1,
                                                    app.settings.memcard_slot2};
     for (int port = 0; port < 2; ++port)
     {
-        app.async_card_store.SetCardName(port, names[static_cast<std::size_t>(port)]);
-        psx::SetMemCardName(port, names[static_cast<std::size_t>(port)]);
+        const std::string_view raw = names[static_cast<std::size_t>(port)];
+        const std::string normalized = psx::CDiskCardStore::NormalizeCardName(port, raw);
+        if (app.async_card_store.CardName(port) == normalized)
+        {
+            continue;
+        }
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(port, raw);
+        psx::SetMemCardName(port, raw);
     }
+}
+
+machine::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::CSDL3Video& video)
+{
+    return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr;
+}
+
+machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::CSDL3Video& video)
+{
+    if (!CreateOrResetMachine(app, disc, video))
+    {
+        return nullptr;
+    }
+    app.machine->SetSkipLogo(true);
+    return app.machine.get();
+}
+
+void OnOverlaySettingsChanged(Session& app)
+{
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    SyncMemCardSelection(app);
 }
 
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
@@ -331,8 +360,9 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
     if (!app.save_dir.empty())
     {
         app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
-        SyncMemCardSelection(app);
     }
     app.input.Install(app.settings_file);
     if (!app.options.offscreen && !app.options.mute_audio)
@@ -353,16 +383,13 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .input = &app.input,
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
-        { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        { return ResetMachineForOverlay(app, disc, video); },
+        .reset_to_title = [&app, &disc, &video]() -> machine::Machine*
+        { return ResetToTitleForOverlay(app, disc, video); },
 #if BOF3_FEATURE_REWIND
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
 #endif
-        .on_settings_changed =
-            [&app]()
-        {
-            app.features.OnSettingsAll(app.settings, app.options.vanilla);
-            SyncMemCardSelection(app);
-        },
+        .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
@@ -427,8 +454,10 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     app.video_filters.BindApply(+[](const VideoFilterState& state)
                                 {
                                     frontend::SetTextureFilter(state.texture_filter);
+                                    frontend::SetTexturePolicy(state.texture_policy);
                                     frontend::SetOutputFilter(state.output_filter);
-                                    frontend::SetPostFilter(state.post_filter);
+                                    frontend::SetPostAaMode(state.post_aa_mode);
+                                    frontend::SetDisplayEffect(state.display_effect);
                                     frontend::SetPresentLinearFilter(state.linear_filter);
                                     frontend::SetAntiAliasMode(state.aa_mode);
                                     frontend::SetDitherMode(state.dither_mode);
@@ -557,12 +586,6 @@ void RegisterAndEnableFeatures(Session& app)
     if (!app.options.shots.empty() || app.options.vram_dump)
     {
         app.screenshot.Enable();
-    }
-#endif
-#if BOF3_FEATURE_FAST_STORY
-    if (app.options.fast_story && !app.options.vanilla)
-    {
-        app.settings.fast_story = true;
     }
 #endif
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
@@ -809,10 +832,16 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::CSDL3V
 #if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(app.machine.get());
 #endif
-    psx::ConfigureMemCards(app.save_dir);
     if (app.async_card_store.Active())
     {
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
+    }
+    else
+    {
+        psx::ConfigureMemCards(app.save_dir);
     }
     app.vsyncs = 0;
     app.frame = 0;

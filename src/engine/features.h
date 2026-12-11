@@ -270,8 +270,10 @@ private:
 struct VideoFilterState
 {
     int texture_filter = 0;
+    int texture_policy = 0;
     int output_filter = 1;
-    int post_filter = 0;
+    int post_aa_mode = 0;
+    int display_effect = 0;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
@@ -292,8 +294,9 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_state.texture_filter != 0 || m_state.output_filter != kDefaultOutputFilter ||
-               m_state.post_filter != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
+        return m_state.texture_filter != 0 || m_state.texture_policy != 0 ||
+               m_state.output_filter != kDefaultOutputFilter || m_state.post_aa_mode != 0 ||
+               m_state.display_effect != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
                m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
     }
 
@@ -451,6 +454,7 @@ public:
 
 private:
     const machine::GameCheats* m_hooks = nullptr;
+    int m_message_speed = 1;
 };
 #endif
 

@@ -31,6 +31,7 @@ extern "C"
     std::int32_t _card_read(std::int32_t chan, std::int32_t block, unsigned char* buf);
     std::int32_t _card_write(std::int32_t chan, std::int32_t block, unsigned char* buf);
     std::int32_t _card_sector_write(std::int32_t chan, std::int32_t block, unsigned char* buf);
+    void _new_card(void);
     struct DIRENTRY* my_firstfile(const char* dir_path, struct DIRENTRY* first_entry);
     struct DIRENTRY* my_nextfile(struct DIRENTRY* out_entry);
     psx_long_t my_erase(char* path);
@@ -65,7 +66,7 @@ public:
 
     bool Write(int port, std::span<const std::uint8_t> data) override
     {
-        if (port < 0 || port >= kMemCardPortCount)
+        if (port < 0 || port >= kMemCardPortCount || m_fail_writes)
         {
             return false;
         }
@@ -74,6 +75,8 @@ public:
         ++m_write_counts[idx];
         return true;
     }
+
+    void SetFailWrites(bool fail) noexcept { m_fail_writes = fail; }
 
     void SetRaw(int port, std::vector<std::uint8_t> bytes)
     {
@@ -93,6 +96,7 @@ public:
 private:
     std::array<std::optional<std::vector<std::uint8_t>>, kMemCardPortCount> m_cards{};
     std::array<int, kMemCardPortCount> m_write_counts{};
+    bool m_fail_writes = false;
 };
 
 std::span<const std::uint8_t> MemCardData(int port)
@@ -417,6 +421,87 @@ void TestPerFrameIoLatency()
           static_cast<std::uint64_t>(kMemCardFormatFrames * kMemCardWriteFrameVBlanks));
 }
 
+void TestEmptyPatternAndFull20CharName()
+{
+    ConfigureMemCards({});
+    const int fd20 = PsxBackend_Open("bu00:BASLUS-00422BOF30001", (1 << 16) | FCREAT);
+    CHECK(fd20 >= 0);
+    CHECK(PsxBackend_Close(fd20) == 0);
+
+    struct DIRENTRY dir
+    {
+    };
+
+    char empty_pat[] = "bu00:";
+    CHECK(my_firstfile(empty_pat, &dir) == &dir);
+    CHECK(std::string_view(dir.name, 20) == "BASLUS-00422BOF30001");
+
+    const int rfd20 = PsxBackend_Open("bu00:BASLUS-00422BOF30001", FREAD);
+    CHECK(rfd20 >= 0);
+    char bad_fs[] = "bu00:extra";
+    CHECK(my_format(bad_fs) == 0);
+    char erase20[] = "bu00:BASLUS-00422BOF30001";
+    CHECK(my_erase(erase20) == 1);
+    std::array<char, 8> buf{};
+    CHECK(PsxBackend_Read(rfd20, buf.data(), 8) == -1);
+}
+
+void TestCapacityAndSectorHardening()
+{
+    ConfigureMemCards({});
+    const int fd_a = PsxBackend_Open("bu00:KEEP-ME", (1 << 16) | FCREAT);
+    const int fd_b = PsxBackend_Open("bu00:FILLER", (13 << 16) | FCREAT);
+    CHECK(fd_a >= 0 && fd_b >= 0);
+    CHECK(PsxBackend_Close(fd_a) == 0 && PsxBackend_Close(fd_b) == 0);
+
+    CHECK(PsxBackend_Open("bu00:KEEP-ME", (3 << 16) | FCREAT | FTRUNC) == -1);
+    const int verify_a = PsxBackend_Open("bu00:KEEP-ME", FREAD);
+    CHECK(verify_a >= 0);
+    CHECK(PsxBackend_Lseek(verify_a, 0, SEEK_END) == kMemCardBlockSize);
+    CHECK(PsxBackend_Close(verify_a) == 0);
+
+    std::array<unsigned char, kMemCardFrameSize> sec{};
+    CHECK(_card_sector_write(0x01, 64, sec.data()) == 0);
+    std::vector<std::uint8_t> card_copy(MemCardData(0).begin(), MemCardData(0).end());
+    CHECK(IsMemCardImage(card_copy));
+    card_copy[0] = 'X';
+    CHECK(!IsMemCardImage(card_copy));
+
+    std::vector<std::uint8_t> bad_snap(MemoryCards::SnapshotSize(), 0U);
+    CHECK(!ActiveConsole()->memcards.RestoreSnapshot(bad_snap));
+}
+
+void TestDirtyFlushAndNewCardEvent()
+{
+    CMemoryCardStore store;
+    SetMemCardStore(&store);
+    CMemoryEventSink events;
+    SetMemCardEventSink(&events);
+
+    store.SetFailWrites(true);
+    const int fd = PsxBackend_Open("bu00:DIRTY-SAVE", (1 << 16) | FCREAT);
+    CHECK(fd >= 0);
+    const int writes_before = store.WriteCount(0);
+    store.SetFailWrites(false);
+    ActiveConsole()->memcards.ReloadCard(0);
+    CHECK(store.WriteCount(0) > writes_before);
+
+    events.Clear();
+    CHECK(_card_info(0x00) == 1);
+    CHECK(events.Events().size() == 2 &&
+          events.Events()[0].second == static_cast<std::uint32_t>(EvSpNEW));
+
+    _new_card();
+    CHECK(_card_write(0x00, 0x3F, nullptr) == 1);
+    events.Clear();
+    CHECK(_card_info(0x00) == 1);
+    CHECK(events.Events().size() == 2 &&
+          events.Events()[0].second == static_cast<std::uint32_t>(EvSpIOE));
+
+    SetMemCardEventSink(nullptr);
+    SetMemCardStore(nullptr);
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -433,6 +518,9 @@ int RunMemcardTest()
     TestMissingCardCreatesBlank();
     TestCorruptCardFallback();
     TestPerFrameIoLatency();
+    TestEmptyPatternAndFull20CharName();
+    TestCapacityAndSectorHardening();
+    TestDirtyFlushAndNewCardEvent();
     ConfigureMemCards({});
     return g_failures == 0 ? 0 : 1;
 }

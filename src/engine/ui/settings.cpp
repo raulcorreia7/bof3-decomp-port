@@ -21,6 +21,8 @@
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/views.h"
+#include "engine/worker.h"
+#include "frontend/video_sdl3.h"
 #include "machine/machine.h"
 #include "machine/ui_skin.h"
 #include <SDL3/SDL_misc.h>
@@ -370,6 +372,9 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
         {"Soft Reset", OverlayCommand::SoftReset,
          "Restart the game from the beginning? Unsaved progress is lost.",
          "Restart the emulated console from boot."},
+        {"Return to Title", OverlayCommand::ReturnToTitle,
+         "Return to the title screen? Unsaved progress is lost.",
+         "Reboot the game to its title screen."},
     });
     t.rows.push_back(ui::Action(
         "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
@@ -667,6 +672,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         PushToast(ov, "Memory card directory unavailable", theme::kDanger);
         return;
     }
+    SharedDiskWorker().Flush();
     std::vector<std::uint8_t> data;
     std::string dst_name;
     if (src_name.empty())
@@ -681,6 +687,11 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         NextFreeCardName(dir, std::filesystem::path(src_name).stem().generic_string() + "_copy");
     if (const auto bytes = core::ReadFileBytes(dir / src_name))
     {
+        if (!psx::IsMemCardImage(*bytes))
+        {
+            PushToast(ov, std::format("Invalid memory card image {}", src_name), theme::kDanger);
+            return;
+        }
         data = *bytes;
     }
     else
@@ -694,6 +705,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
 void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
                      const std::string& name)
 {
+    SharedDiskWorker().Flush();
     std::error_code ec;
     if (dir.empty() || !std::filesystem::remove(dir / name, ec))
     {
@@ -883,6 +895,11 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 
 }
 
+ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings)
+{
+    return RowForSetting(spec, settings);
+}
+
 void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
     ov.skin_idle_sec = 0.0F;
@@ -930,8 +947,9 @@ void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
     {
         return;
     }
-    ov.skin_atlas.PlaySfx(id, st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
-                                            : 1.0F);
+    ov.skin_atlas.PlaySfx(ov.cfg.audio, id,
+                          st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
+                                        : 1.0F);
 }
 
 theme::UiTheme ActiveTheme(const OverlayState& ov)
@@ -1002,13 +1020,40 @@ ui::Device ActiveDevice(const OverlayState& ov)
                : ov.pad_device;
 }
 
+ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
+{
+    ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
+    if (vp.w <= 0 || vp.h <= 0)
+    {
+        return game_rect;
+    }
+    float sx = dpi > 0.0F ? dpi : 1.0F;
+    float sy = sx;
+    if (window != nullptr && disp.x > 0.0F && disp.y > 0.0F)
+    {
+        int px_w = 0;
+        int px_h = 0;
+        SDL_GetWindowSizeInPixels(window, &px_w, &px_h);
+        if (px_w > 0 && px_h > 0)
+        {
+            sx = static_cast<float>(px_w) / disp.x;
+            sy = static_cast<float>(px_h) / disp.y;
+        }
+    }
+    const float x0 = static_cast<float>(vp.x) / sx;
+    const float y0 = static_cast<float>(vp.y) / sy;
+    return ui::Rect{x0, y0, x0 + (static_cast<float>(vp.w) / sx),
+                    y0 + (static_cast<float>(vp.h) / sy)};
+}
+
 ui::UiFrame CurrentFrame(const OverlayState& ov)
 {
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
-    return ui::MakeFrame(disp, ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F,
-                         {0.0F, 0.0F, disp.x, disp.y});
+    const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
+    return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window));
 }
 
 void ExecuteSoftReset(OverlayState& ov)
@@ -1039,6 +1084,38 @@ void ExecuteSoftReset(OverlayState& ov)
     }
     ov.cfg.machine = nullptr;
     PushToast(ov, "Soft Reset failed", theme::kDanger);
+}
+
+void ExecuteReturnToTitle(OverlayState& ov)
+{
+    const auto reset = ov.cfg.reset_to_title ? ov.cfg.reset_to_title : ov.cfg.reset_machine;
+    if (!reset)
+    {
+        return;
+    }
+    if (machine::Machine* next = reset(); next != nullptr)
+    {
+        next->SetSkipLogo(true);
+        ov.cfg.machine = next;
+        if (ov.cfg.audio != nullptr)
+        {
+            ov.cfg.audio->ArmSmoothRamp();
+        }
+#if BOF3_FEATURE_REWIND
+        if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
+        {
+            rewind->Clear();
+        }
+        ov.last_rewind_vsync = 0;
+        ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+#endif
+        CloseAllMenus(ov);
+        PushToast(ov, "Returning to title", ActiveTheme(ov).accent);
+        return;
+    }
+    ov.cfg.machine = nullptr;
+    PushToast(ov, "Return to title failed", theme::kDanger);
 }
 
 void OpenSoftResetDialog(OverlayState& ov)

@@ -248,6 +248,16 @@ bool RunFreshMachine(psx::IDiscSource& disc, const machine::Game& game, psx::IVi
     return true;
 }
 
+void VerifySnapshotChunks(const psx::SnapshotReader& reader)
+{
+    CHECK(reader.FindChunk(psx::kChunkMemCard).has_value());
+    CHECK(reader.FindChunk(psx::kChunkLowRam).has_value());
+    CHECK(reader.FindChunk(psx::kChunkXa).has_value());
+    CHECK(reader.FindChunk(psx::kChunkGpuExt).has_value());
+}
+
+void VerifyNoSteadyAllocs(machine::Machine& machine);
+
 void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
                               const RunResult& ref)
 {
@@ -257,6 +267,10 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     {
         return;
     }
+    psx::SnapshotReader reader;
+    CHECK(psx::SnapshotReader::Open(ref.mid_snapshot, reader) == psx::SnapshotError::Ok);
+    VerifySnapshotChunks(reader);
+
     std::uint64_t second_audio = core::kFnv1a64OffsetBasis;
     for (int i = 0; i < kTotalVBlanks; ++i)
     {
@@ -281,13 +295,17 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     }
     CHECK(HashRam() == ref.ram_hash);
     CHECK(restored_audio == ref.audio_hash);
+    VerifyNoSteadyAllocs(*machine);
+}
 
+void VerifyNoSteadyAllocs(machine::Machine& machine)
+{
     constexpr int kSteadyWindow = 120;
     s_alloc_count.store(0U, std::memory_order_relaxed);
     s_count_allocs.store(true, std::memory_order_release);
     for (int i = 0; i < kSteadyWindow; ++i)
     {
-        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
+        const machine::VBlankStep step = machine.RunVBlank(machine::Pads{});
         CHECK(step.running);
     }
     s_count_allocs.store(false, std::memory_order_release);

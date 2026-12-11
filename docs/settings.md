@@ -34,7 +34,9 @@ tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (ne
 texture_scale = "off"  # Upscale sprites and textures using the selected scaler (off, 2x, or 4x)
 texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, or hqx)
 aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
-post_filter = "none"  # Post-processing pass chain (none, fxaa, crt, fxaa_crt, smaa, crt_heavy, ntsc, lcd, smaa_crt, or smaa_crt_heavy)
+post_aa = "off"  # Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the display effect
+display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, or ntsc_crt_heavy)
+texture_policy = "all"  # Which textures the 3D texture filter applies to (all, polys_only, or sprites_only)
 dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
 color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
 chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
@@ -47,14 +49,14 @@ debug_vram = false  # Show the full 1024x512 PS1 VRAM
 
 [gameplay]
 input_display = false  # On-screen controller input overlay
-fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, or 0 for uncapped)
+fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 mute_fast_forward = false  # Silence audio while fast-forwarding
 rewind_enabled = false  # Record periodic snapshots for live rewind
 suspend_on_quit = false  # Save a suspend state on exit and resume on next launch
 crash_backup_minutes = 0  # Rolling crash-recovery backup interval in minutes (0 disables, default 0)
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([gameplay] fast_cd_load)
-fast_story = false  # Display message text instantly and advance non-choice dialogue waits
+message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
 intro_fade = false  # Smoothly fade in the first frame on launch
 battle_fast_forward = false  # Speed up simulation automatically while in battle
 skip_logo = false  # Skip the startup publisher logo movie

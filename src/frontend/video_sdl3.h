@@ -79,6 +79,31 @@ enum class OutputFilter : int
     Fsr1 = 7,
 };
 
+enum class PostAaMode : int
+{
+    None = 0,
+    Fxaa = 1,
+    Smaa = 2,
+};
+
+enum class DisplayEffect : int
+{
+    None = 0,
+    Crt = 1,
+    CrtHeavy = 2,
+    Ntsc = 3,
+    Lcd = 4,
+    NtscCrt = 5,
+    NtscCrtHeavy = 6,
+};
+
+enum class TexturePolicy : int
+{
+    All = 0,
+    PolysOnly = 1,
+    SpritesOnly = 2,
+};
+
 enum class PostFilter : int
 {
     None = 0,
@@ -122,7 +147,10 @@ struct VideoConfigSnapshot
     AspectMode aspect_mode = AspectMode::FourThree;
     int output_filter = 0;
     int post_filter = 0;
+    int post_aa_mode = 0;
+    int display_effect = 0;
     int tex_3d_filter = 0;
+    int texture_policy = 0;
     int dither_mode = 0;
     bool color_24bit = false;
     bool chroma_smooth = false;
@@ -177,6 +205,9 @@ void SetPresentLinearFilter(bool linear);
 void SetPresentShader(int preset);
 void SetOutputFilter(int mode);
 void SetPostFilter(int mode);
+void SetPostAaMode(int mode);
+void SetDisplayEffect(int mode);
+void SetTexturePolicy(int mode);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
 void SetChromaSmoothing(bool enabled);

@@ -1,0 +1,77 @@
+# Dauna mine to its exit, through two boss fights. Vanilla variant of dauna-exit: runs with
+# --vanilla alone (no fast-cd-load). Load waits stay anchored on the next image; the waits
+# after each battle are lengthened because the vanilla battle-end transition locks input
+# past the field return (which installs no new image to anchor on), so the fast route's
+# walk holds would be spent inside the transition and wedge Ryu against the terrain.
+include boot-to-title
+
+step "Leave the title"
+wait vblanks 253
+hold start for 30
+wait vblanks 270
+hold start for 30
+
+step "Start screen"
+wait image emi/etc/start/09
+wait vblanks 467
+hold cross for 30
+wait vblanks 130
+hold start for 30
+wait vblanks 250
+hold cross for 30
+
+step "Area 024"
+wait image emi/world00/area024/14
+wait vblanks 81
+hold cross for 30
+wait vblanks 270
+hold cross for 30
+wait vblanks 3970
+hold cross for 16
+wait vblanks 184
+shot area_exit
+
+step "Boss 001"
+wait image emi/boss/boss001/13
+wait vblanks 65
+hold cross for 16
+wait vblanks 34
+hold cross for 16
+
+step "Magic 120 summon"
+wait image emi/bmagic/magic120/03
+wait vblanks 1200
+hold down for 140
+hold right down for 180
+hold up right for 280
+shot summon
+hold right down for 400
+wait vblanks 750
+hold cross for 16
+wait vblanks 134
+hold cross for 16
+wait vblanks 84
+hold cross for 16
+wait vblanks 34
+hold cross for 16
+wait vblanks 334
+hold right down for 350
+hold right down cross for 16
+hold right down for 34
+hold right down cross for 16
+hold right down for 234
+
+step "Boss 004"
+wait image emi/boss/boss004/13
+wait vblanks 15
+shot boss_start
+wait vblanks 400
+hold right down cross for 16
+hold right down for 34
+hold right down cross for 16
+hold right down for 284
+wait vblanks 1500
+hold right down for 700
+hold down left for 135
+shot boss_end
+hold down left for 70

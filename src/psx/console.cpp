@@ -67,6 +67,21 @@ Console& DefaultConsole()
 
 } // namespace
 
+int EventKernel::NextRand() noexcept
+{
+    constexpr std::uint32_t kRandMult = 1103515245U;
+    constexpr std::uint32_t kRandInc = 12345U;
+    constexpr unsigned kRandShift = 16U;
+    constexpr std::uint32_t kRandMask = 0x7FFFU;
+    m_rand_seed = (m_rand_seed * kRandMult) + kRandInc;
+    return static_cast<int>((m_rand_seed >> kRandShift) & kRandMask);
+}
+
+bool EventKernel::IsPal() const noexcept
+{
+    return m_video_mode != nullptr && m_video_mode() == MODE_PAL;
+}
+
 std::uint32_t EventKernel::NowUs() const
 {
     const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
@@ -636,6 +651,7 @@ struct EventKernelSnapshotPod
     std::uint32_t dma_pending = 0;
     std::uint32_t flags = 0;
     std::uint32_t vsync_callback = 0;
+    std::uint32_t rand_seed = 0;
     std::array<EventSlotSnapshotPod, EventKernel::kEventCount> events{};
     std::array<RootCounterSnapshotPod, EventKernel::kCounterCount> counters{};
     std::array<PendingEventSnapshotPod, EventKernel::kPendingCap> pending{};
@@ -648,6 +664,7 @@ constexpr std::uint32_t kEventFlagCallbacksRunning = 1U << 1U;
 constexpr std::uint32_t kEventFlagInCritical = 1U << 2U;
 constexpr std::uint32_t kEventFlagInInterrupt = 1U << 3U;
 constexpr std::uint32_t kEventFlagAnyTimerActive = 1U << 4U;
+constexpr std::uint32_t kEventFlagPalVideoMode = 1U << 5U;
 
 bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept
 {
@@ -712,8 +729,10 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
                  (m_callbacks_running ? kEventFlagCallbacksRunning : 0U) |
                  (m_in_critical_section ? kEventFlagInCritical : 0U) |
                  (m_in_interrupt ? kEventFlagInInterrupt : 0U) |
-                 (m_any_timer_active ? kEventFlagAnyTimerActive : 0U),
+                 (m_any_timer_active ? kEventFlagAnyTimerActive : 0U) |
+                 (IsPal() ? kEventFlagPalVideoMode : 0U),
         .vsync_callback = PackCallbackPtr(m_vsync_callback),
+        .rand_seed = m_rand_seed,
     };
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
@@ -760,6 +779,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     m_in_critical_section = (pod.flags & kEventFlagInCritical) != 0U;
     m_in_interrupt = (pod.flags & kEventFlagInInterrupt) != 0U;
     m_any_timer_active = (pod.flags & kEventFlagAnyTimerActive) != 0U;
+    m_rand_seed = pod.rand_seed;
     m_vsync_callback = UnpackCallbackPtr<CallbackFn>(pod.vsync_callback);
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
@@ -810,6 +830,7 @@ void Console::SoftReset()
 
 void Console::Shutdown()
 {
+    memcards.FlushDirty();
     xa.Reset();
     cd.Reset();
     events.Reset();

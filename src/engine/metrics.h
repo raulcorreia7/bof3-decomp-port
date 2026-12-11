@@ -41,6 +41,7 @@ struct FrameSample
 {
     float total_ms = 0.0F;
     float sim_ms = 0.0F;
+    float input_step_ms = 0.0F;
     float gpu_ms = 0.0F;
     float present_ms = 0.0F;
     float pace_ms = 0.0F;
@@ -64,6 +65,8 @@ struct MetricsSummary
     float one_pct_low_fps = 0.0F;
     float jitter_ms = 0.0F;
     float sim_avg_ms = 0.0F;
+    float input_step_avg_ms = 0.0F;
+    float input_step_max_ms = 0.0F;
     float gpu_avg_ms = 0.0F;
     float present_avg_ms = 0.0F;
     float pace_avg_ms = 0.0F;

@@ -5,6 +5,7 @@
 #include "engine/options.h"
 #include "engine/settings_table.h"
 
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -337,6 +338,56 @@ bool KeepsLaunchOverride(const SettingSpec& spec, const Settings& settings,
            SameSettingValue(spec, settings, overrides->launch);
 }
 
+void MigrateLegacyPostFilter(const toml::table& table, Settings& out)
+{
+    const auto video = table["video"];
+    if (video["post_aa"] || video["display_effect"] || !video["post_filter"])
+    {
+        return;
+    }
+
+    struct LegacyPost
+    {
+        std::string_view name;
+        int aa;
+        int effect;
+    };
+
+    constexpr std::array<LegacyPost, 10> kLegacy = {{
+        {"none", 0, 0},
+        {"fxaa", 1, 0},
+        {"crt", 0, 1},
+        {"fxaa_crt", 1, 1},
+        {"smaa", 2, 0},
+        {"crt_heavy", 0, 2},
+        {"ntsc", 0, 3},
+        {"lcd", 0, 4},
+        {"smaa_crt", 2, 1},
+        {"smaa_crt_heavy", 2, 2},
+    }};
+    if (const auto s = video["post_filter"].value<std::string_view>(); s.has_value())
+    {
+        const std::string lower = core::LowerAscii(*s);
+        for (const LegacyPost& entry : kLegacy)
+        {
+            if (entry.name == lower)
+            {
+                out.post_aa_mode = entry.aa;
+                out.display_effect = entry.effect;
+                return;
+            }
+        }
+        return;
+    }
+    if (const auto v = video["post_filter"].value<std::int64_t>();
+        v.has_value() && *v >= 0 && static_cast<std::size_t>(*v) < kLegacy.size())
+    {
+        const LegacyPost& entry = kLegacy[static_cast<std::size_t>(*v)];
+        out.post_aa_mode = entry.aa;
+        out.display_effect = entry.effect;
+    }
+}
+
 }
 
 Settings ReadSettings(const std::filesystem::path& file)
@@ -361,6 +412,7 @@ Settings ReadSettings(const std::filesystem::path& file)
     {
         ReadSettingFromToml(table, spec, out);
     }
+    MigrateLegacyPostFilter(table, out);
 #if BOF3_FEATURE_HUD
     if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
     {
@@ -405,6 +457,7 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
     return UpdateSettingsFile(file,
                               [&](toml::table& table)
                               {
+                                  SubTable(table, "gameplay").erase("fast_story");
                                   for (const SettingSpec& spec : SettingsTable())
                                   {
                                       if (spec.save_in_bulk &&

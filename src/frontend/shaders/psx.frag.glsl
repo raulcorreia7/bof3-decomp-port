@@ -150,12 +150,14 @@ void main()
     uint ditherOverride = (fragCtrl.z >> 6u) & 3u;
     bool useMsaa = (fragCtrl.z & 256u) != 0u;
     int ditherOffX = int((fragCtrl.z >> 9u) & 3u);
-    bool useTexFilter = (texFilter != 0u) && (textureMode != 0u);
+    uint texPolicy = (fragCtrl.z >> 11u) & 3u;
 
     vec4 texColor = vec4(1.0, 1.0, 1.0, 0.0);
     if (textureMode != 0u)
     {
         bool isPoly = (tpage & 0x2000u) != 0u;
+        bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && isPoly) || (texPolicy == 2u && !isPoly);
+        bool useTexFilter = policyMatch && (texFilter != 0u);
         float rscale = float(max(fragCtrl.w, 1u));
         vec2 stableUV = rawUV + vec2(1.0 / 512.0);
         if (isPoly)

@@ -20,7 +20,8 @@ inline constexpr int kDefaultHudOpacity = 60;
 inline constexpr unsigned kUncappedFastForwardSpeed = 0U;
 inline constexpr unsigned kDefaultFastForwardSpeed = 4U;
 inline constexpr unsigned kMinFastForwardSpeed = 2U;
-inline constexpr unsigned kMaxFastForwardSpeed = 8U;
+inline constexpr unsigned kMaxFastForwardSpeed = 32U;
+inline constexpr int kInstantMessageSpeed = 0;
 inline constexpr int kDefaultHangTimeoutSec = 20;
 
 struct Options
@@ -54,7 +55,6 @@ struct Options
     bool mute_audio = false;
     bool unthrottled = false;
     bool fast_cd_load = false;
-    bool fast_story = false;
     bool vanilla = false;
     bool dev_mode = false;
     unsigned turbo = 0;
@@ -106,11 +106,13 @@ struct Settings
     int tex_3d_filter = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;
+    int texture_policy = 0;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
     bool chroma_smooth = false;
-    int post_filter = 0;
+    int post_aa_mode = 0;
+    int display_effect = 0;
     bool flash_reduction = false;
     int vsync_mode = 1;
     int metrics_hud_mode = 0;
@@ -143,7 +145,7 @@ struct Settings
     bool skip_logo = false;
     int crash_backup_minutes = 0;
     bool fast_cd_load = false;
-    bool fast_story = false;
+    int message_speed = 1;
     bool intro_fade = false;
     bool developer_mode = false;
     std::string memcard_slot1 = "card1.mcr";

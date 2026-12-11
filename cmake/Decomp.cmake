@@ -40,11 +40,32 @@ if(EXISTS "${_bof3_decomp_resolved}/.git")
             )
         endif()
     endif()
-    foreach(_bof3_git_watch IN ITEMS "${_bof3_gitdir}/HEAD" "${_bof3_gitdir}/logs/HEAD")
+    foreach(_bof3_git_watch IN ITEMS "${_bof3_gitdir}/HEAD" "${_bof3_gitdir}/logs/HEAD" "${_bof3_gitdir}/index")
         if(EXISTS "${_bof3_git_watch}")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_bof3_git_watch}")
         endif()
     endforeach()
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/decomp_python.py")
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/decomp_python.py"
+    )
+endif()
+
+if(EXISTS "${_bof3_decomp_resolved}")
+    file(
+        GLOB_RECURSE _bof3_decomp_inputs
+        CONFIGURE_DEPENDS
+        "${_bof3_decomp_resolved}/config/emi/*"
+        "${_bof3_decomp_resolved}/config/exe/*"
+        "${_bof3_decomp_resolved}/src/*.c"
+        "${_bof3_decomp_resolved}/src/*.h"
+        "${_bof3_decomp_resolved}/include/*.h"
+        "${_bof3_decomp_resolved}/tools/build/*.py"
+    )
 endif()
 
 set(BOF3_HAS_DECOMP FALSE)

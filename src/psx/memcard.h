@@ -56,6 +56,8 @@ public:
 
     void SetCardName(int port, std::string_view name);
     void SetCardPath(int port, std::filesystem::path path);
+    [[nodiscard]] static std::string NormalizeCardName(int port, std::string_view name);
+    [[nodiscard]] const std::string& CardName(int port) const noexcept;
 
     [[nodiscard]] bool Active() const noexcept
     {
@@ -100,7 +102,9 @@ public:
     void ResetPacedVBlanks() noexcept { m_paced_vblanks = 0; }
 
     void Reset();
+    void FlushDirty();
     void BuInit();
+    void NewCard() noexcept;
 
     [[nodiscard]] std::span<const std::uint8_t> Data(int port);
 
@@ -141,6 +145,7 @@ private:
         std::array<std::uint8_t, kMemCardSize> data{};
         bool loaded = false;
         bool dirty = false;
+        bool unconfirmed = false;
     };
 
     struct OpenFile
@@ -184,6 +189,7 @@ private:
     SearchState m_search{};
     std::int32_t m_last_chan = 0;
     std::uint64_t m_paced_vblanks = 0;
+    bool m_suppress_new = false;
     IEventSink* m_event_sink = nullptr;
 };
 
@@ -199,6 +205,7 @@ std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSiz
 [[nodiscard]] bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept;
 void FormatBlankMemCard(std::vector<std::uint8_t>& card);
 [[nodiscard]] bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept;
+[[nodiscard]] bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept;
 [[nodiscard]] std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot);
 void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename);
 

@@ -48,9 +48,13 @@ endif()
 
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 
-set(_native_game_opts
-    -fwrapv
-)
+if(MSVC)
+    set(_native_game_opts "")
+else()
+    set(_native_game_opts
+        -fwrapv
+    )
+endif()
 
 set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(REBOF3_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
@@ -113,17 +117,30 @@ set_target_properties(
     PROPERTIES
         INTERPROCEDURAL_OPTIMIZATION OFF
         INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+        UNITY_BUILD OFF
 )
 
-set(_port_game_c_args
-    -funsigned-char
-    ${_native_game_opts}
-    -DTARGET_PSX=0
-    -DBOF3_PORT=1
-    "SHELL:-include \"${_prelude}\""
-    "-I${_bof3_decomp_resolved}/src"
-    "-I${_bof3_decomp_resolved}/include"
-)
+if(MSVC)
+    set(_port_game_c_args
+        /J
+        ${_native_game_opts}
+        -DTARGET_PSX=0
+        -DBOF3_PORT=1
+        "/FI${_prelude}"
+        "-I${_bof3_decomp_resolved}/src"
+        "-I${_bof3_decomp_resolved}/include"
+    )
+else()
+    set(_port_game_c_args
+        -funsigned-char
+        ${_native_game_opts}
+        -DTARGET_PSX=0
+        -DBOF3_PORT=1
+        "SHELL:-include \"${_prelude}\""
+        "-I${_bof3_decomp_resolved}/src"
+        "-I${_bof3_decomp_resolved}/include"
+    )
+endif()
 
 add_library(bof3_game_cheats OBJECT cheats.c)
 set_target_properties(
@@ -132,6 +149,7 @@ set_target_properties(
         C_STANDARD 17
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
+        UNITY_BUILD OFF
 )
 target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
@@ -145,6 +163,7 @@ if(BOF3_SIM)
             C_STANDARD 17
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS OFF
+            UNITY_BUILD OFF
     )
     target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_sim_glue PRIVATE ${_port_game_c_args})
@@ -157,6 +176,7 @@ set_target_properties(
         C_STANDARD 17
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
+        UNITY_BUILD OFF
 )
 target_link_libraries(bof3_native_bindings PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_bindings PRIVATE ${_port_game_c_args})

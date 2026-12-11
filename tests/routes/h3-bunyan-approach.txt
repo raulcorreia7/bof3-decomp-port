@@ -1,0 +1,94 @@
+include h3-story
+
+step "Exit Yraall Road NW to World Map and swap Rei to field leader (Party Change, WM only)"
+hold up left for 400
+wait vblanks 90
+shot wm_spawn
+hold square for 12
+wait vblanks 120
+hold right for 12
+wait vblanks 60
+hold right for 12
+wait vblanks 60
+hold right for 12
+wait vblanks 90
+shot menu_tactics
+hold cross for 12
+wait vblanks 180
+hold right for 12
+wait vblanks 120
+hold cross for 12
+wait vblanks 240
+shot party_change_open
+hold down for 12
+wait vblanks 60
+shot party_change_rei
+hold cross for 12
+wait vblanks 120
+hold up for 12
+wait vblanks 60
+shot party_change_ryu
+hold cross for 12
+wait vblanks 180
+shot party_swapped
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 120
+shot after_menu
+
+step "Walk NW to Cedar Woods icon and enter area008 with Rei as leader"
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up for 400
+wait vblanks 45
+shot at_cedar_woods_icon
+hold cross for 12
+wait vblanks 180
+shot cedar_spawn
+
+step "Cross NW inland to junction, south to the pond woodcutter clearing, talk"
+hold up left for 400
+wait vblanks 45
+press cross every 15 for 1200
+hold up left for 400
+wait vblanks 45
+shot cedar_nw2
+press cross every 15 for 1200
+hold down for 200
+wait vblanks 45
+shot talk_pos
+hold up for 25
+wait vblanks 20
+hold up for 25
+wait vblanks 20
+shot at_woodcutter
+hold right for 25
+wait vblanks 20
+hold down for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold cross for 12
+wait vblanks 180
+shot woodcutter_talk1
+press cross every 15 for 4000
+wait vblanks 60
+shot woodcutter_talk_end
+expect image emi/world00/area008/13 loaded
+expect image emi/world00/area019/13 loaded
+expect no crash

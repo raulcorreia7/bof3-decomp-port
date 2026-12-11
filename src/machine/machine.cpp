@@ -511,47 +511,75 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
     return true;
 }
 
-void RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
+[[nodiscard]] bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console,
                            psx::IVideo& video)
 {
     if (const auto lram = reader.FindChunk(psx::kChunkLowRam); lram.has_value())
     {
-        (void)psx::RestoreLowGuestRam(lram->data);
+        if (!psx::RestoreLowGuestRam(lram->data))
+        {
+            return false;
+        }
     }
     const auto vram = reader.FindChunk(psx::kChunkVram);
     const auto gpu = reader.FindChunk(psx::kChunkGpu);
     if (vram.has_value() && gpu.has_value())
     {
-        (void)video.RestoreSnapshot(vram->data, gpu->data);
+        if (!video.RestoreSnapshot(vram->data, gpu->data))
+        {
+            return false;
+        }
     }
     if (const auto gext = reader.FindChunk(psx::kChunkGpuExt); gext.has_value())
     {
-        (void)psx::RestoreGpuGlobalsSnapshot(gext->data);
+        if (!psx::RestoreGpuGlobalsSnapshot(gext->data))
+        {
+            return false;
+        }
     }
     if (const auto spu = reader.FindChunk(psx::kChunkSpu); spu.has_value())
     {
-        (void)psx::RestoreSpuSnapshot(spu->data);
+        if (!psx::RestoreSpuSnapshot(spu->data))
+        {
+            return false;
+        }
     }
     if (const auto snd = reader.FindChunk(psx::kChunkSnd); snd.has_value())
     {
-        (void)psx::RestoreSndSnapshot(snd->data);
+        if (!psx::RestoreSndSnapshot(snd->data))
+        {
+            return false;
+        }
     }
     if (const auto cd = reader.FindChunk(psx::kChunkCd); cd.has_value())
     {
-        (void)psx::RestoreCdSnapshot(cd->data);
+        if (!psx::RestoreCdSnapshot(cd->data))
+        {
+            return false;
+        }
     }
     if (const auto xa = reader.FindChunk(psx::kChunkXa); xa.has_value())
     {
-        (void)console.xa.RestoreSnapshot(xa->data);
+        if (!console.xa.RestoreSnapshot(xa->data))
+        {
+            return false;
+        }
     }
     if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard); mcrd.has_value())
     {
-        (void)console.memcards.RestoreSnapshot(mcrd->data);
+        if (!console.memcards.RestoreSnapshot(mcrd->data))
+        {
+            return false;
+        }
     }
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel); krnl.has_value())
     {
-        (void)psx::RestoreVSyncSnapshot(krnl->data);
+        if (!psx::RestoreVSyncSnapshot(krnl->data))
+        {
+            return false;
+        }
     }
+    return true;
 }
 
 void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Game& game)
@@ -709,7 +737,7 @@ Machine::FrameInfo Machine::Frame() const
 
 bool Machine::CanSnapshot() const
 {
-    return m_overlays.CanSnapshot() && psx::ActiveThreadIndex() == 0 &&
+    return m_running && m_overlays.CanSnapshot() && psx::ActiveThreadIndex() == 0 &&
            psx::LastYieldMode() == kMainLoopYieldMode;
 }
 
@@ -861,14 +889,31 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
             return psx::SnapshotError::InvalidPayload;
         }
     }
-    if (res)
+    // A commit failure can leave partially restored state. Stop the machine rather than
+    // allowing gameplay or another snapshot from that state. Validation failures above
+    // leave the running machine untouched.
+    const auto fail_restore = [this]()
     {
-        (void)RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data);
+        m_running = false;
+        m_audio.clear();
+        core::Log::Error("state", "snapshot restore failed after mutation; restart required");
+        return psx::SnapshotError::InvalidPayload;
+    };
+    if (res &&
+        !RestoreResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data))
+    {
+        return fail_restore();
     }
     m_overlays.ForgetAll();
-    (void)m_console.arenas.RestoreSnapshot(arenas->data);
+    if (!m_console.arenas.RestoreSnapshot(arenas->data))
+    {
+        return fail_restore();
+    }
     m_overlays.RestoreInstalledImages(records);
-    RestoreHardwareChunks(reader, m_console, m_video);
+    if (!RestoreHardwareChunks(reader, m_console, m_video))
+    {
+        return fail_restore();
+    }
     psx::ClearGpuTagHostFallback();
     m_vsync = reader.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(restored_frame);

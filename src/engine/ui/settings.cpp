@@ -372,6 +372,9 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
         {"Soft Reset", OverlayCommand::SoftReset,
          "Restart the game from the beginning? Unsaved progress is lost.",
          "Restart the emulated console from boot."},
+        {"Return to Title", OverlayCommand::ReturnToTitle,
+         "Return to the title screen? Unsaved progress is lost.",
+         "Reboot the game to its title screen."},
     });
     t.rows.push_back(ui::Action(
         "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
@@ -892,6 +895,11 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 
 }
 
+ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings)
+{
+    return RowForSetting(spec, settings);
+}
+
 void EnsureSkinAtlasLoaded(OverlayState& ov)
 {
     ov.skin_idle_sec = 0.0F;
@@ -1076,6 +1084,38 @@ void ExecuteSoftReset(OverlayState& ov)
     }
     ov.cfg.machine = nullptr;
     PushToast(ov, "Soft Reset failed", theme::kDanger);
+}
+
+void ExecuteReturnToTitle(OverlayState& ov)
+{
+    const auto reset = ov.cfg.reset_to_title ? ov.cfg.reset_to_title : ov.cfg.reset_machine;
+    if (!reset)
+    {
+        return;
+    }
+    if (machine::Machine* next = reset(); next != nullptr)
+    {
+        next->SetSkipLogo(true);
+        ov.cfg.machine = next;
+        if (ov.cfg.audio != nullptr)
+        {
+            ov.cfg.audio->ArmSmoothRamp();
+        }
+#if BOF3_FEATURE_REWIND
+        if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
+        {
+            rewind->Clear();
+        }
+        ov.last_rewind_vsync = 0;
+        ov.rewind_has_cancel = false;
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+#endif
+        CloseAllMenus(ov);
+        PushToast(ov, "Returning to title", ActiveTheme(ov).accent);
+        return;
+    }
+    ov.cfg.machine = nullptr;
+    PushToast(ov, "Return to title failed", theme::kDanger);
 }
 
 void OpenSoftResetDialog(OverlayState& ov)

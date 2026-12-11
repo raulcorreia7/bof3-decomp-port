@@ -26,7 +26,7 @@ enum
 static u32 s_last_battle_exp = 0;
 static s32 s_last_battle_zenny = 0;
 static int s_tracking_battle = 0;
-static int s_fast_story_active = 0;
+static int s_instant_message_active = 0;
 static const u8 s_drop_baseline[8] = {0x00, 0x00, 0x01, 0x03, 0x07, 0x1F, 0x7F, 0xFF};
 
 void Bof3CheatSetNoEncounters(int enabled)
@@ -42,7 +42,7 @@ void Bof3CheatsReset(void)
     s_last_battle_exp = 0;
     s_last_battle_zenny = 0;
     s_tracking_battle = 0;
-    s_fast_story_active = 0;
+    s_instant_message_active = 0;
 }
 
 void Bof3CheatRestorePartyHpAp(void)
@@ -125,41 +125,65 @@ void Bof3CheatApplyMultipliers(int exp_mult, int zenny_mult, int drop_mult)
 #endif
 }
 
-void Bof3ApplyFastStory(int enabled)
+static void StepMessageReveal(int steps, int instant)
 {
-    int panel_open;
     int step;
-    if (!enabled)
+    if (g_UIPanelTasks[0].state != kMessagePanelDrawState || g_UIMessageState.cursor == 0)
     {
-        if (s_fast_story_active)
-        {
-            g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
-            s_fast_story_active = 0;
-        }
         return;
     }
-    s_fast_story_active = 1;
+    for (step = 0; step < steps; ++step)
+    {
+        if (g_UIMessageState.state == kMessageStateRun)
+        {
+            UI_MessageRunScript();
+        }
+        else if (g_UIMessageState.state == kMessageStateTick)
+        {
+            if (instant || --g_UIMessageState.count == 0)
+            {
+                g_UIMessageState.count = 0;
+                g_UIMessageState.state = kMessageStateRun;
+                if (instant)
+                {
+                    UI_MessageRunScript();
+                }
+            }
+        }
+        else
+        {
+            return;
+        }
+    }
+}
+
+void Bof3ApplyMessageSpeed(int multiplier)
+{
+    const int instant = multiplier == 0;
+    int panel_open;
+    if (!instant && s_instant_message_active)
+    {
+        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+    }
+    s_instant_message_active = instant;
+    if (multiplier == 1)
+    {
+        return;
+    }
     panel_open = g_UIPanelTasks[0].active != 0 && g_UIPanelTasks[0].panel == 0 &&
                  g_UIPanelTasks[0].mode == 0;
     if (!panel_open)
     {
-        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+        if (instant)
+        {
+            g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+        }
         return;
     }
-    if (g_UIPanelTasks[0].state == kMessagePanelDrawState && g_UIMessageState.cursor != 0)
+    StepMessageReveal(instant ? kFastStoryMaxScriptSteps : multiplier - 1, instant);
+    if (!instant)
     {
-        for (step = 0; step < kFastStoryMaxScriptSteps &&
-                       (g_UIMessageState.state == kMessageStateRun ||
-                        g_UIMessageState.state == kMessageStateTick);
-             ++step)
-        {
-            if (g_UIMessageState.state == kMessageStateTick)
-            {
-                g_UIMessageState.count = 0;
-                g_UIMessageState.state = kMessageStateRun;
-            }
-            UI_MessageRunScript();
-        }
+        return;
     }
     if ((g_UIMessageState.state == kMessageStateEnd ||
          g_UIMessageState.state == kMessageStatePage) &&

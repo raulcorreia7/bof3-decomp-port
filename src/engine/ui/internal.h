@@ -32,6 +32,8 @@ union SDL_Event;
 namespace engine
 {
 
+struct SettingSpec;
+
 using GpuTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
 using GpuTransferBufferHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
@@ -198,6 +200,7 @@ enum class OverlayCommand : std::uint8_t
     SoftReset,
     OpenConsole,
     ExitGame,
+    ReturnToTitle,
     Count,
 };
 
@@ -218,7 +221,10 @@ void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
 void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
+[[nodiscard]] bool IsRadialSetting(const SettingSpec& spec) noexcept;
+[[nodiscard]] ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings);
 void ExecuteSoftReset(OverlayState& ov);
+void ExecuteReturnToTitle(OverlayState& ov);
 void OpenSoftResetDialog(OverlayState& ov);
 void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);

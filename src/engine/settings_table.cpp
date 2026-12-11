@@ -173,7 +173,11 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
     constexpr unsigned kSpeed2x = 2U;
     constexpr unsigned kSpeed3x = 3U;
     constexpr unsigned kSpeed4x = 4U;
+    constexpr unsigned kSpeed8x = 8U;
+    constexpr unsigned kSpeed16x = 16U;
     constexpr std::int64_t kSpeed4xMax = 6;
+    constexpr std::int64_t kSpeed8xMax = 12;
+    constexpr std::int64_t kSpeed16xMax = 24;
     if (value <= 0)
     {
         return static_cast<int>(kUncappedFastForwardSpeed);
@@ -189,6 +193,14 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
     if (value <= kSpeed4xMax)
     {
         return static_cast<int>(kSpeed4x);
+    }
+    if (value <= kSpeed8xMax)
+    {
+        return static_cast<int>(kSpeed8x);
+    }
+    if (value <= kSpeed16xMax)
+    {
+        return static_cast<int>(kSpeed16x);
     }
     return static_cast<int>(kMaxFastForwardSpeed);
 }
@@ -382,12 +394,21 @@ constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
 }};
 
 #if BOF3_FEATURE_FAST_FORWARD
-constexpr std::array<ChoiceOption, 5> kFastForwardSpeedChoices = {{
+constexpr std::array<ChoiceOption, 7> kFastForwardSpeedChoices = {{
     {"2", "2x", 2},
     {"3", "3x", 3},
     {"4", "4x", 4},
     {"8", "8x", 8},
+    {"16", "16x", 16},
+    {"32", "32x", 32},
     {"0", "Max", 0},
+}};
+
+constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
+    {"1", "1x", 1},
+    {"2", "2x", 2},
+    {"4", "4x", 4},
+    {"instant", "Instant", kInstantMessageSpeed},
 }};
 
 constexpr std::array<ChoiceOption, 2> kFastForwardModeChoices = {{
@@ -1075,7 +1096,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Fast-forward speed multiplier (2, 3, 4, 8, or 0 for uncapped)",
+        .help = "Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)",
         .default_int = static_cast<int>(kDefaultFastForwardSpeed),
         .choices = kFastForwardSpeedChoices,
         .get_int = &GetUIntField<&Settings::fast_forward_speed>,
@@ -1278,15 +1299,25 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .cli_flag = "--fast-story",
         .cli_usage = "--fast-story",
         .cli_group = "Settings",
+        .save_in_bulk = false,
+        .help = "Set Message Speed to Instant",
+        .set_bool = [](Settings& settings, bool enabled)
+        { settings.message_speed = enabled ? kInstantMessageSpeed : 1; },
+    },
+    {
+        .id = "gameplay.message_speed",
+        .type = SettingType::Choice,
+        .section = "gameplay",
+        .key = "message_speed",
         .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Basic,
-        .label = "Fast Story",
-        .apply_mode = ApplyMode::Immediate,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Message Speed",
         .vanilla_off = true,
-        .help = "Display message text instantly and advance non-choice dialogue waits",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::fast_story>,
-        .set_bool = &SetBoolField<&Settings::fast_story>,
+        .help = "Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)",
+        .default_int = 1,
+        .choices = kMessageSpeedChoices,
+        .get_int = &GetIntField<&Settings::message_speed>,
+        .set_int = &SetIntField<&Settings::message_speed>,
     },
 #endif
     {
@@ -1747,7 +1778,7 @@ std::string FormatSettingsTomlMarkdown()
         out += std::format("[{}]\n", section);
         for (const SettingSpec& spec : kSettingsTable)
         {
-            if (spec.section == section)
+            if (spec.section == section && spec.id != "gameplay.fast_story")
             {
                 out +=
                     std::format("{} = {}  # {}\n", spec.key, FormatSettingDefault(spec), spec.help);

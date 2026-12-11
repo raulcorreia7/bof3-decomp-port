@@ -454,6 +454,7 @@ public:
 
 private:
     const machine::GameCheats* m_hooks = nullptr;
+    int m_message_speed = 1;
 };
 #endif
 

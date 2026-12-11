@@ -331,6 +331,29 @@ void SyncMemCardSelection(Session& app)
     }
 }
 
+machine::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::CSDL3Video& video)
+{
+    return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr;
+}
+
+machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::CSDL3Video& video)
+{
+    if (!CreateOrResetMachine(app, disc, video))
+    {
+        return nullptr;
+    }
+    app.machine->SetSkipLogo(true);
+    return app.machine.get();
+}
+
+void OnOverlaySettingsChanged(Session& app)
+{
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    SyncMemCardSelection(app);
+}
+
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSDL3Video& video)
 {
     SharedDiskWorker().Start();
@@ -360,16 +383,13 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::CSD
         .input = &app.input,
         .audio = &app.live_audio,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
-        { return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr; },
+        { return ResetMachineForOverlay(app, disc, video); },
+        .reset_to_title = [&app, &disc, &video]() -> machine::Machine*
+        { return ResetToTitleForOverlay(app, disc, video); },
 #if BOF3_FEATURE_REWIND
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
 #endif
-        .on_settings_changed =
-            [&app]()
-        {
-            app.features.OnSettingsAll(app.settings, app.options.vanilla);
-            SyncMemCardSelection(app);
-        },
+        .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
@@ -566,12 +586,6 @@ void RegisterAndEnableFeatures(Session& app)
     if (!app.options.shots.empty() || app.options.vram_dump)
     {
         app.screenshot.Enable();
-    }
-#endif
-#if BOF3_FEATURE_FAST_STORY
-    if (app.options.fast_story && !app.options.vanilla)
-    {
-        app.settings.fast_story = true;
     }
 #endif
     app.features.OnSettingsAll(app.settings, app.options.vanilla);

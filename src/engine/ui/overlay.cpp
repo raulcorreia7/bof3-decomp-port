@@ -456,6 +456,27 @@ void DrawGameOverlays(OverlayState& ov)
     }
 }
 
+std::vector<DynamicChoice> RadialSlotChoices()
+{
+    std::vector<DynamicChoice> out;
+    for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
+    {
+        if (info.radial_assignable)
+        {
+            out.push_back({std::string(info.name), std::string(info.label)});
+        }
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (overlay_detail::IsRadialSetting(spec))
+        {
+            out.push_back(
+                {std::string("setting:") + std::string(spec.id), std::string(spec.label)});
+        }
+    }
+    return out;
+}
+
 void RegisterOverlayDynamicChoices()
 {
     RegisterDynamicChoices("audio.device",
@@ -468,26 +489,13 @@ void RegisterOverlayDynamicChoices()
                                }
                                return out;
                            });
-    const auto radial_choices = []()
-    {
-        std::vector<DynamicChoice> out;
-        for (const overlay_detail::OverlayCommandInfo& info :
-             overlay_detail::OverlayCommandCatalog())
-        {
-            if (info.radial_assignable)
-            {
-                out.push_back({std::string(info.name), std::string(info.label)});
-            }
-        }
-        return out;
-    };
     constexpr std::array<std::string_view, 6> kRadialIds = {
         "radial.slot_1", "radial.slot_2", "radial.slot_3",
         "radial.slot_4", "radial.slot_5", "radial.slot_6",
     };
     for (const std::string_view id : kRadialIds)
     {
-        RegisterDynamicChoices(id, radial_choices);
+        RegisterDynamicChoices(id, &RadialSlotChoices);
     }
 }
 

@@ -26,7 +26,7 @@ channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels i
 look_preset = "faithful"  # Curated visual preset (faithful, crisp, smooth, crt, modern_hd, or custom)
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "console"  # Viewport aspect ratio (console, display, integer, fill, or crop_16_9)
-widescreen = "off"  # Render extra horizontal columns (off, 16_10, 16_9, or 21_9)
+widescreen = "off"  # Render extra columns (off, auto, 16_10, 16_9, 18_9, or 21_9)
 fullscreen = false  # Borderless fullscreen window
 metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)
 filter = "nearest"  # Output presentation filter (nearest or bilinear)
@@ -210,3 +210,15 @@ folder. Save states (`slot_1.b3s` through `slot_10.b3s`) are stored separately u
 PNG screenshots (`F12`) under `screenshots/`. Press `Escape`, `Guide`, or `L3+R3` in-game to open
 the overlay for save states, video, audio, live control rebinding, performance telemetry and system
 actions.
+
+### Display and widescreen
+
+Enhanced can expand the game viewport independently of the output and internal resolution. Select
+`video.widescreen = "auto"` to match the current drawable aspect, limited to 120 extra columns
+per side. Resize, monitor and fullscreen changes are applied after the current frame. The fixed
+aspect choices preserve their extent across displays. Off retains the original rendering bounds.
+
+For automatic render resolution, select `video.internal_res = 0`. The existing automatic scale
+cap remains in effect; widescreen also accounts for drawable width when selecting a scale.
+Original and Classic builds retain retail game rendering. Actual console and mobile support
+requires a suitable platform backend; automatic sizing does not imply that one exists.

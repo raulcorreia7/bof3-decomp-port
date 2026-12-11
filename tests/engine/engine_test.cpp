@@ -1899,6 +1899,12 @@ void CheckFeatureBehaviors()
     s.texture_scale_algo = 2;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 2);
+    s.widescreen_mode = 4;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == CWidescreenFeature::kExtraColsAuto);
+    s.widescreen_mode = 5;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == 80);
     host_reg.OnSettingsAll(s, true);
     CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 0);
 

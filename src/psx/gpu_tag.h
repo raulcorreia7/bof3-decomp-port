@@ -2,6 +2,8 @@
 
 #include "psx/address_space.h"
 
+#include "core/memory.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,13 +21,13 @@ inline constexpr std::uint32_t kGpuLineTerminator = 0x55555555U;
 inline std::uint64_t GpuLoadTag(const void* p) noexcept
 {
     std::uint64_t tag = 0U;
-    std::memcpy(&tag, p, sizeof(tag));
+    core::MemoryCopy(&tag, p, sizeof(tag));
     return tag;
 }
 
 inline void GpuStoreTag(void* p, std::uint64_t tag) noexcept
 {
-    std::memcpy(p, &tag, sizeof(tag));
+    core::MemoryCopy(p, &tag, sizeof(tag));
 }
 
 inline std::uint32_t* GpuPayloadWords(void* p) noexcept

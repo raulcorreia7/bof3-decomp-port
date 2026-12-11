@@ -18,6 +18,7 @@
 #include "core/arena.h"
 #include "core/hash.h"
 #include "core/log.h"
+#include "core/memory.h"
 #include "machine/game.h"
 #include "machine/images.h"
 #include "machine/overlay_registry.h"
@@ -169,7 +170,7 @@ void ZeroBindingInRegions(std::span<const StateRegion> regions,
         if (dest_addr >= base && dest_addr - base <= rsize && bsize <= rsize - (dest_addr - base))
         {
             const auto rel = static_cast<std::size_t>(dest_addr - base);
-            std::memset(out.data() + region_offsets[i] + rel, 0, bsize);
+            core::MemorySet(out.data() + region_offsets[i] + rel, 0, bsize);
             return;
         }
     }
@@ -213,7 +214,7 @@ bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
 bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
 {
     std::uintptr_t raw = 0U;
-    std::memcpy(&raw, slot, sizeof(raw));
+    core::MemoryCopy(&raw, slot, sizeof(raw));
     if (IsPassThroughResidentSlotValue(raw))
     {
         return true;
@@ -227,12 +228,12 @@ bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
     {
         const std::uint64_t tagged =
             (kRelocPtrMagic << kRelocPtrShift) | static_cast<std::uint64_t>(guest);
-        std::memcpy(slot, &tagged, sizeof(tagged));
+        core::MemoryCopy(slot, &tagged, sizeof(tagged));
     }
     else
     {
         const auto narrowed = static_cast<std::uintptr_t>(guest);
-        std::memcpy(slot, &narrowed, sizeof(narrowed));
+        core::MemoryCopy(slot, &narrowed, sizeof(narrowed));
     }
     return true;
 }
@@ -242,7 +243,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
     {
         std::uint64_t val = 0U;
-        std::memcpy(&val, slot, sizeof(val));
+        core::MemoryCopy(&val, slot, sizeof(val));
         if ((val >> kRelocPtrShift) != kRelocPtrMagic)
         {
             return;
@@ -250,12 +251,12 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
         const auto guest = static_cast<std::uint32_t>(val & kRelocGuestMask);
         std::uint8_t* const host = psx::HostPointer(guest);
         const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
-        std::memcpy(slot, &ptr_val, sizeof(ptr_val));
+        core::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
     }
     else
     {
         std::uintptr_t raw = 0U;
-        std::memcpy(&raw, slot, sizeof(raw));
+        core::MemoryCopy(&raw, slot, sizeof(raw));
         if (raw == 0U)
         {
             return;
@@ -264,7 +265,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
             host != nullptr)
         {
             const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
-            std::memcpy(slot, &ptr_val, sizeof(ptr_val));
+            core::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
         }
     }
 }
@@ -300,7 +301,7 @@ bool CaptureResidentStateInto(std::span<const StateRegion> regions,
 {
     const ResidentStateGuard guard = ComputeResidentGuard(regions, pointers);
     out.resize(kResidentGuardBytes + ResidentStateTotalBytes(regions));
-    std::memcpy(out.data(), &guard, kResidentGuardBytes);
+    core::MemoryCopy(out.data(), &guard, kResidentGuardBytes);
     std::vector<std::size_t> offsets(regions.size(), 0U);
     std::size_t offset = kResidentGuardBytes;
     for (std::size_t i = 0; i < regions.size(); ++i)
@@ -310,7 +311,7 @@ bool CaptureResidentStateInto(std::span<const StateRegion> regions,
         const std::size_t rsize = regions[i].ResolvedSize();
         if (rptr != nullptr && rsize > 0U)
         {
-            std::memcpy(out.data() + offset, rptr, rsize);
+            core::MemoryCopy(out.data() + offset, rptr, rsize);
         }
         offset += rsize;
     }
@@ -334,7 +335,7 @@ bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
         return false;
     }
     ResidentStateGuard stored{};
-    std::memcpy(&stored, in.data(), kResidentGuardBytes);
+    core::MemoryCopy(&stored, in.data(), kResidentGuardBytes);
     const ResidentStateGuard expected = ComputeResidentGuard(regions, pointers);
     if (stored.build_id != expected.build_id || stored.reloc_version != expected.reloc_version)
     {
@@ -386,7 +387,7 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
         const std::size_t rsize = region.ResolvedSize();
         if (rptr != nullptr && rsize > 0U)
         {
-            std::memcpy(rptr, in.data() + offset, rsize);
+            core::MemoryCopy(rptr, in.data() + offset, rsize);
         }
         offset += rsize;
     }
@@ -731,7 +732,7 @@ psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, std::size_t mark,
     {
         return psx::SnapshotError::OversizedChunk;
     }
-    std::memcpy(copied.data(), scratch.data(), scratch.size());
+    core::MemoryCopy(copied.data(), scratch.data(), scratch.size());
     out_view = copied;
     return psx::SnapshotError::Ok;
 }

@@ -10,6 +10,13 @@
 typedef long psx_long_t;
 typedef unsigned long psx_ulong_t;
 typedef uintptr_t psyq_ulong_t;
+typedef uintptr_t psx_uptr;
+typedef intptr_t psx_sptr;
+#if defined(__GNUC__) || defined(__clang__)
+typedef psx_uptr psyq_ot_tag_t __attribute__((__aligned__(4)));
+#else
+typedef psx_uptr psyq_ot_tag_t;
+#endif
 
 #if defined(__cplusplus)
 #define PSYQ_ASSERT_SIZE(name, type, expected)                                                     \

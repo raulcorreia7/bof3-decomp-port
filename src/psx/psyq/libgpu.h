@@ -6,19 +6,11 @@
 
 #include <stdint.h>
 
-#if defined(__GNUC__) || defined(__clang__)
-#define PSYQ_OT_ALIGN4 __attribute__((__aligned__(4)))
-#else
-#define PSYQ_OT_ALIGN4
-#endif
-
 #ifndef OT_TYPE
-typedef uint64_t OT_TYPE;
-#define OT_TYPE OT_TYPE
+typedef psx_uptr OT_TYPE;
 #endif
 #ifndef O_TAG
-typedef uint64_t PSYQ_OT_ALIGN4 O_TAG;
-#define O_TAG O_TAG
+typedef psyq_ot_tag_t O_TAG;
 #endif
 
 typedef struct

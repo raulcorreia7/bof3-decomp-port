@@ -12,6 +12,7 @@
 #include "cd_xa.h"
 #include "core/endian.h"
 #include "core/log.h"
+#include "core/memory.h"
 
 #include <algorithm>
 #include <array>
@@ -80,7 +81,7 @@ bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
     const std::size_t copy_bytes = std::min(kPayloadBytes, space);
     if (copy_bytes > 0U)
     {
-        std::memcpy(frame.bytes.data() + frame.size, user + kHeaderBytes, copy_bytes);
+        core::MemoryCopy(frame.bytes.data() + frame.size, user + kHeaderBytes, copy_bytes);
         frame.size += copy_bytes;
     }
     return index + 1U == count;
@@ -274,7 +275,7 @@ struct MovieDecoder
 
     bool DecodeAndPresent(FrameBuffer& frame, std::uint32_t last_frame)
     {
-        std::memset(frame.bytes.data() + frame.size, 0, kFramePadBytes);
+        core::MemorySet(frame.bytes.data() + frame.size, 0, kFramePadBytes);
         DecDCTvlc(reinterpret_cast<psyq_ulong_t*>(frame.bytes.data()),
                   reinterpret_cast<psyq_ulong_t*>(runlevel[slot].data()));
         DecodeCurrentSlot(page == 0U ? 0 : kScreenHeight);

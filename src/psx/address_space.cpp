@@ -2,6 +2,7 @@
 
 #include "psx/arena.h"
 
+#include "core/memory.h"
 #include "platform/platform.h"
 
 #include <algorithm>
@@ -286,7 +287,7 @@ bool RestoreLowGuestRam(std::span<const std::uint8_t> bytes) noexcept
 
 void SeedKernelRam()
 {
-    std::memcpy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
+    core::MemoryCopy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
 }
 
 }

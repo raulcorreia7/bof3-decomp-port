@@ -510,9 +510,9 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
 
     static constexpr std::array<CaptureRoute, 10> kRoutes = {{
         {"display", OverlayTab::Display, ui::SubViewKind::None, false},
-        {"display_adv", OverlayTab::Display, ui::SubViewKind::None, true},
+        {"display_adv", OverlayTab::Display, ui::SubViewKind::DisplayFilters, false},
         {"sound", OverlayTab::Sound, ui::SubViewKind::None, false},
-        {"sound_adv", OverlayTab::Sound, ui::SubViewKind::None, true},
+        {"sound_adv", OverlayTab::Sound, ui::SubViewKind::SoundOutput, false},
         {"controls", OverlayTab::Controls, ui::SubViewKind::None, false},
         {"developer", OverlayTab::Developer, ui::SubViewKind::None, false},
         {"saves", OverlayTab::Game, ui::SubViewKind::SaveStates, false},

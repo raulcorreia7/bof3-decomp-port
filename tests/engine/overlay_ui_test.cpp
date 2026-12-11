@@ -958,40 +958,51 @@ std::vector<DynamicChoice> MockDefaultAudioDeviceOnly()
 
 void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
-    ov.menu.advanced_open[1] = true;
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[1], "Aspect Ratio"));
     CHECK(HasRowLabel(model[1], "Widescreen"));
-    CHECK(HasRowLabel(model[1], "Output Filter"));
-    CHECK(HasRowLabel(model[1], "Texture Filter"));
-    CHECK(HasRowLabel(model[1], "Post AA"));
-    CHECK(HasRowLabel(model[1], "Display Effect"));
-    CHECK(HasRowLabel(model[1], "Texture Policy"));
-    ov.menu.advanced_open[1] = false;
+    CHECK(HasRowLabel(model[1], "Screen Filters"));
+    CHECK(HasRowLabel(model[1], "Textures & Rendering"));
+    FocusRowByPad(canvas, ov, 1, "Screen Filters");
+    StepMenuPad(canvas, ov, kOk);
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto has_sub = [&model](std::string_view label)
+    {
+        return std::ranges::any_of(model.sub_rows, [label](const ui::Row& r)
+                                  { return r.label == label; });
+    };
+    CHECK(has_sub("Output Filter"));
+    CHECK(has_sub("Post AA"));
+    CHECK(has_sub("Display Effect"));
+    StepMenuPad(canvas, ov, kBack);
+    FocusRowByPad(canvas, ov, 1, "Textures & Rendering");
+    StepMenuPad(canvas, ov, kOk);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(has_sub("Texture Filter"));
+    CHECK(has_sub("Texture Policy"));
+    StepMenuPad(canvas, ov, kBack);
 
-    // Choice rows track their live options: a lone default device hides the picker, and it
-    // returns as soon as a second device appears.
-    ov.menu.advanced_open[2] = true;
     RegisterDynamicChoices("audio.device", &MockDefaultAudioDeviceOnly);
+    FocusRowByPad(canvas, ov, 2, "Output & Latency");
+    StepMenuPad(canvas, ov, kOk);
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(!HasRowLabel(model[2], "Output Device"));
-    CHECK(HasRowLabel(model[2], "Low-Pass Filter"));
+    CHECK(!has_sub("Output Device"));
+    CHECK(has_sub("Low-Pass Filter"));
     RegisterDynamicChoices("audio.device", &MockAudioDevices);
-    ov.menu.advanced_open[2] = true;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(HasRowLabel(model[2], "Output Device"));
-    CHECK(HasRowLabel(model[2], "Low-Pass Filter"));
-    FocusRowByPad(canvas, ov, 2, "Output Device");
+    CHECK(has_sub("Output Device"));
+    FocusSubRowByPad(canvas, ov, "Output Device");
     StepMenuPad(canvas, ov, kR);
     CHECK(settings.audio_device == "Headphones");
     settings.audio_device = "Old USB DAC";
     overlay_detail::BuildMenuModel(ov, model);
-    const int dev_idx = FindRowIndex(model[2], "Output Device");
-    CHECK(dev_idx >= 0 && model[2].rows[static_cast<std::size_t>(dev_idx)].options.size() == 4U);
+    const auto dev = std::ranges::find_if(model.sub_rows, [](const ui::Row& r)
+                                          { return r.label == "Output Device"; });
+    CHECK(dev != model.sub_rows.end() && dev->options.size() == 4U);
     StepMenuPad(canvas, ov, kL);
     CHECK(settings.audio_device == "Speakers");
-    ov.menu.advanced_open[2] = false;
+    StepMenuPad(canvas, ov, kBack);
 }
 
 void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
@@ -1131,18 +1142,15 @@ void RunPadOnlySimulation()
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(overlay_detail::FindOverlayCommand("return_to_title") != nullptr);
     CHECK(HasRowLabel(model[1], "Aspect Ratio"));
-    ov.menu.advanced_open[0] = true;
-    overlay_detail::BuildMenuModel(ov, model);
-    CHECK(HasRowLabel(model[0], "Crash Backup Interval"));
-    CHECK(HasRowLabel(model[0], "Message Speed"));
+    CHECK(HasRowLabel(model[0], "Gameplay"));
+    CHECK(HasRowLabel(model[0], "Saving & Recovery"));
     CHECK(HasRowLabel(model[0], "Fast-Forward Speed"));
-    CHECK(HasRowLabel(model[0], "Return to Title"));
-    ov.menu.advanced_open[0] = false;
+    CHECK(HasRowLabel(model[0], "Session & Reset"));
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 4);
     for (int t = 0; t < model.tab_count; ++t)
     {
-        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 7,
+        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 12,
                   "tab " + std::to_string(t) + " basic row budget");
     }
     CheckMenuPadChanges(canvas, ov, settings);

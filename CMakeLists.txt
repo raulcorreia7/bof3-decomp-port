@@ -176,3 +176,11 @@ else()
     set(CPACK_GENERATOR "TGZ")
 endif()
 include(CPack)
+
+# Strict original-media build; no native game or engine linkage.
+add_custom_target(
+    bof3-classic-speedrun
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/speedrun.py"
+        --decomp "${_bof3_decomp_resolved}"
+    VERBATIM
+)

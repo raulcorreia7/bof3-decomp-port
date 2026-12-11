@@ -3,6 +3,7 @@
 #include "core/math.h"
 #include "engine/keybindings.h"
 #include "engine/ui/canvas.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
 #include "engine/ui/widgets.h"

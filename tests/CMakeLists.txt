@@ -1,5 +1,25 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+# Adopt a standard assertion/runner library incrementally without requiring
+# network access for existing offline builds. Prefer a local package.
+option(BOF3_DOCTEST "Build doctest-based C++ unit tests" OFF)
+if(BOF3_DOCTEST)
+    find_package(doctest 2.4.12 CONFIG QUIET)
+    if(NOT TARGET doctest::doctest)
+        include(FetchContent)
+        FetchContent_Declare(
+            doctest
+            GIT_REPOSITORY https://github.com/doctest/doctest.git
+            GIT_TAG 1da23a3e8119ec5cce4f9388e91b065e20bf06f5
+        )
+        FetchContent_MakeAvailable(doctest)
+    endif()
+    add_executable(core_doctest core/clock_doctest.cpp)
+    target_link_libraries(core_doctest PRIVATE doctest::doctest bof3_core bof3_warnings)
+    add_test(NAME core_doctest COMMAND core_doctest)
+    set_tests_properties(core_doctest PROPERTIES LABELS small)
+endif()
+
 function(bof3_add_test name)
     cmake_parse_arguments(ARG "" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)

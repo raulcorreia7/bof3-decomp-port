@@ -969,8 +969,8 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     overlay_detail::BuildMenuModel(ov, model);
     const auto has_sub = [&model](std::string_view label)
     {
-        return std::ranges::any_of(model.sub_rows, [label](const ui::Row& r)
-                                  { return r.label == label; });
+        return std::ranges::any_of(model.sub_rows,
+                                   [label](const ui::Row& r) { return r.label == label; });
     };
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));
@@ -1119,8 +1119,10 @@ void CheckSearchFilter(OverlayState& ov, ui::Model& model)
     ov.menu.sub_view = ui::SubViewKind::SearchSettings;
     ov.menu.search_query = "output filter";
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(std::ranges::any_of(model.sub_rows, [](const ui::Row& r) { return r.label == "Output Filter"; }));
-    CHECK(!std::ranges::any_of(model.sub_rows, [](const ui::Row& r) { return r.label == "Master Volume"; }));
+    CHECK(std::ranges::any_of(model.sub_rows,
+                              [](const ui::Row& r) { return r.label == "Output Filter"; }));
+    CHECK(!std::ranges::any_of(model.sub_rows,
+                               [](const ui::Row& r) { return r.label == "Master Volume"; }));
     ov.menu.sub_view = ui::SubViewKind::None;
     ov.menu.search_query.clear();
 }

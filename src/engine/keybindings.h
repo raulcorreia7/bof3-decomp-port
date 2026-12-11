@@ -136,6 +136,8 @@ struct Keybindings
     std::array<std::vector<std::string>, kInputActionCount> keys;
     std::array<std::vector<std::string>, kInputActionCount> pad;
     StickConfig sticks;
+
+    bool operator==(const Keybindings&) const = default;
 };
 
 enum class InputLayer : std::uint8_t

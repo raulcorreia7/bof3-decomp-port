@@ -20,6 +20,62 @@ codebases, backed by a minimal proof executable (`bof3-chocolate`).
   beyond the byte-matching decomp are marked by `IFeature::NeedsRefactoredGame()` and
   `SettingSpec::needs_refactored_game`. No feature uses this marker yet.
 
+## Edition and platform contract
+
+The product names are **bof3-classic**, **bof3-enhanced** and **bof3-reborn**.
+The matching `bof3-decomp` repository remains the independent preservation authority.
+Edition, platform, compiler and feature availability are independent build dimensions.
+
+| Edition | Game implementation | PS1 | Native PC / other targets |
+| --- | --- | --- | --- |
+| bof3-classic | Matching C89 source, faithful behavior | Existing matching build | Existing minimal host frontend |
+| bof3-enhanced | Same baseline with explicit portable enhancements | Planned adapted, non-matching MIPS build | Existing feature-selectable host application; more backends planned |
+| bof3-reborn | Refactored native engine and open extension interfaces | Not required; only if feasible | Planned native engine |
+
+Current CMake build entry points: `bof3-classic`, `bof3-enhanced`, and
+`bof3-classic-psx`. They delegate to existing targets and retain historical output
+filenames for now. Rename installed binaries, packages, tests and launch scripts
+together in a follow-up migration. Reborn is not a buildable target yet.
+
+### Enhanced on constrained consoles
+
+The Enhanced edition must not depend conceptually on SDL, a desktop OS, a
+C++23 compiler, threads, dynamic loading, or a filesystem. Its portable game
+changes and hook contracts must be buildable using the selected target compiler.
+The existing C++23 host runtime is one implementation, not a required dependency
+for original hardware.
+
+- Keep matching decomp flags, compiler, char signedness, and source unchanged.
+- Create a separate non-matching PS1 configuration with its own link maps and
+  overlay budgets. Do not alias Enhanced PS1 to the matching Classic target.
+- Declare capabilities per backend (input, graphics, audio, storage, clock,
+  networking, memory budget and scripting). Resolve requested features against
+  those capabilities before compiling. Explicit unsupported requests fail with
+  a useful configuration error; default optional features may be omitted.
+- Place portable game extensions behind narrow C-compatible boundaries; platform
+  adapters implement services. Use static hooks on constrained targets and
+  optional runtime hooks on capable targets.
+- Reuse the retail loader and PsyQ on PS1 unless a verified replacement is needed.
+  Host-native code is not an executable PS1 EMI payload. Platform-compiled
+  overlays must obey that target's ABI, relocation, memory and cache rules.
+- Keep shared simulation, content identity and behavioral tests independent of
+  renderer, host pacing and network services. No host dependency enters matching
+  PS1 builds.
+
+Implementation gates: (1) native aliases and existing tests; (2) feature
+capability matrix and unsupported-feature configure tests; (3) separate Enhanced
+PS1 toolchain/build with all enhancements off and boot validation; (4) enable a
+small portable feature and verify overlay size, memory, behavior and real
+hardware/emulator operation; (5) add other platforms individually. Do not
+advertise a platform as supported before its build and runtime gates pass.
+
+### Reborn
+
+Reborn is a distinct game implementation, not merely a feature preset. Reuse
+platform services, content tooling, semantic fixtures and suitable libraries.
+Remove fixed PS1 addresses and limits as gameplay systems are migrated. Keep
+original assets user-supplied and extension contracts versioned.
+
 ## Feature modules
 
 <!-- BEGIN GENERATED:tiers -->

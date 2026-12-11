@@ -474,14 +474,14 @@ bool ValidateChunkSize(const psx::SnapshotReader& reader, const psx::ChunkId& id
                        std::size_t expected) noexcept
 {
     const auto chunk = reader.FindChunk(id);
-    return !chunk.has_value() || chunk->data.size() == expected;
+    return chunk.has_value() && chunk->version == 1U && chunk->data.size() == expected;
 }
 
 bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
 {
     const auto vram = reader.FindChunk(psx::kChunkVram);
     const auto gpu = reader.FindChunk(psx::kChunkGpu);
-    if (vram.has_value() != gpu.has_value())
+    if (!vram || !gpu || vram->version != 1U || gpu->version != 1U)
     {
         return false;
     }
@@ -494,17 +494,17 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
         return false;
     }
     if (const auto gext = reader.FindChunk(psx::kChunkGpuExt);
-        gext.has_value() && !psx::ValidateGpuGlobalsSnapshot(gext->data))
+        !gext || gext->version != 1U || !psx::ValidateGpuGlobalsSnapshot(gext->data))
     {
         return false;
     }
     if (const auto snd = reader.FindChunk(psx::kChunkSnd);
-        snd.has_value() && !psx::ValidateSndSnapshot(snd->data))
+        !snd || snd->version != 1U || !psx::ValidateSndSnapshot(snd->data))
     {
         return false;
     }
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel);
-        krnl.has_value() && !psx::ValidateVSyncSnapshot(krnl->data))
+        !krnl || krnl->version != 1U || !psx::ValidateVSyncSnapshot(krnl->data))
     {
         return false;
     }
@@ -844,7 +844,8 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     const auto arenas = reader.FindChunk(psx::kChunkRam);
     std::uint32_t restored_frame = 0;
     std::vector<OverlayRegistry::InstalledImageRecord> records;
-    if (!meta || !images || !arenas || arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
+    if (!meta || !images || !arenas || meta->version != 1U || images->version != 1U ||
+        arenas->version != 1U || arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(m_overlays.All().size()),
                               restored_frame) ||
         !m_overlays.ValidateImagesChunk(images->data, records) || !ValidateHardwareChunks(reader))
@@ -855,7 +856,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     if (!m_game.resident_state.empty())
     {
         res = reader.FindChunk(psx::kChunkResident);
-        if (!res ||
+        if (!res || res->version != 1U ||
             !ValidateResidentStateFrom(m_game.resident_state, m_game.resident_pointers, res->data))
         {
             return psx::SnapshotError::InvalidPayload;

@@ -145,26 +145,43 @@ bool TryRestoreSuspendState(Session& app, machine::Machine& machine)
         return true;
     }
     std::string err;
-    if (const auto bytes = core::ReadFileBytes(path, &err);
-        bytes && machine.Restore(*bytes) == psx::SnapshotError::Ok)
+    const auto bytes = core::ReadFileBytes(path, &err);
+    if (bytes)
     {
-        app.live_audio.ArmSmoothRamp();
-        core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
+        const auto result = machine.Restore(*bytes);
+        if (result == psx::SnapshotError::Ok)
+        {
+            app.live_audio.ArmSmoothRamp();
+            core::Log::Info("state", "resumed suspend state from \"{}\"", path.string());
+            if (!DeleteSaveSlotFile(path))
+            {
+                core::Log::Warn("state", "could not remove consumed suspend state \"{}\"", path.string());
+            }
+            return true;
+        }
+        err = std::string(psx::SnapshotErrorString(result));
     }
-    (void)DeleteSaveSlotFile(path);
+    // Never delete or overwrite a state that failed to restore.
+    app.suspend_restore_failed = true;
+    core::Log::Error("state", "preserved failed suspend state \"{}\": {}", path.string(), err);
     return true;
 }
 
 void TrySaveSuspendState(const Session& app, const machine::Machine& machine)
 {
-    if (!Windowed(app.options) || !app.settings.suspend_on_quit)
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit || app.suspend_restore_failed)
     {
         return;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
-    if (CaptureAndWriteSnapshot(machine, path))
+    std::string error;
+    if (CaptureAndWriteSnapshot(machine, path, &error))
     {
         core::Log::Info("state", "saved suspend state to \"{}\"", path.string());
+    }
+    else
+    {
+        core::Log::Warn("state", "could not save suspend state \"{}\": {}", path.string(), error);
     }
 }
 

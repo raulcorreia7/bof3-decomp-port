@@ -146,14 +146,17 @@ public:
     [[nodiscard]] virtual Vec2 MeasureText(std::string_view text, float size, bool bold) const = 0;
     virtual void AddRectFilled(const Rect& r, Color32 col, float rounding) = 0;
     virtual void AddRect(const Rect& r, Color32 col, float thickness, float rounding) = 0;
-    virtual void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl) = 0;
+    virtual void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
+                                         Color32 bl) = 0;
     virtual void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) = 0;
     virtual void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) = 0;
     virtual void AddCircleFilled(Vec2 center, float radius, Color32 col) = 0;
     virtual void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col) = 0;
-    virtual void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) = 0;
+    virtual void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness,
+                             bool closed) = 0;
     virtual void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) = 0;
-    virtual void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) = 0;
+    virtual void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                                Color32 tint) = 0;
     virtual void PushClipRect(const Rect& r, bool intersect) = 0;
     virtual void PopClipRect() = 0;
 };

@@ -91,7 +91,8 @@ public:
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding) override;
     void AddRect(const Rect& r, Color32 col, float thickness, float rounding) override;
-    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl) override;
+    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
+                                 Color32 bl) override;
     void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) override;
     void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) override;
     void AddCircleFilled(Vec2 center, float radius, Color32 col) override;
@@ -99,7 +100,8 @@ public:
     void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) override;
     void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) override;
     void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
-    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) override;
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                        Color32 tint) override;
     void PushClipRect(const Rect& r, bool intersect) override;
     void PopClipRect() override;
 

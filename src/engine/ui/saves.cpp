@@ -71,7 +71,7 @@ void RefreshThumbnail(ui::Backend& backend, SaveSlotCard& card)
         }
     }
     card.texture = backend.CreateTextureRgba8(static_cast<int>(sum.thumb_w),
-                                             static_cast<int>(sum.thumb_h), rgba);
+                                              static_cast<int>(sum.thumb_h), rgba);
 }
 
 std::vector<std::uint8_t> CaptureSaveThumbnail()

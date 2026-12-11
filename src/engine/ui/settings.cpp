@@ -8,6 +8,7 @@
 #include "engine/cheats.h"
 #endif
 #include "core/math.h"
+#include "core/strings.h"
 #include "engine/keybindings.h"
 #include "engine/options.h"
 #include "engine/overlay.h"
@@ -17,7 +18,6 @@
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
 #include "engine/ui/internal.h"
-#include "core/strings.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
@@ -521,8 +521,8 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                 "HUD position, opacity and input display.");
     t.rows.push_back(ui::Action(
         "Reset Display Settings", [&ov]
-        { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); },
-        {}, "Reset every Display setting to its default?"));
+        { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); }, {},
+        "Reset every Display setting to its default?"));
 }
 
 void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
@@ -533,8 +533,8 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     AddCategory(ov, st, t, ui::SubViewKind::SoundBehavior, "Audio Behavior",
                 "Audio and pause behavior during fast-forward or focus loss.");
     t.rows.push_back(ui::Action(
-        "Reset Sound Settings", [&ov]
-        { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
+        "Reset Sound Settings",
+        [&ov] { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
         {}, "Reset every Sound setting to its default?"));
 }
 
@@ -918,13 +918,13 @@ void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
         "Edit Search", [&ov] { ov.menu.search_typing = true; },
         [&ov] { return ov.menu.search_query.empty() ? std::string("All") : ov.menu.search_query; },
         {}, "Find settings by name, description or configuration key."));
-    m.sub_rows.push_back(ui::Action(
-        "Clear Search", [&ov]
-        {
-            ov.menu.search_query.clear();
-            ov.menu.sub_focus = 0;
-            ov.menu.sub_scroll = 0.0F;
-        }));
+    m.sub_rows.push_back(ui::Action("Clear Search",
+                                    [&ov]
+                                    {
+                                        ov.menu.search_query.clear();
+                                        ov.menu.sub_focus = 0;
+                                        ov.menu.sub_scroll = 0.0F;
+                                    }));
     const auto query = core::LowerAscii(core::TrimAscii(ov.menu.search_query));
     const auto words = core::SplitTrimmed(query, ' ');
     for (const SettingSpec& spec : SettingsTable())
@@ -935,8 +935,8 @@ void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
         {
             continue;
         }
-        const auto text = core::LowerAscii(std::string(spec.label) + " " +
-                                           std::string(spec.help) + " " + std::string(spec.id));
+        const auto text = core::LowerAscii(std::string(spec.label) + " " + std::string(spec.help) +
+                                           " " + std::string(spec.id));
         if (std::ranges::all_of(words, [&text](std::string_view word)
                                 { return text.find(word) != std::string::npos; }))
         {
@@ -996,11 +996,13 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
 void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     using Kind = ui::SubViewKind;
+
     struct CategoryTitle
     {
         Kind kind;
         const char* title;
     };
+
     static constexpr std::array<CategoryTitle, 8> kTitles = {{
         {Kind::GameplaySettings, "Gameplay"},
         {Kind::RecoverySettings, "Saving & Recovery"},
@@ -1333,8 +1335,7 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                           in.mouse_wheel};
     machine::SkinSfxId sfx = machine::SkinSfxId::Count;
-    const ui::Result res =
-        ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
+    const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
     if (sfx != machine::SkinSfxId::Count)
     {
         PlayUiSfx(ov, sfx);
@@ -1375,7 +1376,7 @@ void DrawMainMenuShell(OverlayState& ov)
     if (ov.mode == OverlayMode::MainMenu)
     {
         ov.active_backend->SetTextInputActive(ov.menu.sub_view == ui::SubViewKind::SearchSettings &&
-                                               ov.menu.search_typing);
+                                              ov.menu.search_typing);
     }
     ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha,
              ov.cfg.game != nullptr ? ov.cfg.game->short_name : std::string_view("Menu"),

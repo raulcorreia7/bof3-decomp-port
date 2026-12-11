@@ -552,6 +552,11 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
     CHECK(reloaded_kb.pad[static_cast<std::size_t>(InputAction::QuickSave)] ==
           std::vector<std::string>{"guide+north"});
     CHECK(std::abs(reloaded_kb.sticks.left_deadzone - 0.30F) < 0.01F);
+    Keybindings reloaded_again;
+    CHECK(LoadKeybindingsFile(file, reloaded_again, error));
+    CHECK(reloaded_kb == reloaded_again);
+    reloaded_again.keys[static_cast<std::size_t>(InputAction::FastForward)][0] = "RShift";
+    CHECK(reloaded_kb != reloaded_again);
     CHECK(ReadSettings(file).disc == "/discs/updated");
 }
 

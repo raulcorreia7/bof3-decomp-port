@@ -771,7 +771,8 @@ PresentRect DrawableSafeArea(int width, int height) noexcept
     {
         return full;
     }
-    return MapSafeAreaToDrawable({safe.x, safe.y, safe.w, safe.h}, window_w, window_h, width, height);
+    const PresentRect bounds{safe.x, safe.y, safe.w, safe.h};
+    return MapSafeAreaToDrawable(bounds, window_w, window_h, width, height);
 }
 
 void ApplyPendingWidescreen()

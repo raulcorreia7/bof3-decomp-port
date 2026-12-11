@@ -15,6 +15,7 @@ inline constexpr std::size_t kCanonicalVramWidth = 1024U;
 inline constexpr std::size_t kCanonicalVramHeight = 512U;
 inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
+inline constexpr int kRetailViewportWidth = 320;
 inline constexpr int kMaxWidescreenExtraCols = 120;
 
 namespace detail
@@ -40,7 +41,7 @@ struct FrameInfo
 {
     int display_x = 0;
     int display_y = 0;
-    int display_w = 320;
+    int display_w = kRetailViewportWidth;
     int display_h = 240;
     bool color_24bit = false;
     bool display_on = false;

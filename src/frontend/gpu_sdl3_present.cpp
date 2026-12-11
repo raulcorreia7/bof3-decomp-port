@@ -296,11 +296,12 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
 {
     const PresentSourceSpec src = ResolvePresentSource(rgb24);
     const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
-    const PresentLayout layout =
-        ComputePresentLayout(src.mode, safe.w, safe.h, src.full_src, src.disp_w, src.disp_h,
-                             src.aspect);
+    const PresentLayout layout = ComputePresentLayout(src.mode, safe.w, safe.h, src.full_src,
+                                                      src.disp_w, src.disp_h, src.aspect);
     const SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const SDL_Rect dst_rect{layout.dst.x + safe.x, layout.dst.y + safe.y, layout.dst.w, layout.dst.h};
+    const int dst_x = layout.dst.x + safe.x;
+    const int dst_y = layout.dst.y + safe.y;
+    const SDL_Rect dst_rect{dst_x, dst_y, layout.dst.w, layout.dst.h};
     ActiveGpu().last_dst_rect = dst_rect;
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }

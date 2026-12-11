@@ -26,7 +26,7 @@ channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels i
 look_preset = "faithful"  # Curated visual preset (faithful, crisp, smooth, crt, modern_hd, or custom)
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "console"  # Viewport aspect ratio (console, display, integer, fill, or crop_16_9)
-widescreen = "off"  # Render extra columns (off, auto, 16_10, 16_9, 18_9, or 21_9)
+widescreen = "off"  # Render more geometry or automatically match the current display
 fullscreen = false  # Borderless fullscreen window
 metrics_hud_mode = 0  # Override metrics HUD layout (0=Off, 1=Horizontal, 2=Compact, 3=Graph, 4=Full)
 filter = "nearest"  # Output presentation filter (nearest or bilinear)

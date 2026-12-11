@@ -28,7 +28,7 @@ The release targets wrap two pinned tools that `uvx` fetches on first use:
 | `make release-check [TAG=vX.Y.Z]`  | Validates `CHANGELOG.md`; with `TAG`, also the CMake version and the section.     |
 | `make release-prepare [VERSION=…]` | Moves `[Unreleased]` under `[X.Y.Z] - date`, fixes links, sets the CMake version. |
 | `make release-notes [VERSION=…]`   | Prints the changelog section for a version (default `unreleased`).                |
-| `make package [FLAVOR=…]`          | Builds and packages `all`, `enhanced` or `classic` locally (CPack).             |
+| `make package [FLAVOR=…]`          | Builds and packages `all`, `enhanced` or `classic` locally (CPack).               |
 
 Without `VERSION`, `release-prepare` takes git-cliff's suggestion: `feat` bumps the minor version,
 `fix` the patch, and before 1.0 a breaking change also bumps the minor.

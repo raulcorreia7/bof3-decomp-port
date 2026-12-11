@@ -2,7 +2,6 @@
 
 #include "core/math.h"
 #include "engine/keybindings.h"
-#include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
@@ -1292,7 +1291,7 @@ void DrawSaveCard(const DrawCtx& ctx, const Rect& card, const SaveGridSlot& s, b
     const Rect thumb{card.x0 + pad, card.y0 + pad, card.x1 - pad,
                      card.y0 + (card.H() * MetricsFor(gs).save_thumb_ratio)};
     DrawUiBox(ctx.canvas, card, ctx.theme, ctx.alpha, ctx.radius, focused);
-    if (s.thumbnail != nullptr && s.occupied)
+    if (s.thumbnail != kInvalidTexture && s.occupied)
     {
         ctx.canvas.Image(s.thumbnail, thumb);
     }

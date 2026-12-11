@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/ui/draw_backend.h"
 #include <SDL3/SDL_gpu.h>
 
 #include <array>
@@ -15,133 +16,6 @@ union SDL_Event;
 
 namespace engine::ui
 {
-
-struct Vec2
-{
-    float x = 0.0F;
-    float y = 0.0F;
-
-    constexpr Vec2() = default;
-
-    constexpr Vec2(float px, float py) : x(px), y(py) {}
-};
-
-struct Color4
-{
-    float r = 0.0F;
-    float g = 0.0F;
-    float b = 0.0F;
-    float a = 0.0F;
-
-    constexpr Color4() = default;
-
-    constexpr Color4(float pr, float pg, float pb, float pa) : r(pr), g(pg), b(pb), a(pa) {}
-};
-
-using Color32 = std::uint32_t;
-
-[[nodiscard]] constexpr Color32 Rgba32(std::uint8_t r, std::uint8_t g, std::uint8_t b,
-                                       std::uint8_t a) noexcept
-{
-    constexpr unsigned kShiftG = 8U;
-    constexpr unsigned kShiftB = 16U;
-    constexpr unsigned kShiftA = 24U;
-    return static_cast<Color32>(r) | (static_cast<Color32>(g) << kShiftG) |
-           (static_cast<Color32>(b) << kShiftB) | (static_cast<Color32>(a) << kShiftA);
-}
-
-inline constexpr std::uint8_t kFullByte = 255U;
-inline constexpr Color32 kWhite = Rgba32(kFullByte, kFullByte, kFullByte, kFullByte);
-
-using TextureHandle = std::uint64_t;
-inline constexpr TextureHandle kInvalidTexture = 0U;
-
-struct NineSlice
-{
-    Vec2 uv_min{};
-    Vec2 uv_max{};
-    Vec2 uv_inner_min{};
-    Vec2 uv_inner_max{};
-    float border_l = 0.0F;
-    float border_t = 0.0F;
-    float border_r = 0.0F;
-    float border_b = 0.0F;
-};
-
-struct TextInputEvent
-{
-    std::string text;
-    bool backspace = false;
-    bool enter = false;
-    bool escape = false;
-    bool tab = false;
-    bool up = false;
-    bool down = false;
-    bool page_up = false;
-    bool page_down = false;
-};
-
-struct Rect
-{
-    float x0 = 0.0F;
-    float y0 = 0.0F;
-    float x1 = 0.0F;
-    float y1 = 0.0F;
-
-    [[nodiscard]] float W() const { return x1 - x0; }
-
-    [[nodiscard]] float H() const { return y1 - y0; }
-
-    [[nodiscard]] bool Empty() const { return x1 <= x0 || y1 <= y0; }
-
-    [[nodiscard]] Rect Inset(float d) const { return {x0 + d, y0 + d, x1 - d, y1 - d}; }
-
-    [[nodiscard]] bool Contains(Vec2 p) const
-    {
-        return p.x >= x0 && p.x < x1 && p.y >= y0 && p.y < y1;
-    }
-
-    [[nodiscard]] bool Overlaps(const Rect& o) const
-    {
-        return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1;
-    }
-
-    [[nodiscard]] bool Inside(const Rect& o) const
-    {
-        return x0 >= o.x0 && y0 >= o.y0 && x1 <= o.x1 && y1 <= o.y1;
-    }
-
-    [[nodiscard]] Vec2 Min() const { return {x0, y0}; }
-
-    [[nodiscard]] Vec2 Max() const { return {x1, y1}; }
-};
-
-enum class Layer : std::uint8_t
-{
-    Foreground = 0,
-    Background = 1,
-};
-
-enum class ArrowKey : std::uint8_t
-{
-    Up = 0,
-    Down = 1,
-    Left = 2,
-    Right = 3,
-};
-
-inline constexpr float kDefaultDisplayW = 1280.0F;
-inline constexpr float kDefaultDisplayH = 720.0F;
-
-struct InputState
-{
-    Vec2 display_size{kDefaultDisplayW, kDefaultDisplayH};
-    Vec2 mouse_pos{-1.0F, -1.0F};
-    float mouse_wheel = 0.0F;
-    bool mouse_left_clicked = false;
-    bool mouse_right_clicked = false;
-    std::array<bool, 4> arrow_down{};
-};
 
 struct DrawVertex
 {
@@ -177,11 +51,11 @@ struct DrawFrameData
     std::vector<DrawCommand> cmds;
 };
 
-class Backend
+class Backend final : public IDrawBackend
 {
 public:
     Backend();
-    ~Backend();
+    ~Backend() override;
 
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
@@ -196,11 +70,11 @@ public:
     void PrepareGpu(SDL_GPUCommandBuffer* cmd);
     void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 
-    void SetLayer(Layer layer);
-    [[nodiscard]] InputState Input() const;
+    void SetLayer(Layer layer) override;
+    [[nodiscard]] InputState Input() const override;
     void SetTextInputActive(bool active);
     [[nodiscard]] TextInputEvent ConsumeTextInput();
-    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
+    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override;
     [[nodiscard]] DrawFrameData CaptureDrawData();
 
     enum class TexFilter : std::uint8_t
@@ -215,19 +89,19 @@ public:
                                                    TexFilter filter = TexFilter::Linear);
     void DestroyTexture(TextureHandle handle);
 
-    void AddRectFilled(const Rect& r, Color32 col, float rounding);
-    void AddRect(const Rect& r, Color32 col, float thickness, float rounding);
-    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl);
-    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness);
-    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col);
-    void AddCircleFilled(Vec2 center, float radius, Color32 col);
-    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col);
-    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
-    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
+    void AddRectFilled(const Rect& r, Color32 col, float rounding) override;
+    void AddRect(const Rect& r, Color32 col, float thickness, float rounding) override;
+    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl) override;
+    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) override;
+    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) override;
+    void AddCircleFilled(Vec2 center, float radius, Color32 col) override;
+    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col) override;
+    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) override;
+    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) override;
     void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
-    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
-    void PushClipRect(const Rect& r, bool intersect);
-    void PopClipRect();
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) override;
+    void PushClipRect(const Rect& r, bool intersect) override;
+    void PopClipRect() override;
 
 private:
     struct Impl;

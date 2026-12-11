@@ -176,12 +176,6 @@ void Canvas::Polyline(std::span<const Vec2> pts, Color32 col, float thickness, b
     m_backend->AddPolyline(pts, col, thickness, closed);
 }
 
-void Canvas::Image(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) const
-{
-    m_backend->SetLayer(m_layer);
-    m_backend->AddImage(texture, dst, uv0, uv1, tint);
-}
-
 void Canvas::Image(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint) const
 {
     if (texture == kInvalidTexture || dst.Empty())

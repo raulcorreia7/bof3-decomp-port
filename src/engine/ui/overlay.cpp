@@ -687,6 +687,7 @@ void OnOverlayFrame(OverlayState& ov)
         return;
     }
     UpdateNav(ov, dt);
+    overlay_detail::RefreshDirtyThumbnails(ov);
     ov.active_backend->BeginFrame({});
     DrawActiveOverlayLayers(ov);
     ov.active_backend->EndFrame();
@@ -725,7 +726,6 @@ public:
     {
         if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
         {
-            overlay_detail::UploadDirtyThumbnails(m_ov, cmd);
             m_ov.active_backend->PrepareGpu(cmd);
         }
     }

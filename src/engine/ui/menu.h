@@ -12,8 +12,6 @@
 #include <string_view>
 #include <vector>
 
-struct SDL_GPUTexture;
-
 namespace engine::ui
 {
 
@@ -84,7 +82,7 @@ struct SaveGridSlot
     bool occupied = false;
     bool corrupted = false;
     std::string timestamp;
-    SDL_GPUTexture* thumbnail = nullptr;
+    TextureHandle thumbnail = kInvalidTexture;
 };
 
 struct Tab

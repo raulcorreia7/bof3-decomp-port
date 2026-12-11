@@ -1,13 +1,11 @@
 #pragma once
 
-#include "engine/ui/backend.h"
+#include "engine/ui/draw_backend.h"
 
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
-
-struct SDL_GPUTexture;
 
 namespace engine::ui
 {
@@ -48,7 +46,7 @@ struct Probe
 class Canvas
 {
 public:
-    Canvas(Backend* backend, const UiFrame& frame, Probe* probe = nullptr,
+    Canvas(IDrawBackend* backend, const UiFrame& frame, Probe* probe = nullptr,
            Layer layer = Layer::Foreground)
         : m_backend(backend), m_frame(frame), m_probe(probe), m_layer(layer)
     {
@@ -75,8 +73,6 @@ public:
     void ConcavePolyFilled(std::span<const Vec2> pts, Color32 col) const;
     void Polyline(std::span<const Vec2> pts, Color32 col, float thickness,
                   bool closed = false) const;
-    void Image(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
-               Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
     void Image(TextureHandle texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
                Vec2 uv1 = {1.0F, 1.0F}, Color32 tint = kWhite) const;
     void DrawNineSlice(TextureHandle texture, const Rect& dst, const NineSlice& ns,
@@ -89,7 +85,7 @@ public:
     void Note(ProbeKind kind, std::string_view name, const Rect& r) const;
 
 private:
-    Backend* m_backend;
+    IDrawBackend* m_backend;
     UiFrame m_frame;
     Probe* m_probe;
     Layer m_layer;

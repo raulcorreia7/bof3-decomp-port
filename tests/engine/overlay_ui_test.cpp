@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1553,6 +1554,48 @@ void TestStructuralThemes()
     controller.Close();
 }
 
+void TestSaveThumbnailBackendLifetime()
+{
+    OverlayState ov;
+    ov.menu.sub_view = ui::SubViewKind::SaveStates;
+    ov.slots.front().summary = {
+        .slot = 1, .occupied = true, .thumb_w = 1U, .thumb_h = 1U, .thumb_rgb = {12U, 34U, 56U}};
+    ov.slot_dirty.front() = true;
+
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        overlay_detail::RefreshDirtyThumbnails(ov);
+        CHECK(ov.slot_dirty.front());
+
+        Gui gui;
+        ov.active_backend = gui.backend.get();
+        overlay_detail::RefreshDirtyThumbnails(ov);
+        CHECK(!ov.slot_dirty.front());
+        ui::Model model;
+        overlay_detail::BuildMenuModel(ov, model);
+        const auto thumbnail = model.save_grid.front().thumbnail;
+        CHECK(thumbnail != ui::kInvalidTexture);
+
+        const ui::UiFrame frame;
+        gui.Begin(frame.size);
+        ui::Canvas(ov.active_backend, frame).Image(thumbnail, frame.Window());
+        gui.End();
+        const auto draw = gui.backend->CaptureDrawData();
+        CHECK(draw.textures.size() == 2U);
+        if (draw.textures.size() == 2U)
+        {
+            constexpr std::array<std::uint8_t, 4> kExpected = {12U, 34U, 56U, 255U};
+            CHECK(std::ranges::equal(kExpected,
+                                     std::span(draw.textures.back().pixels, kExpected.size())));
+        }
+
+        overlay_detail::ReleaseSlotTextures(ov);
+        CHECK(ov.slots.front().texture == ui::kInvalidTexture);
+        CHECK(gui.backend->CaptureDrawData().textures.size() == 1U);
+        ov.active_backend = nullptr;
+    }
+}
+
 void TestFrameTargetFollowsRegion()
 {
     RuntimeMetrics metrics;
@@ -1598,6 +1641,7 @@ void TestRewindSecondsReadLiveBuffer()
 
 int main()
 {
+    engine::test::TestSaveThumbnailBackendLifetime();
     engine::test::TestFrameTargetFollowsRegion();
     engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();

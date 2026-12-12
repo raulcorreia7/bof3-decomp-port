@@ -112,7 +112,7 @@ std::string HelpText(std::string_view exe_name)
 
 std::string VersionText()
 {
-    return std::format("bof3-chocolate {}\n", BOF3_VERSION);
+    return std::format("bof3-classic {}\n", BOF3_VERSION);
 }
 
 void ParsePlainConfig(std::string_view text, Config& out)

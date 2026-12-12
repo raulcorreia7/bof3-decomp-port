@@ -258,6 +258,63 @@ void VerifySnapshotChunks(const psx::SnapshotReader& reader)
 
 void VerifyNoSteadyAllocs(machine::Machine& machine);
 
+void VerifyFailedCapture(machine::Machine& machine)
+{
+    std::vector<std::uint8_t> rejected;
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, +[](void*, std::size_t) -> int { return 0; },
+        &Psx_SndRestoreSnapshot);
+    CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
+    CHECK(machine.CanSnapshot());
+}
+
+void VerifyInvalidChunks(machine::Machine& machine, const psx::SnapshotReader& reader)
+{
+    // Missing or version-incompatible chunks must be rejected before mutation,
+    // even when the archive has a valid CRC and header.
+    const std::uint64_t before_vsync = machine.VSync();
+    const auto before_ram = HashRam();
+    for (const bool omit_chunk : {false, true})
+    {
+        psx::SnapshotWriter writer(reader.Header().vsync_count);
+        for (const auto& chunk : reader.Chunks())
+        {
+            if (omit_chunk && chunk.id == psx::kChunkSpu)
+            {
+                continue;
+            }
+            const auto version = chunk.id == psx::kChunkSpu ? 99U : chunk.version;
+            CHECK(writer.AddChunk(chunk.id, chunk.data, version) == psx::SnapshotError::Ok);
+        }
+        const auto invalid = writer.Finish();
+        CHECK(machine.Restore(invalid) == psx::SnapshotError::InvalidPayload);
+        CHECK(machine.VSync() == before_vsync);
+        CHECK(HashRam() == before_ram);
+        CHECK(machine.CanSnapshot());
+    }
+}
+
+void VerifyFailedRestore(machine::Machine& machine, const psx::SnapshotReader& reader,
+                         std::span<const std::uint8_t> snapshot)
+{
+    // Reject a backend restore after the snapshot has passed structural validation.
+    // The machine must not continue from partially restored state.
+    CHECK(StepToSnapshotBoundary(machine));
+    CHECK(reader.FindChunk(psx::kChunkSnd).has_value());
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+        +[](const void*, std::size_t) -> int { return 0; });
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndRestoreSnapshot);
+    CHECK(!machine.CanSnapshot());
+    CHECK(!machine.RunVBlank(machine::Pads{}).running);
+    CHECK(machine.Audio().empty());
+}
+
 void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
                               const RunResult& ref)
 {
@@ -282,6 +339,8 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     CHECK(second_audio == ref.audio_hash);
 
     CHECK(StepToSnapshotBoundary(*machine));
+    VerifyFailedCapture(*machine);
+    VerifyInvalidChunks(*machine, reader);
     CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
     CHECK(machine->VSync() == ref.snapshot_vsync);
 
@@ -296,6 +355,8 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     CHECK(HashRam() == ref.ram_hash);
     CHECK(restored_audio == ref.audio_hash);
     VerifyNoSteadyAllocs(*machine);
+
+    VerifyFailedRestore(*machine, reader, ref.mid_snapshot);
 }
 
 void VerifyNoSteadyAllocs(machine::Machine& machine)

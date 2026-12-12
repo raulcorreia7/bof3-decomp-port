@@ -31,20 +31,20 @@ else
 fi
 
 PKG_BASENAME="$(basename "$PKG_PATH")"
-IS_CHOCOLATE=0
+IS_CLASSIC=0
 EXE=""
-if [ -e "$ROOT_DIR/bof3.exe" ] || [ -e "$ROOT_DIR/bof3-chocolate.exe" ]; then
+if [ -e "$ROOT_DIR/bof3-enhanced.exe" ] || [ -e "$ROOT_DIR/bof3-classic.exe" ]; then
     EXE=".exe"
 fi
-if [[ "$PKG_BASENAME" == bof3-chocolate* || ( ! -e "$ROOT_DIR/bof3$EXE" && -e "$ROOT_DIR/bof3-chocolate$EXE" ) ]]; then
-    IS_CHOCOLATE=1
+if [[ "$PKG_BASENAME" == bof3-classic* || ( ! -e "$ROOT_DIR/bof3-enhanced$EXE" && -e "$ROOT_DIR/bof3-classic$EXE" ) ]]; then
+    IS_CLASSIC=1
 fi
 
-if [ "$IS_CHOCOLATE" -eq 1 ]; then
-    BIN_NAME="bof3-chocolate$EXE"
+if [ "$IS_CLASSIC" -eq 1 ]; then
+    BIN_NAME="bof3-classic$EXE"
     REQUIRED_FILES=("$BIN_NAME" chocolate.md)
 else
-    BIN_NAME="bof3$EXE"
+    BIN_NAME="bof3-enhanced$EXE"
     REQUIRED_FILES=("$BIN_NAME" README.md NOTICE)
 fi
 
@@ -67,7 +67,7 @@ if [ -n "$DISC_HITS" ]; then
     exit 1
 fi
 
-if [ "$IS_CHOCOLATE" -eq 0 ] && ! grep -q "stb" "$ROOT_DIR/NOTICE"; then
+if [ "$IS_CLASSIC" -eq 0 ] && ! grep -q "stb" "$ROOT_DIR/NOTICE"; then
     echo "NOTICE is missing third-party attributions (e.g. stb)" >&2
     exit 1
 fi
@@ -90,7 +90,7 @@ mkdir -p "$WORK_DIR"
     "$ROOT_DIR/$BIN_NAME" --version
     "$ROOT_DIR/$BIN_NAME" --help >/dev/null
     if [ -n "$DISC_PATH" ]; then
-        if [ "$IS_CHOCOLATE" -eq 1 ]; then
+        if [ "$IS_CLASSIC" -eq 1 ]; then
             rc=0
             SDL_VIDEO_DRIVER=offscreen \
             SDL_AUDIO_DRIVER=dummy \

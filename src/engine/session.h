@@ -116,6 +116,7 @@ struct Session
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
     std::uint64_t load_snapshot_min_vsync = 0U;
+    bool suspend_restore_failed = false;
     OverlayController overlay;
     SpuLogger spu_log;
 #if BOF3_FEATURE_HUD

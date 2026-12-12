@@ -33,7 +33,8 @@ constexpr float kDouble = 2.0F;
 constexpr float kPanelMarginPx = 14.0F;
 constexpr float kPanelPadPx = 14.0F;
 constexpr float kPanelMaxWidthPx = 1040.0F;
-constexpr float kWheelScrollRows = 3.0F;
+constexpr int kWheelScrollRows = 3;
+constexpr float kRowBoundaryEpsilon = 0.01F;
 constexpr float kFooterHeightFrac = 1.7F;
 constexpr float kHelpHeightFrac = 1.55F;
 constexpr float kRowInnerPadFrac = 0.8F;
@@ -338,6 +339,7 @@ bool SwitchTab(MenuState& st, const Model& model, int to)
     const int prev = st.tab;
     const int max_tab = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs)) - 1;
     st.tab = core::Clamp(to, 0, max_tab);
+    st.editing_slider = false;
     ClampFocus(st, model);
     return st.tab != prev;
 }
@@ -365,9 +367,15 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool
     {
         scroll = focus == FirstFocusable(rows) ? 0.0F : y;
     }
-    else if (y + h > scroll + lay.list.H())
+    else if (y + h > scroll + lay.row_area.H())
     {
-        scroll = y + h - lay.list.H();
+        // Advance only by complete rows until the focused row fits.
+        float top = 0.0F;
+        for (int i = 0; i < focus && top + lay.row_area.H() < y + h; ++i)
+        {
+            top += RowHeight(rows[static_cast<std::size_t>(i)], lay.font, game_style);
+        }
+        scroll = top;
     }
 }
 
@@ -458,12 +466,45 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
 Result HandleBackAction(MenuState& st, machine::SkinSfxId* sfx_out) noexcept
 {
     EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+    if (st.editing_slider)
+    {
+        st.editing_slider = false;
+        return Result::None;
+    }
     if (st.sub_view != SubViewKind::None)
     {
         st.sub_view = SubViewKind::None;
         return Result::None;
     }
     return Result::Close;
+}
+
+void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
+                  machine::SkinSfxId* sfx_out)
+{
+    const int dir = NavDelta(fired, NavKey::Up, NavKey::Down);
+    if (dir == 0)
+    {
+        return;
+    }
+    int& focus = ActiveFocusRef(st);
+    if (const int next = StepFocusable(rows, focus, dir); next != focus)
+    {
+        focus = next;
+        st.editing_slider = false;
+        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+    }
+}
+
+Result ConfirmRow(Row& row, MenuState& st, machine::SkinSfxId* sfx_out)
+{
+    if (!row.slider)
+    {
+        return ActivateRow(row, st, sfx_out);
+    }
+    st.editing_slider = !st.editing_slider;
+    EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+    return Result::None;
 }
 
 Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
@@ -473,19 +514,11 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     {
         return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : Result::None;
     }
-    int& focus = ActiveFocusRef(st);
-    if (const int v_dir = NavDelta(fired, NavKey::Up, NavKey::Down); v_dir != 0)
-    {
-        if (const int next = StepFocusable(rows, focus, v_dir); next != focus)
-        {
-            focus = next;
-            EmitSfx(sfx_out, machine::SkinSfxId::Move);
-        }
-    }
-    Row& row = rows[static_cast<std::size_t>(focus)];
+    MoveRowFocus(rows, st, fired, sfx_out);
+    Row& row = rows[static_cast<std::size_t>(ActiveFocusRef(st))];
     Result res = Result::None;
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
-    if (h_dir != 0 && row.kind == Row::Kind::Value)
+    if (h_dir != 0 && row.kind == Row::Kind::Value && (!row.slider || st.editing_slider))
     {
         res = AdjustRow(row, h_dir, sfx_out);
     }
@@ -496,7 +529,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     }
     if (HasNav(fired, NavKey::Confirm))
     {
-        res = ActivateRow(row, st, sfx_out);
+        res = ConfirmRow(row, st, sfx_out);
     }
     return HasNav(fired, NavKey::Back) ? HandleBackAction(st, sfx_out) : res;
 }
@@ -556,7 +589,7 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::Ski
         {
             return AdjustRow(row, 1, sfx_out);
         }
-        if (row.slider && !b.track.Empty())
+        if (row.slider && row.get && row.set && !b.track.Empty() && b.track.Contains(pos))
         {
             const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
             const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
@@ -610,6 +643,10 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
             continue;
         }
         st.in_tabs = false;
+        if (ActiveFocusRef(st) != b.index)
+        {
+            st.editing_slider = false;
+        }
         ActiveFocusRef(st) = b.index;
         return m.clicked ? ClickRow(rows[static_cast<std::size_t>(b.index)], b, st, m.pos, sfx_out)
                          : Result::None;
@@ -677,6 +714,23 @@ bool TryHoverTab(const Layout& lay, Model& model, MenuState& st, Vec2 pos)
     return true;
 }
 
+void ScrollRowsByWheel(Model& model, MenuState& st, float wheel)
+{
+    st.editing_slider = false;
+    st.in_tabs = false;
+    int& focus = ActiveFocusRef(st);
+    const int dir = wheel > 0.0F ? -1 : 1;
+    for (int i = 0; i < kWheelScrollRows; ++i)
+    {
+        focus = StepFocusable(ActiveRows(model, st), focus, dir);
+    }
+}
+
+bool MouseRequestsBack(const Layout& lay, const Mouse& m)
+{
+    return m.right_clicked || (m.clicked && m.pos.x >= 0.0F && !lay.panel.Contains(m.pos));
+}
+
 Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
                    machine::SkinSfxId* sfx_out)
 {
@@ -686,7 +740,7 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     {
         return HandleDialogMouse(lay, model, st, m, sfx_out);
     }
-    if (m.right_clicked || (m.clicked && m.pos.x >= 0.0F && !lay.panel.Contains(m.pos)))
+    if (MouseRequestsBack(lay, m))
     {
         return HandleBackAction(st, sfx_out);
     }
@@ -702,11 +756,10 @@ Result HandleMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& 
     {
         return Result::None;
     }
-    if (lay.list.Contains(m.pos) && m.wheel != 0.0F)
+    if (lay.row_area.Contains(m.pos) && m.wheel != 0.0F)
     {
-        float& scroll = ActiveScrollRef(st);
-        scroll = core::Clamp(scroll - (m.wheel * lay.font * kWheelScrollRows), 0.0F,
-                             std::max(0.0F, lay.content_h - lay.list.H()));
+        ScrollRowsByWheel(model, st, m.wheel);
+        return Result::None;
     }
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
 }
@@ -912,7 +965,19 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     const bool gs = ui_theme.HasGameStyle();
     const float header_off = has_sub_header ? (lay.font * MetricsFor(gs).header_h) : 0.0F;
     const Rect area{lay.list.x0, lay.list.y0 + header_off, lay.list.x1, lay.list.y1};
-    float y = area.y0 - scroll;
+    lay.row_area = area;
+    // Normalize to the top of a row after resizing or changing the menu model.
+    float top = 0.0F;
+    for (const Row& row : rows)
+    {
+        const float h = RowHeight(row, lay.font, gs);
+        if (top + h > scroll + kRowBoundaryEpsilon)
+        {
+            break;
+        }
+        top += h;
+    }
+    float y = area.y0 - top;
     lay.content_h = header_off;
     MeasureValueColumns(c, rows, lay, ui_theme);
     for (std::size_t i = 0U; i < rows.size(); ++i)
@@ -921,7 +986,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
         lay.content_h += h;
         const Rect full{area.x0, y, area.x1, y + h};
         y += h;
-        if (full.Overlaps(area))
+        if (full.y0 >= area.y0 - kRowBoundaryEpsilon && full.y1 <= area.y1 + kRowBoundaryEpsilon)
         {
             lay.rows.push_back(BuildRowBox(c, lay, rows[i], static_cast<int>(i), full, ui_theme));
         }
@@ -1190,7 +1255,7 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
         DrawUiText(ctx.canvas, {lay.list.x0 + (ctx.font * kRowInnerPadFrac), lay.list.y0}, hdr_f,
                    ctx.theme.accent, ctx.alpha, model.sub_title, ctx.theme, true);
     }
-    ctx.canvas.PushClipRect(lay.list, true);
+    ctx.canvas.PushClipRect(lay.row_area, true);
     const int focused_index = ActiveFocusIndex(st);
     for (const RowBox& b : lay.rows)
     {
@@ -1290,9 +1355,17 @@ std::string FocusedHelpText(const Model& model, const MenuState& st)
     }
     const std::span<const Row> rows = ActiveRows(model, st);
     const int focus = ActiveFocusIndex(st);
-    return (focus >= 0 && std::cmp_less(focus, rows.size()))
-               ? rows[static_cast<std::size_t>(focus)].help
-               : std::string{};
+    if (focus < 0 || !std::cmp_less(focus, rows.size()))
+    {
+        return {};
+    }
+    const Row& row = rows[static_cast<std::size_t>(focus)];
+    if (row.slider)
+    {
+        return st.editing_slider ? "Adjust with Left/Right; Select or Back to finish."
+                                 : "Select to adjust. " + row.help;
+    }
+    return row.help;
 }
 
 void DrawHelpBar(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
@@ -1462,14 +1535,10 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
         res = nav;
     }
     ClampFocus(st, model);
-    if (fired != 0U)
-    {
-        KeepFocusVisible(ComputeLayout(c, model, st, ui_theme), model, st, ui_theme.HasGameStyle());
-    }
+    // Recompute after tab/subview navigation. Keep the focused row fully visible.
     if (st.sub_view != SubViewKind::SaveStates)
     {
-        float& scroll = ActiveScrollRef(st);
-        scroll = core::Clamp(scroll, 0.0F, std::max(0.0F, lay.content_h - lay.list.H()));
+        KeepFocusVisible(ComputeLayout(c, model, st, ui_theme), model, st, ui_theme.HasGameStyle());
     }
     return res;
 }

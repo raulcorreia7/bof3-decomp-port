@@ -344,26 +344,14 @@ ui::Row MakeCommandRow(OverlayState& ov, const CmdRowSpec& s)
         s.label, [&ov, cmd = s.cmd] { DispatchCommand(ov, cmd); }, {}, s.confirm, s.help);
 }
 
-ui::Row MakeExpanderRow(OverlayState& ov, OverlayTab tab, const char* help)
-{
-    const auto idx = static_cast<std::size_t>(tab);
-    return ui::Expander(
-        "Advanced", ov.menu.advanced_open[idx],
-        [&ov, idx] { ov.menu.advanced_open[idx] = !ov.menu.advanced_open[idx]; }, help);
-}
-
 ui::Row MakeSubRow(OverlayState& ov, const char* label, ui::SubViewKind kind,
                    std::function<std::string()> detail, const char* help)
 {
     return ui::SubViewRow(label, [&ov, kind] { OpenSubView(ov, kind); }, std::move(detail), help);
 }
 
-void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
+void AddSessionActions(OverlayState& ov, std::vector<ui::Row>& rows)
 {
-#if BOF3_FEATURE_REWIND
-    static constexpr CmdRowSpec kRewind{"Rewind Timeline", OverlayCommand::OpenRewind, "",
-                                        "Scrub backward through recent gameplay frames."};
-#endif
     static constexpr auto kAdvCmds = std::to_array<CmdRowSpec>({
 #if BOF3_FEATURE_SCREENSHOT
         {"Screenshot", OverlayCommand::TakeScreenshot, "",
@@ -376,24 +364,94 @@ void AddGameAdvancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
          "Return to the title screen? Unsaved progress is lost.",
          "Reboot the game to its title screen."},
     });
-    t.rows.push_back(ui::Action(
+    rows.push_back(ui::Action(
         "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
         "Reset every setting and binding to the defaults?",
         "Restore all port settings and bindings to defaults."));
-    if (!ov.cfg.vanilla)
-    {
-#if BOF3_FEATURE_REWIND
-        t.rows.push_back(MakeCommandRow(ov, kRewind));
-#endif
-        t.rows.push_back(MakeSubRow(
-            ov, "Memory Cards", ui::SubViewKind::MemoryCards, [&st]
-            { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
-            "Manage PS1 memory card images, slot assignment, copies, and deletion."));
-    }
-    AppendSettingRows(t.rows, st, SettingPage::Game, SettingTier::Advanced, ov.cfg.vanilla, true);
     for (const CmdRowSpec& c : kAdvCmds)
     {
-        t.rows.push_back(MakeCommandRow(ov, c));
+        rows.push_back(MakeCommandRow(ov, c));
+    }
+}
+
+ui::SubViewKind GameCategoryFor(const SettingSpec& spec)
+{
+    using Kind = ui::SubViewKind;
+    const auto id = spec.id;
+    if (spec.section == "cheats")
+    {
+        return Kind::None;
+    }
+    if (id == "gameplay.rewind_enabled" || id == "gameplay.suspend_on_quit" ||
+        id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
+    {
+        return Kind::RecoverySettings;
+    }
+    return Kind::GameplaySettings;
+}
+
+ui::SubViewKind DisplayCategoryFor(std::string_view id)
+{
+    using Kind = ui::SubViewKind;
+    if (id.starts_with("video.tex") || id == "video.aa_mode")
+    {
+        return Kind::TextureSettings;
+    }
+    if (id.starts_with("video.hud") || id == "gameplay.input_display")
+    {
+        return Kind::DisplayHud;
+    }
+    if (id == "video.present_shader" || id == "video.post_aa" || id == "video.display_effect")
+    {
+        return Kind::DisplayFilters;
+    }
+    return Kind::DisplayColor;
+}
+
+ui::SubViewKind CategoryFor(const SettingSpec& spec)
+{
+    using Kind = ui::SubViewKind;
+    const auto id = spec.id;
+    switch (spec.menu_page)
+    {
+    case SettingPage::Game:
+        return GameCategoryFor(spec);
+    case SettingPage::Display:
+        return DisplayCategoryFor(id);
+    case SettingPage::Sound:
+        return id == "audio.device" || id == "audio.latency" || id == "audio.low_pass"
+                   ? Kind::SoundOutput
+                   : Kind::SoundBehavior;
+    default:
+        return Kind::None;
+    }
+}
+
+void AppendCategoryRows(std::vector<ui::Row>& rows, Settings& st, ui::SubViewKind kind,
+                        bool vanilla)
+{
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_tier == SettingTier::Advanced && CategoryFor(spec) == kind &&
+            !(vanilla && spec.vanilla_off) && HasRealChoice(spec, st))
+        {
+            rows.push_back(RowForSetting(spec, st));
+        }
+    }
+}
+
+void AddCategory(OverlayState& ov, Settings& st, ui::Tab& t, ui::SubViewKind kind,
+                 const char* label, const char* help)
+{
+    // Do not show empty categories when a feature or platform is stripped.
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_tier == SettingTier::Advanced && CategoryFor(spec) == kind &&
+            !(ov.cfg.vanilla && spec.vanilla_off) && HasRealChoice(spec, st))
+        {
+            t.rows.push_back(MakeSubRow(ov, label, kind, {}, help));
+            return;
+        }
     }
 }
 
@@ -428,50 +486,58 @@ void AddGameTab(OverlayState& ov, Settings& st, ui::Tab& t)
             "Optional gameplay multipliers, encounter toggle, and party recovery."));
     }
 #endif
-    t.rows.push_back(MakeExpanderRow(ov, OverlayTab::Game,
-                                     "Reveal reset, rewind, CD speed, and developer options."));
-    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Game)])
+    if (!vanilla)
     {
-        AddGameAdvancedRows(ov, st, t);
+        t.rows.push_back(MakeSubRow(
+            ov, "Memory Cards", ui::SubViewKind::MemoryCards, [&st]
+            { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
+            "Manage PS1 memory card images."));
+#if BOF3_FEATURE_REWIND
+        static constexpr CmdRowSpec kRewind{"Rewind Timeline", OverlayCommand::OpenRewind, "",
+                                            "Scrub backward through recent gameplay frames."};
+        t.rows.push_back(MakeCommandRow(ov, kRewind));
+#endif
     }
+    AddCategory(ov, st, t, ui::SubViewKind::GameplaySettings, "Gameplay",
+                "Dialogue, battle, fast-forward and loading options.");
+    AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Saving & Recovery",
+                "Automatic saves, suspend and rewind history.");
+    t.rows.push_back(MakeSubRow(ov, "Session & Reset", ui::SubViewKind::SessionActions, {},
+                                "Screenshots, restart and reset settings."));
     t.rows.push_back(MakeCommandRow(ov, kExit));
 }
 
 void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Basic, ov.cfg.vanilla);
-    t.rows.push_back(MakeExpanderRow(
-        ov, OverlayTab::Display,
-        "Fine-tune shaders, filtering, dithering, VSync, and HUD, or reset this page."));
-    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Display)])
-    {
-        AppendSettingRows(t.rows, st, SettingPage::Display, SettingTier::Advanced, ov.cfg.vanilla);
-        t.rows.push_back(ui::Action(
-            "Reset Display Settings", [&ov]
-            { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); },
-            {}, "Reset every Display setting to its default?",
-            "Restore resolution, aspect, filters, and HUD options to defaults."));
-    }
+    AddCategory(ov, st, t, ui::SubViewKind::DisplayFilters, "Screen Filters",
+                "Output scaling, anti-aliasing and display effects.");
+    AddCategory(ov, st, t, ui::SubViewKind::TextureSettings, "Textures & Rendering",
+                "Texture sampling, scaling and internal anti-aliasing.");
+    AddCategory(ov, st, t, ui::SubViewKind::DisplayColor, "Color & Timing",
+                "Dithering, color depth, flash reduction and VSync.");
+    AddCategory(ov, st, t, ui::SubViewKind::DisplayHud, "HUD & Overlays",
+                "HUD position, opacity and input display.");
+    t.rows.push_back(ui::Action(
+        "Reset Display Settings", [&ov]
+        { ResetSettingsPage(ov, SettingPage::Display, "Display settings reset to defaults"); }, {},
+        "Reset every Display setting to its default?"));
 }
 
 void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Basic, ov.cfg.vanilla);
-    t.rows.push_back(MakeExpanderRow(
-        ov, OverlayTab::Sound,
-        "Adjust latency, fast-forward mute, and focus behavior, or reset this page."));
-    if (ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Sound)])
-    {
-        AppendSettingRows(t.rows, st, SettingPage::Sound, SettingTier::Advanced, ov.cfg.vanilla);
-        t.rows.push_back(ui::Action(
-            "Reset Sound Settings", [&ov]
-            { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); }, {},
-            "Reset every Sound setting to its default?",
-            "Restore volumes, latency, and audio behavior to defaults."));
-    }
+    AddCategory(ov, st, t, ui::SubViewKind::SoundOutput, "Output & Latency",
+                "Output device, audio latency and low-pass filter.");
+    AddCategory(ov, st, t, ui::SubViewKind::SoundBehavior, "Audio Behavior",
+                "Audio and pause behavior during fast-forward or focus loss.");
+    t.rows.push_back(ui::Action(
+        "Reset Sound Settings",
+        [&ov] { ResetSettingsPage(ov, SettingPage::Sound, "Sound settings reset to defaults"); },
+        {}, "Reset every Sound setting to its default?"));
 }
 
-void AddStickSliders(OverlayState& ov, ui::Tab& t)
+void AddStickSliders(OverlayState& ov, std::vector<ui::Row>& rows)
 {
     struct StickSliderSpec
     {
@@ -494,7 +560,7 @@ void AddStickSliders(OverlayState& ov, ui::Tab& t)
     for (const StickSliderSpec& s : kStickSliders)
     {
         float& val = ov.bindings.sticks.*(s.field);
-        t.rows.push_back(ui::Slider(
+        rows.push_back(ui::Slider(
             s.label, s.lo, kStickMaxPercent, kPercentStep, "%",
             [&val] { return static_cast<int>(std::lround(val * kPercentF)); },
             [&val, &ov](int p)
@@ -518,20 +584,14 @@ void AddControlsTab(OverlayState& ov, Settings& st, ui::Tab& t)
         "Reset Controls", [&ov] { ResetBindings(ov); }, {},
         "Reset all key and button bindings to their defaults?",
         "Restore default gamepad and keyboard bindings."));
-    t.rows.push_back(
-        MakeExpanderRow(ov, OverlayTab::Controls,
-                        "Tune analog stick dead zones, diagonals, and trigger thresholds."));
-    if (!ov.menu.advanced_open[static_cast<std::size_t>(OverlayTab::Controls)])
-    {
-        return;
-    }
+    t.rows.push_back(MakeSubRow(ov, "Stick & Trigger Tuning", ui::SubViewKind::StickSettings, {},
+                                "Tune dead zones, diagonals and trigger thresholds."));
     if (!ov.cfg.vanilla)
     {
         t.rows.push_back(
             MakeSubRow(ov, "Radial Menu Slots", ui::SubViewKind::RadialSlots, customize,
                        "Assign quick commands and cheats to the 6 radial menu wedges."));
     }
-    AddStickSliders(ov, t);
 }
 
 void AddDeveloperTab(OverlayState& ov, Settings& st, ui::Tab& t)
@@ -850,16 +910,57 @@ void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
     }
 }
 
-void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
-{
 #if BOF3_FEATURE_CHEATS
+void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
         {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
          "Refill active party members' HP and AP immediately."},
         {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
          "Set party Zenny to the maximum value."},
     }};
+    m.sub_title = "Boosters & Cheats";
+    AppendSectionRows(m.sub_rows, st, "cheats");
+    for (const CmdRowSpec& c : kBoosterCmds)
+    {
+        m.sub_rows.push_back(MakeCommandRow(ov, c));
+    }
+}
 #endif
+
+void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    using Kind = ui::SubViewKind;
+
+    struct CategoryTitle
+    {
+        Kind kind;
+        const char* title;
+    };
+
+    static constexpr std::array<CategoryTitle, 8> kTitles = {{
+        {Kind::GameplaySettings, "Gameplay"},
+        {Kind::RecoverySettings, "Saving & Recovery"},
+        {Kind::DisplayFilters, "Screen Filters"},
+        {Kind::TextureSettings, "Textures & Rendering"},
+        {Kind::DisplayColor, "Color & Timing"},
+        {Kind::DisplayHud, "HUD & Overlays"},
+        {Kind::SoundOutput, "Output & Latency"},
+        {Kind::SoundBehavior, "Audio Behavior"},
+    }};
+    for (const auto& entry : kTitles)
+    {
+        if (entry.kind == ov.menu.sub_view)
+        {
+            m.sub_title = entry.title;
+            AppendCategoryRows(m.sub_rows, st, entry.kind, ov.cfg.vanilla);
+            return;
+        }
+    }
+}
+
+void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
     m.sub_title.clear();
     m.sub_rows.clear();
     switch (ov.menu.sub_view)
@@ -869,12 +970,7 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         break;
     case ui::SubViewKind::Boosters:
 #if BOF3_FEATURE_CHEATS
-        m.sub_title = "Boosters & Cheats";
-        AppendSectionRows(m.sub_rows, st, "cheats");
-        for (const CmdRowSpec& c : kBoosterCmds)
-        {
-            m.sub_rows.push_back(MakeCommandRow(ov, c));
-        }
+        BuildBoostersSubView(ov, st, m);
 #endif
         break;
     case ui::SubViewKind::GamepadBindings:
@@ -888,7 +984,16 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         m.sub_title = "Radial Menu Slots";
         AppendSectionRows(m.sub_rows, st, "radial");
         break;
-    case ui::SubViewKind::None:
+    case ui::SubViewKind::SessionActions:
+        m.sub_title = "Session & Reset";
+        AddSessionActions(ov, m.sub_rows);
+        break;
+    case ui::SubViewKind::StickSettings:
+        m.sub_title = "Stick & Trigger Tuning";
+        AddStickSliders(ov, m.sub_rows);
+        break;
+    default:
+        BuildCategorySubView(ov, st, m);
         break;
     }
 }

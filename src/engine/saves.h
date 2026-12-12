@@ -48,6 +48,15 @@ struct SaveSlotSummary
 
 [[nodiscard]] std::filesystem::path SuspendStatePath(const std::filesystem::path& save_dir);
 
+enum class SuspendStateStatus : std::uint8_t
+{
+    Missing,
+    Present,
+    Failed,
+};
+
+[[nodiscard]] SuspendStateStatus InspectSuspendState(const std::filesystem::path& path);
+
 [[nodiscard]] std::filesystem::path AutoSaveStatePath(const std::filesystem::path& save_dir);
 
 [[nodiscard]] std::vector<std::uint8_t> DownscaleRgb24(std::span<const std::uint8_t> src_rgb,

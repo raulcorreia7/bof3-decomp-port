@@ -21,6 +21,7 @@
 #include "machine/game.h"
 #include "machine/ui_skin.h"
 #include "ui_raster.h"
+#include <SDL3/SDL_events.h>
 
 #include <algorithm>
 #include <array>
@@ -579,6 +580,11 @@ void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& o
         overlay_detail::DrawMainMenuShell(ov);
         Shot(dir, tag + "_menu_" + kTabs[static_cast<std::size_t>(t)], backend, win);
     }
+    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
+    ov.menu.search_query = "output filter";
+    backend->BeginFrame(win);
+    overlay_detail::DrawMainMenuShell(ov);
+    Shot(dir, tag + "_menu_search", backend, win);
     overlay_detail::CloseAllMenus(ov);
     overlay_detail::SetMode(ov, OverlayMode::Radial);
     backend->BeginFrame(win);
@@ -1114,17 +1120,75 @@ void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CheckCheatMultiplierCommands(ov, settings);
 }
 
-void CheckSearchFilter(OverlayState& ov, ui::Model& model)
+void CheckSearchInput(const Gui& gui, OverlayState& ov)
 {
-    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
-    ov.menu.search_query = "output filter";
+    const auto step = [&](ui::NavMask nav)
+    {
+        gui.Begin({1280.0F, 720.0F});
+        ov.nav_fired = nav;
+        overlay_detail::DrawMainMenuShell(ov);
+        gui.End();
+    };
+    step(kOk);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::SearchSettings);
+    step(kOk);
+    CHECK(ov.menu.search_typing);
+
+    SDL_Event text{};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "Output filter";
+    gui.backend->ProcessEvent(text);
+    step(kD);
+    CHECK(ov.menu.search_query == "Output filter");
+    CHECK(ov.menu.search_typing && ov.menu.sub_focus == 0);
+
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.key = SDLK_RETURN;
+    gui.backend->ProcessEvent(key);
+    step(kOk);
+    CHECK(!ov.menu.search_typing);
+    step(kD);
+    CHECK(ov.menu.sub_focus == 1);
+    ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(std::ranges::any_of(model.sub_rows,
                               [](const ui::Row& r) { return r.label == "Output Filter"; }));
     CHECK(!std::ranges::any_of(model.sub_rows,
                                [](const ui::Row& r) { return r.label == "Master Volume"; }));
-    ov.menu.sub_view = ui::SubViewKind::None;
-    ov.menu.search_query.clear();
+
+    step(kU);
+    step(kOk);
+    CHECK(ov.menu.search_typing);
+    key.key.key = SDLK_ESCAPE;
+    gui.backend->ProcessEvent(key);
+    step(kBack);
+    CHECK(!ov.menu.search_typing && ov.menu.sub_view == ui::SubViewKind::SearchSettings);
+    CHECK(ov.menu.search_query == "Output filter");
+    step(kBack);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None && ov.mode == OverlayMode::MainMenu);
+}
+
+void TestSearchInput()
+{
+    Gui gui;
+    Settings settings;
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Game);
+    ov.menu_alpha = 1.0F;
+
+    const ui::Vec2 win(1280.0F, 720.0F);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(win, 1.0F, {}));
+    FocusRowByPad(canvas, ov, 0, "Search Settings");
+    CheckSearchInput(gui, ov);
+    ov.active_backend = nullptr;
+    controller.Close();
 }
 
 void RunPadOnlySimulation()
@@ -1166,7 +1230,6 @@ void RunPadOnlySimulation()
         CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 13,
                   "tab " + std::to_string(t) + " basic row budget");
     }
-    CheckSearchFilter(ov, model);
     CheckMenuPadChanges(canvas, ov, settings);
     CheckNewViewsPad(canvas, ov, settings);
     CheckRadialAndVanillaPad(ov, settings);
@@ -1543,6 +1606,7 @@ int main()
     engine::test::TestRadialSequence();
     engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
+    engine::test::TestSearchInput();
     engine::test::TestPadOnlySimulation();
     engine::test::TestRadialSettingsAndBounds();
     engine::test::TestStructuralThemes();

@@ -6,6 +6,7 @@ on:
       - "**.md"
       - "docs/**"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -154,7 +155,7 @@ jobs:
 
   linux-lint:
     needs: [changes, linux-build]
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.linux-build.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -229,7 +230,7 @@ jobs:
                   capture_output=True,
                   text=True,
               )
-              return res.returncode, res.stdout
+              return res.returncode, res.stdout + res.stderr
 
           with ThreadPoolExecutor() as pool:
               results = list(pool.map(tidy, selected))

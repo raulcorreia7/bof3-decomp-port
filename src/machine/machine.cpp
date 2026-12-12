@@ -398,57 +398,58 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
     return true;
 }
 
-psx::SnapshotError AddIfCaptured(psx::SnapshotWriter& sink, bool captured, const psx::ChunkId& id,
-                                 const std::vector<std::uint8_t>& buf)
+psx::SnapshotError AddCapturedChunk(psx::SnapshotWriter& sink, bool captured,
+                                    const psx::ChunkId& id, const std::vector<std::uint8_t>& buf)
 {
-    return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::Ok;
+    return captured ? sink.AddChunk(id, buf) : psx::SnapshotError::InvalidPayload;
 }
 
 psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
                                          std::vector<std::uint8_t>& scratch)
 {
     if (const auto err =
-            AddIfCaptured(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
+            AddCapturedChunk(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
     if (const auto err =
-            AddIfCaptured(sink, psx::CaptureSndSnapshot(scratch), psx::kChunkSnd, scratch);
+            AddCapturedChunk(sink, psx::CaptureSndSnapshot(scratch), psx::kChunkSnd, scratch);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
     if (const auto err =
-            AddIfCaptured(sink, psx::CaptureCdSnapshot(scratch), psx::kChunkCd, scratch);
+            AddCapturedChunk(sink, psx::CaptureCdSnapshot(scratch), psx::kChunkCd, scratch);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
     if (const auto err =
-            AddIfCaptured(sink, console.xa.CaptureSnapshot(scratch), psx::kChunkXa, scratch);
+            AddCapturedChunk(sink, console.xa.CaptureSnapshot(scratch), psx::kChunkXa, scratch);
         err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    return AddIfCaptured(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard,
-                         scratch);
+    return AddCapturedChunk(sink, console.memcards.CaptureSnapshot(scratch), psx::kChunkMemCard,
+                            scratch);
 }
 
 psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
                                           psx::IVideo& video, std::vector<std::uint8_t>& scratch)
 {
     std::vector<std::uint8_t> gpu_tmp;
-    if (video.CaptureSnapshot(scratch, gpu_tmp))
+    if (!video.CaptureSnapshot(scratch, gpu_tmp))
     {
-        if (const auto err = sink.AddChunk(psx::kChunkVram, scratch); err != psx::SnapshotError::Ok)
-        {
-            return err;
-        }
-        if (const auto err = sink.AddChunk(psx::kChunkGpu, gpu_tmp); err != psx::SnapshotError::Ok)
-        {
-            return err;
-        }
+        return psx::SnapshotError::InvalidPayload;
+    }
+    if (const auto err = sink.AddChunk(psx::kChunkVram, scratch); err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (const auto err = sink.AddChunk(psx::kChunkGpu, gpu_tmp); err != psx::SnapshotError::Ok)
+    {
+        return err;
     }
     if (!psx::CaptureGpuGlobalsSnapshot(scratch))
     {
@@ -785,7 +786,10 @@ psx::SnapshotError AddMachineSnapshotChunks(psx::SnapshotWriter& sink, std::uint
     {
         return err;
     }
-    (void)console.arenas.CaptureSnapshot(scratch);
+    if (!console.arenas.CaptureSnapshot(scratch))
+    {
+        return psx::SnapshotError::InvalidPayload;
+    }
     psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, scratch);
     if (err == psx::SnapshotError::Ok)
     {

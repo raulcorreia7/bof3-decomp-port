@@ -26,6 +26,16 @@ enum class SubViewKind : std::uint8_t
     KeyboardBindings = 4,
     MemoryCards = 5,
     RadialSlots = 6,
+    GameplaySettings,
+    RecoverySettings,
+    SessionActions,
+    DisplayFilters,
+    TextureSettings,
+    DisplayColor,
+    DisplayHud,
+    SoundOutput,
+    SoundBehavior,
+    StickSettings,
 };
 
 struct Row

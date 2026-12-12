@@ -1013,6 +1013,22 @@ void CheckRewindScrub()
     CHECK(rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U);
 }
 
+void CheckRejectedSlotWrites(const fs::path& slot, const std::vector<std::uint8_t>& bytes)
+{
+    std::string err;
+    // A regular file cannot also be a directory, even when running as root.
+    CHECK(!WriteSnapshotBytes(slot / "blocked", bytes, nullptr, &err));
+    CHECK(!err.empty());
+    err.clear();
+    // A temporary file can be written, but cannot replace the nonempty states directory.
+    CHECK(!WriteSnapshotBytes(slot.parent_path(), bytes, nullptr, &err));
+    CHECK(!err.empty());
+    for (const auto& entry : fs::directory_iterator(slot.parent_path().parent_path()))
+    {
+        CHECK(entry.path() == slot.parent_path());
+    }
+}
+
 void CheckCorruptSaveSlot(const fs::path& slot1)
 {
     std::vector<std::uint8_t> raw;
@@ -1069,6 +1085,7 @@ void CheckSaveStateSlotsAndRewind()
     CHECK(psx::SnapshotArchive::Parse(with_slot, archive) == psx::SnapshotError::Ok);
     std::string err;
     CHECK(WriteSaveSlotArchive(slot1, archive, err) == psx::SnapshotError::Ok);
+    CheckRejectedSlotWrites(slot1, with_slot);
 
     const SaveSlotSummary summary = InspectSaveSlotFile(slot1, 1);
     CHECK(summary.occupied && !summary.corrupted && summary.frame == 420U &&

@@ -5,6 +5,7 @@
 
 #include "core/endian.h"
 #include "core/fs.h"
+#include "core/log.h"
 #include "engine/worker.h"
 #include "platform/platform.h"
 
@@ -146,6 +147,19 @@ std::filesystem::path SuspendStatePath(const std::filesystem::path& save_dir)
         return {};
     }
     return save_dir / "states" / "suspend.b3s";
+}
+
+SuspendStateStatus InspectSuspendState(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    const bool present = std::filesystem::exists(path, ec);
+    if (ec)
+    {
+        core::Log::Error("state", "could not inspect suspend state \"{}\": {}", path.string(),
+                         ec.message());
+        return SuspendStateStatus::Failed;
+    }
+    return present ? SuspendStateStatus::Present : SuspendStateStatus::Missing;
 }
 
 std::filesystem::path AutoSaveStatePath(const std::filesystem::path& save_dir)

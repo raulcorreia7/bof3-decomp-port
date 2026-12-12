@@ -139,9 +139,10 @@ bool TryRestoreSuspendState(Session& app, machine::Machine& machine)
         return false;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
-    std::error_code ec;
-    if (path.empty() || !std::filesystem::exists(path, ec))
+    const auto status = InspectSuspendState(path);
+    if (status != SuspendStateStatus::Present)
     {
+        app.suspend_restore_failed = status == SuspendStateStatus::Failed;
         return true;
     }
     std::string err;
@@ -175,6 +176,17 @@ void TrySaveSuspendState(const Session& app, const machine::Machine& machine)
         return;
     }
     const std::filesystem::path path = SuspendStatePath(app.data_dir);
+    // Suspend can be enabled after the one-time restore check, or quit can precede it.
+    const auto status = InspectSuspendState(path);
+    if (status == SuspendStateStatus::Present)
+    {
+        core::Log::Warn("state", "preserved existing suspend state \"{}\"", path.string());
+        return;
+    }
+    if (status == SuspendStateStatus::Failed)
+    {
+        return;
+    }
     std::string error;
     if (CaptureAndWriteSnapshot(machine, path, &error))
     {

@@ -236,11 +236,13 @@ constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
     {"crop_16_9", "16:9 Crop", 3},
 }};
 
-constexpr std::array<ChoiceOption, 4> kWidescreenChoices = {{
+constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
     {"off", "Off", 0},
     {"16_10", "16:10", 1},
     {"16_9", "16:9", 2},
     {"21_9", "21:9", 3},
+    {"auto", "Automatic", 4},
+    {"18_9", "18:9", 5},
 }};
 #endif
 
@@ -570,7 +572,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Widescreen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Render extra horizontal columns (off, 16_10, 16_9, or 21_9)",
+        .help = "Render more geometry or automatically match the current display",
         .default_int = 0,
         .choices = kWidescreenChoices,
         .get_int = &GetIntField<&Settings::widescreen_mode>,
@@ -1621,11 +1623,14 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
     const bool scale_ok = s.texture_scale == p.texture_scale &&
                           (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
-    return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
-           s.widescreen_mode == 0 && s.aa_mode == p.aa_mode && scale_ok &&
-           s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader &&
-           s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
-           s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
+    const bool render_ok = s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
+                           s.aa_mode == p.aa_mode && scale_ok;
+    const bool sampling_ok =
+        s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader;
+    const bool effects_ok =
+        s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect;
+    const bool color_ok = s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit;
+    return render_ok && sampling_ok && effects_ok && color_ok &&
            s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 }
@@ -1639,7 +1644,6 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     const LookPresetSpec& p = kLookPresets[static_cast<std::size_t>(preset)];
     settings.internal_res = p.internal_res;
     settings.aspect_mode = p.aspect_mode;
-    settings.widescreen_mode = 0;
     settings.aa_mode = p.aa_mode;
     settings.texture_scale = p.texture_scale;
     settings.texture_scale_algo = p.texture_scale_algo;

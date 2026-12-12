@@ -20,9 +20,14 @@ extern "C"
     extern const std::uint32_t g_EmiSlotLbas[];
     void SYS_Main(void);
 
-    int Port_WidescreenExtraCols(void)
+    int Port_ViewportLeft(void)
     {
-        return psx::WidescreenHostExtraCols();
+        return -psx::WidescreenHostExtraCols();
+    }
+
+    int Port_ViewportRight(void)
+    {
+        return psx::kRetailViewportWidth + psx::WidescreenHostExtraCols();
     }
 }
 

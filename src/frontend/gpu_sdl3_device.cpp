@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -754,6 +755,54 @@ void ApplyPendingDisplaySettings()
     ConfigureVSync(ActiveGpu().target_fps);
 }
 
+PresentRect DrawableSafeArea(int width, int height) noexcept
+{
+    const GpuContext& gpu = ActiveGpu();
+    const PresentRect full{0, 0, width, height};
+    if (gpu.window == nullptr || (!gpu.widescreen_auto && psx::WidescreenHostExtraCols() == 0))
+    {
+        return full;
+    }
+    SDL_Rect safe{};
+    int window_w = 0;
+    int window_h = 0;
+    if (!SDL_GetWindowSize(gpu.window, &window_w, &window_h) ||
+        !SDL_GetWindowSafeArea(gpu.window, &safe))
+    {
+        return full;
+    }
+    const PresentRect bounds{safe.x, safe.y, safe.w, safe.h};
+    return MapSafeAreaToDrawable(bounds, window_w, window_h, width, height);
+}
+
+void ApplyPendingWidescreen()
+{
+    GpuContext& gpu = ActiveGpu();
+    if (!gpu.widescreen_pending && !gpu.widescreen_auto)
+    {
+        return;
+    }
+    gpu.widescreen_pending = false;
+    if (!gpu.widescreen_auto)
+    {
+        SetWidescreenExtraCols(gpu.pending_widescreen_extra_cols);
+        return;
+    }
+    if (gpu.headless_mode || gpu.win_w <= 0 || gpu.win_h <= 0)
+    {
+        SetWidescreenExtraCols(0);
+        return;
+    }
+    const float horiz = static_cast<float>(gpu.disp_horiz) / kBaseHorizRange;
+    float base_aspect = kAspectFourThirds * horiz;
+    if (gpu.present_aspect_mode == AspectMode::ConsolePar)
+    {
+        base_aspect = ConsoleDisplayAspect(gpu.disp_horiz, gpu.disp_v_lines, gpu.display_pal);
+    }
+    const PresentRect safe = DrawableSafeArea(gpu.win_w, gpu.win_h);
+    SetWidescreenExtraCols(ResolveWidescreenExtraCols(safe.w, safe.h, base_aspect));
+}
+
 void ApplyDisplayPendingChanges()
 {
     if (!ActiveGpu().device && !InitPlatform())
@@ -807,6 +856,26 @@ void SetAspectMode(int mode)
     const int clamped = core::Clamp(mode, 0, kMaxAspectMode);
     ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
     ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
+}
+
+int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept
+{
+    if (width <= 0 || height <= 0 || !std::isfinite(base_aspect) || base_aspect <= 0.0F)
+    {
+        return 0;
+    }
+    const double aspect = static_cast<double>(width) / static_cast<double>(height);
+    const double extra = (aspect / static_cast<double>(base_aspect) - 1.0) *
+                         (static_cast<double>(kWideBaseWidth) / 2.0);
+    const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
+    return static_cast<int>(std::lround(core::Clamp(extra, 0.0, limit)));
+}
+
+void SetWidescreenMode(int extra_cols, bool automatic)
+{
+    ActiveGpu().widescreen_auto = automatic;
+    ActiveGpu().widescreen_pending = true;
+    ActiveGpu().pending_widescreen_extra_cols = extra_cols;
 }
 
 void SetWidescreenExtraCols(int extra_cols)

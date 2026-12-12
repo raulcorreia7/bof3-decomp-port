@@ -60,6 +60,7 @@ set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(REBOF3_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(REBOF3_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
 set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
+set(REBOF3_NATIVE_WIDESCREEN "${BOF3_FEATURE_WIDESCREEN}" CACHE BOOL "" FORCE)
 
 set(BOF3_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
 if(NOT BOF3_DECOMP_PYTHON)
@@ -119,6 +120,16 @@ set_target_properties(
         INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
         UNITY_BUILD OFF
 )
+
+if(BOF3_FEATURE_WIDESCREEN)
+    set_target_properties(
+        native_game_widescreen
+        PROPERTIES
+            INTERPROCEDURAL_OPTIMIZATION OFF
+            INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+            UNITY_BUILD OFF
+    )
+endif()
 
 if(MSVC)
     set(_port_game_c_args
@@ -199,3 +210,18 @@ target_sources(
         $<TARGET_OBJECTS:native_game>
         $<TARGET_OBJECTS:native_slots>
 )
+
+# Enhanced alone links the widescreen-enabled native game variant.
+add_library(bof3_code_enhanced INTERFACE)
+if(BOF3_FEATURE_WIDESCREEN)
+    target_sources(
+        bof3_code_enhanced
+        INTERFACE
+            $<TARGET_OBJECTS:bof3_native_bindings>
+            $<TARGET_OBJECTS:bof3_native_runtime>
+            $<TARGET_OBJECTS:native_game_widescreen>
+            $<TARGET_OBJECTS:native_slots>
+    )
+else()
+    target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
+endif()

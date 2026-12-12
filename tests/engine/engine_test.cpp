@@ -1890,9 +1890,10 @@ void CheckFaithfulLookPresetMatchesVanilla()
     vanilla.post_aa_mode = 0;
     vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
+    CHECK(custom.widescreen_mode == 2);
+    CHECK(vanilla.widescreen_mode == 0);
     CHECK(custom.internal_res == vanilla.internal_res &&
-          custom.aspect_mode == vanilla.aspect_mode &&
-          custom.widescreen_mode == vanilla.widescreen_mode && custom.aa_mode == vanilla.aa_mode &&
+          custom.aspect_mode == vanilla.aspect_mode && custom.aa_mode == vanilla.aa_mode &&
           custom.texture_scale == vanilla.texture_scale &&
           custom.texture_scale_algo == vanilla.texture_scale_algo &&
           custom.tex_3d_filter == vanilla.tex_3d_filter &&
@@ -1932,13 +1933,21 @@ void CheckFeatureBehaviors()
     s.texture_scale_algo = 2;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 2);
+    s.widescreen_mode = 4;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == CWidescreenFeature::kExtraColsAuto);
+    s.widescreen_mode = 5;
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == 80);
     host_reg.OnSettingsAll(s, true);
     CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 0);
 
     for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
     {
         Settings ps{};
+        ps.widescreen_mode = 2;
         ApplyLookPreset(ps, preset);
+        CHECK(ps.widescreen_mode == 2);
         CHECK(DetectLookPreset(ps) == preset);
     }
     Settings custom{};

@@ -23,7 +23,7 @@ target_link_libraries(
     PRIVATE
         bof3_game
         bof3_game_save
-        bof3_code
+        bof3_code_enhanced
         bof3_engine
         bof3_machine
         bof3_frontend

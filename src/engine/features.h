@@ -239,6 +239,8 @@ public:
     static constexpr int kExtraCols16x10 = 32;
     static constexpr int kExtraCols16x9 = 54;
     static constexpr int kExtraCols21x9 = 120;
+    static constexpr int kExtraColsAuto = -1;
+    static constexpr int kExtraCols18x9 = 80;
 
     using ApplyFn = void (*)(int aspect_mode, int extra_cols);
 

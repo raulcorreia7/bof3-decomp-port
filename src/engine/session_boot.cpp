@@ -447,7 +447,8 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  frontend::SetAspectMode(aspect_mode);
-                                 frontend::SetWidescreenExtraCols(extra_cols);
+                                 frontend::SetWidescreenMode(
+                                     extra_cols, extra_cols == CWidescreenFeature::kExtraColsAuto);
                              });
 #endif
 #if BOF3_FEATURE_VIDEO_FILTERS

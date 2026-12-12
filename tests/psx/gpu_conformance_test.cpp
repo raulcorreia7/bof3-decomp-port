@@ -2145,6 +2145,22 @@ void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int 
           right_fade[2] == left_fade[2]);
 }
 
+void TestWidescreenViewportGeometry()
+{
+    constexpr float kBaseAspect = 4.0F / 3.0F;
+    CHECK(frontend::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
+    CHECK(frontend::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
+    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 120);
+    CHECK(frontend::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+    constexpr frontend::PresentRect kSafe{20, 10, 760, 420};
+    constexpr frontend::PresentRect kScaledSafe{40, 20, 1520, 840};
+    CHECK(frontend::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+}
+
 void TestWidescreenWideTargetAndSnapshot()
 {
     constexpr int kExtra16x9 = 54;
@@ -2195,11 +2211,17 @@ void TestWidescreenReleases43Targets()
     BeginCanvas(kScale4);
     frontend::SetWidescreenExtraCols(0);
     const std::uint64_t bytes_43_4x = frontend::GetVideoStats().vram_used_bytes;
-    frontend::SetWidescreenExtraCols(kExtra16x9);
+    frontend::SetWidescreenMode(kExtra16x9, false);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
+    frontend::PresentDisplay(true);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
     EmitWidescreenTestScene();
     const std::uint64_t bytes_wide_4x = frontend::GetVideoStats().vram_used_bytes;
     CHECK(bytes_wide_4x < bytes_43_4x);
-    frontend::SetWidescreenExtraCols(0);
+    frontend::SetWidescreenMode(0, false);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    frontend::PresentDisplay(true);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
     CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_43_4x);
     frontend::SetInternalResolution(1U);
 }
@@ -2869,6 +2891,7 @@ int RunGpuConformanceTest()
     TestTextureFilterSelectors();
     TestOutputFilterSelectors();
     TestPostFilterChainAndLazyMemory();
+    TestWidescreenViewportGeometry();
     TestWidescreenWideTargetAndSnapshot();
     TestTexUpscaleAlgorithm();
     TestTextureScalingCacheAndInvariance();

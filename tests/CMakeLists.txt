@@ -143,7 +143,7 @@ if(BOF3_BUILD_GAME AND NOT WIN32)
             COMMAND
                 "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tools/check_chocolate_symbols.py"
-                --binary "$<TARGET_FILE:bof3-chocolate>"
+                --binary "$<TARGET_FILE:bof3-classic>"
                 --nm "${_bof3_nm}"
                 --source-dir "${PROJECT_SOURCE_DIR}/src/chocolate"
                 --max-lines 440
@@ -157,7 +157,7 @@ if(BOF3_BUILD_GAME AND NOT WIN32)
                     "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tools/check_chocolate_symbols.py"
                     --mode none
-                    --binary "$<TARGET_FILE:bof3>"
+                    --binary "$<TARGET_FILE:bof3-enhanced>"
                     --nm "${_bof3_nm}"
             )
             set_tests_properties(none_features_symbol_check PROPERTIES LABELS medium)
@@ -188,7 +188,7 @@ if(BOF3_BUILD_GAME)
     )
     add_test(
         NAME chocolate_parity_test
-        COMMAND chocolate_parity_test --bof3 "$<TARGET_FILE:bof3>"
+        COMMAND chocolate_parity_test --bof3 "$<TARGET_FILE:bof3-enhanced>"
     )
     set_tests_properties(
         chocolate_parity_test
@@ -206,7 +206,7 @@ if(BOF3_BUILD_GAME)
             "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py"
             --mode self
             --skip-without-disc
-            --port-bin "$<TARGET_FILE:bof3>"
+            --port-bin "$<TARGET_FILE:bof3-enhanced>"
             --frames 2400
             --min-vblanks 2000
     )
@@ -226,7 +226,7 @@ if(BOF3_BUILD_GAME)
             "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py"
             --mode save-state
             --skip-without-disc
-            --port-bin "$<TARGET_FILE:bof3>"
+            --port-bin "$<TARGET_FILE:bof3-enhanced>"
             --frames 2400
             --snapshot-at 450
             --min-vblanks 1900

@@ -1013,6 +1013,22 @@ void CheckRewindScrub()
     CHECK(rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U);
 }
 
+void CheckRejectedSlotWrites(const fs::path& slot, const std::vector<std::uint8_t>& bytes)
+{
+    std::string err;
+    // A regular file cannot also be a directory, even when running as root.
+    CHECK(!WriteSnapshotBytes(slot / "blocked", bytes, nullptr, &err));
+    CHECK(!err.empty());
+    err.clear();
+    // A temporary file can be written, but cannot replace the nonempty states directory.
+    CHECK(!WriteSnapshotBytes(slot.parent_path(), bytes, nullptr, &err));
+    CHECK(!err.empty());
+    for (const auto& entry : fs::directory_iterator(slot.parent_path().parent_path()))
+    {
+        CHECK(entry.path() == slot.parent_path());
+    }
+}
+
 void CheckCorruptSaveSlot(const fs::path& slot1)
 {
     std::vector<std::uint8_t> raw;
@@ -1035,12 +1051,29 @@ void CheckCorruptSaveSlot(const fs::path& slot1)
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
 }
 
+void CheckSuspendState(const fs::path& folder)
+{
+    const fs::path path = SuspendStatePath(folder);
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Missing);
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << "unconsumed";
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Present);
+    CHECK(DeleteSaveSlotFile(path));
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Missing);
+#ifndef _WIN32
+    // A symlink loop fails inspection even when tests run with elevated privileges.
+    fs::create_symlink(path.filename(), path);
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Failed);
+#endif
+}
+
 void CheckSaveStateSlotsAndRewind()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-states-" + std::to_string(stamp));
     fs::create_directories(folder);
 
+    CheckSuspendState(folder);
     const fs::path slot1 = SaveStatePath(folder, 1);
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
 
@@ -1069,6 +1102,7 @@ void CheckSaveStateSlotsAndRewind()
     CHECK(psx::SnapshotArchive::Parse(with_slot, archive) == psx::SnapshotError::Ok);
     std::string err;
     CHECK(WriteSaveSlotArchive(slot1, archive, err) == psx::SnapshotError::Ok);
+    CheckRejectedSlotWrites(slot1, with_slot);
 
     const SaveSlotSummary summary = InspectSaveSlotFile(slot1, 1);
     CHECK(summary.occupied && !summary.corrupted && summary.frame == 420U &&

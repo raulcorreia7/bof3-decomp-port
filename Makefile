@@ -21,7 +21,7 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup update decomp-bump debug release build pgo package chocolate-psx changelog release-check release-notes release-prepare run test format lint check slice sim soak doctor clean
+.PHONY: help presets setup update decomp-bump debug release build pgo package bof3-classic-psx changelog release-check release-notes release-prepare run test format lint check slice sim soak doctor clean
 
 help:
 	@echo "Build:"
@@ -32,8 +32,8 @@ help:
 	@echo "  release  Build Release (-O2 -DNDEBUG) and verify headers."
 	@echo "  pgo      Train PGO on suite routes and build PGO-optimized Release binary."
 	@echo "  build    Alias for debug."
-	@echo "  package       Package release archives via CPack, FLAVOR=all|vanilla|chocolate (default $(RELEASE_PRESET))."
-	@echo "  chocolate-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
+	@echo "  package       Package release archives via CPack, FLAVOR=all|enhanced|classic (default $(RELEASE_PRESET))."
+	@echo "  bof3-classic-psx Build the byte-matching PS1 binary in third_party/bof3-decomp (428-image check)."
 	@echo "  presets  List all OS/arch CMake presets (default PRESET=linux-x64)."
 	@echo "  clean    Remove the build folder."
 	@echo ""
@@ -104,16 +104,16 @@ build: $(BUILD_DIR)/build.ninja
 pgo:
 	rm -rf build/pgo-gen build/pgo-use
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-gen -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=GENERATE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
-	cmake --build build/pgo-gen --target bof3 $(if $(JOBS),-j $(JOBS))
-	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3 $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
+	cmake --build build/pgo-gen --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
-	cmake --build build/pgo-use --target bof3 bof3-chocolate $(if $(JOBS),-j $(JOBS))
+	cmake --build build/pgo-use --target bof3-enhanced bof3-classic $(if $(JOBS),-j $(JOBS))
 
 package:
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
 	tools/package.sh $(PACKAGE_DIR) $(FLAVOR)
 
-chocolate-psx:
+bof3-classic-psx:
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 
 # ------------------------------------------------------------------------------
@@ -148,7 +148,7 @@ release-prepare:
 # Run & Test
 # ------------------------------------------------------------------------------
 run: build
-	$(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)")
+	$(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
 
 test: build
 	ctest --preset $(PRESET) --output-on-failure $(if $(JOBS),-j $(JOBS))
@@ -186,16 +186,16 @@ check:
 	$(MAKE) build
 	$(MAKE) lint
 	$(MAKE) test
-	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; fi
+	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3-enhanced ]; then $(MAKE) slice; fi
 
 slice: build
-	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3 --out $(BUILD_DIR)/observe/slice
+	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3-enhanced --out $(BUILD_DIR)/observe/slice
 
 sim: build
-	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
+	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
 
 soak: build
-	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3 $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
+	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 
 doctor:
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"

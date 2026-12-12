@@ -20,6 +20,7 @@
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
@@ -687,6 +688,7 @@ void OnOverlayFrame(OverlayState& ov)
         return;
     }
     UpdateNav(ov, dt);
+    overlay_detail::RefreshDirtyThumbnails(ov);
     ov.active_backend->BeginFrame({});
     DrawActiveOverlayLayers(ov);
     ov.active_backend->EndFrame();
@@ -725,7 +727,6 @@ public:
     {
         if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
         {
-            overlay_detail::UploadDirtyThumbnails(m_ov, cmd);
             m_ov.active_backend->PrepareGpu(cmd);
         }
     }

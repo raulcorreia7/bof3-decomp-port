@@ -56,11 +56,11 @@ else()
     )
 endif()
 
-set(REBOF3_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
-set(REBOF3_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
-set(REBOF3_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
-set(REBOF3_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
-set(REBOF3_NATIVE_WIDESCREEN "${BOF3_FEATURE_WIDESCREEN}" CACHE BOOL "" FORCE)
+set(BOF3_DECOMP_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
+set(BOF3_DECOMP_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_WIDESCREEN "${BOF3_FEATURE_WIDESCREEN}" CACHE BOOL "" FORCE)
 
 set(BOF3_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
 if(NOT BOF3_DECOMP_PYTHON)
@@ -104,12 +104,21 @@ if(BOF3_DECOMP_PYTHON AND BOF3_NATIVE_EMIT_CACHE)
         file(CONFIGURE OUTPUT "${_bof3_launcher}" CONTENT "#!/bin/sh\nexec ${_bof3_launcher_args} \"$@\"\n" @ONLY)
         file(CHMOD "${_bof3_launcher}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
     endif()
-    set(REBOF3_PYTHON "${_bof3_launcher}" CACHE FILEPATH "" FORCE)
+    set(BOF3_DECOMP_GENERATOR_PYTHON "${_bof3_launcher}" CACHE FILEPATH "" FORCE)
 else()
-    set(REBOF3_PYTHON "${BOF3_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
+    set(BOF3_DECOMP_GENERATOR_PYTHON "${BOF3_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
 endif()
 
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
+
+# Older checkouts silently select the standalone SDK when they ignore the port's settings.
+get_target_property(_native_links native_game LINK_LIBRARIES)
+if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)
+    message(FATAL_ERROR
+        "Decomp at ${_bof3_decomp_resolved} did not select ${BOF3_DECOMP_NATIVE_PSYQ_TARGET}. "
+        "Run 'git submodule update --init third_party/bof3-decomp' or update BOF3_DECOMP_DIR."
+    )
+endif()
 
 # Decomp units have cross-TU prototype mismatches (e.g. Actor_RequestRoute) that GCC LTO flags.
 set_target_properties(

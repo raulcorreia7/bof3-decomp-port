@@ -475,14 +475,14 @@ bool ValidateChunkSize(const psx::SnapshotReader& reader, const psx::ChunkId& id
                        std::size_t expected) noexcept
 {
     const auto chunk = reader.FindChunk(id);
-    return !chunk.has_value() || chunk->data.size() == expected;
+    return chunk.has_value() && chunk->version == 1U && chunk->data.size() == expected;
 }
 
 bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
 {
     const auto vram = reader.FindChunk(psx::kChunkVram);
     const auto gpu = reader.FindChunk(psx::kChunkGpu);
-    if (vram.has_value() != gpu.has_value())
+    if (!vram || !gpu || vram->version != 1U || gpu->version != 1U)
     {
         return false;
     }
@@ -495,17 +495,17 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader) noexcept
         return false;
     }
     if (const auto gext = reader.FindChunk(psx::kChunkGpuExt);
-        gext.has_value() && !psx::ValidateGpuGlobalsSnapshot(gext->data))
+        !gext || gext->version != 1U || !psx::ValidateGpuGlobalsSnapshot(gext->data))
     {
         return false;
     }
     if (const auto snd = reader.FindChunk(psx::kChunkSnd);
-        snd.has_value() && !psx::ValidateSndSnapshot(snd->data))
+        !snd || snd->version != 1U || !psx::ValidateSndSnapshot(snd->data))
     {
         return false;
     }
     if (const auto krnl = reader.FindChunk(psx::kChunkKernel);
-        krnl.has_value() && !psx::ValidateVSyncSnapshot(krnl->data))
+        !krnl || krnl->version != 1U || !psx::ValidateVSyncSnapshot(krnl->data))
     {
         return false;
     }
@@ -559,8 +559,15 @@ bool PrepareRestore(const psx::SnapshotReader& reader, const Game& game,
     const auto meta = reader.FindChunk(psx::kChunkMeta);
     const auto images = reader.FindChunk(psx::kChunkImages);
     plan.arenas = reader.FindChunk(psx::kChunkRam);
-    if (!meta || !images || !plan.arenas ||
-        plan.arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
+    if (!meta || !images || !plan.arenas)
+    {
+        return false;
+    }
+    if (meta->version != 1U || images->version != 1U || plan.arenas->version != 1U)
+    {
+        return false;
+    }
+    if (plan.arenas->data.size() != psx::MemoryArenas::SnapshotSize() ||
         !ValidateSnapshotMeta(meta->data, static_cast<std::uint32_t>(overlays.All().size()),
                               plan.frame) ||
         !overlays.ValidateImagesChunk(images->data, plan.records) ||
@@ -573,8 +580,9 @@ bool PrepareRestore(const psx::SnapshotReader& reader, const Game& game,
         return true;
     }
     plan.resident = reader.FindChunk(psx::kChunkResident);
-    return plan.resident && ValidateResidentStateFrom(game.resident_state, game.resident_pointers,
-                                                      plan.resident->data);
+    return plan.resident && plan.resident->version == 1U &&
+           ValidateResidentStateFrom(game.resident_state, game.resident_pointers,
+                                     plan.resident->data);
 }
 
 void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Game& game)

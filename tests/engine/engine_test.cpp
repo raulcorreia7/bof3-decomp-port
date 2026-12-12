@@ -1051,12 +1051,29 @@ void CheckCorruptSaveSlot(const fs::path& slot1)
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
 }
 
+void CheckSuspendState(const fs::path& folder)
+{
+    const fs::path path = SuspendStatePath(folder);
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Missing);
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << "unconsumed";
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Present);
+    CHECK(DeleteSaveSlotFile(path));
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Missing);
+#ifndef _WIN32
+    // A symlink loop fails inspection even when tests run with elevated privileges.
+    fs::create_symlink(path.filename(), path);
+    CHECK(InspectSuspendState(path) == SuspendStateStatus::Failed);
+#endif
+}
+
 void CheckSaveStateSlotsAndRewind()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-states-" + std::to_string(stamp));
     fs::create_directories(folder);
 
+    CheckSuspendState(folder);
     const fs::path slot1 = SaveStatePath(folder, 1);
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
 

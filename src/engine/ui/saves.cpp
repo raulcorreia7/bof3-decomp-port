@@ -304,7 +304,9 @@ void DoSaveSlot(OverlayState& ov, int slot)
     }
     const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     std::string write_err;
-    if (!WriteSnapshotBytes(path, std::move(serialized), &SharedDiskWorker(), &write_err))
+    // A user-requested save must report the actual atomic write result, not queue acceptance.
+    SharedDiskWorker().Flush();
+    if (!WriteSnapshotBytes(path, std::move(serialized), nullptr, &write_err))
     {
         PushToast(ov, std::format("Save Slot {} failed: {}", slot, write_err), theme::kDanger);
         return;
@@ -440,6 +442,12 @@ void OpenRewindBar(OverlayState& ov)
     }
     ov.rewind_has_cancel =
         (ov.cfg.machine->Snapshot(ov.rewind_cancel_snap) == psx::SnapshotError::Ok);
+    if (!ov.rewind_has_cancel)
+    {
+        ov.rewind_cancel_snap.clear();
+        PushToast(ov, "Cannot open rewind at this frame", theme::kDanger);
+        return;
+    }
     ov.rewind_cursor = RewindFrameCount(ov) - 1U;
     SetMode(ov, OverlayMode::RewindBar);
     PreviewRewindCursor(ov);
@@ -453,7 +461,11 @@ void CancelRewindBar(OverlayState& ov)
 #if BOF3_FEATURE_REWIND
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
-        (void)PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo());
+        if (!PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo()))
+        {
+            PushToast(ov, "Failed to restore rewind preview", theme::kDanger);
+            return;
+        }
     }
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);

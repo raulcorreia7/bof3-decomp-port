@@ -6,6 +6,7 @@ on:
       - "**.md"
       - "docs/**"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -130,10 +131,11 @@ jobs:
             ccache-linux-build-
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_DOCTEST=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
+          ctest --preset linux-x64 -R '^core_doctest$' --no-tests=error --output-on-failure
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \
@@ -154,7 +156,7 @@ jobs:
 
   linux-lint:
     needs: [changes, linux-build]
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.linux-build.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -229,7 +231,7 @@ jobs:
                   capture_output=True,
                   text=True,
               )
-              return res.returncode, res.stdout
+              return res.returncode, res.stdout + res.stderr
 
           with ThreadPoolExecutor() as pool:
               results = list(pool.map(tidy, selected))

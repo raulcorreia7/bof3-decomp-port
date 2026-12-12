@@ -26,6 +26,16 @@ enum class SubViewKind : std::uint8_t
     KeyboardBindings = 4,
     MemoryCards = 5,
     RadialSlots = 6,
+    GameplaySettings,
+    RecoverySettings,
+    SessionActions,
+    DisplayFilters,
+    TextureSettings,
+    DisplayColor,
+    DisplayHud,
+    SoundOutput,
+    SoundBehavior,
+    StickSettings,
 };
 
 struct Row
@@ -102,6 +112,7 @@ struct MenuState
 {
     int tab = 0;
     bool in_tabs = false;
+    bool editing_slider = false;
     std::array<int, kMaxMenuTabs> focus{};
     std::array<float, kMaxMenuTabs> scroll{};
     std::array<bool, kMaxMenuTabs> advanced_open{};
@@ -118,6 +129,7 @@ struct MenuState
     void ResetTransientOnClose()
     {
         in_tabs = false;
+        editing_slider = false;
         advanced_open.fill(false);
         sub_view = SubViewKind::None;
         sub_focus = 0;
@@ -153,6 +165,7 @@ struct Layout
     Rect rail;
     Rect list;
     Rect list_frame;
+    Rect row_area;
     Rect scrollbar;
     Rect help_bar;
     Rect footer;

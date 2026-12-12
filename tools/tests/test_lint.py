@@ -17,7 +17,7 @@ lint = importlib.import_module("lint")
 class LintSelectionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.build = self.root / "build"
         self.build.mkdir()
         for path in ("src/a.cpp", "src/b.cc", "src/new.cpp", "tests/test.cxx"):

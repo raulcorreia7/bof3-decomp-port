@@ -1,6 +1,7 @@
 #include "engine/ui/backend.h"
 
 #include "core/math.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/font_atlas.h"
 #include "frontend/ui2d_sdl3.h"
 #include <SDL3/SDL_events.h>

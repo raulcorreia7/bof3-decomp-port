@@ -9,6 +9,8 @@
 #include "core/raii.h"
 #include "core/rewind.h"
 #include "engine/audio_out.h"
+#include "engine/ui/backend.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"
@@ -45,58 +47,33 @@ constexpr int kTmYearBase = 1900;
 constexpr std::size_t kShotNameBufSize = 48U;
 constexpr std::size_t kRgbBpp = 3U;
 constexpr std::size_t kRgbaBpp = 4U;
-constexpr std::size_t kAlphaChannel = 3U;
 constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
 
-void UploadSingleThumbnail(OverlayState& ov, SDL_GPUCommandBuffer* cmd, std::size_t idx)
+void ReleaseThumbnail(ui::Backend& backend, SaveSlotCard& card)
 {
-    SaveSlotCard& card = ov.slots[idx];
-    ov.slot_textures[idx].Reset();
-    card.texture = nullptr;
+    backend.DestroyTexture(card.texture);
+    card.texture = ui::kInvalidTexture;
+}
+
+void RefreshThumbnail(ui::Backend& backend, SaveSlotCard& card)
+{
+    ReleaseThumbnail(backend, card);
     const SaveSlotSummary& sum = card.summary;
     const std::size_t pixels = static_cast<std::size_t>(sum.thumb_w) * sum.thumb_h;
     if (!sum.occupied || sum.corrupted || pixels == 0U || sum.thumb_rgb.size() < pixels * kRgbBpp)
     {
         return;
     }
-    SDL_GPUTextureCreateInfo tex_info{};
-    tex_info.type = SDL_GPU_TEXTURETYPE_2D;
-    tex_info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    tex_info.width = sum.thumb_w;
-    tex_info.height = sum.thumb_h;
-    tex_info.layer_count_or_depth = 1;
-    tex_info.num_levels = 1;
-    ov.slot_textures[idx].Reset(ov.device, SDL_CreateGPUTexture(ov.device, &tex_info));
-    card.texture = ov.slot_textures[idx].Get();
-    if (card.texture == nullptr)
+    std::vector<std::uint8_t> rgba(pixels * kRgbaBpp, kOpaqueAlpha);
+    for (std::size_t p = 0; p < pixels; ++p)
     {
-        return;
-    }
-    const SDL_GPUTransferBufferCreateInfo tb_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-                                                  static_cast<Uint32>(pixels * kRgbaBpp), 0};
-    const GpuTransferBufferHandle tb(ov.device, SDL_CreateGPUTransferBuffer(ov.device, &tb_info));
-    if (!tb)
-    {
-        return;
-    }
-    if (auto* mapped =
-            static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(ov.device, tb.Get(), false)))
-    {
-        for (std::size_t p = 0; p < pixels; ++p)
+        for (std::size_t channel = 0; channel < kRgbBpp; ++channel)
         {
-            mapped[(p * kRgbaBpp) + 0U] = sum.thumb_rgb[(p * kRgbBpp) + 0U];
-            mapped[(p * kRgbaBpp) + 1U] = sum.thumb_rgb[(p * kRgbBpp) + 1U];
-            mapped[(p * kRgbaBpp) + 2U] = sum.thumb_rgb[(p * kRgbBpp) + 2U];
-            mapped[(p * kRgbaBpp) + kAlphaChannel] = kOpaqueAlpha;
+            rgba[(p * kRgbaBpp) + channel] = sum.thumb_rgb[(p * kRgbBpp) + channel];
         }
-        SDL_UnmapGPUTransferBuffer(ov.device, tb.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{tb.Get(), 0, sum.thumb_w, sum.thumb_h};
-        const SDL_GPUTextureRegion dst{card.texture, 0, 0, 0, 0, 0, sum.thumb_w, sum.thumb_h, 1};
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
     }
+    card.texture = backend.CreateTextureRgba8(static_cast<int>(sum.thumb_w),
+                                              static_cast<int>(sum.thumb_h), rgba);
 }
 
 std::vector<std::uint8_t> CaptureSaveThumbnail()
@@ -238,11 +215,15 @@ void UpdateRewindScrubInput(OverlayState& ov)
 
 void ReleaseSlotTextures(OverlayState& ov)
 {
-    for (std::size_t i = 0; i < ov.slots.size(); ++i)
+    if (ov.active_backend == nullptr)
     {
-        ov.slot_textures[i].Reset();
-        ov.slots[i].texture = nullptr;
+        return;
     }
+    for (SaveSlotCard& card : ov.slots)
+    {
+        ReleaseThumbnail(*ov.active_backend, card);
+    }
+    ov.slot_dirty.fill(true);
 }
 
 void RefreshSlotSummaries(OverlayState& ov)
@@ -258,9 +239,9 @@ void RefreshSlotSummaries(OverlayState& ov)
     }
 }
 
-void UploadDirtyThumbnails(OverlayState& ov, SDL_GPUCommandBuffer* cmd)
+void RefreshDirtyThumbnails(OverlayState& ov)
 {
-    if (ov.device == nullptr || cmd == nullptr)
+    if (ov.active_backend == nullptr)
     {
         return;
     }
@@ -269,7 +250,7 @@ void UploadDirtyThumbnails(OverlayState& ov, SDL_GPUCommandBuffer* cmd)
         if (ov.slot_dirty[i])
         {
             ov.slot_dirty[i] = false;
-            UploadSingleThumbnail(ov, cmd, i);
+            RefreshThumbnail(*ov.active_backend, ov.slots[i]);
         }
     }
 }

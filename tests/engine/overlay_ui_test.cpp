@@ -12,6 +12,7 @@
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
 #include "engine/ui/console.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/menu.h"
 #include "engine/ui/prompts.h"
@@ -21,6 +22,7 @@
 #include "machine/game.h"
 #include "machine/ui_skin.h"
 #include "ui_raster.h"
+#include <SDL3/SDL_events.h>
 
 #include <algorithm>
 #include <array>
@@ -32,6 +34,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -579,6 +582,11 @@ void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& o
         overlay_detail::DrawMainMenuShell(ov);
         Shot(dir, tag + "_menu_" + kTabs[static_cast<std::size_t>(t)], backend, win);
     }
+    ov.menu.sub_view = ui::SubViewKind::SearchSettings;
+    ov.menu.search_query = "output filter";
+    backend->BeginFrame(win);
+    overlay_detail::DrawMainMenuShell(ov);
+    Shot(dir, tag + "_menu_search", backend, win);
     overlay_detail::CloseAllMenus(ov);
     overlay_detail::SetMode(ov, OverlayMode::Radial);
     backend->BeginFrame(win);
@@ -1114,6 +1122,77 @@ void CheckNewViewsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CheckCheatMultiplierCommands(ov, settings);
 }
 
+void CheckSearchInput(const Gui& gui, OverlayState& ov)
+{
+    const auto step = [&](ui::NavMask nav)
+    {
+        gui.Begin({1280.0F, 720.0F});
+        ov.nav_fired = nav;
+        overlay_detail::DrawMainMenuShell(ov);
+        gui.End();
+    };
+    step(kOk);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::SearchSettings);
+    step(kOk);
+    CHECK(ov.menu.search_typing);
+
+    SDL_Event text{};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "Output filter";
+    gui.backend->ProcessEvent(text);
+    step(kD);
+    CHECK(ov.menu.search_query == "Output filter");
+    CHECK(ov.menu.search_typing && ov.menu.sub_focus == 0);
+
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.key = SDLK_RETURN;
+    gui.backend->ProcessEvent(key);
+    step(kOk);
+    CHECK(!ov.menu.search_typing);
+    step(kD);
+    CHECK(ov.menu.sub_focus == 1);
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::any_of(model.sub_rows,
+                              [](const ui::Row& r) { return r.label == "Output Filter"; }));
+    CHECK(!std::ranges::any_of(model.sub_rows,
+                               [](const ui::Row& r) { return r.label == "Master Volume"; }));
+
+    step(kU);
+    step(kOk);
+    CHECK(ov.menu.search_typing);
+    key.key.key = SDLK_ESCAPE;
+    gui.backend->ProcessEvent(key);
+    step(kBack);
+    CHECK(!ov.menu.search_typing && ov.menu.sub_view == ui::SubViewKind::SearchSettings);
+    CHECK(ov.menu.search_query == "Output filter");
+    step(kBack);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None && ov.mode == OverlayMode::MainMenu);
+}
+
+void TestSearchInput()
+{
+    Gui gui;
+    Settings settings;
+    OverlayController controller;
+    OverlayConfig cfg;
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Game);
+    ov.menu_alpha = 1.0F;
+
+    const ui::Vec2 win(1280.0F, 720.0F);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(win, 1.0F, {}));
+    FocusRowByPad(canvas, ov, 0, "Search Settings");
+    CheckSearchInput(gui, ov);
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
 void RunPadOnlySimulation()
 {
     Gui native;
@@ -1150,7 +1229,7 @@ void RunPadOnlySimulation()
     CHECK(model.tab_count == 4);
     for (int t = 0; t < model.tab_count; ++t)
     {
-        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 12,
+        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 13,
                   "tab " + std::to_string(t) + " basic row budget");
     }
     CheckMenuPadChanges(canvas, ov, settings);
@@ -1475,6 +1554,48 @@ void TestStructuralThemes()
     controller.Close();
 }
 
+void TestSaveThumbnailBackendLifetime()
+{
+    OverlayState ov;
+    ov.menu.sub_view = ui::SubViewKind::SaveStates;
+    ov.slots.front().summary = {
+        .slot = 1, .occupied = true, .thumb_w = 1U, .thumb_h = 1U, .thumb_rgb = {12U, 34U, 56U}};
+    ov.slot_dirty.front() = true;
+
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        overlay_detail::RefreshDirtyThumbnails(ov);
+        CHECK(ov.slot_dirty.front());
+
+        Gui gui;
+        ov.active_backend = gui.backend.get();
+        overlay_detail::RefreshDirtyThumbnails(ov);
+        CHECK(!ov.slot_dirty.front());
+        ui::Model model;
+        overlay_detail::BuildMenuModel(ov, model);
+        const auto thumbnail = model.save_grid.front().thumbnail;
+        CHECK(thumbnail != ui::kInvalidTexture);
+
+        const ui::UiFrame frame;
+        gui.Begin(frame.size);
+        ui::Canvas(ov.active_backend, frame).Image(thumbnail, frame.Window());
+        gui.End();
+        const auto draw = gui.backend->CaptureDrawData();
+        CHECK(draw.textures.size() == 2U);
+        if (draw.textures.size() == 2U)
+        {
+            constexpr std::array<std::uint8_t, 4> kExpected = {12U, 34U, 56U, 255U};
+            CHECK(std::ranges::equal(kExpected,
+                                     std::span(draw.textures.back().pixels, kExpected.size())));
+        }
+
+        overlay_detail::ReleaseSlotTextures(ov);
+        CHECK(ov.slots.front().texture == ui::kInvalidTexture);
+        CHECK(gui.backend->CaptureDrawData().textures.size() == 1U);
+        ov.active_backend = nullptr;
+    }
+}
+
 void TestFrameTargetFollowsRegion()
 {
     RuntimeMetrics metrics;
@@ -1520,6 +1641,7 @@ void TestRewindSecondsReadLiveBuffer()
 
 int main()
 {
+    engine::test::TestSaveThumbnailBackendLifetime();
     engine::test::TestFrameTargetFollowsRegion();
     engine::test::TestRewindSecondsReadLiveBuffer();
     engine::test::TestNavigation();
@@ -1529,6 +1651,7 @@ int main()
     engine::test::TestRadialSequence();
     engine::test::TestMetricsHudCycleFollowsLiveTracker();
     engine::test::TestLazySkinAtlas();
+    engine::test::TestSearchInput();
     engine::test::TestPadOnlySimulation();
     engine::test::TestRadialSettingsAndBounds();
     engine::test::TestStructuralThemes();

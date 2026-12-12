@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-struct SDL_GPUTexture;
 union SDL_Event;
 
 namespace engine
@@ -81,7 +80,7 @@ struct RebindState
 struct SaveSlotCard
 {
     SaveSlotSummary summary;
-    SDL_GPUTexture* texture = nullptr;
+    ui::TextureHandle texture = ui::kInvalidTexture;
 };
 
 struct RadialMenuState

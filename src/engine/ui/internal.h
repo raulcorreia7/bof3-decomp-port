@@ -34,10 +34,6 @@ namespace engine
 
 struct SettingSpec;
 
-using GpuTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-using GpuTransferBufferHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
-
 enum class OverlayTab : std::uint8_t
 {
     Game = 0,
@@ -107,7 +103,6 @@ struct OverlayState
 
     int active_slot = 1;
     std::array<SaveSlotCard, kSaveStateSlotCount> slots{};
-    std::array<GpuTextureHandle, kSaveStateSlotCount> slot_textures{};
     std::array<bool, kSaveStateSlotCount> slot_dirty{};
     bool settings_save_dirty = false;
     std::uint64_t settings_save_deadline_ns = 0U;
@@ -156,7 +151,7 @@ void CloseAllMenus(OverlayState& ov);
 
 void ReleaseSlotTextures(OverlayState& ov);
 void RefreshSlotSummaries(OverlayState& ov);
-void UploadDirtyThumbnails(OverlayState& ov, SDL_GPUCommandBuffer* cmd);
+void RefreshDirtyThumbnails(OverlayState& ov);
 void DoSaveSlot(OverlayState& ov, int slot);
 void DoLoadSlot(OverlayState& ov, int slot);
 void DoDeleteSlot(OverlayState& ov, int slot);

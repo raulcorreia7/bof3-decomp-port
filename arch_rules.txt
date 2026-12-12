@@ -134,3 +134,7 @@ deny machine -> chocolate
 deny sim -> chocolate
 deny game -> chocolate
 deny frontend -> chocolate
+
+# Draw contract is platform-independent; the SDL adapter owns native resources.
+deny path ^src/engine/ui/draw_backend\.h$ -> ^SDL3/
+deny path ^src/engine/ui/draw_backend\.h$ -> ^src/engine/

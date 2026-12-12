@@ -6,6 +6,7 @@
 #include "engine/overlay.h"
 #include "engine/ui/backend.h"
 #include "engine/ui/canvas.h"
+#include "engine/ui/draw_backend.h"
 #include "engine/ui/internal.h"
 #include "engine/ui/prompts.h"
 #include "engine/ui/theme.h"

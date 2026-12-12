@@ -17,8 +17,11 @@ TEST_CASE("Paused clock only steps when requested")
 {
     core::FrameClock clock(core::VideoStandard::Pal);
     clock.SetPaused(true);
-    CHECK(clock.Advance(core::FrameClock::kNsPerSecond).vblanks == 0U);
+    const auto paused = clock.Advance(core::FrameClock::kNsPerSecond);
+    CHECK_UNARY(paused.vblanks == 0U);
     clock.RequestSingleStep();
-    CHECK(clock.Advance(0).vblanks == 1U);
-    CHECK(clock.Advance(0).vblanks == 0U);
+    const auto stepped = clock.Advance(0);
+    CHECK_UNARY(stepped.vblanks == 1U);
+    const auto idle = clock.Advance(0);
+    CHECK_UNARY(idle.vblanks == 0U);
 }

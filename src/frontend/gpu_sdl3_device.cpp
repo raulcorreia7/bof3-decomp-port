@@ -867,7 +867,7 @@ int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcep
     const double aspect = static_cast<double>(width) / static_cast<double>(height);
     const double extra = (aspect / static_cast<double>(base_aspect) - 1.0) *
                          (static_cast<double>(kWideBaseWidth) / 2.0);
-    const double limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
+    const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
     return static_cast<int>(std::lround(core::Clamp(extra, 0.0, limit)));
 }
 

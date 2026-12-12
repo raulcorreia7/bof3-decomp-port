@@ -131,10 +131,11 @@ jobs:
             ccache-linux-build-
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_DOCTEST=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
+          ctest --preset linux-x64 -R '^core_doctest$' --no-tests=error --output-on-failure
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

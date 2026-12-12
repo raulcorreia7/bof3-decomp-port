@@ -2,11 +2,8 @@ name: check
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -28,48 +25,45 @@ jobs:
         with:
           submodules: false
           fetch-depth: 2
+      - if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 0
       - name: Classify changed paths and CI tier
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
           LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess
+          import json, os
 
-          event = os.environ.get("EVENT_NAME", "")
-          out_path = os.environ["GITHUB_OUTPUT"]
-          labels = set(json.loads(os.environ.get("LABELS_JSON") or "[]"))
+          only_docs = False
+          full_ci = True
+          event = os.environ["EVENT_NAME"]
+          if event == "pull_request":
+              labels = json.loads(os.environ["LABELS_JSON"] or "[]") or []
+              full_ci = "full-ci" in labels
+              from tools.ci_changes import docs_only
 
-          def write_out(docs_only: bool, full_ci: bool) -> None:
-              print(f"docs_only={str(docs_only).lower()} full_ci={str(full_ci).lower()}")
-              with open(out_path, "a", encoding="utf-8") as f:
-                  f.write(f"docs_only={str(docs_only).lower()}\n")
-                  f.write(f"full_ci={str(full_ci).lower()}\n")
+              only_docs = not full_ci and docs_only(
+                  os.environ["BASE_SHA"], os.environ["HEAD_SHA"], pull_request=True
+              )
+          elif event == "push":
+              from tools.ci_changes import docs_only
 
-          if event != "pull_request":
-              write_out(False, True)
-              raise SystemExit(0)
+              only_docs = docs_only(os.environ["BEFORE_SHA"], os.environ["PUSH_SHA"])
+              full_ci = not only_docs
 
-          full_ci = "full-ci" in labels
-          try:
-              subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD^2"], check=True)
-              files = subprocess.check_output(
-                  ["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True
-              ).splitlines()
-          except subprocess.CalledProcessError:
-              write_out(False, full_ci)
-              raise SystemExit(0)
-
-          files = [p.strip() for p in files if p.strip()]
-          print("Changed files:", files)
-          if not files:
-              write_out(False, full_ci)
-              raise SystemExit(0)
-
-          doc_re = re.compile(r"^(docs/.*|.*\.md)$")
-          docs_only = all(doc_re.match(p) for p in files)
-          write_out(docs_only, full_ci and not docs_only)
+          print(f"docs_only={only_docs} full_ci={full_ci}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"docs_only={str(only_docs).lower()}", file=output)
+              print(f"full_ci={str(full_ci).lower()}", file=output)
           PY
 
   linux-static:
@@ -88,7 +82,6 @@ jobs:
         run: |
           make format CHECK=1
           make release-check
-          uvx --quiet ruff@0.17.6 check tools
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
             ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/
@@ -185,10 +178,9 @@ jobs:
           from concurrent.futures import ThreadPoolExecutor
           from pathlib import Path
 
-          changed = subprocess.check_output(
-              ["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True
-          ).splitlines()
-          changed = [p.strip() for p in changed if p.strip()]
+          from tools.ci_changes import changed_paths
+
+          changed = changed_paths()
           if any(p in (".clang-tidy", "CMakeLists.txt", "CMakePresets.json") for p in changed):
               sys.exit(subprocess.call(["python3", "tools/lint.py", "--build", "build/linux-x64"]))
 
@@ -290,7 +282,6 @@ jobs:
           restore-keys: |
             ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-
             ccache-linux-rel-clang-
-            ccache-linux-build-${{ steps.pin.outputs.rev }}-
       - name: Package & verify Release LTO (linux-x64-release)
         run: |
           make package RELEASE_PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"

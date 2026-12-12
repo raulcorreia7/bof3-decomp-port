@@ -20,16 +20,11 @@ jobs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       full_ci: ${{ steps.filter.outputs.full_ci }}
     steps:
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' || github.event_name == 'push'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
           fetch-depth: 2
-      - if: github.event_name == 'push'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-          fetch-depth: 0
       - name: Classify changed paths and CI tier
         id: filter
         env:
@@ -171,68 +166,9 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64
-            exit 0
+          else
+            python3 tools/lint.py --build build/linux-x64 --changed
           fi
-          python3 - <<'PY'
-          import json, subprocess, sys
-          from concurrent.futures import ThreadPoolExecutor
-          from pathlib import Path
-
-          from tools.ci_changes import changed_paths
-
-          changed = changed_paths()
-          if any(p in (".clang-tidy", "CMakeLists.txt", "CMakePresets.json") for p in changed):
-              sys.exit(subprocess.call(["python3", "tools/lint.py", "--build", "build/linux-x64"]))
-
-          root = Path.cwd().resolve()
-          build = root / "build/linux-x64"
-          commands = json.loads((build / "compile_commands.json").read_text())
-          roots = (f"{root}/src/", f"{root}/tests/")
-          all_cpp = sorted({
-              str((Path(e["directory"]) / e["file"]).resolve())
-              for e in commands
-              if str((Path(e["directory"]) / e["file"]).resolve()).startswith(roots)
-              and not e["file"].endswith(".c")
-          })
-
-          changed_cpp = {
-              str((root / p).resolve())
-              for p in changed
-              if p.startswith(("src/", "tests/")) and p.endswith((".cpp", ".cc", ".cxx"))
-          }
-          changed_hdr_names = [
-              Path(p).name
-              for p in changed
-              if p.startswith(("src/", "tests/")) and p.endswith((".h", ".hpp"))
-          ]
-          targets = set(changed_cpp) & set(all_cpp)
-          if changed_hdr_names:
-              for src in all_cpp:
-                  text = Path(src).read_text(errors="ignore")
-                  if any(h in text for h in changed_hdr_names):
-                      targets.add(src)
-
-          selected = sorted(targets)
-          if not selected:
-              print("lint: 0 C++ files affected on PR")
-              raise SystemExit(0)
-
-          def tidy(source: str) -> tuple[int, str]:
-              res = subprocess.run(
-                  ["uvx", "--quiet", "clang-tidy@20.1.0", "-p", str(build), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
-                  capture_output=True,
-                  text=True,
-              )
-              return res.returncode, res.stdout + res.stderr
-
-          with ThreadPoolExecutor() as pool:
-              results = list(pool.map(tidy, selected))
-          failed = [out for rc, out in results if rc != 0]
-          for out in failed:
-              sys.stdout.write(out)
-          print(f"lint: {len(selected)} PR-affected files, {len(failed)} with findings")
-          raise SystemExit(1 if failed else 0)
-          PY
 
   linux:
     if: ${{ !cancelled() }}

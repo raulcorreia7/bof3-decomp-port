@@ -25,7 +25,17 @@ PROSE_PATHS = {
 
 def changed_paths() -> list[str]:
     paths = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--"]
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--name-only",
+            "-z",
+            "HEAD^1",
+            "HEAD",
+            "--",
+        ]
     )
     return [os.fsdecode(path) for path in paths.split(b"\0") if path]
 
@@ -57,7 +67,17 @@ def docs_only(base: str, head: str, *, pull_request: bool = False) -> bool:
                 return False
             target = head
         changes = subprocess.check_output(
-            ["git", "diff", "--name-status", "--no-renames", "-z", base, target, "--"]
+            [
+                "git",
+                "diff",
+                "--name-status",
+                "--no-renames",
+                "--ignore-submodules=none",
+                "-z",
+                base,
+                target,
+                "--",
+            ]
         )
     except (OSError, subprocess.SubprocessError):
         return False

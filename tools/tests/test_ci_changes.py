@@ -84,12 +84,12 @@ class WorkflowTest(unittest.TestCase):
             triggers["pull_request"]["types"],
             ["opened", "synchronize", "reopened", "labeled", "unlabeled"],
         )
-        checkouts = workflow["jobs"]["changes"]["steps"]
-        push_checkout = next(
-            step for step in checkouts if step.get("if") == "github.event_name == 'push'"
-        )
-        self.assertEqual(push_checkout["with"]["fetch-depth"], "0")
         steps = workflow["jobs"]["changes"]["steps"]
+        checkout = next(step for step in steps if "actions/checkout@" in step.get("uses", ""))
+        self.assertEqual(
+            checkout["if"], "github.event_name == 'pull_request' || github.event_name == 'push'"
+        )
+        self.assertEqual(checkout["with"]["fetch-depth"], "2")
         script = next(step["run"] for step in steps if step.get("id") == "filter")
         for event in ("schedule", "workflow_dispatch"):
             with self.subTest(event=event), tempfile.TemporaryDirectory() as work:
